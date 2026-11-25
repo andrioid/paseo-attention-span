@@ -458,7 +458,8 @@ export function fixturePort(store: Store, dir: string): Port {
     // Previews have no Paseo agents, but archiving still acknowledges, so their screenshots can show the cleanup; their
     // sessions are the made-up ones the client shows (shared/fixture-sessions.ts).
     bitbucket: {
-      live: async (_config, now) => (quiet() ? fixtureBitbucket(now, true) : fixtureBitbucket(now)),
+      // While `fixture-bitbucket-new` exists, Dana has just commented on #412, so the preview can show the new-activity dot [ATT-25].
+      live: async (_config, now) => fixtureBitbucket(now, quiet(), existsSync(join(dir, "fixture-bitbucket-new"))),
       status: async () => ({ found: true, user: "Me", workspace: "acme", error: null }),
       checkRepo: async (_config, repo) => (FIXTURE_BITBUCKET_REPOS.find((candidate) => sameName(candidate, repo)) ? { name: repo, error: null } : { name: null, error: `${repo} wasn't found on Bitbucket` }),
     },
@@ -537,7 +538,7 @@ export const fixtureAnswers = {
 // Made-up Bitbucket Cloud, for previews and tests [SRC-03].
 export const FIXTURE_BITBUCKET_REPOS = ["acme/billing", "acme/portal"];
 
-export function fixtureBitbucket(now: Date, quiet = false): BitbucketData {
+export function fixtureBitbucket(now: Date, quiet = false, fresh = false): BitbucketData {
   const daysAgo = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString();
   const user = (name: string, id: string): BbUser => ({ display_name: name, uuid: `{${id}}`, account_id: `acct-${id}` });
   const meBb = user("Me", "me");
@@ -560,7 +561,7 @@ export function fixtureBitbucket(now: Date, quiet = false): BitbucketData {
   const reviewer = (who: BbUser, state: "approved" | "changes_requested" | null, days = 1) => ({ role: "REVIEWER" as const, approved: state === "approved", state, participated_on: state ? daysAgo(days) : null, user: who });
   const inline = (id: number, who: BbUser, days: number, text: string, parent?: number): BbComment => ({ id, created_on: daysAgo(days), content: { raw: text }, user: who, inline: { path: "src/invoice.py", to: 42 }, ...(parent ? { parent: { id: parent } } : {}) });
   if (quiet) return { me: meBb, mine: [], reviewing: [], comments: {}, statuses: {}, commits: {} };
-  const changes = pr(412, "Round invoice totals per currency", { comment_count: 2, participants: [reviewer(dana, "changes_requested", 1)] });
+  const changes = pr(412, "Round invoice totals per currency", { comment_count: fresh ? 3 : 2, ...(fresh ? { updated_on: now.toISOString() } : {}), participants: [reviewer(dana, "changes_requested", 1)] });
   const ready = pr(415, "Add the tax summary export", { participants: [reviewer(dana, "approved", 1), reviewer(lee, "approved", 2)] });
   const waiting = pr(418, "Retry failed webhook deliveries", { participants: [reviewer(lee, null)] });
   const failing = pr(421, "Cache exchange rates", { participants: [reviewer(dana, null)] });
@@ -571,7 +572,11 @@ export function fixtureBitbucket(now: Date, quiet = false): BitbucketData {
     mine: [changes, ready, waiting, failing],
     reviewing: [review],
     comments: {
-      [key(changes)]: [inline(1, dana, 1, "This rounds half-cents the wrong way for JPY."), inline(2, dana, 1, "Should the rounding mode be configurable?")],
+      [key(changes)]: [
+        inline(1, dana, 1, "This rounds half-cents the wrong way for JPY."),
+        inline(2, dana, 1, "Should the rounding mode be configurable?"),
+        ...(fresh ? [{ id: 7, created_on: now.toISOString(), content: { raw: "I pushed a failing test for the JPY case." }, user: dana }] : []),
+      ],
     },
     statuses: { [key(failing)]: [{ state: "FAILED", name: "unit tests" }], [key(ready)]: [{ state: "SUCCESSFUL", name: "build" }] },
     commits: { [key(changes)]: daysAgo(3), [key(ready)]: daysAgo(2), [key(waiting)]: daysAgo(1), [key(failing)]: daysAgo(1) },

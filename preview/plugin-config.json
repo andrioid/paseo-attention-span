@@ -1,26 +1,8 @@
 {
-  "orgs": [
-    "acme"
-  ],
+  "orgs": ["acme"],
   "nextUp": {
     "mine": true,
-    "orgs": [
-      "acme"
-    ],
-    "effort": {
-      "field": "Effort",
-      "order": [
-        "Tiny",
-        "Small",
-        "Medium",
-        "Large"
-      ]
-    }
-  },
-  "bitbucket": {
-    "enabled": true,
-    "workspaces": [
-      "acme"
-    ]
+    "orgs": ["acme"],
+    "effort": { "field": "Effort", "order": ["Tiny", "Small", "Medium", "Large"] }
   }
 }

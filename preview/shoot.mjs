@@ -666,6 +666,53 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
         await start();
       }
     },
+    // Bitbucket Cloud on: its PRs beside GitHub's, a dot on what's new until it's opened, its sheet and its Settings [SRC-03, ATT-25].
+    bitbucket: async () => {
+      const newPath = `${process.env.HOME}/.config/paseo-attention-span/fixture-bitbucket-new`;
+      const card = (title) => page.getByRole("button", { name: `${title}, more` }).first();
+      // The card with some room above and below, so its neighbours say where it sits.
+      const around = (title, height) => async () => {
+        const box = await card(title).boundingBox();
+        return { ...fold(), y: Math.max(0, box.y - 160), height: Math.min(height, MAX_HEIGHT) };
+      };
+      try {
+        await writeFile(configPath, JSON.stringify({ ...JSON.parse(originalConfig), bitbucket: { enabled: true, workspaces: ["acme"] } }));
+        await page.getByRole("button", { name: "Refresh now" }).click();
+        await tab("Doing");
+        await card("Round invoice totals per currency").waitFor({ timeout: 15000 });
+        // What was there when Bitbucket was first read isn't new; then Dana comments on #412.
+        await writeFile(newPath, "");
+        await page.getByRole("button", { name: "Refresh now" }).click();
+        await page.getByLabel("New activity since you last looked").first().waitFor({ timeout: 15000 });
+        await tab("Doing");
+        await card("Round invoice totals per currency").scrollIntoViewIfNeeded();
+        await settled();
+        await capture("doing-bitbucket", around("Round invoice totals per currency", 620));
+        await openBitbucketSheet();
+        await modalShot("doing-bitbucket-sheet");
+        await closeModal();
+        // Settings: the section, signed in through bkt.
+        await page.getByRole("button", { name: "Attention Span settings" }).click();
+        const heading = page.getByText("Bitbucket Cloud", { exact: true });
+        await heading.waitFor({ timeout: 15000 });
+        await page.getByText(/Signed in as Me · workspace acme/).waitFor({ timeout: 10000 });
+        await heading.scrollIntoViewIfNeeded();
+        await settled();
+        await capture("settings-bitbucket", async () => {
+          const box = await heading.boundingBox();
+          return { ...fold(), y: Math.max(0, box.y - 24), height: 520 };
+        });
+      } finally {
+        await rm(newPath, { force: true });
+        // Out of Paseo's settings, with Bitbucket off again.
+        await start();
+      }
+      async function openBitbucketSheet() {
+        await card("Round invoice totals per currency").click();
+        await page.getByText("Open PR on Bitbucket", { exact: true }).last().waitFor({ timeout: 10000 });
+        await settled();
+      }
+    },
     // The setup checklist, from a config.json that doesn't parse; fixed, Check again brings the tabs back [SET-01].
     setup: async () => {
       try {

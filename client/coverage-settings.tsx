@@ -118,6 +118,7 @@ function Coverage() {
         </Text>
       </View>
       <NextUpFields value={fields} disabled={saving} onChange={(role, field) => write({ fields: { ...fields, [role]: field } }, () => saveFields({ [role]: field }))} />
+      <BitbucketSettings value={bitbucket} disabled={saving} onChange={(next) => write({ bitbucket: { ...bitbucket, ...next } }, () => saveBitbucket(next))} />
       <View style={{ gap: 8 }}>
         <SettingsSection title="Replies">
           <SettingsCard>
@@ -153,7 +154,6 @@ function Coverage() {
             : "Your issues and comments wait on whoever they tag, and on an answer to any question, until someone replies."}
         </Text>
       </View>
-      <BitbucketSettings value={bitbucket} disabled={saving} onChange={(next) => write({ bitbucket: { ...bitbucket, ...next } }, () => saveBitbucket(next))} />
       <View style={{ gap: 4 }}>
         {error ? <Text style={styles.danger}>{error}</Text> : null}
         {/* Until more moves here, point to the file for the rest. */}
