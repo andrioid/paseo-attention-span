@@ -1,11 +1,11 @@
 import { usePaseo, useRpc } from "@getpaseo/plugin/client";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo } from "react";
-import { type AttentionView, checkoutPr, sessionTitle, type Target } from "../shared/attention";
+import { type AttentionView, checkoutPr, type Forge, forgeName, forgeOf, sessionTitle, type Target } from "../shared/attention";
 import { closedBranches } from "../shared/linked-sessions";
 import { ITEM_LABEL, KIND_LABEL, LABEL } from "../shared/item-sessions";
 import { chooseAgent, type ReadyProvider } from "../shared/providers";
-import { type AttentionConfig, codeRepoFor, githubRepoOf, SessionKind } from "../shared/config";
+import { type AttentionConfig, bitbucketRepoOf, codeRepoFor, githubRepoOf, SessionKind } from "../shared/config";
 import * as rpc from "../shared/rpc";
 import type { SessionWorkspaceEntry } from "../shared/item-sessions";
 import type { PaseoAgentEntry } from "../shared/linked-sessions";
@@ -191,18 +191,19 @@ export interface GitHubProject extends ProjectMatch {
   repo: string;
 }
 
-// Registered Paseo projects with a GitHub remote, by "owner/name".
-export async function githubProjects(paseo: Paseo): Promise<GitHubProject[]> {
+// Registered Paseo projects with a GitHub remote, by "owner/name"; or with a Bitbucket Cloud one, by "workspace/slug" [SRC-03].
+export async function githubProjects(paseo: Paseo, forge: Forge = "github"): Promise<GitHubProject[]> {
   const { projects } = await paseo.projects.list();
+  const repoOf = forge === "bitbucket" ? bitbucketRepoOf : githubRepoOf;
   return projects.flatMap((project) => {
-    const repo = githubRepoOf(project.projectKey);
+    const repo = repoOf(project.projectKey);
     return repo ? [{ repo, projectId: project.projectId, rootPath: project.projectRootPath }] : [];
   });
 }
 
 // The local checkout is the registered Paseo project with the repo's GitHub remote [SES-05].
-export async function findProject(paseo: Paseo, repo: string): Promise<ProjectMatch | null> {
-  return (await githubProjects(paseo)).find((project) => sameName(project.repo, repo)) ?? null;
+export async function findProject(paseo: Paseo, repo: string, forge: Forge = "github"): Promise<ProjectMatch | null> {
+  return (await githubProjects(paseo, forge)).find((project) => sameName(project.repo, repo)) ?? null;
 }
 
 export interface Checkout {
@@ -220,14 +221,14 @@ export async function findCheckout(
   defaultBranch: (repo: string) => Promise<string | null>,
 ): Promise<Checkout> {
   const repo = target.kind === "issue" ? codeRepoFor(config, target.repo) : target.repo;
-  const project = await findProject(paseo, repo);
+  const project = await findProject(paseo, repo, forgeOf({ target }));
   if (sameName(repo, target.repo)) return { repo, project, baseBranch: target.defaultBranch };
   return { repo, project, baseBranch: project ? ((await defaultBranch(repo)) ?? undefined) : undefined };
 }
 
 export function noProjectMessage(checkout: Checkout, target: Target): string {
   const where = sameName(checkout.repo, target.repo) ? checkout.repo : `${checkout.repo}, where ${target.repo}'s code lives,`;
-  return `No Paseo project has ${where} as its GitHub remote. Add the repository as a project first.`;
+  return `No Paseo project has ${where} as its ${forgeName({ target })} remote. Add the repository as a project first.`;
 }
 
 export interface WorkspaceChoice {
@@ -329,7 +330,10 @@ export async function startSession(paseo: Paseo, source: SessionSource, input: S
     : await source.createWorkspace({
         title,
         source:
-          target.kind === "pr"
+          target.kind === "pr" && forgeOf({ target }) === "bitbucket"
+            ? // Paseo's forges don't include Bitbucket, so its PR's branch is checked out by name [SRC-03].
+              { kind: "worktree", cwd: project.rootPath, projectId: project.projectId, action: "checkout", refName: target.headRefName }
+            : target.kind === "pr"
             ? {
                 kind: "worktree",
                 cwd: project.rootPath,

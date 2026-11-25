@@ -13,6 +13,7 @@ functional:
     As a developer, I can:
       SRC-01: choose which GitHub organizations and repositories Attention Span covers; so that it works for any project.
       SRC-02: choose those organizations and repositories in the app, each checked on GitHub as I add it; so that I don't edit files on the daemon's machine and a typo shows right away.
+      SRC-03: see the open pull requests I opened on Bitbucket Cloud, and those asking for my review, in the same lists as GitHub's, once I turn it on in Settings; so that I stop checking Bitbucket by hand for updates.
   setup:
     As a developer, I can:
       SET-01: see what's missing and how to fix it when Attention Span can't load, along with what it covers and which projects and agent it will use; so that getting started doesn't end at an error.
@@ -39,6 +40,7 @@ functional:
       ATT-20: tell which item a card is on every tab by its number first, then its repository with the repository's name standing out from its owner, which my own repositories leave out; so that cards from several repositories scan without reading each one in full.
       ATT-22: wrap up finished or out-of-my-hands work whose Paseo sessions are still open, archiving them, and the sub-agents they started, safely: naming unsaved changes and the open terminals archiving closes first, in a sheet shaped like Paseo's own, keeping worktrees another session lives in, leaving a row that says why a worktree stayed until it goes or is dismissed, and acknowledging what others did once it succeeds; so that leftover sessions get cleaned up without losing work or resurfacing old changes.
       ATT-24: see in Wrap up an open issue whose grouped pull requests have all merged, with none still open for it, asking "Close #12?", and close it as completed with Undo or keep it open until another of them merges; so that finished work doesn't leave issues open behind it.
+      ATT-25: see a dot on an item where someone else did something since I last opened it, its sheet or its link, and none on what was there when I first turned a forge on; so that new reviews, comments and requests stand out, while the count stays what needs me.
   mentions:
     As a developer, I can:
       MEN-01: see open threads where a person mentioned me and is still waiting for my response; so that I only hear about mentions when someone is waiting for me.
@@ -138,10 +140,14 @@ functional:
 non_functional:
   github_usage:
     GH-01: keeps its load on GitHub's API light; so that we don't bombard GitHub's API.
+  bitbucket_usage:
+    BB-01: keeps its load on Bitbucket's API light, reading a pull request's comments only when it changed and a failing Bitbucket never holding up GitHub's lists; so that it stays within Bitbucket's rate limits and one forge's outage doesn't hide the other.
   safety:
     SAFE-01: changes nothing on GitHub unless I asked for that change; so that nothing is published in my name by surprise.
+    SAFE-02: only reads Bitbucket, never approving, commenting, merging or changing anything there, and tells its sessions the same; so that nothing is published in my name from Bitbucket.
   security:
     SEC-01: uses the GitHub sign-in already on its host and stores no GitHub credentials of its own; so that there is no extra secret to protect.
+    SEC-02: uses the Bitbucket sign-in already on its host, through bkt, and stores no Bitbucket credentials of its own; so that credentials stay on the daemon's host in the keychain bkt already uses.
   privacy:
     PRIV-01: may keep a local copy of the GitHub data it shows; so that Attention Span shows instantly after a restart.
   reach:
@@ -154,6 +160,10 @@ non_functional:
     FRESH-04: shows what an action changed, everywhere it shows, as soon as the action finishes, never undone by anything fetched before, and what changed in Paseo outside Attention Span within seconds; so that I never refresh to see where things stand.
 
 deferred:
+  bitbucket:
+    "[deferred] BB-02": see the Bitbucket pull requests I merged in History and finished work with open sessions in Wrap up; so that Bitbucket work is reported and tidied up like GitHub's.
+    "[deferred] BB-03": see Bitbucket pull requests in a stack as one item, and ones asked for my review again marked; so that stacks and second looks work as on GitHub.
+    "[deferred] BB-04": approve, merge or comment on a Bitbucket pull request from Attention Span, each saying what it will do; so that Bitbucket needs no trip to its site either.
   feedback:
     "[deferred] FB-02": see replies to discussions I started, the way I see replies on my own issues; so that an answer in a discussion doesn't get lost.
 

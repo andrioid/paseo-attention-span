@@ -3,7 +3,7 @@ import { openExternalUrl, type PluginScreenProps, usePaseo, useRpc } from "@getp
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import type { ActionId, AgentSummary, AttentionView, DismissTab, HistoryFilter, IssueCloseReason, Item, NextUpIssue, Target, WrapItem } from "../shared/attention";
+import { type ActionId, type AgentSummary, type AttentionView, type DismissTab, forgeOf, type HistoryFilter, type IssueCloseReason, type Item, type NextUpIssue, type Target, type WrapItem } from "../shared/attention";
 import type { AttentionConfig, SessionKind } from "../shared/config";
 import { summarizeRerun } from "../shared/checks";
 import { ALL_NOTES, ALL_WRAP } from "../shared/got-it";
@@ -22,8 +22,10 @@ export type FetchDetails = (input: RpcInput<typeof rpc.itemDetails>) => Promise<
 // What an item's sheet fetches when it opens; resting the pointer on its card fetches the same ahead. `checks` asks for
 // failing checks too, for Rerun.
 export function itemDetailsQuery(item: Item, fetchDetails: FetchDetails): DetailsQuery {
-  const checks = item.actions.includes("rerun");
   const subject = { kind: item.kind, repo: item.repo, number: item.number };
+  // Bitbucket has nothing to fetch: the details are GitHub's, and a repo of the same name there isn't this one [SRC-03].
+  if (forgeOf(item) === "bitbucket") return { queryKey: ["attention-span", "details", "bitbucket", subject.repo, subject.number], queryFn: async () => ({ linked: [], failing: [] }) };
+  const checks = item.actions.includes("rerun");
   return { queryKey: detailsKey(subject, item.target, checks), queryFn: () => fetchDetails({ subject, target: item.target, checks }) };
 }
 
@@ -90,6 +92,8 @@ export interface Actions {
   dismiss: (item: Item) => void;
   gotItAll: (items: Item[]) => void;
   openAgent: (agentId: string) => void;
+  // I looked at it: its new-activity dot goes [ATT-25].
+  seen: (item: Item) => void;
 }
 
 function issueTarget(issue: NextUpIssue): Target {
@@ -131,6 +135,7 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
   const rerunFailed = useRpc(rpc.rerunFailed);
   const fetchDetails = useRpc(rpc.itemDetails);
   const setCodeRepo = useRpc(rpc.setCodeRepo);
+  const markSeen = useRpc(rpc.markSeen);
   // Every card with a change still running: each runs on its own.
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [undoable, setUndoable] = useState<Undoable[]>([]);
@@ -292,7 +297,11 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
       login: view.login,
       fetchDetails,
       openAgent,
+      seen: (item) => {
+        if (item.unread) void markSeen({ keys: [item.key] }).then((view) => write({ view }), () => {});
+      },
       act: (item, action) => {
+        if (item.unread) void markSeen({ keys: [item.key] }).then((view) => write({ view }), () => {});
         const session = ACTION_SESSION[action];
         const { target } = item;
         if (action === "reply") return void openExternalUrl(item.person?.url ?? item.url);

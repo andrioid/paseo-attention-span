@@ -189,6 +189,8 @@ function AttentionList({
         </View>
       </View>
       {feed.error ? <Text style={styles.danger}>{feed.error}</Text> : null}
+      {/* Bitbucket failing doesn't stop GitHub's lists; its last items stay [SRC-03]. */}
+      {view.bitbucketError && TAB_FEED[tab] === "live" ? <Text style={styles.danger}>Bitbucket: {view.bitbucketError}</Text> : null}
       <UpdateNotice />
 
       {act.undoable.map((row) => (

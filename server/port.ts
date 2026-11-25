@@ -23,7 +23,7 @@ export interface Port {
     // `projectKeys` are my Paseo projects' keys, whose Bitbucket repos are asked for review requests.
     live(config: AttentionConfig, now: Date, projectKeys: string[]): Promise<BitbucketData>;
     status(config: AttentionConfig): Promise<BitbucketStatus>;
-    // Whether a "workspace/slug" repo exists, for Settings; its exact name, or why not.
+    // Whether a workspace or a "workspace/slug" repo exists, for Settings; its exact name, or why not.
     checkRepo(config: AttentionConfig, repo: string): Promise<{ name: string; error: null } | { name: null; error: string }>;
   };
   paseo: {
@@ -58,13 +58,15 @@ export function realPort(store: Store): Port {
     bitbucket: {
       live: (config, now, projectKeys) => reader.read(config.bitbucket, now, config.mentionDays, projectKeys),
       status: (config) => bktStatus(config.bitbucket.context),
-      checkRepo: async (config, repo) => {
-        if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return { name: null, error: "Use workspace/repo, like acme/shop" };
+      // A workspace, "acme", or a repo, "acme/shop", checked on Bitbucket before it's saved [SRC-03].
+      checkRepo: async (config, name) => {
+        const workspace = /^[\w.-]+$/.test(name);
+        if (!workspace && !/^[\w.-]+\/[\w.-]+$/.test(name)) return { name: null, error: "Use workspace or workspace/repo, like acme or acme/shop" };
         try {
-          const found = await bktApi(config.bitbucket.context)<{ full_name: string }>(`/repositories/${repo}`, { fields: "full_name" });
-          return { name: found.full_name, error: null };
+          const found = await bktApi(config.bitbucket.context)<{ slug?: string; full_name?: string }>(workspace ? `/workspaces/${name}` : `/repositories/${name}`, { fields: workspace ? "slug" : "full_name" });
+          return { name: (workspace ? found.slug : found.full_name) ?? name, error: null };
         } catch (error) {
-          return { name: null, error: /404|not found/i.test((error as Error).message) ? `${repo} wasn't found on Bitbucket, or bkt's account can't see it` : (error as Error).message };
+          return { name: null, error: /404|not found/i.test((error as Error).message) ? `${name} wasn't found on Bitbucket, or bkt's account can't see it` : (error as Error).message };
         }
       },
     },

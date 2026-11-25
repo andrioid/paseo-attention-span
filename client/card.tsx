@@ -38,6 +38,8 @@ export interface ConfirmSpec {
 
 export interface CardProps {
   mark: { icon: IconName; tone: Tone; color?: GithubColor };
+  // Someone else did something on it since I last looked [ATT-25].
+  unread?: boolean;
   title: string;
   // "#number · repo", then when it happened, then signals [ATT-05, ATT-20].
   meta: { place: Place; when?: string; signals: Chip[] };
@@ -65,7 +67,7 @@ export function CardList({ children }: { children: ReactNode }) {
   return <View style={[styles.card, { overflow: "visible" }]}>{children}</View>;
 }
 
-export function CardRow({ first, mark, title, meta, accessibilityLabel, onOpen, hover, primary, secondary, busy, extra, confirm, overlay }: CardProps & { first: boolean }) {
+export function CardRow({ first, mark, unread, title, meta, accessibilityLabel, onOpen, hover, primary, secondary, busy, extra, confirm, overlay }: CardProps & { first: boolean }) {
   const styles = useStyles();
   const actions = (
     <View style={styles.wrap}>
@@ -97,7 +99,7 @@ export function CardRow({ first, mark, title, meta, accessibilityLabel, onOpen, 
   return (
     <View style={first ? null : styles.divider}>
       <View style={styles.item}>
-        <Mark {...mark} />
+        <Mark {...mark} unread={unread} />
         <HintArea style={styles.body}>
           <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? `${title}, more`} onPress={onOpen} {...hover} style={{ gap: 6 }}>
             <Text style={styles.title} numberOfLines={2}>
@@ -118,13 +120,20 @@ export function CardRow({ first, mark, title, meta, accessibilityLabel, onOpen, 
 }
 
 // What the card is, as an icon on a softly tinted square.
-export function Mark({ icon, tone, color: github }: CardProps["mark"]) {
+export function Mark({ icon, tone, color: github, unread }: CardProps["mark"] & { unread?: boolean }) {
   const styles = useStyles();
   const color = githubColor(styles, github) ?? toneColor(styles, tone);
   return (
     <View style={{ width: 30, height: 30, borderRadius: 8, alignItems: "center", justifyContent: "center" }}>
       <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, borderRadius: 8, backgroundColor: color, opacity: 0.16 }} />
       <TablerIcon name={icon} size={17} color={color} />
+      {unread ? (
+        <View
+          accessible
+          accessibilityLabel="New activity since you last looked"
+          style={{ position: "absolute", top: -3, right: -3, width: 10, height: 10, borderRadius: 5, backgroundColor: styles.action, borderWidth: 2, borderColor: styles.c.surface1 }}
+        />
+      ) : null}
     </View>
   );
 }

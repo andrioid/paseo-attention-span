@@ -1,6 +1,6 @@
 // What an item's card and sheet say and offer, as plain data: client/attention-screen.tsx draws it and wires the presses
 // [ATT-05, ATT-06].
-import { type ActionId, type AgentSummary, type AttentionView, type Chip, type FailingChecks, isWorking, type Item, looseSessions, ownStack, reviewAgain, SECTIONS, type SubRow, type TabId, type WaitingOn, type WrapItem } from "./attention";
+import { type ActionId, type AgentSummary, type AttentionView, type Chip, type FailingChecks, forgeName, isWorking, type Item, looseSessions, ownStack, reviewAgain, SECTIONS, type SubRow, type TabId, type WaitingOn, type WrapItem } from "./attention";
 import { summarizeRerun } from "./checks";
 import { nextUpSources, type SessionKind } from "./config";
 import { ago } from "./format";
@@ -55,7 +55,7 @@ export function actionDetail(action: Exclude<ActionId, "rerun">, item: Item): st
   const asking = (target.stack ?? []).filter((p) => p.review);
   const comments = item.person?.comments ?? [];
   return {
-    reply: item.person ? `Opens ${item.person.login}'s comment on GitHub` : "Opens it on GitHub",
+    reply: item.person ? `Opens ${item.person.login}'s comment on ${forgeName(item)}` : `Opens it on ${forgeName(item)}`,
     acknowledge:
       comments.length === 1 ? `Reacts to ${comments[0].author}'s comment, which clears it` : `Pick which of the ${comments.length} waiting comments to react to`,
     review: reviewAgain(target).length

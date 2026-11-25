@@ -3,7 +3,7 @@ import { Modal } from "@getpaseo/plugin/client/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef } from "react";
 import { Animated, Platform, Pressable, Text, View } from "react-native";
-import { type Chip, type ItemDetails, ownStack, type Target } from "../shared/attention";
+import { type Chip, type Forge, forgeName, type ItemDetails, ownStack, type Target } from "../shared/attention";
 import type { FilterGroup, FilterOption } from "../shared/next-up-filter";
 import { githubColor } from "./entity";
 import type { IconName } from "./icons";
@@ -242,13 +242,15 @@ function Half({ entry, corners }: { entry: SheetEntry; corners: { topLeft?: bool
 // An issue with a PR has the PR beside it, with the same weight, so reaching the PR doesn't mean going through the issue;
 // in a stack it's the PR the actions apply to, and says where it sits.
 export function githubEntry(
-  item: { kind: "pr" | "issue"; repo: string; number: number; url: string },
+  item: { kind: "pr" | "issue"; repo: string; number: number; url: string; target?: { forge?: Forge } },
   onOpen: (url: string) => void,
   pr?: { number: number; url: string; stack?: { number: number }[] },
 ): SheetEntry {
   const copy = (number: number, url: string) => ({ text: url, label: `Copy link to #${number}`, done: `Copied link to #${number}` });
+  const forge = item.target ? forgeName({ target: item.target }) : "GitHub";
+  const icon = forge === "Bitbucket" ? "bitbucket" : "github";
   if (!pr || item.kind !== "issue") {
-    return { key: "github", icon: "github", label: `Open ${item.kind === "issue" ? "issue" : "PR"} on GitHub`, detail: `${item.repo}#${item.number}`, onPress: () => onOpen(item.url), copy: copy(item.number, item.url) };
+    return { key: "github", icon, label: `Open ${item.kind === "issue" ? "issue" : "PR"} on ${forge}`, detail: `${item.repo}#${item.number}`, onPress: () => onOpen(item.url), copy: copy(item.number, item.url) };
   }
   // The repo is on the sheet's top line already, so each half says only its number.
   const place = pr.stack && pr.stack.length > 1 ? pr.stack.findIndex((p) => p.number === pr.number) : -1;

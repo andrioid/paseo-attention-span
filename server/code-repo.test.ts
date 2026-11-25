@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { findCheckout } from "../client/sessions";
 import type { Target } from "../shared/attention";
-import { AttentionConfig, codeRepoFor, githubRepoOf } from "../shared/config";
+import { AttentionConfig, bitbucketRepoOf, codeRepoFor, githubRepoOf } from "../shared/config";
 import { createStore, type Store } from "./store";
 
 let dir: string;
@@ -36,6 +36,17 @@ describe("code repos", () => {
     expect(githubRepoOf("remote:github.com/acme/shop")).toBe("acme/shop");
     expect(githubRepoOf("remote:gitlab.com/acme/shop")).toBeNull();
     expect(githubRepoOf(null)).toBeNull();
+  });
+
+  it("SRC-03, SES-05: a Bitbucket PR's checkout is the project with its Bitbucket remote, never a GitHub one of the same name", async () => {
+    expect(bitbucketRepoOf("remote:bitbucket.org/acme/billing")).toBe("acme/billing");
+    expect(bitbucketRepoOf("remote:bitbucket.org/acme/billing.git")).toBe("acme/billing");
+    expect(bitbucketRepoOf("remote:github.com/acme/billing")).toBeNull();
+    const pr = { forge: "bitbucket" as const, kind: "pr" as const, repo: "acme/billing", number: 4, title: "T", url: "u", headRefName: "feature" };
+    const keys = ["remote:github.com/acme/billing", "remote:bitbucket.org/acme/billing"];
+    const checkout = await findCheckout(paseo(keys), AttentionConfig.parse({}), pr, branches);
+    expect(checkout.project).toMatchObject({ projectId: "p1" });
+    expect((await findCheckout(paseo(keys.slice(0, 1)), AttentionConfig.parse({}), pr, branches)).project).toBeNull();
   });
 
   it("SES-05: without a mapping, uses the item's own repo and default branch", async () => {

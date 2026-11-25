@@ -69,4 +69,14 @@ describe("prompts", () => {
       expect(renderPrompt("review", mixed, "", config)).toContain("Review only #7; the rest of the stack is context.");
     });
   });
+
+  it("SAFE-02: a Bitbucket session is told to change nothing there, and to say Bitbucket where the built-in words say GitHub", () => {
+    const bitbucket = { ...target, forge: "bitbucket" as const };
+    for (const kind of ["review", "address", "fix"] as const) {
+      const prompt = renderPrompt(kind, bitbucket, "", config);
+      expect(prompt).not.toContain("GitHub");
+      expect(prompt).toContain("never changes: don't comment, approve, request changes, merge or decline there");
+    }
+    expect(renderPrompt("review", target, "", config)).not.toContain("Bitbucket");
+  });
 });

@@ -27,6 +27,7 @@ import { createStore, DIR, OLD_DIR } from "./server/store";
 import { fixtureUpdates, paseoUpdates, UpdateCheck } from "./server/update";
 import type { AttentionView, Chip } from "./shared/attention";
 import { readyProviders } from "./shared/providers";
+import { bitbucketContext } from "./server/bitbucket-context";
 import * as rpc from "./shared/rpc";
 
 export default function contribute(server: PluginServerContext) {
@@ -134,7 +135,9 @@ export default function contribute(server: PluginServerContext) {
   server.handle(rpc.skipUpdate, ({ latest }) => ready(() => attention.skipUpdate(latest)).then(() => ({ ok: true as const })));
   // The server's Paseo connection expands the snapshot; the app's may not (getpaseo compact snapshots) [SES-06].
   server.handle(rpc.readyProviders, async (_input, { paseo }) => ({ providers: readyProviders((await paseo.providers.snapshot()).entries) }));
-  server.handle(rpc.sessionContext, async ({ kind, target }) => ({ context: await answers.sessionContext(kind, target) }));
+  server.handle(rpc.sessionContext, async ({ kind, target }) => ({
+    context: target.forge === "bitbucket" && !FIXTURE ? await bitbucketContext(kind, target, (await store.loadConfig()).bitbucket.context) : await answers.sessionContext(kind, target),
+  }));
 
   return () => attention.stop();
 }

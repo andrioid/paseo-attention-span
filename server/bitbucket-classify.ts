@@ -25,7 +25,7 @@ const name = (user: BbUser) => user.display_name ?? "someone";
 const byTime = (a: { created_on: string }, b: { created_on: string }) => a.created_on.localeCompare(b.created_on);
 
 // Each comment's thread root, so replies of any depth belong to the thread they continue.
-function threadsOf(comments: BbComment[]): BbComment[][] {
+export function threadsOf(comments: BbComment[]): BbComment[][] {
   const byId = new Map(comments.map((comment) => [comment.id, comment]));
   const rootOf = (comment: BbComment): number => {
     let at = comment;

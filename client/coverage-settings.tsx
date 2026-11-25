@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Text, View } from "react-native";
 import * as rpc from "../shared/rpc";
 import { DEFAULT_FIELD, FIELD_ROLES, type FieldRole } from "../shared/config";
-import type { ConfigStatus, CoverageKind, IssueField } from "../shared/setup";
+import type { ConfigStatus, CoverageCheck, CoverageKind, IssueField } from "../shared/setup";
 import { VIEW_QUERY_KEY } from "./data";
 import { Button, StylesProvider, useCopy, useStyles } from "./ui";
 import { sameName } from "../shared/names";
@@ -36,6 +36,7 @@ function Coverage() {
   const saveFollow = useRpc(rpc.setFollowThreads);
   const saveOnlyQuestions = useRpc(rpc.setOnlyQuestionsWait);
   const saveFields = useRpc(rpc.setNextUpFields);
+  const saveBitbucket = useRpc(rpc.setBitbucket);
   const coverage = useQuery({ queryKey: COVERAGE_QUERY_KEY, queryFn: () => fetchCoverage({}) });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -48,7 +49,7 @@ function Coverage() {
         </SettingsCard>
       </SettingsSection>
     );
-  const { orgs, repos, nextUp, fields, followThreads, onlyQuestionsWait } = coverage.data;
+  const { orgs, repos, nextUp, fields, followThreads, onlyQuestionsWait, bitbucket } = coverage.data;
   // A file that doesn't parse is left for the person who edited it.
   if (coverage.data.error)
     return (
@@ -152,6 +153,7 @@ function Coverage() {
             : "Your issues and comments wait on whoever they tag, and on an answer to any question, until someone replies."}
         </Text>
       </View>
+      <BitbucketSettings value={bitbucket} disabled={saving} onChange={(next) => write({ bitbucket: { ...bitbucket, ...next } }, () => saveBitbucket(next))} />
       <View style={{ gap: 4 }}>
         {error ? <Text style={styles.danger}>{error}</Text> : null}
         {/* Until more moves here, point to the file for the rest. */}
@@ -284,21 +286,110 @@ function ProjectsRow() {
   );
 }
 
-// Each name is checked on GitHub before it's saved; GitHub's exact name is what's kept.
-function AddRow({ kind, placeholder, existing, disabled, onAdd }: { kind: CoverageKind; placeholder?: string; existing: string[]; disabled: boolean; onAdd: (name: string) => Promise<void> }) {
+// Bitbucket Cloud, read through the host's bkt login: read-only, and no credential kept here [SRC-03, SEC-02, SAFE-02].
+const LOGIN_COMMAND = "bkt auth login https://bitbucket.org";
+const BITBUCKET_QUERY_KEY = ["attention-span", "bitbucket-status"] as const;
+
+function BitbucketSettings({ value, disabled, onChange }: { value: ConfigStatus["bitbucket"]; disabled: boolean; onChange: (next: Partial<ConfigStatus["bitbucket"]>) => Promise<void> }) {
   const styles = useStyles();
-  const check = useRpc(rpc.checkCoverage);
+  const copy = useCopy();
+  const fetchStatus = useRpc(rpc.bitbucketStatus);
+  const checkRepo = useRpc(rpc.checkBitbucketRepo);
+  const status = useQuery({ queryKey: BITBUCKET_QUERY_KEY, queryFn: () => fetchStatus({}), staleTime: 0, enabled: value.enabled });
+  const signedIn = status.data?.user;
+  const hint = !value.enabled
+    ? "Shows the pull requests you opened, and those asking for your review, beside GitHub's. Read-only; uses the login of the bkt CLI on this host"
+    : status.isLoading
+      ? "Checking bkt…"
+      : signedIn
+        ? `Signed in as ${signedIn}${status.data?.workspace ? ` · workspace ${status.data.workspace}` : ""}. Refreshes with the other lists`
+        : status.data && !status.data.found
+          ? "The bkt CLI isn't on this host's PATH"
+          : `bkt isn't signed in${status.data?.error ? `: ${status.data.error}` : ""}`;
+  return (
+    <View style={{ gap: 8 }}>
+      <SettingsSection title="Bitbucket Cloud">
+        <SettingsCard>
+          <SettingsSwitch label="Show Bitbucket pull requests" hint={hint} value={value.enabled} disabled={disabled} onValueChange={(enabled) => void onChange({ enabled })} />
+          {value.enabled && status.data && !signedIn && status.data.found ? (
+            <SettingsAction label="Sign in" hint={`Run ${LOGIN_COMMAND} on this host, with an API token that has the read:pullrequest:bitbucket, read:repository:bitbucket and read:user:bitbucket scopes`} actionLabel="Copy command" onPress={() => copy(LOGIN_COMMAND, "Copied the command")} />
+          ) : null}
+          {value.enabled
+            ? value.workspaces.map((workspace) => (
+                <SettingsAction key={workspace} label={`Workspace ${workspace}`} actionLabel="Remove" disabled={disabled} onPress={() => void onChange({ workspaces: value.workspaces.filter((other) => other !== workspace) })} />
+              ))
+            : null}
+          {value.enabled ? (
+            <AddRow
+              kind="org"
+              label="Add a workspace"
+              placeholder={status.data?.workspace ?? "acme"}
+              existing={value.workspaces}
+              disabled={disabled}
+              lookUp={(name) => (name.includes("/") ? Promise.resolve({ name: null, error: "Use the workspace's name, like acme" }) : checkRepo({ name }))}
+              onAdd={(name) => onChange({ workspaces: [...value.workspaces, name] })}
+            />
+          ) : null}
+          {value.enabled
+            ? value.repos.map((repo) => (
+                <SettingsAction key={repo} label={repo} actionLabel="Remove" disabled={disabled} onPress={() => void onChange({ repos: value.repos.filter((other) => other !== repo) })} />
+              ))
+            : null}
+          {value.enabled ? (
+            <AddRow
+              kind="repo"
+              label="Always ask this repository for review requests"
+              placeholder="acme/shop"
+              existing={value.repos}
+              disabled={disabled}
+              lookUp={(name) => checkRepo({ name })}
+              onAdd={(name) => onChange({ repos: [...value.repos, name] })}
+            />
+          ) : null}
+        </SettingsCard>
+      </SettingsSection>
+      {value.enabled ? (
+        <Text style={[styles.muted, CAPTION]}>
+          {value.workspaces.length ? "Pull requests from these workspaces." : "With none added, the workspace of bkt's active context."} Review requests are asked of your Paseo projects' repositories, the recently active ones in these workspaces, and any added here.
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+// Each name is checked on GitHub before it's saved; GitHub's exact name is what's kept.
+function AddRow({
+  kind,
+  placeholder,
+  existing,
+  disabled,
+  onAdd,
+  label: given,
+  lookUp,
+}: {
+  kind: CoverageKind;
+  placeholder?: string;
+  existing: string[];
+  disabled: boolean;
+  onAdd: (name: string) => Promise<void>;
+  // For something other than GitHub: its own words, and how its names are checked.
+  label?: string;
+  lookUp?: (name: string) => Promise<CoverageCheck>;
+}) {
+  const styles = useStyles();
+  const checkGitHub = useRpc(rpc.checkCoverage);
+  const check = lookUp ?? ((name: string) => checkGitHub({ kind, name }));
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
-  const label = kind === "org" ? "Add an organization" : "Add a repository";
+  const label = given ?? (kind === "org" ? "Add an organization" : "Add a repository");
 
   async function add() {
     if (!text.trim()) return;
     setChecking(true);
     setError(null);
     try {
-      const result = await check({ kind, name: text });
+      const result = await check(text);
       if (result.error !== null) return setError(result.error);
       if (existing.some((name) => sameName(name, result.name))) return setError(`${result.name} is already in the list`);
       await onAdd(result.name);

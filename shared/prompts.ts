@@ -1,4 +1,4 @@
-import { type ActionId, ownStack, reviewAgain, type Target } from "./attention";
+import { type ActionId, forgeOf, ownStack, reviewAgain, type Target } from "./attention";
 import type { AttentionConfig, SessionKind } from "./config";
 
 // Built-in prompt templates [SES-04]. A template in config.json replaces one.
@@ -111,7 +111,9 @@ export function renderPrompt(
   const reviewStack = kind === "review" && stack.length > 1;
   const again = kind === "review" && reviewAgain(target).length > 0;
   const builtIn = reviewStack ? (again ? REVIEW_STACK_AGAIN_TEMPLATE : REVIEW_STACK_TEMPLATE) : again ? REVIEW_AGAIN_TEMPLATE : PROMPT_TEMPLATES[kind];
-  const template = config.prompts[kind] ?? builtIn;
+  // Bitbucket Cloud is read-only here: the built-in words say Bitbucket, and the agent is told to change nothing there [SAFE-02].
+  const bitbucket = forgeOf({ target }) === "bitbucket";
+  const template = config.prompts[kind] ?? (bitbucket ? `${builtIn.replace(/GitHub/g, "Bitbucket")}\n\nThis pull request is on Bitbucket Cloud, which Attention Span reads but never changes: don't comment, approve, request changes, merge or decline there. Report back to me instead.` : builtIn);
   // Review reads the whole stack; the rest act on my PRs in it [ATT-04].
   const shown = kind === "review" ? stack : ownStack(target);
   const asking = stack.filter((pr) => pr.review);

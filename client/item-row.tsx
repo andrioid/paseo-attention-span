@@ -134,7 +134,7 @@ export function ItemRow({ item, first, actions, group }: { item: Item; first: bo
   const shown = [...waits, ...stackMetaChips(item, targetRow)];
   const chips = sessions[0] ? [...shown, sessionSignal(sessions[0])] : shown;
   // The sheet opens at once; what it fetches fills in [ATT-06].
-  const open = () => setSheet("item");
+  const open = () => (actions.seen(item), setSheet("item"));
   const prefetch = usePrefetchOnRest(itemDetailsQuery(item, actions.fetchDetails));
   const copy = useCopy();
 
@@ -157,6 +157,7 @@ export function ItemRow({ item, first, actions, group }: { item: Item; first: bo
     <CardRow
       first={first}
       mark={stateMark(item)}
+      unread={item.unread}
       title={item.title}
       meta={{
         place: { repo: item.repo, number: item.number, login: actions.login },
@@ -184,7 +185,7 @@ export function ItemRow({ item, first, actions, group }: { item: Item; first: bo
             : undefined
       }
       secondary={[
-        only ? { label: only.label, accessibilityLabel: only.accessibilityLabel, icon: only.icon, onPress: only.onPress } : { label: `Details for #${item.number}`, icon: "chevronRight", onPress: open },
+        only ? { label: only.label, accessibilityLabel: only.accessibilityLabel, icon: only.icon, onPress: () => (actions.seen(item), only.onPress()) } : { label: `Details for #${item.number}`, icon: "chevronRight", onPress: open },
         ...(copiesLink(item) ? [{ label: `Copy link to #${item.number}`, icon: "copy" as const, onPress: () => copy(item.url, `Copied link to #${item.number}`) }] : []),
       ]}
       confirm={
