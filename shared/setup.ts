@@ -46,3 +46,12 @@ export interface IssueField {
   options: string[];
   orgs: string[];
 }
+
+// Who bkt is signed in as and which workspace its context uses, for Settings and the setup checklist [SET-01].
+export interface BitbucketStatus {
+  found: boolean;
+  // Bitbucket's display name; null when bkt isn't signed in, with its reason in `error`.
+  user: string | null;
+  workspace: string | null;
+  error: string | null;
+}

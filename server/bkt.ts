@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import type { BitbucketStatus } from "../shared/setup";
 import { FIXTURE } from "./gh";
 
 // Bitbucket Cloud goes through the host's existing `bkt` login, read-only: only GET requests are ever made, and no
@@ -55,15 +56,6 @@ export function bktApi(context?: string): BktApi {
     }
     return { ...first, values } as T;
   };
-}
-
-// Who bkt is signed in as and which workspace its context uses, for Settings and the setup checklist [SET-01].
-export interface BitbucketStatus {
-  found: boolean;
-  // Bitbucket's display name; null when bkt isn't signed in, with its reason in `error`.
-  user: string | null;
-  workspace: string | null;
-  error: string | null;
 }
 
 export async function bktStatus(context?: string): Promise<BitbucketStatus> {

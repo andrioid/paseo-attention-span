@@ -8,7 +8,8 @@ import { archiveSessions } from "./archive";
 import { type GitHub, gitHub } from "./fetch";
 import { BitbucketReader } from "./bitbucket";
 import type { BitbucketData } from "./bitbucket-types";
-import { type BitbucketStatus, bktApi, bktStatus } from "./bkt";
+import type { BitbucketStatus } from "../shared/setup";
+import { bktApi, bktStatus } from "./bkt";
 import { graphql, graphqlResult } from "./gh";
 import type { Store } from "./store";
 
