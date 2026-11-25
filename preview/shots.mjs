@@ -65,6 +65,7 @@ const distance = (a, b) => {
  * - part of a layout name (`desktop`, `phone-dark`, `light`): every shot in those layouts
  * - a shot (`doing-sheet`): that shot in every layout that has it
  * - a layout and a shot (`desktop-dark-doing-sheet`): that shot in that layout
+ * - a scenario (`bitbucket`, as in the table above), alone or after a layout: all its shots
  */
 export const select = (selection = "") => {
   const parts = selection.split(",").map((part) => part.trim()).filter(Boolean);
@@ -82,14 +83,18 @@ export const select = (selection = "") => {
       for (const name of LAYOUTS.filter((name) => name.includes(part))) add(name, null);
       continue;
     }
-    if (!SHOTS.includes(shot)) {
+    // A scenario's name stands for all its shots, unless it is a shot's name too.
+    const named = SHOTS.includes(shot) ? undefined : SCENARIOS.find((scenario) => scenario.name === shot);
+    if (!named && !SHOTS.includes(shot)) {
       const near = SHOTS.filter((name) => name.includes(shot) || distance(name, shot) <= 2).slice(0, 6);
       throw new Error(`No shot or layout called "${part}".${near.length ? ` Did you mean ${near.join(", ")}?` : ""} List them with: node preview/shots.mjs list`);
     }
-    const desktopOnly = SCENARIOS.find((scenario) => scenario.shots.includes(shot)).desktop;
-    const layouts = (layout ? [layout] : LAYOUTS).filter((name) => !desktopOnly || name.startsWith("desktop"));
-    if (!layouts.length) throw new Error(`"${shot}" is desktop only: it needs a pointer to hover with`);
-    for (const name of layouts) add(name, shot);
+    for (const one of named ? named.shots : [shot]) {
+      const desktopOnly = SCENARIOS.find((scenario) => scenario.shots.includes(one)).desktop;
+      const layouts = (layout ? [layout] : LAYOUTS).filter((name) => !desktopOnly || name.startsWith("desktop"));
+      if (!layouts.length) throw new Error(`"${one}" is desktop only: it needs a pointer to hover with`);
+      for (const name of layouts) add(name, one);
+    }
   }
   const layouts = LAYOUTS.filter((name) => wanted.has(name));
   // One layout's shots, or null for all of them.
