@@ -6,7 +6,8 @@ import type { IssueField } from "../shared/setup";
 import type { ArchiveOutcome, ArchiveTarget, KeptRow, KeptWorktree } from "../shared/archive";
 import { rememberGroups } from "../shared/wrap-up";
 import { acknowledge, ownClosed } from "./changes";
-import { classify, classifyCloseAsks, classifyHistory } from "./classify";
+import { classifyBitbucket } from "./bitbucket-classify";
+import { classify, classifyCloseAsks, classifyHistory, order } from "./classify";
 import { probeAnswer, projectsFailure, projectsWarning } from "./projects";
 import type { Port } from "./port";
 import { historySince, isTimeZone, type UnclaimedSearch, unclaimedSearches } from "./queries";
@@ -79,6 +80,8 @@ export class AttentionService {
   // Counts every change to what the view shows, as it's made, so a view answered before a change can't undo the change's
   // own answer on the screen [FRESH-04]. Started from the clock, so a restarted server's views are newer than the last's.
   private revision: number;
+  // My Paseo projects' keys, whose Bitbucket repos are asked for review requests [SRC-03].
+  private projectKeys: string[] = [];
 
   constructor(private readonly port: Port) {
     this.revision = port.now();
@@ -348,6 +351,28 @@ export class AttentionService {
     return this.port.github.issueFields(uniqueKeys(owners));
   }
 
+  // Bitbucket Cloud, chosen in settings [SRC-03]. Only the live feed has it.
+  async setBitbucket(change: Partial<Pick<AttentionConfig["bitbucket"], "enabled" | "workspaces" | "repos">>): Promise<void> {
+    this.configure(await this.port.store.saveBitbucket(change));
+    await this.refresh("live").catch(() => {});
+  }
+
+  bitbucketStatus() {
+    return this.port.bitbucket.status(this.config);
+  }
+
+  checkBitbucketRepo(repo: string) {
+    return this.port.bitbucket.checkRepo(this.config, repo);
+  }
+
+  // I looked at these items, or opened them: their new-activity dot goes until someone else does something [ATT-25].
+  async markSeen(keys: string[]): Promise<AttentionView> {
+    const at = new Date(this.port.now()).toISOString();
+    for (const key of keys) this.state.seen[key] = at;
+    await this.save();
+    return this.view();
+  }
+
   // Replies on others' threads without a tag [ATT-17]. Only the live feed has them.
   async setFollowThreads(on: boolean): Promise<void> {
     this.configure(await this.port.store.saveFollowThreads(on));
@@ -533,11 +558,44 @@ export class AttentionService {
     const projectRepos = await this.projectRepos();
     const login = this.config.nextUp.mine ? await this.login() : null;
     const unclaimed = unclaimedSearches(this.config, projectRepos, login);
+    // Bitbucket is read alongside GitHub, and never fails the feed: its last good items stay, with what went wrong [SRC-03].
+    const bitbucket = this.fetchBitbucket(now);
     const { data, details } = await this.searchLive(now, unclaimed.searches);
     this.state.changes = await this.port.github.changes(this.state.changes, data, now, this.config, () => this.state.changes.gotIt);
     const own = ownClosed(data, data.viewer.login);
     const askOff = await this.askOff();
-    return { ...classify({ data, details, config: this.config, now }), unclaimedFrom: unclaimed.from, ...(own.length ? { ownClosed: own } : {}), ...(askOff.length ? { askOff } : {}) };
+    const found = classify({ data, details, config: this.config, now });
+    const { items: bitbucketItems, error: bitbucketError, read } = await bitbucket;
+    const items = bitbucketItems.length ? [...found.items, ...bitbucketItems].sort(order) : found.items;
+    this.noteSeen(items, read);
+    return { ...found, items, unclaimedFrom: unclaimed.from, ...(own.length ? { ownClosed: own } : {}), ...(askOff.length ? { askOff } : {}), ...(bitbucketError ? { bitbucketError } : {}) };
+  }
+
+  // Bitbucket's items, or on failure the last good ones with the reason [SRC-03]. `read` says the data really came from Bitbucket.
+  private async fetchBitbucket(now: Date): Promise<{ items: Item[]; error?: string; read: boolean }> {
+    if (!this.config.bitbucket.enabled) return { items: [], read: false };
+    try {
+      if (this.paseo) this.projectKeys = await this.port.paseo.projectKeys(this.paseo).catch(() => this.projectKeys);
+      const data = await this.port.bitbucket.live(this.config, now, this.projectKeys);
+      return { items: classifyBitbucket({ data, config: this.config, now }), read: true };
+    } catch (error) {
+      const message = (error as Error).message;
+      console.error("Attention Span Bitbucket refresh failed:", message);
+      return { items: (this.state.live?.attention.items ?? []).filter((item) => item.target.forge === "bitbucket"), error: message, read: false };
+    }
+  }
+
+  // Items first seen with a forge are marked seen at once, so turning Bitbucket on lights up nothing; later ones are new
+  // until I look. What's gone is forgotten [ATT-25].
+  private noteSeen(items: Item[], bitbucketRead: boolean): void {
+    const at = new Date(this.port.now()).toISOString();
+    for (const forge of ["github", "bitbucket"] as const) {
+      if (this.state.seenForges.includes(forge) || (forge === "bitbucket" && !bitbucketRead)) continue;
+      for (const item of items) if ((item.target.forge ?? "github") === forge) this.state.seen[item.key] ??= at;
+      this.state.seenForges.push(forge);
+    }
+    const keys = new Set(items.map((item) => item.key));
+    for (const key of Object.keys(this.state.seen)) if (!keys.has(key)) delete this.state.seen[key];
   }
 
   // History is fetched daily, so the issues it asks about are looked up again with each live refresh: one closed since,
@@ -696,6 +754,14 @@ export class AttentionService {
     return [...closed, ...items.filter((item) => !under.has(item.key))];
   }
 
+  // Someone else did something on it since I last looked [ATT-25].
+  private unread(item: Item): boolean {
+    const activity = Date.parse(item.othersActivityAt);
+    if (!(activity > 0)) return false;
+    const seen = this.state.seen[item.key];
+    return !seen || activity > Date.parse(seen);
+  }
+
   private view(): AttentionView {
     const status = (id: FeedId): FeedStatus => ({
       fetchedAt: this.state[id]?.fetchedAt ?? null,
@@ -706,7 +772,8 @@ export class AttentionService {
     const nextAt = Math.min(this.timer ? this.tickAt : Infinity, this.extra?.at ?? Infinity);
     const now = this.port.now();
     const pending = Object.fromEntries(Object.entries(this.state.pending).filter(([, entry]) => isPending(entry, this.fetchedAt(), now)));
-    const shown = applyPending(this.state.live?.attention ?? null, this.historyItems(), pending);
+    const live = this.state.live?.attention ?? null;
+    const shown = applyPending(live && { ...live, items: live.items.map((item) => (this.unread(item) ? { ...item, unread: true as const } : item)) }, this.historyItems(), pending);
     return buildView(
       shown.attention,
       shown.history,
@@ -721,6 +788,7 @@ export class AttentionService {
       groups: Object.fromEntries(Object.entries(this.state.groups).map(([key, group]) => [key, group.keys])),
       config: this.config,
       pending: Object.keys(pending).length,
+      ...(shown.attention?.bitbucketError ? { bitbucketError: shown.attention.bitbucketError } : {}),
       newIssue: { repos: this.newIssueRepos(shown.attention), ...this.state.newIssue },
       kept: this.state.kept,
       closeAsks: this.closeAsks(pending),

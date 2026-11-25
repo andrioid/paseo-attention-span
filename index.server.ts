@@ -91,6 +91,10 @@ export default function contribute(server: PluginServerContext) {
   server.handle(rpc.setNextUpFields, (fields) => ready(() => attention.setNextUpFields(fields)).then(() => ({ ok: true as const })));
   server.handle(rpc.setFollowThreads, ({ on }) => ready(() => attention.setFollowThreads(on)).then(() => ({ ok: true as const })));
   server.handle(rpc.setOnlyQuestionsWait, ({ on }) => ready(() => attention.setOnlyQuestionsWait(on)).then(() => ({ ok: true as const })));
+  server.handle(rpc.setBitbucket, (change) => ready(() => attention.setBitbucket(change)).then(() => ({ ok: true as const })));
+  server.handle(rpc.bitbucketStatus, () => ready(() => attention.bitbucketStatus()));
+  server.handle(rpc.checkBitbucketRepo, ({ name }) => ready(() => attention.checkBitbucketRepo(name.trim().replace(/^(https?:\/\/)?bitbucket\.org\//i, "").replace(/\/+$/, ""))));
+  server.handle(rpc.markSeen, ({ keys }) => ready(() => attention.markSeen(keys)).then(shown));
   server.handle(rpc.myOrgs, async () => ({ orgs: await answers.myOrgs() }));
   server.handle(rpc.setScopes, ({ scopes }) => ready(() => attention.setScopes(scopes)).then(shown));
   server.handle(rpc.setSources, ({ sources }) => ready(() => attention.setSources(sources)).then(shown));

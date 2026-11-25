@@ -1,11 +1,14 @@
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import type { ArchiveResult } from "../shared/archive";
-import { githubRepoOf } from "../shared/config";
+import { type AttentionConfig, githubRepoOf } from "../shared/config";
 import type { SessionWorkspaceEntry } from "../shared/item-sessions";
 import type { PaseoAgentEntry } from "../shared/linked-sessions";
 import { everyPage } from "../shared/paging";
 import { archiveSessions } from "./archive";
 import { type GitHub, gitHub } from "./fetch";
+import { BitbucketReader } from "./bitbucket";
+import type { BitbucketData } from "./bitbucket-types";
+import { type BitbucketStatus, bktApi, bktStatus } from "./bkt";
 import { graphql, graphqlResult } from "./gh";
 import type { Store } from "./store";
 
@@ -15,9 +18,19 @@ type Paseo = PluginHandlerContext["paseo"];
 // in fixture.ts, and for tests.
 export interface Port {
   github: GitHub;
+  // Bitbucket Cloud, read through bkt [SRC-03].
+  bitbucket: {
+    // `projectKeys` are my Paseo projects' keys, whose Bitbucket repos are asked for review requests.
+    live(config: AttentionConfig, now: Date, projectKeys: string[]): Promise<BitbucketData>;
+    status(config: AttentionConfig): Promise<BitbucketStatus>;
+    // Whether a "workspace/slug" repo exists, for Settings; its exact name, or why not.
+    checkRepo(config: AttentionConfig, repo: string): Promise<{ name: string; error: null } | { name: null; error: string }>;
+  };
   paseo: {
     // My Paseo projects' GitHub repos [NXT-08].
     projectRepos(paseo: Paseo): Promise<string[]>;
+    // My Paseo projects' keys, for Bitbucket's repos [SRC-03].
+    projectKeys(paseo: Paseo): Promise<string[]>;
     // Archives sessions, and `worktrees` kept before, tried again on their own [ATT-22].
     archive(paseo: Paseo, agentIds: string[], confirm: boolean, terminals: string[], worktrees: string[]): Promise<ArchiveResult>;
     // Every page of Paseo's agents and workspaces, as the client lists them, to tell whose turn just ended [FRESH-04].
@@ -39,13 +52,28 @@ export function setTimer(run: () => void, ms: number): () => void {
 }
 
 export function realPort(store: Store): Port {
+  const reader = new BitbucketReader();
   return {
     github: gitHub({ graphql, graphqlResult }),
+    bitbucket: {
+      live: (config, now, projectKeys) => reader.read(config.bitbucket, now, config.mentionDays, projectKeys),
+      status: (config) => bktStatus(config.bitbucket.context),
+      checkRepo: async (config, repo) => {
+        if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return { name: null, error: "Use workspace/repo, like acme/shop" };
+        try {
+          const found = await bktApi(config.bitbucket.context)<{ full_name: string }>(`/repositories/${repo}`, { fields: "full_name" });
+          return { name: found.full_name, error: null };
+        } catch (error) {
+          return { name: null, error: /404|not found/i.test((error as Error).message) ? `${repo} wasn't found on Bitbucket, or bkt's account can't see it` : (error as Error).message };
+        }
+      },
+    },
     paseo: {
       projectRepos: async (paseo) => {
         const { projects } = await paseo.projects.list();
         return [...new Set(projects.map((project) => githubRepoOf(project.projectKey)).filter((repo): repo is string => !!repo))].sort();
       },
+      projectKeys: async (paseo) => (await paseo.projects.list()).projects.map((project) => project.projectKey).filter((key): key is string => !!key),
       archive: archiveSessions,
       sessions: async (paseo) => {
         const [agents, workspaces] = await Promise.all([everyPage((page) => paseo.agents.list({ page })), everyPage((page) => paseo.workspaces.list({ page }))]);

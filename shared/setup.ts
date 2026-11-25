@@ -16,6 +16,8 @@ export interface ConfigStatus {
   followThreads: boolean;
   // A tag waits only if it asks a question [WAI-01].
   onlyQuestionsWait: boolean;
+  // Bitbucket Cloud through bkt [SRC-03].
+  bitbucket: { enabled: boolean; workspaces: string[]; repos: string[] };
 }
 
 export interface SetupStatus {

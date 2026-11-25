@@ -3,6 +3,7 @@ import { z } from "zod";
 import { type AttentionView, FeedId, HistoryFilter, IssueCloseReason, type ItemDetails, type ProjectsAccess, type ReviewerChoices, type Target } from "./attention";
 import { type ArchiveOutcome, ArchiveTarget } from "./archive";
 import { SessionKind } from "./config";
+import type { BitbucketStatus } from "../server/bkt";
 import { type ConfigStatus, type CoverageCheck, CoverageKind, type IssueField, type SetupStatus } from "./setup";
 import type { FeedbackInfo } from "./feedback";
 import type { ReadyProvider } from "./providers";
@@ -72,6 +73,16 @@ export const setNextUpFields = defineRpc({ name: "config.set-next-up-fields", in
 export const setFollowThreads = defineRpc({ name: "config.set-follow-threads", input: z.object({ on: z.boolean() }), output: done });
 // Only questions wait, from settings [WAI-01].
 export const setOnlyQuestionsWait = defineRpc({ name: "config.set-only-questions-wait", input: z.object({ on: z.boolean() }), output: done });
+// Bitbucket Cloud, read through bkt [SRC-03]: its settings, its login's status, and a repo checked before it's added.
+export const setBitbucket = defineRpc({
+  name: "config.set-bitbucket",
+  input: z.object({ enabled: z.boolean().optional(), workspaces: z.array(z.string()).optional(), repos: z.array(z.string()).optional() }),
+  output: done,
+});
+export const bitbucketStatus = defineRpc({ name: "config.bitbucket-status", input: z.object({}), output: z.custom<BitbucketStatus>() });
+export const checkBitbucketRepo = defineRpc({ name: "config.check-bitbucket-repo", input: z.object({ name: z.string() }), output: z.custom<CoverageCheck>() });
+// Looked at: the items' new-activity dots go until someone else does something [ATT-25].
+export const markSeen = defineRpc({ name: "attention.seen", input: z.object({ keys: z.array(z.string()) }), output: view });
 export const myOrgs = defineRpc({ name: "config.my-orgs", input: z.object({}), output: z.object({ orgs: z.array(z.string()) }) });
 // Remember the scopes and sources ticked in Next up's filter [NXT-03, NXT-09].
 export const setScopes = defineRpc({ name: "next-up.scopes", input: z.object({ scopes: z.array(z.string()) }), output: view });

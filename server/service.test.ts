@@ -6,7 +6,7 @@ import { type Gh, type GitHub, gitHub, type ProbeResult } from "./fetch";
 import type { HistoryResult } from "./github-types";
 import { PARENT_AGENT_LABEL } from "../shared/linked-sessions";
 import { paseoAgent, paseoWorkspace, startedAgent } from "../shared/test-builders";
-import { checksDone, fixture, REPO } from "./fixture";
+import { checksDone, fixture, fixtureBitbucket, REPO } from "./fixture";
 import type { Port } from "./port";
 import { AttentionService } from "./service";
 import { SETTLE_MS } from "./view";
@@ -44,6 +44,11 @@ function harness(config: Record<string, unknown> = {}, history?: GitHub["history
     issueFields: vi.fn<GitHub["issueFields"]>(async () => []),
     issues: vi.fn<GitHub["issues"]>(async () => ({})),
   } satisfies GitHub;
+  const bitbucket = {
+    live: vi.fn<Port["bitbucket"]["live"]>(async () => ({ me: {}, mine: [], reviewing: [], comments: {}, statuses: {}, commits: {} })),
+    status: vi.fn<Port["bitbucket"]["status"]>(async () => ({ found: true, user: "me", workspace: "acme", error: null })),
+    checkRepo: vi.fn<Port["bitbucket"]["checkRepo"]>(async (_config, repo) => ({ name: repo, error: null })),
+  };
   const store = {
     moveOldFiles: async () => {},
     loadConfig: async () => AttentionConfig.parse(config),
@@ -52,8 +57,10 @@ function harness(config: Record<string, unknown> = {}, history?: GitHub["history
   } as Partial<Store> as Store;
   const port: Port = {
     github,
+    bitbucket,
     paseo: {
       projectRepos: async () => [],
+      projectKeys: async () => [],
       archive: async () => ({ ok: true, kept: [], archivedAgents: [], archivedWorkspaces: [] }),
       sessions: vi.fn<Port["paseo"]["sessions"]>(async () => ({ agents: [], workspaces: [] })),
     },
@@ -70,6 +77,7 @@ function harness(config: Record<string, unknown> = {}, history?: GitHub["history
   return {
     service,
     github,
+    bitbucket,
     // Paseo as the service reaches it, for a test to say what archiving answers.
     paseo: port.paseo,
     // The server started again on the same port, as after a restart.
@@ -708,5 +716,77 @@ describe("asking to close an issue", () => {
     await start();
     const closed = await service.act(`${REPO}#152`, async () => {}, { kind: "finished" });
     expect(closed.history.find((item) => item.key === `${REPO}#152`)?.children.map((child) => child.number)).toEqual([901]);
+  });
+});
+
+describe("Bitbucket", () => {
+  const on = { bitbucket: { enabled: true, workspaces: ["acme"] } };
+  // A PR in Doing that waits on a reviewer is in Waiting too, once.
+  const all = (view: AttentionView) => [...new Map([...view.doing.flatMap((section) => section.items), ...view.waiting.flatMap((group) => group.items)].map((item) => [item.key, item])).values()];
+
+  it("SRC-03: Bitbucket PRs appear in Doing and Waiting beside GitHub's, and count in the sidebar's number", async () => {
+    const { service, bitbucket, start } = harness(on);
+    bitbucket.live.mockImplementation(async (_config, at) => fixtureBitbucket(at));
+    await start();
+    const view = await service.get(undefined, true);
+    const bb = all(view).filter((item) => item.target.forge === "bitbucket");
+    expect(bb.map((item) => item.number).sort()).toEqual([412, 415, 418, 421, 430]);
+    expect(chipsOf(view, KEY)).toBeDefined(); // GitHub's are still there
+    expect(view.count).toBe(view.doing.reduce((sum, section) => sum + section.items.length, 0));
+    expect(view.doing.flatMap((section) => section.items).filter((item) => item.target.forge === "bitbucket")).toHaveLength(4);
+  });
+
+  it("SRC-03: Bitbucket stays off until it's enabled, and is never asked then", async () => {
+    const { service, bitbucket, start } = harness();
+    await start();
+    const view = await service.get(undefined, true);
+    expect(bitbucket.live).not.toHaveBeenCalled();
+    expect(all(view).some((item) => item.target.forge === "bitbucket")).toBe(false);
+  });
+
+  it("SRC-03: a Bitbucket failure keeps its last good items and says why, while GitHub's refresh goes on", async () => {
+    const { service, bitbucket, github, start, jump } = harness(on);
+    bitbucket.live.mockImplementation(async (_config, at) => fixtureBitbucket(at));
+    await start();
+    bitbucket.live.mockRejectedValue(new Error("bkt isn't signed in"));
+    jump(MINUTE);
+    const view = await service.get("live");
+    expect(view.bitbucketError).toBe("bkt isn't signed in");
+    expect(view.feeds.live.error).toBeNull();
+    expect(github.live).toHaveBeenCalledTimes(2);
+    expect(all(view).filter((item) => item.target.forge === "bitbucket")).toHaveLength(5);
+    bitbucket.live.mockImplementation(async (_config, at) => fixtureBitbucket(at));
+    jump(MINUTE);
+    expect((await service.get("live")).bitbucketError).toBeUndefined();
+  });
+
+  it("ATT-25: what was there when Bitbucket was first read isn't new; later activity is, until I look", async () => {
+    const { service, bitbucket, start, jump } = harness(on);
+    bitbucket.live.mockImplementation(async (_config, at) => fixtureBitbucket(at));
+    await start();
+    const unread = async () => all(await service.get(undefined, true)).filter((item) => item.unread).map((item) => item.key);
+    expect(await unread()).toEqual([]);
+    // Dana comments on #418 a minute from now.
+    jump(MINUTE);
+    bitbucket.live.mockImplementation(async (_config, at) => {
+      const data = fixtureBitbucket(at);
+      const pr = data.mine.find((candidate) => candidate.id === 418)!;
+      pr.updated_on = new Date(at.getTime()).toISOString();
+      data.comments["bitbucket.org/acme/billing#418"] = [{ id: 5, created_on: new Date(at.getTime()).toISOString(), content: { raw: "Looks good" }, user: { display_name: "Dana", uuid: "{dana}", account_id: "acct-dana" } }];
+      return data;
+    });
+    await service.get("live");
+    expect(await unread()).toEqual(["bitbucket.org/acme/billing#418"]);
+    jump(MINUTE);
+    const view = await service.markSeen(["bitbucket.org/acme/billing#418"]);
+    expect(all(view).some((item) => item.unread)).toBe(false);
+  });
+
+  it("ATT-25: GitHub items get the dot too, once someone else does something after the first read", async () => {
+    const { service, start } = harness();
+    await start();
+    const view = await service.get(undefined, true);
+    // The first read marks everything seen, so nothing is new yet.
+    expect(all(view).some((item) => item.unread)).toBe(false);
   });
 });

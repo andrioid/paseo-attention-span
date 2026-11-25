@@ -158,8 +158,15 @@ export interface ReviewerChoices {
 export const IssueCloseReason = z.enum(["completed", "not_planned"]);
 export type IssueCloseReason = z.infer<typeof IssueCloseReason>;
 
+// Where an item lives. Bitbucket Cloud is read-only: no action changes it [SAFE-02].
+export type Forge = "github" | "bitbucket";
+export const forgeOf = (item: { forge?: Forge } | { target: { forge?: Forge } }): Forge => ("target" in item ? item.target.forge : item.forge) ?? "github";
+export const forgeName = (item: { forge?: Forge } | { target: { forge?: Forge } }): string => (forgeOf(item) === "bitbucket" ? "Bitbucket" : "GitHub");
+
 // What a session or GitHub action works on.
 export interface Target {
+  // Where it lives; missing means GitHub [SRC-03].
+  forge?: Forge;
   kind: "pr" | "issue";
   repo: string;
   number: number;
@@ -252,6 +259,8 @@ export interface Item {
   // Linked PRs under an issue, or the PRs above the bottom of a stack.
   children: SubRow[];
   target: Target;
+  // Someone else did something on it since I last looked [ATT-25].
+  unread?: true;
   // Latest activity by someone else, for bringing back dismissed items [ATT-08].
   othersActivityAt: string;
   // My latest words or push on it, which bring back a dismissed wait too: my comments on a thread, or a push, review reply or
@@ -420,6 +429,8 @@ export interface Attention {
   askOff?: string[];
   // Checks still running on an open PR of mine: the live feed is fetched again every few minutes until none are [FRESH-01].
   checksRunning?: boolean;
+  // Why Bitbucket couldn't be read on the last refresh; its last good items are kept meanwhile [SRC-03].
+  bitbucketError?: string;
 }
 
 export interface Section {
@@ -564,6 +575,8 @@ export interface AttentionView {
   config: AttentionConfig;
   // Where the New issue sheet can file, and what it started with last time [ISS-01].
   newIssue: NewIssueInfo;
+  // Why Bitbucket Cloud couldn't be read on the last refresh [SRC-03].
+  bitbucketError?: string;
   // Changes I just made that GitHub's search hasn't caught up with; the app checks back sooner while there are any [FRESH-02].
   pending: number;
   // Fixture mode only: the app shows made-up sessions, since the preview daemon has no agents (shared/fixture-sessions.ts);

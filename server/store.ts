@@ -23,6 +23,10 @@ export const State = z.object({
   dismissed: z.record(z.string(), z.object({ at: z.string(), section: z.custom<SectionId>(), mine: z.string().optional() })).default({}),
   // Item key -> what I just changed on GitHub, until a fetch shows it [FRESH-02].
   pending: z.record(z.string(), z.custom<Pending>((value) => typeof (value as Pending)?.at === "string" && !!(value as Pending)?.effect)).default({}).catch({}),
+  // Item key -> when I last looked at it, for the new-activity dot [ATT-25]. Forges whose items were first seen then are marked
+  // seen at once, so enabling Bitbucket, or this feature, doesn't light up everything.
+  seen: z.record(z.string(), z.string()).default({}).catch({}),
+  seenForges: z.array(z.string()).default([]).catch([]),
   // Scopes ticked in Next up's filter; none means all [NXT-03].
   scopes: z.array(z.string()).default([]),
   // Sources ticked in Next up's filter; none means all [NXT-09].
@@ -157,6 +161,14 @@ export function createStore(dir: string, oldDir?: string) {
     });
   }
 
+  // Bitbucket Cloud from settings [SRC-03]; the bkt context and the rest of `bitbucket` are kept.
+  function saveBitbucket(change: Partial<Pick<AttentionConfig["bitbucket"], "enabled" | "workspaces" | "repos">>): Promise<AttentionConfig> {
+    return updateConfig((file) => {
+      const bitbucket = file.bitbucket && typeof file.bitbucket === "object" ? (file.bitbucket as Record<string, unknown>) : {};
+      return { ...file, bitbucket: { ...bitbucket, ...change } };
+    });
+  }
+
   // Whether replies on others' threads count without a tag, from settings [ATT-17].
   function saveFollowThreads(followThreads: boolean): Promise<AttentionConfig> {
     return updateConfig((file) => ({ ...file, followThreads }));
@@ -197,6 +209,6 @@ export function createStore(dir: string, oldDir?: string) {
     await writeAtomically(state, JSON.stringify(saved, null, 2));
   }
 
-  return { moveOldFiles, loadConfig, saveCodeRepo, saveCoverage, saveNextUpSources, saveNextUpFields, saveFollowThreads, saveOnlyQuestionsWait, loadState, saveState };
+  return { moveOldFiles, loadConfig, saveCodeRepo, saveCoverage, saveNextUpSources, saveNextUpFields, saveFollowThreads, saveOnlyQuestionsWait, saveBitbucket, loadState, saveState };
 }
 export type Store = ReturnType<typeof createStore>;

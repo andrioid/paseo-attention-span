@@ -49,12 +49,12 @@ interface Part {
   mineAt?: string;
 }
 
-const EPOCH = "1970-01-01T00:00:00Z";
+export const EPOCH = "1970-01-01T00:00:00Z";
 const rank = (section: SectionId) => SECTION_ORDER.indexOf(section);
 // Section order, then newest first.
-const order = (a: Item, b: Item) => rank(a.section) - rank(b.section) || (b.closedAt ?? b.othersActivityAt).localeCompare(a.closedAt ?? a.othersActivityAt);
-const latest = (...dates: (string | null | undefined)[]) => dates.reduce<string>((max, date) => (date && date > max ? date : max), EPOCH);
-const chip = (text: string, tone: Chip["tone"] = "neutral"): Chip => ({ text, tone });
+export const order = (a: Item, b: Item) => rank(a.section) - rank(b.section) || (b.closedAt ?? b.othersActivityAt).localeCompare(a.closedAt ?? a.othersActivityAt);
+export const latest = (...dates: (string | null | undefined)[]) => dates.reduce<string>((max, date) => (date && date > max ? date : max), EPOCH);
+export const chip = (text: string, tone: Chip["tone"] = "neutral"): Chip => ({ text, tone });
 // Behind is shown on rows that appear anyway, neutral and never a reason by itself; conflicts are what's flagged [UPS-07].
 const behindChip = (count: number, base: string) => chip(`${count} behind ${base}`);
 const person = (actor: Actor | null | undefined, since: string): Person | undefined =>

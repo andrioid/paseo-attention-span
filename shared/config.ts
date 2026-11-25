@@ -44,6 +44,18 @@ export const AttentionConfig = z.object({
   onlyQuestionsWait: z.boolean().default(false),
   // How many weeks History shows [HIS-01].
   historyWeeks: z.number().int().positive().default(4),
+  // Bitbucket Cloud, read through the host's `bkt` login; read-only [SRC-03, SEC-02, SAFE-02].
+  bitbucket: z
+    .object({
+      enabled: z.boolean().default(false),
+      // A bkt context; bkt's active one when left out.
+      context: z.string().optional(),
+      // Workspaces whose PRs of mine are listed; none means the context's own workspace.
+      workspaces: z.array(z.string()).default([]),
+      // "workspace/slug" repos always asked for review requests, besides my Paseo projects' and the recently active ones.
+      repos: z.array(z.string()).default([]),
+    })
+    .default({ enabled: false, workspaces: [], repos: [] }),
   // Unclaimed issues to pick from [NXT-04]. With no sources chosen, Next up looks in `orgs` and `repos` [NXT-08].
   nextUp: z
     .object({
@@ -90,6 +102,11 @@ export function nextUpField({ nextUp }: Pick<AttentionConfig, "nextUp">, role: F
 // "owner/name" of a Paseo project with a GitHub remote, from its project key.
 export function githubRepoOf(projectKey: string | null | undefined): string | null {
   return /^remote:github\.com\/(.+)$/i.exec(projectKey ?? "")?.[1] ?? null;
+}
+
+// "workspace/slug" of a Paseo project with a Bitbucket Cloud remote, from its project key [SES-05].
+export function bitbucketRepoOf(projectKey: string | null | undefined): string | null {
+  return /^remote:bitbucket\.org\/(.+)$/i.exec(projectKey ?? "")?.[1]?.replace(/\.git$/, "") ?? null;
 }
 
 // The repository whose checkout a session on an issue from `repo` works in [SES-07].

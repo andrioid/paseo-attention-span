@@ -7,6 +7,8 @@ import { subAgentsOf } from "../shared/linked-sessions";
 import type { OthersChange } from "../shared/changes";
 import type { CoverageCheck, CoverageKind, IssueField, SetupStatus } from "../shared/setup";
 import { sameName } from "../shared/names";
+import type { BbComment, BbPr, BbUser, BitbucketData } from "./bitbucket-types";
+import { bbPrKey } from "./bitbucket-types";
 import type { Actor, Comment, Details, IssueNode, MentionNode, PickableNode, PullRequestNode, SearchResult } from "./github-types";
 import type { Port } from "./port";
 import { setTimer } from "./port";
@@ -455,8 +457,14 @@ export function fixturePort(store: Store, dir: string): Port {
     },
     // Previews have no Paseo agents, but archiving still acknowledges, so their screenshots can show the cleanup; their
     // sessions are the made-up ones the client shows (shared/fixture-sessions.ts).
+    bitbucket: {
+      live: async (_config, now) => (quiet() ? fixtureBitbucket(now, true) : fixtureBitbucket(now)),
+      status: async () => ({ found: true, user: "Me", workspace: "acme", error: null }),
+      checkRepo: async (_config, repo) => (FIXTURE_BITBUCKET_REPOS.find((candidate) => sameName(candidate, repo)) ? { name: repo, error: null } : { name: null, error: `${repo} wasn't found on Bitbucket` }),
+    },
     paseo: {
       projectRepos: async () => [],
+      projectKeys: async () => [],
       archive: async (_paseo, agentIds, _confirm, _terminals, worktrees) => fixtureArchive(agentIds, worktrees),
       sessions: async () => fixtureEntries(Date.now()),
     },
@@ -525,3 +533,47 @@ export const fixtureAnswers = {
   defaultBranch: async () => "main",
   sessionContext: async () => FIXTURE_CONTEXT,
 };
+
+// Made-up Bitbucket Cloud, for previews and tests [SRC-03].
+export const FIXTURE_BITBUCKET_REPOS = ["acme/billing", "acme/portal"];
+
+export function fixtureBitbucket(now: Date, quiet = false): BitbucketData {
+  const daysAgo = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString();
+  const user = (name: string, id: string): BbUser => ({ display_name: name, uuid: `{${id}}`, account_id: `acct-${id}` });
+  const meBb = user("Me", "me");
+  const dana = user("Dana", "dana");
+  const lee = user("Lee", "lee");
+  const pr = (id: number, title: string, overrides: Partial<BbPr> = {}): BbPr => ({
+    id,
+    title,
+    draft: false,
+    created_on: daysAgo(3),
+    updated_on: daysAgo(1),
+    comment_count: 0,
+    author: meBb,
+    source: { branch: { name: `feature/pr-${id}` }, commit: { hash: `hash${id}` } },
+    destination: { branch: { name: "main" }, repository: { full_name: "acme/billing" } },
+    links: { html: { href: `https://bitbucket.org/acme/billing/pull-requests/${id}` } },
+    participants: [],
+    ...overrides,
+  });
+  const reviewer = (who: BbUser, state: "approved" | "changes_requested" | null, days = 1) => ({ role: "REVIEWER" as const, approved: state === "approved", state, participated_on: state ? daysAgo(days) : null, user: who });
+  const inline = (id: number, who: BbUser, days: number, text: string, parent?: number): BbComment => ({ id, created_on: daysAgo(days), content: { raw: text }, user: who, inline: { path: "src/invoice.py", to: 42 }, ...(parent ? { parent: { id: parent } } : {}) });
+  if (quiet) return { me: meBb, mine: [], reviewing: [], comments: {}, statuses: {}, commits: {} };
+  const changes = pr(412, "Round invoice totals per currency", { comment_count: 2, participants: [reviewer(dana, "changes_requested", 1)] });
+  const ready = pr(415, "Add the tax summary export", { participants: [reviewer(dana, "approved", 1), reviewer(lee, "approved", 2)] });
+  const waiting = pr(418, "Retry failed webhook deliveries", { participants: [reviewer(lee, null)] });
+  const failing = pr(421, "Cache exchange rates", { participants: [reviewer(dana, null)] });
+  const review = pr(430, "Move ledger writes to a queue", { author: dana, participants: [reviewer(meBb, null)], destination: { branch: { name: "main" }, repository: { full_name: "acme/portal" } }, links: { html: { href: "https://bitbucket.org/acme/portal/pull-requests/430" } } });
+  const key = (p: BbPr) => bbPrKey(p);
+  return {
+    me: meBb,
+    mine: [changes, ready, waiting, failing],
+    reviewing: [review],
+    comments: {
+      [key(changes)]: [inline(1, dana, 1, "This rounds half-cents the wrong way for JPY."), inline(2, dana, 1, "Should the rounding mode be configurable?")],
+    },
+    statuses: { [key(failing)]: [{ state: "FAILED", name: "unit tests" }], [key(ready)]: [{ state: "SUCCESSFUL", name: "build" }] },
+    commits: { [key(changes)]: daysAgo(3), [key(ready)]: daysAgo(2), [key(waiting)]: daysAgo(1), [key(failing)]: daysAgo(1) },
+  };
+}
