@@ -1,8 +1,9 @@
 import { type ActionId, forgeOf, ownStack, reviewAgain, type Target } from "./attention";
 import type { AttentionConfig, SessionKind } from "./config";
+import { sessionTemplate, skillsLine, templatePrompt } from "./session-templates";
 
 // Built-in prompt templates [SES-04]. A template in config.json replaces one.
-// Placeholders: {{repo}} {{number}} {{title}} {{url}} {{head}} {{base}} {{stack}} {{review}} {{context}}
+// Placeholders: {{repo}} {{number}} {{title}} {{url}} {{head}} {{base}} {{stack}} {{review}} {{context}} {{skills}}
 // For Review of a stack, {{head}} is its top branch and {{review}} the PRs asking for my review.
 const SWEEP = `Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.`;
 
@@ -101,19 +102,31 @@ export const ACTION_SESSION: Partial<Record<ActionId, SessionKind>> = {
   start: "start",
 };
 
+export const BITBUCKET_READ_ONLY =
+  "This pull request is on Bitbucket Cloud, which Attention Span reads but never changes: don't comment, approve, request changes, merge or decline there. Report back to me instead.";
+
 export function renderPrompt(
   kind: SessionKind,
   target: Target,
   context: string,
-  config: Pick<AttentionConfig, "prompts">,
+  config: Pick<AttentionConfig, "prompts" | "sessions">,
 ): string {
   const stack = target.stack ?? [];
   const reviewStack = kind === "review" && stack.length > 1;
   const again = kind === "review" && reviewAgain(target).length > 0;
   const builtIn = reviewStack ? (again ? REVIEW_STACK_AGAIN_TEMPLATE : REVIEW_STACK_TEMPLATE) : again ? REVIEW_AGAIN_TEMPLATE : PROMPT_TEMPLATES[kind];
-  // Bitbucket Cloud is read-only here: the built-in words say Bitbucket, and the agent is told to change nothing there [SAFE-02].
-  const bitbucket = forgeOf({ target }) === "bitbucket";
-  const template = config.prompts[kind] ?? (bitbucket ? `${builtIn.replace(/GitHub/g, "Bitbucket")}\n\nThis pull request is on Bitbucket Cloud, which Attention Span reads but never changes: don't comment, approve, request changes, merge or decline there. Report back to me instead.` : builtIn);
+  const forge = forgeOf({ target });
+  const bitbucket = forge === "bitbucket";
+  const session = sessionTemplate(config, kind);
+  // The template's prompt for the forge, then the old per-type one, then the built-in, whose words say Bitbucket there.
+  const chosen = templatePrompt(session, forge) ?? config.prompts[kind] ?? (bitbucket ? builtIn.replace(/GitHub/g, "Bitbucket") : builtIn);
+  // A prompt that is a slash command goes as written: the command decides what happens, and anything added would be its arguments.
+  const command = chosen.trimStart().startsWith("/");
+  // The skills go where {{skills}} is, else after the prompt.
+  const skills = skillsLine(session.skills);
+  const withSkills = command || chosen.includes("{{skills}}") || !skills ? chosen : `${chosen.trimEnd()}\n\n${skills}`;
+  // Bitbucket Cloud is read-only here: the agent is told to change nothing there, whatever prompt replaced the built-in [SAFE-02].
+  const template = bitbucket && !command ? `${withSkills.trimEnd()}\n\n${BITBUCKET_READ_ONLY}` : withSkills;
   // Review reads the whole stack; the rest act on my PRs in it [ATT-04].
   const shown = kind === "review" ? stack : ownStack(target);
   const asking = stack.filter((pr) => pr.review);
@@ -128,6 +141,7 @@ export function renderPrompt(
     stack: numbers(shown, " → "),
     review: numbers(asking.length ? asking : shown, ", "),
     context: context.trim(),
+    skills,
   };
   return template.replace(/\{\{(\w+)\}\}/g, (match, name: string) => values[name] ?? match).trim();
 }

@@ -79,4 +79,34 @@ describe("prompts", () => {
     }
     expect(renderPrompt("review", target, "", config)).not.toContain("Bitbucket");
   });
+
+  it("SAFE-02: a Bitbucket session is told to change nothing there even when config.json replaces its prompt", () => {
+    const bitbucket = { ...target, forge: "bitbucket" as const };
+    const custom = AttentionConfig.parse({ prompts: { address: "Address {{repo}}#{{number}}" }, sessions: { fix: { prompt: "Fix {{number}}" } } });
+    for (const kind of ["address", "fix"] as const) expect(renderPrompt(kind, bitbucket, "", custom)).toContain("never changes: don't comment, approve, request changes, merge or decline there");
+    expect(renderPrompt("address", target, "", custom)).toBe("Address o/r#7");
+  });
+
+  it("SAFE-02, SES-12: a prompt that is a slash command goes as written, with no line or skills added to its arguments", () => {
+    const command = AttentionConfig.parse({ sessions: { address: { prompt: "/review-feedback {{number}}", skills: ["x"] } } });
+    expect(renderPrompt("address", { ...target, forge: "bitbucket" as const }, "ctx", command)).toBe("/review-feedback 7");
+  });
+
+  it("SES-12: a session template's prompt, for its forge first, goes ahead of the old per-type one", () => {
+    const custom = AttentionConfig.parse({
+      prompts: { address: "old" },
+      sessions: { default: { prompt: "not for every type" }, address: { prompt: "Address {{number}}", bitbucket: { prompt: "On Bitbucket {{number}}" } } },
+    });
+    expect(renderPrompt("address", target, "", custom)).toBe("Address 7");
+    expect(renderPrompt("address", { ...target, forge: "bitbucket" as const }, "", custom)).toMatch(/^On Bitbucket 7\n\n/);
+    expect(renderPrompt("fix", target, "", custom)).toContain("are failing");
+  });
+
+  it("SES-12: a template's skills are named where {{skills}} is, else after the prompt", () => {
+    const after = AttentionConfig.parse({ sessions: { default: { skills: ["/review-feedback"] }, address: { prompt: "Address {{number}}" } } });
+    expect(renderPrompt("address", target, "", after)).toBe("Address 7\n\nUse the review-feedback skill for this.");
+    const placed = AttentionConfig.parse({ sessions: { address: { prompt: "{{skills}} Then address {{number}}", skills: ["a", "b"] } } });
+    expect(renderPrompt("address", target, "", placed)).toBe("Use these skills for this: a, b. Then address 7");
+    expect(renderPrompt("address", target, "", config)).not.toContain("skill");
+  });
 });

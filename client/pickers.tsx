@@ -7,6 +7,7 @@ import { checkoutPr, type Item, type Reviewer } from "../shared/attention";
 import type { AttentionConfig } from "../shared/config";
 import { ago } from "../shared/format";
 import { renderPrompt } from "../shared/prompts";
+import { sessionTemplate, templateWorkspace } from "../shared/session-templates";
 import * as rpc from "../shared/rpc";
 import type { OptionsChoice, OptionsSpec } from "./item-actions";
 import { branchWorkspaces, findCheckout, githubProjects, listProfiles, noProjectMessage, resolveAgentConfig, useStartRpcs } from "./sessions";
@@ -167,16 +168,20 @@ export function SessionOptions({
         resolveAgentConfig(paseo, sessionSource!, fetchProviders, kind, config).catch(() => ({ label: "No agent provider is ready" })),
       ]);
       const workspaces = checkout.project ? await branchWorkspaces(paseo, checkout.project.projectId, checkoutPr(kind, target).head) : [];
-      return { prompt: renderPrompt(kind, target, context, config), profiles, checkout, workspaces, defaultLabel: defaults.label };
+      // The template's workspace is chosen to begin with: the branch's, when it says so and there is one [SES-05].
+      const branch = target.kind === "pr" && templateWorkspace(sessionTemplate(config, kind), kind) === "branch" ? workspaces[0]?.id : undefined;
+      return { prompt: renderPrompt(kind, target, context, config), profiles, checkout, workspaces, branch, defaultLabel: defaults.label };
     },
     staleTime: 60_000,
     enabled: !!sessionSource,
   });
-  const [workspaceId, setWorkspaceId] = useState<string>();
+  // Left alone, the template's choice; null is a new worktree.
+  const [picked, setWorkspaceId] = useState<string | null>();
   const [profileId, setProfileId] = useState<string>();
   const [prompt, setPrompt] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const data = options.data;
+  const workspaceId = picked === undefined ? data?.branch : (picked ?? undefined);
 
   async function start() {
     if (!data) return;
@@ -195,7 +200,7 @@ export function SessionOptions({
         <View style={{ gap: 10 }}>
           <Text style={styles.muted}>Workspace</Text>
           <View style={styles.wrap}>
-            <Toggle label="New worktree" active={!workspaceId} onPress={() => setWorkspaceId(undefined)} />
+            <Toggle label="New worktree" active={!workspaceId} onPress={() => setWorkspaceId(null)} />
             {data.workspaces.map((w) => (
               <Toggle key={w.id} label={w.name} active={workspaceId === w.id} onPress={() => setWorkspaceId(w.id)} />
             ))}

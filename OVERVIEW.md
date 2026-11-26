@@ -55,7 +55,7 @@ Sessions start in a worktree with the item's context already in the prompt. Once
 - Optional, for Bitbucket Cloud: the `bkt` CLI signed in on the same machine (`bkt auth login https://bitbucket.org`, with an API token that can read pull requests, repositories and your user). Turn it on in Settings. It's read-only: your Bitbucket pull requests, and those asking for your review, show in Doing and Waiting beside GitHub's, with a dot when someone else has done something since you last looked. Nothing is merged, approved or commented on Bitbucket; sessions only read and work in your checkout.
 - Paseo 0.13.0 or later. I've only tested it on Linux, so other platforms are either a pleasant surprise or a bug report.
 
-If `gh` is missing or signed out, or `config.json` won't parse, you get a checklist instead of the lists. You don't need to configure anything to start. The gear on the screen covers orgs, repos and where Next up looks. The rest (agent profiles, prompts, merge methods) lives in `~/.config/paseo-attention-span/config.json`, in JSON. Sorry.
+If `gh` is missing or signed out, or `config.json` won't parse, you get a checklist instead of the lists. You don't need to configure anything to start. The gear on the screen covers orgs, repos and where Next up looks. The rest (session templates with the model, mode, thinking, skills and prompt each action starts with, merge methods) lives in `~/.config/paseo-attention-span/config.json`, in JSON. Sorry.
 
 It doesn't read your GitHub notifications. It searches GitHub for what needs you, so you can [turn notifications off](https://github.com/settings/notifications) without missing anything it would have shown you. I did, and it's been nice.
 

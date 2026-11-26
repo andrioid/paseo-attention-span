@@ -15,6 +15,30 @@ const RankedField = z.object({
   order: z.array(z.string()).optional(),
 });
 
+// Where a session starts: a workspace already on the PR's branch, falling back to a new worktree, or always a new worktree.
+export const SessionWorkspace = z.enum(["branch", "new"]);
+export type SessionWorkspace = z.infer<typeof SessionWorkspace>;
+
+// How one session type starts, set directly rather than through a Paseo profile [SES-01, SES-02, SES-04]. Each field left out
+// falls back to the "default" template, then to the profile and the built-in prompt.
+export const SessionTemplate = z.object({
+  // The agent: a Paseo provider ("claude", "codex"), a model of it, its mode and thinking option, as Paseo names them.
+  provider: z.string().optional(),
+  model: z.string().optional(),
+  mode: z.string().optional(),
+  thinking: z.string().optional(),
+  // Skills the agent is told to use, by name.
+  skills: z.array(z.string()).optional(),
+  workspace: SessionWorkspace.optional(),
+  // The action opens the options sheet instead of starting at once.
+  ask: z.boolean().optional(),
+  // Replaces the built-in prompt; per forge, `github` or `bitbucket` replaces it again.
+  prompt: z.string().optional(),
+  github: z.object({ prompt: z.string().optional() }).optional(),
+  bitbucket: z.object({ prompt: z.string().optional() }).optional(),
+});
+export type SessionTemplate = z.infer<typeof SessionTemplate>;
+
 // ~/.config/paseo-attention-span/config.json, edited by hand [SRC-01].
 export const AttentionConfig = z.object({
   // GitHub orgs and "owner/name" repos to cover. Both empty means everything involving me.
@@ -28,6 +52,8 @@ export const AttentionConfig = z.object({
     .default({ default: "default", review: "review" }),
   // Replaces a built-in prompt template [SES-04].
   prompts: z.partialRecord(SessionKind, z.string()).default({}),
+  // A template per session type, and "default" for every type; ahead of `profiles` and `prompts` [SES-01, SES-04].
+  sessions: z.partialRecord(z.enum([...SessionKind.options, "default"]), SessionTemplate).default({}),
   // Where an issue repo's code lives, "owner/name" -> "owner/name", for issues kept apart from the code [SES-07].
   codeRepos: z.record(z.string(), z.string()).default({}),
   // Merge method per "owner/name" [PRS-04].

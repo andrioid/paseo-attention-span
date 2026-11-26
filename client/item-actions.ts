@@ -13,9 +13,11 @@ import { ACTION_SESSION, renderPrompt } from "../shared/prompts";
 import * as rpc from "../shared/rpc";
 import { type useAttention, VIEW_QUERY_KEY, writeView } from "./data";
 import { DETAILS_STALE_MS, type DetailsQuery, detailsKey } from "./sheet";
-import { type Checkout, type Created, createdResult, findCheckout, stamp, startSession, useStartRpcs, writeSessions } from "./sessions";
+import { type Checkout, type Created, createdResult, findCheckout, stamp, startSession, templateWorkspaceId, useStartRpcs, writeSessions } from "./sessions";
 import { type SessionSource, useSessionSource } from "./session-source";
 import type { SessionResult } from "../shared/session-cache";
+import { sessionTemplate } from "../shared/session-templates";
+import { actionLabel } from "../shared/item-view";
 
 export type FetchDetails = (input: RpcInput<typeof rpc.itemDetails>) => Promise<RpcOutput<typeof rpc.itemDetails>>;
 
@@ -197,8 +199,10 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
   }
 
   // One tap: start a session with defaults [SES-01]. An open one is offered first, by the card [SES-03].
-  async function startWithDefaults(itemKey: string, kind: SessionKind, target: Target, before?: () => Promise<AttentionView>) {
+  // A template that asks opens the options sheet instead, titled `title`.
+  async function startWithDefaults(itemKey: string, kind: SessionKind, target: Target, title: string, before?: () => Promise<AttentionView>) {
     if (!view) return;
+    if (sessionTemplate(view.config, kind).ask) return setOptions({ itemKey, title, kind, target, before });
     await settle(itemKey, "Starting the session", (write) => startNow(write, itemKey, kind, target, view.config, before));
   }
 
@@ -208,7 +212,8 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
     if (!checkout.project && target.kind === "issue") return setPlacing({ itemKey, kind, target, missing: checkout.repo, before });
     if (before) write({ view: await before() });
     const { context } = await fetchContext({ kind, target });
-    await startOn(write, itemKey, kind, target, config, { prompt: renderPrompt(kind, target, context, config), checkout });
+    const workspaceId = await templateWorkspaceId(paseo, config, kind, target, checkout);
+    await startOn(write, itemKey, kind, target, config, { prompt: renderPrompt(kind, target, context, config), checkout, workspaceId });
   }
 
   function place(codeRepo: string) {
@@ -310,7 +315,7 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
           const { id } = item.change;
           return change(item.key, "Got it", () => gotIt({ ids: [id], on: true }), `Cleared the note on “${item.title}”`, () => gotIt({ ids: [id], on: false }));
         }
-        if (session) return void startWithDefaults(item.key, session, target);
+        if (session) return void startWithDefaults(item.key, session, target, `${actionLabel(action, item)}: ${item.title}`);
         if (action === "update") change(item.key, "Update", () => update({ key: item.key, target }), `Updating PR ${target.number} with ${target.baseRefName}`);
         // [PRS-11]
         if (action === "ready")
@@ -365,7 +370,7 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
   const issueActions = {
     onStart: (issue: NextUpIssue, claiming: boolean) => {
       const target = issueTarget(issue);
-      void startWithDefaults(issue.key, "start", target, claiming ? claimFirst(issue, target) : undefined);
+      void startWithDefaults(issue.key, "start", target, `Start: ${issue.title}`, claiming ? claimFirst(issue, target) : undefined);
     },
     onOptions: (issue: NextUpIssue, claiming: boolean, label: string) => {
       const target = issueTarget(issue);

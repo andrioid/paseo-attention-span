@@ -22,6 +22,7 @@ import {
 import { VIEW_QUERY_KEY, writeView } from "./data";
 import { sameName } from "../shared/names";
 import { type SessionSource, type SessionSubscription, useSessionSource } from "./session-source";
+import { applyTemplateAgent, sessionTemplate, templateAgentLabel, templateWorkspace } from "../shared/session-templates";
 
 type Paseo = ReturnType<typeof usePaseo>;
 
@@ -245,6 +246,13 @@ export async function branchWorkspaces(paseo: Paseo, projectId: string, branch: 
     .map((workspace) => ({ id: workspace.id, name: workspace.title ?? workspace.name }));
 }
 
+// The workspace a session starts in by its template: one already on the PR's branch when it says "branch" and there is
+// one, else none, for a new worktree [SES-05]. Issues always get a new worktree.
+export async function templateWorkspaceId(paseo: Paseo, config: Pick<AttentionConfig, "sessions">, kind: SessionKind, target: Target, checkout: Checkout): Promise<string | undefined> {
+  if (target.kind !== "pr" || !checkout.project || templateWorkspace(sessionTemplate(config, kind), kind) !== "branch") return undefined;
+  return (await branchWorkspaces(paseo, checkout.project.projectId, checkoutPr(kind, target).head))[0]?.id;
+}
+
 export interface ProfileChoice {
   id: string;
   name: string;
@@ -283,9 +291,13 @@ export async function resolveAgentConfig(
   const byName = (name: string | undefined) =>
     name ? profiles.find((p) => p.id === name || sameName(p.name, name)) : undefined;
   const profile = profileId ? byName(profileId) : (byName(config.profiles[kind]) ?? byName(config.profiles.default));
-  // A profile that names its model needs no provider lookup.
-  const providers = profile?.model ? [] : await (source.readyProviders ?? fetchProviders)();
-  return chooseAgent(profile, providers);
+  // A profile picked on the sheet is taken as it is; otherwise the type's template goes over it.
+  const template = profileId ? {} : sessionTemplate(config, kind);
+  // A profile or template that names its model needs no provider lookup, unless nothing names the provider either.
+  const named = template.model ?? (template.provider && template.provider !== profile?.provider ? undefined : profile?.model);
+  const providers = named && (profile || template.provider) ? [] : await (source.readyProviders ?? fetchProviders)();
+  const base = profile ? chooseAgent(profile, providers) : template.provider ? { label: template.provider, agent: { provider: template.provider } } : chooseAgent(undefined, providers);
+  return { agent: applyTemplateAgent(base.agent, template, providers), label: templateAgentLabel(template) ?? base.label };
 }
 
 function slug(text: string): string {
