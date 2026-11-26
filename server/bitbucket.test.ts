@@ -12,8 +12,10 @@ const data = fixtureBitbucket(now);
 // Bitbucket as bkt would answer, by path; every call is recorded.
 function bitbucket(overrides: Record<string, () => unknown> = {}) {
   const calls: string[] = [];
-  const api = vi.fn(async (path: string, params: Record<string, string> = {}) => {
-    calls.push(path);
+  const api = vi.fn(async (asked: string, params: Record<string, string> = {}) => {
+    calls.push(asked);
+    // Bitbucket's paths ignore case.
+    const path = asked.toLowerCase();
     const hook = Object.entries(overrides).find(([at]) => path === at || (at.endsWith("/") && path.startsWith(at)));
     if (hook) return hook[1]();
     if (path === "/user") return data.me;
@@ -45,6 +47,19 @@ describe("Bitbucket reader", () => {
     expect(nextCalls.filter((path) => path.endsWith("/comments"))).toEqual(["/repositories/acme/billing/pullrequests/412/comments"]);
   });
 
+  it("BB-01: asks who bkt is signed in as again when the context changes, or when it didn't say", async () => {
+    const reader = new BitbucketReader();
+    let me: unknown = {};
+    const { api, calls } = bitbucket({ "/user": () => me });
+    await expect(reader.read(config, now, 30, [], api)).rejects.toThrow("didn't say who");
+    me = data.me;
+    await reader.read(config, now, 30, [], api);
+    await reader.read(config, now, 30, [], api);
+    expect(calls.filter((path) => path === "/user")).toHaveLength(2);
+    await reader.read({ ...config, context: "work" }, now, 30, [], api);
+    expect(calls.filter((path) => path === "/user")).toHaveLength(3);
+  });
+
   it("BB-01: a repo that can't be asked for review requests costs only its own", async () => {
     const reader = new BitbucketReader();
     const { api } = bitbucket({
@@ -63,6 +78,45 @@ describe("Bitbucket reader", () => {
       },
     });
     await expect(new BitbucketReader().read(config, now, 30, [], api)).rejects.toThrow("401 unauthorized");
+  });
+
+  it("BB-01: asks which repos were recently active at most hourly", async () => {
+    const reader = new BitbucketReader();
+    const { api, calls } = bitbucket();
+    await reader.read(config, now, 30, [], api);
+    await reader.read(config, new Date(now.getTime() + 59 * 60_000), 30, [], api);
+    expect(calls.filter((path) => path === "/repositories/acme")).toHaveLength(1);
+    await reader.read(config, new Date(now.getTime() + 61 * 60_000), 30, [], api);
+    expect(calls.filter((path) => path === "/repositories/acme")).toHaveLength(2);
+  });
+
+  it("BB-01: asks a project's repo for review requests without waiting for my PRs, and reads what it finds", async () => {
+    let listMine!: () => void;
+    const { api, calls } = bitbucket({
+      "/workspaces/acme/pullrequests/": () => new Promise((resolve) => (listMine = () => resolve({ values: data.mine }))),
+    });
+    const read = new BitbucketReader().read(config, now, 30, ["remote:bitbucket.org/ACME/Portal"], api);
+    await vi.waitFor(() => expect(calls).toContain(`/repositories/acme/portal/pullrequests/${data.reviewing[0].id}/comments`));
+    listMine();
+    const found = await read;
+    expect(found.reviewing.map((pr) => pr.id)).toEqual(data.reviewing.map((pr) => pr.id));
+    // Asked once, though it's both a project's and a recently active repo, spelled differently.
+    expect(calls.filter((path) => /^\/repositories\/acme\/portal\/pullrequests$/i.test(path))).toHaveLength(1);
+  });
+
+  it("BB-01: runs at most 8 bkt calls at once", async () => {
+    const repos = Array.from({ length: 20 }, (_, i) => `acme/repo${i}`);
+    let running = 0;
+    let most = 0;
+    const { api } = bitbucket();
+    const counting = (async (...args: Parameters<BktApi>) => {
+      most = Math.max(most, ++running);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      running--;
+      return /\/repo\d+\//.test(args[0]) ? { values: [] } : api(...args);
+    }) as BktApi;
+    await new BitbucketReader().read({ ...config, repos }, now, 30, [], counting);
+    expect(most).toBe(8);
   });
 
   it("SAFE-02: only ever asks Bitbucket for data", async () => {

@@ -532,7 +532,7 @@ describe("projects", () => {
     const { service, github, start, jump } = harness();
     await start();
     expect(github.probeProjects).toHaveBeenCalledTimes(1);
-    expect(github.live.mock.calls[0]![3].on).toBe(true);
+    await expect(github.live.mock.calls[0]![3].on).resolves.toBe(true);
     expect(await service.projectsAccess()).toMatchObject({ state: "on" });
     jump(59 * MINUTE);
     await service.get("live");
@@ -548,7 +548,7 @@ describe("projects", () => {
     const { service, github, start, jump } = harness();
     github.probeProjects.mockResolvedValueOnce(new Error("timeout"));
     await start();
-    expect(github.live.mock.calls[0]![3].on).toBe(false);
+    await expect(github.live.mock.calls[0]![3].on).resolves.toBe(false);
     jump(30 * MINUTE);
     await service.get("live");
     expect(github.probeProjects).toHaveBeenCalledTimes(1);
@@ -558,6 +558,8 @@ describe("projects", () => {
   it("NXT-12: a search that had to go without projects turns them off until the next probe, and Settings says why", async () => {
     const { service, github, start } = harness();
     github.live.mockImplementationOnce(async (_config, at, _unclaimed, projects) => {
+      // A search reads projects, and so can fail on them, only once the check says it may.
+      await projects.on;
       projects.problems.push("missing read:project");
       projects.failed("missing read:project");
       return fixture(at);
@@ -565,7 +567,7 @@ describe("projects", () => {
     await start();
     expect(await service.projectsAccess()).toMatchObject({ state: "missing", warning: "missing read:project" });
     await service.get("live");
-    expect(github.live.mock.calls[1]![3].on).toBe(false);
+    await expect(github.live.mock.calls[1]![3].on).resolves.toBe(false);
   });
 });
 
@@ -706,6 +708,19 @@ describe("asking to close an issue", () => {
     github.issues.mockResolvedValue({ [ISSUE]: { ...open, closedByPullRequestsReferences: { nodes: [{ state: "OPEN" }] } } });
     expect(asked(await service.get("live"))).toEqual([]);
     expect(github.issues).toHaveBeenLastCalledWith([{ repo: REPO, number: 900 }]);
+  });
+
+  it("ATT-24, GH-01: the asked issues are looked up while the live searches run, not after them", async () => {
+    const { service, github, start } = harness({}, (config, now, timeZone) => gitHub(gh([merged(901, "2026-11-12T10:00:00Z")])).history(config, now, timeZone));
+    await start();
+    const live = github.live.getMockImplementation()!;
+    let answer!: () => void;
+    github.live.mockImplementationOnce(async (...args) => (await new Promise<void>((resolve) => (answer = resolve)), live(...args)));
+    github.issues.mockClear();
+    const refresh = service.get("live");
+    await vi.waitFor(() => expect(github.issues).toHaveBeenCalled());
+    answer();
+    await refresh;
   });
 
   it("ATT-24: closing an issue assigned to me keeps my merged PRs under it", async () => {

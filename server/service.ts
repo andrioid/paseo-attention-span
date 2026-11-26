@@ -555,15 +555,17 @@ export class AttentionService {
   }
 
   private async fetchLive(now: Date): Promise<Attention> {
+    // Bitbucket is read alongside GitHub, and never fails the feed: its last good items stay, with what went wrong [SRC-03].
+    const bitbucket = this.fetchBitbucket(now);
+    // The asked issues come from History, not this refresh, so they're looked up meanwhile [ATT-24].
+    const asked = this.askOff();
     const projectRepos = await this.projectRepos();
     const login = this.config.nextUp.mine ? await this.login() : null;
     const unclaimed = unclaimedSearches(this.config, projectRepos, login);
-    // Bitbucket is read alongside GitHub, and never fails the feed: its last good items stay, with what went wrong [SRC-03].
-    const bitbucket = this.fetchBitbucket(now);
     const { data, details } = await this.searchLive(now, unclaimed.searches);
     this.state.changes = await this.port.github.changes(this.state.changes, data, now, this.config, () => this.state.changes.gotIt);
     const own = ownClosed(data, data.viewer.login);
-    const askOff = await this.askOff();
+    const askOff = await asked;
     const found = classify({ data, details, config: this.config, now });
     const { items: bitbucketItems, error: bitbucketError, read } = await bitbucket;
     const items = bitbucketItems.length ? [...found.items, ...bitbucketItems].sort(order) : found.items;
@@ -663,17 +665,18 @@ export class AttentionService {
 
   // The live searches, reading projects when they can, and what went wrong with them for Settings [NXT-12].
   private async searchLive(now: Date, unclaimed: UnclaimedSearch[]): Promise<{ data: LiveResult; details: Details }> {
-    const on = (await this.probeProjects(false)).state === "on";
+    // Only Next up's searches wait for the check; the rest start now [GH-01].
+    const on = this.probeProjects(false).then((access) => access.state === "on", () => false);
     // What goes wrong reading projects this refresh.
     const problems: string[] = [];
     const failed = (failure: string) => (this.projects = { access: { ...projectsFailure(failure), token: tokenSource() }, checkedAt: this.port.now() });
     try {
       const found = await this.port.github.live(this.config, now, unclaimed, { on, problems, failed });
-      if (on) this.projectsWarning = projectsWarning(problems);
+      if (await on) this.projectsWarning = projectsWarning(problems);
       return found;
     } catch (error) {
       // Another search failing doesn't lose what went wrong with projects so far; it can't say they went well either.
-      if (on && problems.length) this.projectsWarning = projectsWarning(problems);
+      if ((await on) && problems.length) this.projectsWarning = projectsWarning(problems);
       throw error;
     }
   }

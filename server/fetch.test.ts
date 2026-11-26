@@ -152,7 +152,7 @@ describe("requests", () => {
   it("GH-01: a live refresh sends each search as its own request, then one details request", async () => {
     const { gh, requests } = recordingGh();
     const { searches } = unclaimedSearches(config, [], null);
-    await gitHub(gh).live(config, now, searches, { on: false, problems: [], failed: () => {} });
+    await gitHub(gh).live(config, now, searches, { on: Promise.resolve(false), problems: [], failed: () => {} });
     expect(requests.sort()).toEqual([[], ["asked"], ["assigned"], ["closedIssues"], ["ended"], ["involved"], ["mentions"], ["mine"], ["opened"], ["reviews"], ["unclaimed"]]);
   });
 
@@ -170,10 +170,40 @@ describe("requests", () => {
       graphql: async (query: string, variables?: Record<string, unknown>) => answer(query, variables),
       graphqlResult: async (query: string, variables?: Record<string, unknown>) => ({ data: answer(query, variables), errors: [], failures: [] }),
     } as never;
-    await gitHub(gh).live(config, now, unclaimedSearches(config, [], null).searches, { on: false, problems: [], failed: () => {} });
+    await gitHub(gh).live(config, now, unclaimedSearches(config, [], null).searches, { on: Promise.resolve(false), problems: [], failed: () => {} });
     const details = queries.find((query) => query.startsWith("query Details")) ?? "";
     expect(details).toContain("issueOrPullRequest(number: 50)");
     expect(details).not.toContain("issueOrPullRequest(number: 51)");
+  });
+
+  it("GH-01: merge state is asked as soon as my PRs are back, and searches without projects don't wait for the projects check", async () => {
+    const { pr } = builders(now);
+    const mine = pr(30, { headRefName: "a" });
+    const order: string[] = [];
+    let answerReviews!: () => void;
+    let projectsChecked!: (on: boolean) => void;
+    const answer = (query: string, variables: Record<string, unknown> = {}) => {
+      const names = Object.keys(variables);
+      order.push(query.startsWith("query MergeState") ? "mergeState" : names.join(",") || query.slice(6, 13));
+      return { viewer: { login: "me", id: "U_me" }, ...Object.fromEntries(names.map((name) => [name, { nodes: name === "mine" ? [mine] : [] }])) };
+    };
+    const gh = {
+      graphql: async (query: string, variables?: Record<string, unknown>) => {
+        if (variables && "reviews" in variables) await new Promise<void>((resolve) => (answerReviews = resolve));
+        return answer(query, variables);
+      },
+      graphqlResult: async (query: string, variables?: Record<string, unknown>) => ({ data: answer(query, variables), errors: [], failures: [] }),
+    } as never;
+    const on = new Promise<boolean>((resolve) => (projectsChecked = resolve));
+    const live = gitHub(gh).live(config, now, unclaimedSearches(config, [], null).searches, { on, problems: [], failed: () => {} });
+    await vi.waitFor(() => expect(order).toContain("mergeState"));
+    expect(order).toEqual(expect.arrayContaining(["mine", "mentions", "involved", "ended"]));
+    expect(order).not.toContain("assigned");
+    projectsChecked(false);
+    await vi.waitFor(() => expect(order).toContain("assigned"));
+    answerReviews();
+    await live;
+    expect(order.indexOf("mergeState")).toBeLessThan(order.indexOf("reviews"));
   });
 
   it("GH-01, HIS-01: History's three searches go in one request", async () => {

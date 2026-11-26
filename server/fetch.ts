@@ -43,7 +43,8 @@ export type ProbeResult = Awaited<ReturnType<typeof graphqlResult<{ viewer: { pr
 
 // What a refresh learns about reading projects [NXT-12]: whether to, what went wrong, and a search that had to go without.
 export interface ProjectsReport {
-  on: boolean;
+  // Only the searches that read projects wait for it, so a slow check doesn't hold up the others.
+  on: Promise<boolean>;
   problems: string[];
   failed(message: string): void;
 }
@@ -93,7 +94,7 @@ export async function searchLive(gh: Gh, config: AttentionConfig, now: Date, unc
   // without them and Settings says why. Boards the token can't see come back empty and are left out.
   const pickable = async <K extends "assigned" | "unclaimed">(name: K, query: string): Promise<Pick<LiveResult, K>> => {
     const plain = () => gh.graphql<Pick<LiveResult, K>>(searchQuery([name]), { [name]: query });
-    if (!projects.on) return plain();
+    if (!(await projects.on)) return plain();
     // Bounded, so a stuck request falls back rather than hold up the refresh.
     const withProjects = () => gh.graphqlResult<Pick<LiveResult, K>>(searchQuery([name], false, { projects: true }), { [name]: query }, { timeoutMs: PROJECTS_SEARCH_TIMEOUT_MS });
     const { data, failure, partly } = await searchWithProjects(withProjects, plain, (result) => !!result[name]);
@@ -109,11 +110,20 @@ export async function searchLive(gh: Gh, config: AttentionConfig, now: Date, unc
     return { unclaimed: { nodes: mergeUnclaimed(results) } };
   };
   const merge = (parts: Partial<LiveResult>[]) => Object.assign({}, ...parts) as LiveResult;
-  const forDetails = Promise.all([search("mine"), search("reviews"), search("assigned"), searchUnclaimed()]);
+  const mine = search("mine");
+  const issues = Promise.all([search("assigned"), searchUnclaimed()]);
+  const forDetails = Promise.all([mine, search("reviews"), issues]).then(([m, r, i]) => [m, r, ...i]);
   const others = Promise.all([search("mentions"), search("involved"), search("asked"), search("opened"), search("ended"), search("closedIssues")]);
-  const afterThem = forDetails.then((parts) => details(gh, config, merge(parts), projects.on, projects.problems));
-  const [first, rest, found] = await Promise.all([forDetails, others, afterThem]);
-  return { data: merge([...first, ...rest]), details: found };
+  // Merge state needs only my PRs, and the boards' statuses only the issues, so each starts as soon as its search is back.
+  const mergeState = mine.then((parts) => mergeStates(gh, (parts.mine?.nodes ?? []).filter((pr) => pr?.repository)));
+  const statuses = Promise.all([issues, projects.on]).then(([parts, on]) => {
+    const { assigned, unclaimed } = merge(parts);
+    return on ? projectStatuses(gh, issueBoardIds([...unclaimed.nodes, ...assigned.nodes]), projects.problems) : {};
+  });
+  const afterThem = forDetails.then((parts) => details(gh, config, merge(parts)));
+  const found = Promise.all([afterThem, mergeState, statuses]).then(([rest, merge, boards]) => ({ ...rest, mergeState: merge, projectStatuses: boards }));
+  const [first, rest, extra] = await Promise.all([forDetails, others, found]);
+  return { data: merge([...first, ...rest]), details: extra };
 }
 
 function variables(config: AttentionConfig, names: readonly Exclude<SearchName, "unclaimed">[], now: Date, timeZone: string): Record<string, string> {
@@ -121,9 +131,8 @@ function variables(config: AttentionConfig, names: readonly Exclude<SearchName, 
   return Object.fromEntries(names.map((name) => [name, all[name]]));
 }
 
-// Behind counts [UPS-07], required checks [PRS-14], issue field option order [NXT-02] and colors [NXT-10], and the Status
-// options of the boards Next up's issues are on [NXT-03].
-async function details(gh: Gh, config: AttentionConfig, data: Pick<LiveResult, "mine" | "reviews" | "assigned" | "unclaimed">, projects: boolean, problems: string[]): Promise<Details> {
+// Behind counts [UPS-07], required checks [PRS-14], issue field option order [NXT-02] and colors [NXT-10], in one request.
+async function details(gh: Gh, config: AttentionConfig, data: Pick<LiveResult, "mine" | "reviews" | "assigned" | "unclaimed">): Promise<Omit<Details, "mergeState" | "projectStatuses">> {
   const prs = data.mine.nodes.filter((pr) => pr?.headRefName && !pr.isCrossRepository);
   // Priority's colors tint its pill, so its options are asked for even when the config orders it.
   const effort = nextUpField(config, "effort");
@@ -132,13 +141,11 @@ async function details(gh: Gh, config: AttentionConfig, data: Pick<LiveResult, "
   const orgs = needsOptions ? [...new Set(issues.map((issue) => issue?.repository?.nameWithOwner.split("/")[0]).filter(Boolean))] : [];
   // Others' PRs too: one asking for my review can sit atop my stack and say which issue it closes [ATT-03].
   const refs = toLookUp([...data.mine.nodes, ...data.reviews.nodes].filter((pr) => pr?.repository));
-  const mergeState = mergeStates(gh, data.mine.nodes.filter((pr) => pr?.repository));
-  const statuses = projects ? projectStatuses(gh, issueBoardIds(issues), problems) : Promise.resolve({});
-  if (prs.length === 0 && orgs.length === 0 && refs.length === 0) return { ...readDetails({}, [], {}), mergeState: await mergeState, projectStatuses: await statuses };
+  if (prs.length === 0 && orgs.length === 0 && refs.length === 0) return readDetails({}, [], {});
   const { query, compares } = detailsQuery(prs, orgs as string[], refs);
   // A reference to a repo I can't see fails only its own field.
   const result = await gh.graphql<Record<string, DetailsField>>(query);
-  return { ...readDetails(result, orgs as string[], compares), mergeState: await mergeState, projectStatuses: await statuses };
+  return readDetails(result, orgs as string[], compares);
 }
 
 type DetailsField = {

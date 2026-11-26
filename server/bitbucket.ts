@@ -1,6 +1,6 @@
 import type { AttentionConfig } from "../shared/config";
 import { bitbucketRepoOf } from "../shared/config";
-import { type BktApi, bktApi, runBkt } from "./bkt";
+import { type BktApi, activeWorkspace, bktApi, runBkt } from "./bkt";
 import { type BbComment, type BbPr, type BbStatus, type BbUser, type BitbucketData, bbPrKey } from "./bitbucket-types";
 
 // Reads Bitbucket Cloud through bkt, GET only [SRC-03, SAFE-02], and lightly [BB-01]: one request lists my PRs in a workspace,
@@ -64,7 +64,11 @@ const COMMENT_FIELDS = [
 
 // Repos asked for review requests besides the configured and my Paseo projects': the workspace's most recently active.
 const RECENT_REPOS = 30;
-const CONCURRENCY = 4;
+// Which repos were recently active changes slowly, so it's asked at most this often [BB-01].
+const RECENT_REPOS_MS = 60 * 60_000;
+const MAX_REPOS = 60;
+// bkt calls running at once. Each costs a process and a connection, so a refresh's time is mostly its rounds of calls.
+const CONCURRENCY = 8;
 
 // What was read about a PR last time, so one that didn't change isn't read again.
 interface Remembered {
@@ -76,60 +80,97 @@ interface Remembered {
 }
 
 export class BitbucketReader {
-  private me: BbUser | null = null;
+  // Who bkt is signed in as, per bkt context, so changing the context asks again.
+  private me: { context: string | undefined; user: BbUser } | null = null;
   private remembered = new Map<string, Remembered>();
+  private recent = new Map<string, { at: number; repos: string[] }>();
 
   // `projectRepos` are my Paseo projects' project keys, "remote:bitbucket.org/ws/slug".
-  async read(config: AttentionConfig["bitbucket"], now: Date, mentionDays: number, projectKeys: string[], api: BktApi = bktApi(config.context)): Promise<BitbucketData> {
-    const me = (this.me ??= await api<BbUser>("/user", { fields: "display_name,uuid,account_id,links.avatar.href" }));
-    if (!me.uuid) throw new Error("Bitbucket didn't say who bkt is signed in as.");
+  // Nothing waits on more than it needs: review requests in the repos already known are asked while my PRs and the recent
+  // repos are listed, and each PR's comments and statuses are read as soon as it's found [BB-01].
+  async read(config: AttentionConfig["bitbucket"], now: Date, mentionDays: number, projectKeys: string[], bkt: BktApi = bktApi(config.context)): Promise<BitbucketData> {
+    const api = limited(bkt, CONCURRENCY);
+    const me = await this.signedIn(api, config.context);
     const workspaces = config.workspaces.length ? config.workspaces : await this.contextWorkspaces(config.context);
     if (workspaces.length === 0) throw new Error("No Bitbucket workspace: choose one in Settings, or give bkt's context a workspace.");
+    const inWorkspaces = (repo: string) => workspaces.some((workspace) => repo.toLowerCase().startsWith(`${workspace.toLowerCase()}/`)) || config.repos.includes(repo);
 
-    const lists = await pool(
-      workspaces,
-      (workspace) => api<{ values: BbPr[] }>(`/workspaces/${workspace}/pullrequests/${me.uuid}`, { state: "OPEN", pagelen: "50", fields: PR_FIELDS }, { pages: 2 }),
-    );
-    const mine = lists.flatMap((list) => list.values).map(normalize).filter((pr) => same(pr.author, me));
-
-    const since = new Date(now.getTime() - mentionDays * 86_400_000).toISOString();
-    const recent = await pool(workspaces, (workspace) =>
-      api<{ values: { full_name: string }[] }>(`/repositories/${workspace}`, { q: `updated_on>${since}`, sort: "-updated_on", pagelen: String(RECENT_REPOS), fields: "values.full_name" }).then((list) => list.values.map((repo) => repo.full_name)),
-    );
-    const repos = [...new Set([...config.repos, ...projectKeys.flatMap((key) => bitbucketRepoOf(key) ?? []), ...recent.flat(), ...mine.map((pr) => pr.destination.repository.full_name)])]
-      .filter((repo) => workspaces.some((workspace) => repo.toLowerCase().startsWith(`${workspace.toLowerCase()}/`)) || config.repos.includes(repo))
-      .slice(0, 60);
-    // A repo that can't be asked, like one I can't see, costs only its own review requests, unless none can be asked.
-    const failures: Error[] = [];
-    const asked = await pool(repos, (repo) =>
-      api<{ values: BbPr[] }>(`/repositories/${repo}/pullrequests`, { q: `state="OPEN" AND reviewers.uuid="${me.uuid}"`, pagelen: "50", fields: PR_FIELDS }).catch((error: Error) => {
-        failures.push(error);
-        return { values: [] as BbPr[] };
-      }),
-    );
-    if (repos.length > 0 && failures.length === repos.length) throw failures[0];
-    const reviewing = asked.flatMap((list) => list.values).map(normalize).filter((pr) => !same(pr.author, me));
-
-    const all = [...mine, ...reviewing];
     const comments: BitbucketData["comments"] = {};
     const commits: BitbucketData["commits"] = {};
-    const own = new Set(mine.map(bbPrKey));
-    await pool(all, async (pr) => {
-      const read = await this.read1(api, pr, own.has(bbPrKey(pr)));
+    const statuses: BitbucketData["statuses"] = {};
+    const readPr = async (pr: BbPr, own: boolean) => {
+      const read = await this.read1(api, pr, own);
       comments[bbPrKey(pr)] = read.comments;
       if (read.commitAt) commits[bbPrKey(pr)] = read.commitAt;
-    });
-    const statuses: BitbucketData["statuses"] = {};
-    await pool(mine, async (pr) => {
+    };
+    const readStatuses = async (pr: BbPr) => {
       const repo = pr.destination.repository.full_name;
       statuses[bbPrKey(pr)] = await api<{ values: BbStatus[] }>(`/repositories/${repo}/pullrequests/${pr.id}/statuses`, { pagelen: "50", fields: "values.state,values.name,values.url" })
         .then((list) => list.values)
         .catch(() => []);
-    });
+    };
+
+    // A repo that can't be asked, like one I can't see, costs only its own review requests, unless none can be asked.
+    // Each is asked once, however its sources spell it, so a PR isn't listed twice.
+    const asked = new Set<string>();
+    const failures: Error[] = [];
+    const reviewing: BbPr[] = [];
+    const askRepos = (repos: string[]) =>
+      Promise.all(
+        repos
+          .filter((repo) => inWorkspaces(repo) && !asked.has(repo.toLowerCase()) && asked.size < MAX_REPOS && asked.add(repo.toLowerCase()))
+          .map(async (repo) => {
+            const list = await api<{ values: BbPr[] }>(`/repositories/${repo}/pullrequests`, { q: `state="OPEN" AND reviewers.uuid="${me.uuid}"`, pagelen: "50", fields: PR_FIELDS }).catch((error: Error) => {
+              failures.push(error);
+              return { values: [] as BbPr[] };
+            });
+            const found = list.values.map(normalize).filter((pr) => !same(pr.author, me));
+            reviewing.push(...found);
+            await Promise.all(found.map((pr) => readPr(pr, false)));
+          }),
+      );
+
+    const known = askRepos([...config.repos, ...projectKeys.flatMap((key) => bitbucketRepoOf(key) ?? [])]);
+    const mine = Promise.all(
+      workspaces.map((workspace) => api<{ values: BbPr[] }>(`/workspaces/${workspace}/pullrequests/${me.uuid}`, { state: "OPEN", pagelen: "50", fields: PR_FIELDS }, { pages: 2 })),
+    ).then((lists) => lists.flatMap((list) => list.values).map(normalize).filter((pr) => same(pr.author, me)));
+    const recent = this.recentRepos(api, workspaces, now, mentionDays);
+    const ownReads = mine.then((prs) => Promise.all(prs.flatMap((pr) => [readPr(pr, true), readStatuses(pr)])));
+    // The rest, in the order they count towards MAX_REPOS: the recently active, then those of my own PRs.
+    const rest = Promise.all([recent, mine]).then(([repos, prs]) => askRepos([...repos, ...prs.map((pr) => pr.destination.repository.full_name)]));
+    const [own] = await Promise.all([mine, known, recent, ownReads, rest]);
+    if (asked.size > 0 && failures.length === asked.size) throw failures[0];
+
     // Forget PRs that are no longer listed.
-    const listed = new Set(all.map(bbPrKey));
+    const listed = new Set([...own, ...reviewing].map(bbPrKey));
     for (const key of this.remembered.keys()) if (!listed.has(key)) this.remembered.delete(key);
-    return { me, mine, reviewing, comments, statuses, commits };
+    return { me, mine: own, reviewing, comments, statuses, commits };
+  }
+
+  // Each workspace's most recently active repos, asked again after RECENT_REPOS_MS.
+  private async recentRepos(api: BktApi, workspaces: string[], now: Date, mentionDays: number): Promise<string[]> {
+    const since = new Date(now.getTime() - mentionDays * 86_400_000).toISOString();
+    const lists = await Promise.all(
+      workspaces.map(async (workspace) => {
+        const cached = this.recent.get(workspace);
+        if (cached && now.getTime() - cached.at < RECENT_REPOS_MS) return cached.repos;
+        const list = await api<{ values: { full_name: string }[] }>(`/repositories/${workspace}`, { q: `updated_on>${since}`, sort: "-updated_on", pagelen: String(RECENT_REPOS), fields: "values.full_name" });
+        const repos = list.values.map((repo) => repo.full_name);
+        this.recent.set(workspace, { at: now.getTime(), repos });
+        return repos;
+      }),
+    );
+    return lists.flat();
+  }
+
+  // Asked once per bkt context; an answer without a uuid isn't kept, so the next refresh asks again.
+  private async signedIn(api: BktApi, context: string | undefined): Promise<BbUser> {
+    if (this.me && this.me.context === context) return this.me.user;
+    const user = await api<BbUser>("/user", { fields: "display_name,uuid,account_id,links.avatar.href" });
+    if (!user.uuid) throw new Error("Bitbucket didn't say who bkt is signed in as.");
+    if (this.me && this.me.context !== context) this.remembered.clear();
+    this.me = { context, user };
+    return user;
   }
 
   // A PR's comments, and for mine its latest commit's date; read again only when it changed since the last refresh.
@@ -152,27 +193,28 @@ export class BitbucketReader {
   // The workspace of bkt's chosen context.
   private async contextWorkspaces(context?: string): Promise<string[]> {
     const { code, stdout } = await runBkt(["context", "list", "--json"]);
-    if (code !== 0) return [];
-    const contexts = (JSON.parse(stdout) as { contexts?: { name: string; active?: boolean; workspace?: string }[] }).contexts ?? [];
-    const found = context ? contexts.find((candidate) => candidate.name === context) : contexts.find((candidate) => candidate.active);
-    return found?.workspace ? [found.workspace] : [];
+    const workspace = code === 0 ? activeWorkspace(stdout, context) : null;
+    return workspace ? [workspace] : [];
   }
 }
 
 export const same = (a: BbUser | null | undefined, b: BbUser | null | undefined): boolean =>
   !!a && !!b && ((!!a.uuid && a.uuid === b.uuid) || (!!a.account_id && a.account_id === b.account_id));
 
-// `work` over `items`, a few at a time, in order.
-async function pool<T, R>(items: T[], work: (item: T) => Promise<R>): Promise<R[]> {
-  const results: R[] = new Array(items.length);
-  let next = 0;
-  await Promise.all(
-    Array.from({ length: Math.min(CONCURRENCY, items.length) }, async () => {
-      while (next < items.length) {
-        const index = next++;
-        results[index] = await work(items[index]);
-      }
-    }),
-  );
-  return results;
+// `api` with at most `size` calls running at once; the rest wait their turn.
+function limited(api: BktApi, size: number): BktApi {
+  let running = 0;
+  const waiting: (() => void)[] = [];
+  return async <T>(...args: Parameters<BktApi>): Promise<T> => {
+    // A finished call hands its slot straight to the next waiting one.
+    if (running < size) running++;
+    else await new Promise<void>((resolve) => waiting.push(resolve));
+    try {
+      return await api<T>(...args);
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else running--;
+    }
+  };
 }
