@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { UpdateNotice } from "../shared/update";
-import { failure, UpdateCheck, type UpdatePaseo } from "./update";
+import { failure, paseoCli, UpdateCheck, type UpdatePaseo } from "./update";
 
 describe("failure", () => {
   it("UPD-01: an update that worked is no failure", () => {
@@ -15,6 +15,32 @@ describe("failure", () => {
   it("UPD-01: falls back to the last line of output, or the exit code", () => {
     expect(failure("attention-span", "npm ERR! network\nnpm ERR! request to registry.npmjs.org failed\n", 1)).toBe("npm ERR! request to registry.npmjs.org failed");
     expect(failure("attention-span", "", 2)).toBe("paseo plugin update exited with 2");
+  });
+
+  it("UPD-01: with no output, says the CLI's own reason from stderr", () => {
+    const stderr = "mise ERROR No version is set for shim: paseo\nSet a global default version with one of the following:\n";
+    expect(failure("attention-span", "", 1, stderr)).toBe("mise ERROR No version is set for shim: paseo");
+  });
+});
+
+describe("paseoCli", () => {
+  const install = "/opt/node/lib/node_modules/@getpaseo/cli";
+  const script = `${install}/node_modules/@getpaseo/server/dist/server/server/plugins/plugin-process.js`;
+  const files: Record<string, string> = {
+    [`${install}/package.json`]: JSON.stringify({ name: "@getpaseo/cli" }),
+    [`${install}/bin/paseo`]: "#!/usr/bin/env node",
+    [`${install}/node_modules/@getpaseo/server/package.json`]: JSON.stringify({ name: "@getpaseo/server" }),
+  };
+  const read = (path: string) => files[path] ?? null;
+
+  it("UPD-01: runs the CLI the daemon ships with, by the daemon's node, not a `paseo` on PATH", () => {
+    expect(paseoCli({}, script, "/opt/node/bin/node", read)).toEqual(["/opt/node/bin/node", `${install}/bin/paseo`]);
+  });
+
+  it("UPD-01: PASEO_CLI wins, and with neither it falls back to PATH", () => {
+    expect(paseoCli({ PASEO_CLI: "/usr/local/bin/paseo" }, script, "/opt/node/bin/node", read)).toEqual(["/usr/local/bin/paseo"]);
+    expect(paseoCli({}, "/somewhere/else/plugin.js", "/opt/node/bin/node", read)).toEqual(["paseo"]);
+    expect(paseoCli({}, undefined, "/opt/node/bin/node", read)).toEqual(["paseo"]);
   });
 });
 

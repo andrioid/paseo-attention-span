@@ -1,4 +1,6 @@
 import { execFile, spawn } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { type UpdateNotice, updateNotice } from "../shared/update";
 import { ourInstall } from "./feedback";
@@ -81,8 +83,8 @@ export const fixtureUpdates: UpdatePaseo = {
 export const paseoUpdates: UpdatePaseo = {
   check,
   install(notice, failed) {
-    const cli = process.env.PASEO_CLI || "paseo";
-    const child = spawn(cli, ["plugin", "update", notice.id, ...notice.args, "--json", ...home()], { detached: true, stdio: ["ignore", "pipe", "pipe"] });
+    const [cli, ...pre] = paseoCli();
+    const child = spawn(cli, [...pre, "plugin", "update", notice.id, ...notice.args, "--json", ...home()], { detached: true, stdio: ["ignore", "pipe", "pipe"] });
     let output = "";
     child.stdout.on("data", (chunk) => (output += chunk));
     child.stderr.on("data", (chunk) => (output += chunk));
@@ -101,21 +103,48 @@ export const paseoUpdates: UpdatePaseo = {
 async function check(): Promise<UpdateNotice | null> {
   const ours = ourInstall();
   if (!ours) return null;
-  // Paseo gives its plugins the path of its CLI and its home, so this asks the daemon the plugin runs in.
-  const cli = process.env.PASEO_CLI || "paseo";
+  // The daemon's own CLI and its home, so this asks the daemon the plugin runs in.
+  const [cli, ...pre] = paseoCli();
   try {
-    const { stdout } = await run(cli, ["plugin", "update", ours.id, "--check", "--json", ...home()], { timeout: 60_000 });
+    const { stdout } = await run(cli, [...pre, "plugin", "update", ours.id, "--check", "--json", ...home()], { timeout: 60_000 });
     return updateNotice(ours.id, JSON.parse(stdout));
   } catch (error) {
-    // An "error" outcome exits 1 but still prints its JSON.
-    throw new Error(failure(ours.id, (error as { stdout?: string }).stdout ?? "", 1) ?? (error as Error).message);
+    // An "error" outcome exits 1 but still prints its JSON; anything else says why on stderr.
+    const { stdout = "", stderr = "" } = error as { stdout?: string; stderr?: string };
+    throw new Error(failure(ours.id, stdout, 1, stderr) ?? (error as Error).message);
   }
+}
+
+// How to run Paseo's CLI: PASEO_CLI when it's set, else the CLI the running daemon ships with, run by the daemon's own
+// node, else whatever `paseo` is on PATH. Paseo 0.17 doesn't set PASEO_CLI for plugins, and the `paseo` on PATH can be a
+// version manager's shim that fails outside a project (mise's "No version is set for shim") or another Paseo's CLI.
+export function paseoCli(
+  env: NodeJS.ProcessEnv = process.env,
+  script: string | undefined = process.argv[1],
+  node: string = process.execPath,
+  read: (path: string) => string | null = (path) => (existsSync(path) ? readFileSync(path, "utf8") : null),
+): string[] {
+  const configured = env.PASEO_CLI?.trim();
+  if (configured) return [configured];
+  // The plugin process is a script inside the daemon's install: …/@getpaseo/cli/node_modules/@getpaseo/server/dist/….
+  for (let dir = script ? dirname(script) : ""; dir && dir !== dirname(dir); dir = dirname(dir)) {
+    const name = (() => {
+      try {
+        return (JSON.parse(read(join(dir, "package.json")) ?? "null") as { name?: string } | null)?.name;
+      } catch {
+        return undefined;
+      }
+    })();
+    if (name === "@getpaseo/cli" && read(join(dir, "bin", "paseo")) !== null) return [node, join(dir, "bin", "paseo")];
+  }
+  return ["paseo"];
 }
 
 const home = () => (process.env.PASEO_HOME ? ["--home", process.env.PASEO_HOME] : []);
 
-// The CLI's reason for this plugin, from its JSON, or its output; null when it worked.
-export function failure(id: string, output: string, code: number | null): string | null {
+// The CLI's reason for this plugin, from its JSON, or its output, or the first line of `stderr` when it printed nothing
+// else; null when it worked.
+export function failure(id: string, output: string, code: number | null, stderr = ""): string | null {
   try {
     const entry = (JSON.parse(output) as { id?: string; outcome?: string; error?: string }[]).find((candidate) => candidate.id === id);
     if (entry?.outcome === "error") return entry.error ?? "paseo plugin update failed";
@@ -123,5 +152,6 @@ export function failure(id: string, output: string, code: number | null): string
   } catch {
     // Not JSON: an older CLI, or it failed before it got that far.
   }
-  return code === 0 ? null : output.trim().split("\n").pop() || `paseo plugin update exited with ${code}`;
+  if (code === 0) return null;
+  return output.trim().split("\n").pop() || stderr.trim().split("\n")[0] || `paseo plugin update exited with ${code}`;
 }
