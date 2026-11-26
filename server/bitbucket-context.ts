@@ -13,6 +13,7 @@ const COMMENT_FIELDS = "values.id,values.created_on,values.deleted,values.conten
 export async function bitbucketContext(kind: SessionKind, target: Target, context?: string): Promise<string> {
   const api = bktApi(context);
   const base = `/repositories/${target.repo}/pullrequests/${target.number}`;
+  if (kind === "land") return "";
   if (kind === "rebase" || kind === "refresh") return `Branches, bottom first:\n- #${target.number}: ${target.headRefName} (on ${target.baseRefName})`;
   if (kind === "fix") {
     const { values } = await api<{ values: BbStatus[] }>(`${base}/statuses`, { pagelen: "50", fields: "values.state,values.name,values.url" });

@@ -15,8 +15,14 @@ export function templatePrompt(template: SessionTemplate, forge: Forge): string 
   return template[forge]?.prompt ?? template.prompt;
 }
 
+// Merge with agent, first wherever Merge is offered, once a `land` template gives a prompt for the forge [SES-13]. On
+// Bitbucket, where Attention Span never merges, it is the one way to.
+export function withLand<A extends string>(actions: A[], config: Pick<AttentionConfig, "sessions">, forge: Forge): (A | "land")[] {
+  return actions.includes("merge" as A) && templatePrompt(sessionTemplate(config, "land"), forge) ? ["land", ...actions] : actions;
+}
+
 // My own PRs are worked on where their branch already is; someone else's, and an issue, in a new worktree [SES-05].
-const OWN_BRANCH: ReadonlySet<SessionKind> = new Set(["address", "fix"]);
+const OWN_BRANCH: ReadonlySet<SessionKind> = new Set(["address", "fix", "land"]);
 
 export function templateWorkspace(template: SessionTemplate, kind: SessionKind): SessionWorkspace {
   return template.workspace ?? (OWN_BRANCH.has(kind) ? "branch" : "new");

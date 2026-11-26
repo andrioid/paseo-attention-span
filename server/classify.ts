@@ -1,3 +1,4 @@
+import { withLand } from "../shared/session-templates";
 import {
   type ActionId,
   baseItem,
@@ -262,7 +263,7 @@ export function classify({ data, details, config, now }: ClassifyInput): Attenti
     };
     // Every PR of mine has a section; the tests check that a rule always holds.
     const section = pick(PR_RULES, flags) ?? "wait_review";
-    const actions = PR_RULES[section]?.actions?.(flags) ?? [];
+    const actions = withLand(PR_RULES[section]?.actions?.(flags) ?? [], config, "github");
     const tooLong = daysSince(waitingSince, now) >= config.waitingTooLongDays;
     const rulesBlocked = rulesBlock(flags);
     // Who it waits on, only from what GitHub records: who I asked, and while it waits for the reviewer after my reply, who

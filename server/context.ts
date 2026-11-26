@@ -47,6 +47,8 @@ export async function sessionContext(kind: SessionKind, target: Target): Promise
   if (kind === "rebase" || kind === "refresh") return `Branches, bottom first:\n${ownStack(target).map(branchLine).join("\n")}`;
   if (kind === "fix") return failingChecks(ref, target.repo);
   if (kind === "address") return reviewFeedback(target);
+  // Land's prompt is mine, and the agent checks the PR itself [SES-13].
+  if (kind === "land") return "";
 
   // Review of a stack: every branch, with a link to each PR asking for my review; the agent reads what it needs [ATT-04].
   // Asked again, what I said last time and what changed since, on each PR I reviewed [REV-02].

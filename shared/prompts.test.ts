@@ -87,6 +87,11 @@ describe("prompts", () => {
     expect(renderPrompt("address", target, "", custom)).toBe("Address o/r#7");
   });
 
+  it("SES-13: a land prompt on Bitbucket isn't told to leave Bitbucket alone, since merging is what I asked of it", () => {
+    const land = AttentionConfig.parse({ sessions: { land: { prompt: "Merge {{number}} with the merge-pr skill" } } });
+    expect(renderPrompt("land", { ...target, forge: "bitbucket" as const }, "", land)).toBe("Merge 7 with the merge-pr skill");
+  });
+
   it("SAFE-02, SES-12: a prompt that is a slash command goes as written, with no line or skills added to its arguments", () => {
     const command = AttentionConfig.parse({ sessions: { address: { prompt: "/review-feedback {{number}}", skills: ["x"] } } });
     expect(renderPrompt("address", { ...target, forge: "bitbucket" as const }, "ctx", command)).toBe("/review-feedback 7");

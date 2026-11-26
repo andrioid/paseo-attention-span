@@ -2,7 +2,7 @@ import { z } from "zod";
 import { sameName } from "./names";
 
 // Session types, each with its own prompt template and profile lookup.
-export const SessionKind = z.enum(["review", "fix", "address", "rebase", "refresh", "start"]);
+export const SessionKind = z.enum(["review", "fix", "address", "rebase", "refresh", "start", "land"]);
 export type SessionKind = z.infer<typeof SessionKind>;
 
 export const MergeMethod = z.enum(["squash", "merge", "rebase"]);

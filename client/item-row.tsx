@@ -36,6 +36,7 @@ const ACTION_ICONS: Record<ActionId, IconName> = {
   request_review: "claim",
   automerge: "clock",
   merge: "merge",
+  land: "agent",
   close: "close",
   start: "agent",
   got_it: "check",

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AttentionConfig } from "./config";
-import { applyTemplateAgent, sessionTemplate, templateAgentLabel, templateWorkspace } from "./session-templates";
+import { applyTemplateAgent, sessionTemplate, templateAgentLabel, templateWorkspace, withLand } from "./session-templates";
 
 const providers = [
   { provider: "claude", label: "Claude", defaultModel: "sonnet" },
@@ -35,5 +35,14 @@ describe("session templates", () => {
   it("SES-12: the options sheet names the template's agent", () => {
     expect(templateAgentLabel({ provider: "claude", model: "opus", mode: "plan", thinking: "high" })).toBe("Template (claude/opus, plan, high)");
     expect(templateAgentLabel({ skills: ["x"] })).toBeUndefined();
+  });
+
+  it("SES-13: Merge with agent goes first wherever Merge is offered, only with a land prompt for the forge", () => {
+    const land = AttentionConfig.parse({ sessions: { land: { prompt: "/merge-pr {{number}}" } } });
+    expect(withLand(["request_review", "merge"], land, "github")).toEqual(["land", "request_review", "merge"]);
+    expect(withLand(["update"], land, "github")).toEqual(["update"]);
+    expect(withLand(["merge"], AttentionConfig.parse({}), "github")).toEqual(["merge"]);
+    expect(withLand(["merge"], AttentionConfig.parse({ sessions: { land: { bitbucket: { prompt: "x" } } } }), "github")).toEqual(["merge"]);
+    expect(templateWorkspace({}, "land")).toBe("branch");
   });
 });

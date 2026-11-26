@@ -62,6 +62,8 @@ export type ActionId =
   | "request_review"
   | "automerge"
   | "merge"
+  // A session that merges my ready PR, offered only once a `land` template gives its prompt [SES-13].
+  | "land"
   | "close"
   | "start"
   // Clears a Changed by others note; nothing changes on GitHub [HIS-07].

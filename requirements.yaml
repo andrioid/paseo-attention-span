@@ -94,6 +94,7 @@ functional:
       SES-10: stay where I am when I start a session on an item, told it started, with the item offering to open it; so that I can start several in a row without finding my place again.
       SES-11: see an issue I started a session on in Doing's In progress instead of Next up, until a card of its own shows it, like a pull request that closes it, or I archive its last session, counted only while its session waits on me; so that started work doesn't hide in Next up.
       SES-12: set for each session type, or all, the agent's provider, model, mode and thinking, the skills it should use, whether it starts in the workspace already on the pull request's branch or a new worktree, whether the action asks first, and its prompt per forge; so that sessions start the way I work without setting up Paseo profiles.
+      SES-13: start a session that merges my pull request when it's ready to merge, with a prompt I write, such as a skill of mine, offered only once I've written one; so that merging follows my own checks and rules, Bitbucket's included.
   next_up:
     As a developer, I can:
       NXT-01: see open issues nobody is assigned to, apart from the work that needs me; so that I can get an idea of what to do next.
@@ -145,7 +146,7 @@ non_functional:
     BB-01: keeps its load on Bitbucket's API light, reading a pull request's comments only when it changed and a failing Bitbucket never holding up GitHub's lists; so that it stays within Bitbucket's rate limits and one forge's outage doesn't hide the other.
   safety:
     SAFE-01: changes nothing on GitHub unless I asked for that change; so that nothing is published in my name by surprise.
-    SAFE-02: only reads Bitbucket, never approving, commenting, merging or changing anything there, and tells its sessions the same, except a session whose prompt is a slash command I set, which goes as I wrote it; so that nothing is published in my name from Bitbucket.
+    SAFE-02: only reads Bitbucket, never approving, commenting, merging or changing anything there, and tells its sessions the same, except a session whose prompt is a slash command I set, which goes as I wrote it, and a merge session I set up [SES-13]; so that nothing is published in my name from Bitbucket.
   security:
     SEC-01: uses the GitHub sign-in already on its host and stores no GitHub credentials of its own; so that there is no extra secret to protect.
     SEC-02: uses the Bitbucket sign-in already on its host, through bkt, and stores no Bitbucket credentials of its own; so that credentials stay on the daemon's host in the keychain bkt already uses.

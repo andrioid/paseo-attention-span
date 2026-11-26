@@ -1,3 +1,4 @@
+import { withLand } from "../shared/session-templates";
 import { type ActionId, baseItem, type Chip, type Item, type Person, SECTIONS, type SectionId, type Target, type WaitingOn } from "../shared/attention";
 import type { AttentionConfig } from "../shared/config";
 import { ago, daysSince } from "../shared/format";
@@ -12,11 +13,11 @@ import { nudgeable, pick, PR_RULES, type PrState } from "./rules";
 
 // Bitbucket is read-only here, so the actions that change a pull request on the forge never appear; sessions, which only
 // work in a checkout, and links do [SAFE-02]. A "ready to merge" PR therefore has none, and its card opens Bitbucket.
-export const BITBUCKET_ACTIONS: readonly ActionId[] = ["reply", "address", "fix", "review", "rebase", "refresh", "start"];
+export const BITBUCKET_ACTIONS: readonly ActionId[] = ["reply", "address", "fix", "review", "rebase", "refresh", "start", "land"];
 
 export interface BitbucketInput {
   data: BitbucketData;
-  config: Pick<AttentionConfig, "staleDraftDays" | "waitingTooLongDays">;
+  config: Pick<AttentionConfig, "staleDraftDays" | "waitingTooLongDays" | "sessions">;
   now: Date;
 }
 
@@ -148,7 +149,7 @@ export function classifyBitbucket({ data, config, now }: BitbucketInput): Item[]
       replied,
     };
     const section = pick(PR_RULES, flags) ?? "wait_review";
-    const actions = (PR_RULES[section]?.actions?.(flags) ?? []).filter((action) => BITBUCKET_ACTIONS.includes(action));
+    const actions = withLand(PR_RULES[section]?.actions?.(flags) ?? [], config, "bitbucket").filter((action) => BITBUCKET_ACTIONS.includes(action));
     const owed = f.reviewers.filter((p) => p.state === null);
     const changers = replied && !ciPending ? f.changers : [];
     const waits = SECTIONS[section].tab === "waiting";

@@ -40,6 +40,15 @@ describe("Bitbucket classify", () => {
     expect(byNumber(items, 430).actions).toEqual(["review"]);
   });
 
+  it("SES-13: a ready PR offers Merge with agent once a land template gives a Bitbucket prompt, and nothing else changes", () => {
+    expect(byNumber(classify(), 415).actions).not.toContain("land");
+    const landing = (sessions: object) => classifyBitbucket({ data: fixtureBitbucket(now), config: AttentionConfig.parse({ sessions }), now });
+    const items = landing({ land: { prompt: "/merge-pr {{number}}" } });
+    expect(byNumber(items, 415).actions).toEqual(["land"]);
+    for (const item of items.filter((item) => item.section !== "ready")) expect(item.actions).not.toContain("land");
+    expect(byNumber(landing({ land: { github: { prompt: "/merge-pr" } } }), 415).actions).not.toContain("land");
+  });
+
   it("SRC-03: a push after requested changes hands the PR back to the reviewer", () => {
     const data = fixtureBitbucket(now);
     const pr = data.mine.find((candidate) => candidate.id === 412)!;

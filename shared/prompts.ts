@@ -71,6 +71,9 @@ Rebase it onto the latest {{base}} the same way as any update: \`git rebase --up
 Read the issue and the code it touches, then propose a plan before changing anything.
 
 {{context}}`,
+
+  // Never offered without a `land` template's prompt; here only so every type has one [SES-13].
+  land: `Merge pull request {{repo}}#{{number}} "{{title}}" ({{url}}) once you've checked it's approved, its checks passed and it's up to date with {{base}}, following the repository's merge rules. Tell me what you did.`,
 };
 
 // Review of a stack, while config.json doesn't replace the review template: one session for every PR asking for my review [ATT-04].
@@ -100,6 +103,7 @@ export const ACTION_SESSION: Partial<Record<ActionId, SessionKind>> = {
   rebase: "rebase",
   refresh: "refresh",
   start: "start",
+  land: "land",
 };
 
 export const BITBUCKET_READ_ONLY =
@@ -126,7 +130,8 @@ export function renderPrompt(
   const skills = skillsLine(session.skills);
   const withSkills = command || chosen.includes("{{skills}}") || !skills ? chosen : `${chosen.trimEnd()}\n\n${skills}`;
   // Bitbucket Cloud is read-only here: the agent is told to change nothing there, whatever prompt replaced the built-in [SAFE-02].
-  const template = bitbucket && !command ? `${withSkills.trimEnd()}\n\n${BITBUCKET_READ_ONLY}` : withSkills;
+  // Land merges, as its prompt (always mine) asks, so it isn't told to leave Bitbucket alone [SES-13].
+  const template = bitbucket && !command && kind !== "land" ? `${withSkills.trimEnd()}\n\n${BITBUCKET_READ_ONLY}` : withSkills;
   // Review reads the whole stack; the rest act on my PRs in it [ATT-04].
   const shown = kind === "review" ? stack : ownStack(target);
   const asking = stack.filter((pr) => pr.review);
