@@ -99,14 +99,16 @@ export function nextUpField({ nextUp }: Pick<AttentionConfig, "nextUp">, role: F
   return chosen === undefined ? { field: DEFAULT_FIELD[role] } : (chosen ?? undefined);
 }
 
-// "owner/name" of a Paseo project with a GitHub remote, from its project key.
+// "owner/name" of a Paseo project with a GitHub remote, from its project key; an SSH-over-443 remote is keyed by
+// its host, ssh.github.com.
 export function githubRepoOf(projectKey: string | null | undefined): string | null {
-  return /^remote:github\.com\/(.+)$/i.exec(projectKey ?? "")?.[1] ?? null;
+  return /^remote:(?:ssh\.)?github\.com\/(.+)$/i.exec(projectKey ?? "")?.[1] ?? null;
 }
 
-// "workspace/slug" of a Paseo project with a Bitbucket Cloud remote, from its project key [SES-05].
+// "workspace/slug" of a Paseo project with a Bitbucket Cloud remote, from its project key [SES-05]. An SSH remote can
+// be keyed by its host, ssh.bitbucket.org or altssh.bitbucket.org, rather than bitbucket.org.
 export function bitbucketRepoOf(projectKey: string | null | undefined): string | null {
-  return /^remote:bitbucket\.org\/(.+)$/i.exec(projectKey ?? "")?.[1]?.replace(/\.git$/, "") ?? null;
+  return /^remote:(?:(?:alt)?ssh\.)?bitbucket\.org\/(.+)$/i.exec(projectKey ?? "")?.[1]?.replace(/\.git$/, "") ?? null;
 }
 
 // The repository whose checkout a session on an issue from `repo` works in [SES-07].

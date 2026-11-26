@@ -34,6 +34,7 @@ describe("code repos", () => {
 
   it("SES-05: reads a project's GitHub repo from its project key", () => {
     expect(githubRepoOf("remote:github.com/acme/shop")).toBe("acme/shop");
+    expect(githubRepoOf("remote:ssh.github.com/acme/shop")).toBe("acme/shop");
     expect(githubRepoOf("remote:gitlab.com/acme/shop")).toBeNull();
     expect(githubRepoOf(null)).toBeNull();
   });
@@ -41,6 +42,9 @@ describe("code repos", () => {
   it("SRC-03, SES-05: a Bitbucket PR's checkout is the project with its Bitbucket remote, never a GitHub one of the same name", async () => {
     expect(bitbucketRepoOf("remote:bitbucket.org/acme/billing")).toBe("acme/billing");
     expect(bitbucketRepoOf("remote:bitbucket.org/acme/billing.git")).toBe("acme/billing");
+    expect(bitbucketRepoOf("remote:ssh.bitbucket.org/acme/billing")).toBe("acme/billing");
+    expect(bitbucketRepoOf("remote:altssh.bitbucket.org/acme/billing")).toBe("acme/billing");
+    expect(bitbucketRepoOf("remote:evilbitbucket.org/acme/billing")).toBeNull();
     expect(bitbucketRepoOf("remote:github.com/acme/billing")).toBeNull();
     const pr = { forge: "bitbucket" as const, kind: "pr" as const, repo: "acme/billing", number: 4, title: "T", url: "u", headRefName: "feature" };
     const keys = ["remote:github.com/acme/billing", "remote:bitbucket.org/acme/billing"];
