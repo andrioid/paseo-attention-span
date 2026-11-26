@@ -3,7 +3,8 @@ import { type ActionId, baseItem, type Chip, type Item, type Person, SECTIONS, t
 import type { AttentionConfig } from "../shared/config";
 import { ago, daysSince } from "../shared/format";
 import { same } from "./bitbucket";
-import { type BbComment, type BbPr, type BbUser, type BitbucketData, bbPrKey } from "./bitbucket-types";
+import { type BbComment, type BbPr, type BbStatus, type BbUser, type BitbucketData, bbPrKey } from "./bitbucket-types";
+import { sameName } from "../shared/names";
 import { chip, EPOCH, latest, order } from "./classify";
 import { excerpt } from "./markdown";
 import { nudgeable, pick, PR_RULES, type PrState } from "./rules";
@@ -17,7 +18,7 @@ export const BITBUCKET_ACTIONS: readonly ActionId[] = ["reply", "address", "fix"
 
 export interface BitbucketInput {
   data: BitbucketData;
-  config: Pick<AttentionConfig, "staleDraftDays" | "waitingTooLongDays" | "sessions">;
+  config: Pick<AttentionConfig, "staleDraftDays" | "waitingTooLongDays" | "sessions" | "bitbucket">;
   now: Date;
 }
 
@@ -121,9 +122,14 @@ export function classifyBitbucket({ data, config, now }: BitbucketInput): Item[]
   // My PRs [PRS-01..05, PRS-12, PRS-15].
   for (const pr of data.mine) {
     const f = facts(pr);
+    // A merge check failing alone leaves the PR ready: the merge session deals with it [SES-14].
+    const mergeChecks = Object.entries(config.bitbucket.mergeChecks).find(([repo]) => sameName(repo, pr.destination.repository.full_name))?.[1] ?? [];
+    const isMergeCheck = (status: BbStatus) => mergeChecks.some((name) => sameName(name, status.name ?? ""));
+    const failed = (status: BbStatus) => status.state === "FAILED" || status.state === "STOPPED";
     const statuses = data.statuses[f.key] ?? [];
-    const ciFailing = statuses.some((status) => status.state === "FAILED" || status.state === "STOPPED");
+    const ciFailing = statuses.some((status) => failed(status) && !isMergeCheck(status));
     const ciPending = !ciFailing && statuses.some((status) => status.state === "INPROGRESS");
+    const mergeFailing = statuses.filter((status) => failed(status) && isMergeCheck(status)).map((status) => status.name ?? "check");
     const approved = f.reviewers.some((p) => p.state === "approved") && f.changers.length === 0;
     const waiting = waitingMention(f);
     // Requested changes stay mine until I push after them [PRS-02].
@@ -165,6 +171,7 @@ export function classifyBitbucket({ data, config, now }: BitbucketInput): Item[]
       ...(f.onMe.length > 0 ? [chip(`${f.onMe.length} unresolved`, "warn")] : []),
       ...(ciFailing ? [chip("CI failing", "bad")] : []),
       ...(ciPending ? [chip("CI running", "warn")] : []),
+      ...(!ciFailing && mergeFailing.length > 0 ? [chip(`${mergeFailing.join(", ")} left for merge`, "warn")] : []),
     ];
     const changer = f.changers[0];
     items.push(

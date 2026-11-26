@@ -95,6 +95,7 @@ functional:
       SES-11: see an issue I started a session on in Doing's In progress instead of Next up, until a card of its own shows it, like a pull request that closes it, or I archive its last session, counted only while its session waits on me; so that started work doesn't hide in Next up.
       SES-12: set for each session type, or all, the agent's provider, model, mode and thinking, the skills it should use, whether it starts in the workspace already on the pull request's branch or a new worktree, whether the action asks first, and its prompt per forge; so that sessions start the way I work without setting up Paseo profiles.
       SES-13: start a session that merges my pull request when it's ready to merge, with a prompt I write, such as a skill of mine, offered only once I've written one; so that merging follows my own checks and rules, Bitbucket's included.
+      SES-14: name, per Bitbucket repository, checks that only say a pull request isn't ready to merge yet, such as one on commit messages, so that one failing alone leaves the pull request ready to merge with an agent, named on its card; so that a check my merge session deals with doesn't read as broken CI.
   next_up:
     As a developer, I can:
       NXT-01: see open issues nobody is assigned to, apart from the work that needs me; so that I can get an idea of what to do next.

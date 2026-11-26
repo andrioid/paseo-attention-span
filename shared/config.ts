@@ -80,8 +80,11 @@ export const AttentionConfig = z.object({
       workspaces: z.array(z.string()).default([]),
       // "workspace/slug" repos always asked for review requests, besides my Paseo projects' and the recently active ones.
       repos: z.array(z.string()).default([]),
+      // Checks per "workspace/slug" that only say a PR isn't ready to merge yet, like a commit-message check that a
+      // merge session fixes. Failing alone, they leave the PR ready, for Merge with agent [SES-14].
+      mergeChecks: z.record(z.string(), z.array(z.string())).default({}),
     })
-    .default({ enabled: false, workspaces: [], repos: [] }),
+    .default({ enabled: false, workspaces: [], repos: [], mergeChecks: {} }),
   // Unclaimed issues to pick from [NXT-04]. With no sources chosen, Next up looks in `orgs` and `repos` [NXT-08].
   nextUp: z
     .object({

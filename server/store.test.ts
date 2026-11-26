@@ -92,7 +92,7 @@ describe("settings", () => {
     await mkdir(newDir(), { recursive: true });
     await writeFile(join(newDir(), "config.json"), JSON.stringify({ orgs: ["acme"], bitbucket: { context: "work", workspaces: ["a"] } }));
     const config = await store.saveBitbucket({ enabled: true, repos: ["a/b"] });
-    expect(config.bitbucket).toEqual({ enabled: true, context: "work", workspaces: ["a"], repos: ["a/b"] });
+    expect(config.bitbucket).toEqual({ enabled: true, context: "work", workspaces: ["a"], repos: ["a/b"], mergeChecks: {} });
     expect(JSON.parse(await readFile(join(newDir(), "config.json"), "utf8"))).toMatchObject({ orgs: ["acme"], bitbucket: { enabled: true, context: "work" } });
   });
 });

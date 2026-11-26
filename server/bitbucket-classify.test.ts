@@ -49,6 +49,23 @@ describe("Bitbucket classify", () => {
     expect(byNumber(landing({ land: { github: { prompt: "/merge-pr" } } }), 415).actions).not.toContain("land");
   });
 
+  it("SES-14: a repo's merge check failing alone leaves the PR ready for Merge with agent; with another failing, CI is failing", () => {
+    const data = fixtureBitbucket(now);
+    const pr = data.mine.find((candidate) => candidate.id === 415)!;
+    const key = bbPrKey(pr);
+    const lint = { state: "FAILED", name: "Commit Message Check" };
+    const run = (statuses: { state: string; name: string }[], mergeChecks: Record<string, string[]>) =>
+      byNumber(classifyBitbucket({ data: { ...data, statuses: { ...data.statuses, [key]: statuses } }, config: AttentionConfig.parse({ bitbucket: { mergeChecks }, sessions: { land: { prompt: "/merge-pr {{number}}" } } }), now }), 415);
+    const repo = pr.destination.repository.full_name.toUpperCase();
+    const ready = run([{ state: "SUCCESSFUL", name: "Build" }, lint], { [repo]: ["commit message check"] });
+    expect(ready.section).toBe("ready");
+    expect(ready.actions).toEqual(["land"]);
+    expect(ready.chips.map((c) => c.text)).toContain("Commit Message Check left for merge");
+    expect(run([{ state: "FAILED", name: "Build" }, lint], { [repo]: ["Commit Message Check"] }).section).toBe("ci");
+    expect(run([lint], {}).section).toBe("ci");
+    expect(run([lint], { "other/repo": ["Commit Message Check"] }).section).toBe("ci");
+  });
+
   it("SRC-03: a push after requested changes hands the PR back to the reviewer", () => {
     const data = fixtureBitbucket(now);
     const pr = data.mine.find((candidate) => candidate.id === 412)!;
