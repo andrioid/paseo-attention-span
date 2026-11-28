@@ -27,6 +27,7 @@ import { createStore, DIR, OLD_DIR } from "./server/store";
 import { fixtureUpdates, paseoUpdates, UpdateCheck } from "./server/update";
 import type { AttentionView, Chip } from "./shared/attention";
 import { readyProviders } from "./shared/providers";
+import { askReviewAgain, deleteAskComment } from "./server/bitbucket-actions";
 import { bitbucketContext } from "./server/bitbucket-context";
 import * as rpc from "./shared/rpc";
 
@@ -121,6 +122,14 @@ export default function contribute(server: PluginServerContext) {
       return answers.reviewerChoices(target, recent, login);
     }),
   );
+  // Bitbucket's one write, from a sheet I confirmed [PRS-16, SAFE-02].
+  const bkContext = async () => (await store.loadConfig()).bitbucket.context;
+  server.handle(rpc.askReviewAgain, async ({ key, target, accountIds, message }) => {
+    let commentId = 0;
+    const view = await act(key, async () => void (commentId = await askReviewAgain(target, accountIds, message, await bkContext())), chip("asked again", "good"));
+    return { view, commentId };
+  });
+  server.handle(rpc.withdrawAskAgain, ({ key, target, commentId }) => act(key, async () => deleteAskComment(target, commentId, await bkContext()), null));
   server.handle(rpc.react, ({ key, subjectIds, on }) => act(key, () => react(subjectIds, on), on ? chip("acknowledged", "neutral", "thumbUp") : null));
   server.handle(rpc.rerunFailed, ({ key, repo, runIds }) => act(key, () => rerunFailed(repo, runIds), chip("rerunning")));
   server.handle(rpc.itemDetails, ({ subject, target, checks }) => answers.itemDetails(subject, target, checks));

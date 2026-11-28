@@ -52,7 +52,7 @@ Sessions start in a worktree with the item's context already in the prompt. Once
 
 - `gh` installed and signed in on the machine running the Paseo daemon. The plugin borrows that sign-in and keeps no token of its own.
 - Your repos registered as Paseo projects with their GitHub remote, so it can start sessions in them. Items from other repos still show up; you just open them on GitHub.
-- Optional, for Bitbucket Cloud: the `bkt` CLI signed in on the same machine (`bkt auth login https://bitbucket.org`, with an API token that can read pull requests, repositories and your user). Turn it on in Settings. It's read-only: your Bitbucket pull requests, and those asking for your review, show in Doing and Waiting beside GitHub's, with a dot when someone else has done something since you last looked. Nothing is merged, approved or commented on Bitbucket; sessions only read and work in your checkout.
+- Optional, for Bitbucket Cloud: the [`bkt` CLI](https://github.com/avivsinai/bitbucket-cli) signed in on the same machine (`bkt auth login https://bitbucket.org`, with an API token that can read pull requests, repositories and your user). Turn it on in Settings. It's read-only: your Bitbucket pull requests, and those asking for your review, show in Doing and Waiting beside GitHub's, with a dot when someone else has done something since you last looked. Bitbucket can't ask a reviewer again, so Attention Span can: pick who and it posts a comment tagging them, with Undo, and marks the PR Review again for reviewers who use it too. Nothing else is merged, approved or commented on Bitbucket; sessions only read and work in your checkout.
 - Paseo 0.13.0 or later. I've only tested it on Linux, so other platforms are either a pleasant surprise or a bug report.
 
 If `gh` is missing or signed out, or `config.json` won't parse, you get a checklist instead of the lists. You don't need to configure anything to start. The gear on the screen covers orgs, repos and where Next up looks. The rest (session templates with the model, mode, thinking, skills and prompt each action starts with, merge methods) lives in `~/.config/paseo-attention-span/config.json`, in JSON. Sorry.
@@ -62,7 +62,7 @@ It doesn't read your GitHub notifications. It searches GitHub for what needs you
 ## Your data
 
 - **GitHub:** it reads through `gh`, limited to what you've configured. The default 15-minute refresh uses about 7% of the hourly API allowance, and at most about 28% with the extra refreshes after your sessions' turns, while your CI runs and when you open it. I checked.
-- **Bitbucket Cloud:** only if you turn it on, read through `bkt`'s own login, never changing anything there. The plugin keeps no Bitbucket credential.
+- **Bitbucket Cloud:** only if you turn it on, read through `bkt`'s own login, never changing anything there apart from the Ask again comments you confirm. The plugin keeps no Bitbucket credential.
 - **Local:** a cache and your dismissals live in `~/.config/paseo-attention-span/state.json`. That's it.
 - **Updates:** about twice a day it asks Paseo whether there's a newer version. Nothing installs until you tap Update.
 - **Agent providers:** a session's prompt carries the item's context (comments, review threads, CI logs) to whichever provider your agent profile uses.

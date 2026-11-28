@@ -564,12 +564,14 @@ export function fixtureBitbucket(now: Date, quiet = false, fresh = false): Bitbu
   const changes = pr(412, "Round invoice totals per currency", { comment_count: fresh ? 3 : 2, ...(fresh ? { updated_on: now.toISOString() } : {}), participants: [reviewer(dana, "changes_requested", 1)] });
   const ready = pr(415, "Add the tax summary export", { participants: [reviewer(dana, "approved", 1), reviewer(lee, "approved", 2)] });
   const waiting = pr(418, "Retry failed webhook deliveries", { participants: [reviewer(lee, null)] });
+  // Dana asked for changes before my latest push: Ask again offers her [PRS-16].
+  const pushed = pr(424, "Split invoice PDFs by page", { participants: [reviewer(dana, "changes_requested", 2)] });
   const failing = pr(421, "Cache exchange rates", { participants: [reviewer(dana, null)] });
   const review = pr(430, "Move ledger writes to a queue", { author: dana, participants: [reviewer(meBb, null)], destination: { branch: { name: "main" }, repository: { full_name: "acme/portal" } }, links: { html: { href: "https://bitbucket.org/acme/portal/pull-requests/430" } } });
   const key = (p: BbPr) => bbPrKey(p);
   return {
     me: meBb,
-    mine: [changes, ready, waiting, failing],
+    mine: [changes, ready, waiting, failing, pushed],
     reviewing: [review],
     comments: {
       [key(changes)]: [
@@ -579,6 +581,6 @@ export function fixtureBitbucket(now: Date, quiet = false, fresh = false): Bitbu
       ],
     },
     statuses: { [key(failing)]: [{ state: "FAILED", name: "unit tests" }], [key(ready)]: [{ state: "SUCCESSFUL", name: "build" }] },
-    commits: { [key(changes)]: daysAgo(3), [key(ready)]: daysAgo(2), [key(waiting)]: daysAgo(1), [key(failing)]: daysAgo(1) },
+    commits: { [key(changes)]: daysAgo(3), [key(ready)]: daysAgo(2), [key(waiting)]: daysAgo(1), [key(failing)]: daysAgo(1), [key(pushed)]: daysAgo(1) },
   };
 }

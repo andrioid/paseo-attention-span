@@ -1,14 +1,14 @@
-import type { Target } from "../shared/attention";
+import { reviewAgain, type Target } from "../shared/attention";
 import type { SessionKind } from "../shared/config";
+import { COMMENT_FIELDS } from "./bitbucket";
 import { threadsOf } from "./bitbucket-classify";
 import type { BbComment, BbParticipant, BbStatus } from "./bitbucket-types";
 import { bktApi } from "./bkt";
-import { clip } from "./context";
+import { clip, sinceSteps } from "./context";
 
 // Context for a session prompt on a Bitbucket Cloud PR, read through bkt, GET only [SES-04, SRC-03, SAFE-02].
 
 const RECENT_COMMENTS = 5;
-const COMMENT_FIELDS = "values.id,values.created_on,values.deleted,values.content.raw,values.parent.id,values.inline.path,values.inline.to,values.inline.from,values.resolution.created_on,values.user.display_name,values.links.html.href,next";
 
 export async function bitbucketContext(kind: SessionKind, target: Target, context?: string): Promise<string> {
   const api = bktApi(context);
@@ -32,7 +32,46 @@ export async function bitbucketContext(kind: SessionKind, target: Target, contex
   // review, start: the whole description and the latest conversation comments.
   const { description } = await api<{ description?: string }>(base, { fields: "description" });
   const talk = comments.filter((comment) => !comment.inline).slice(-RECENT_COMMENTS).map((comment) => `${who(comment)}: ${clip(comment.content.raw, 800)}`);
-  return [`Description:\n${(description ?? "").trim() || "(empty)"}`, talk.length ? `Recent comments:\n${talk.join("\n\n")}` : ""].filter(Boolean).join("\n\n");
+  const about = [`Description:\n${(description ?? "").trim() || "(empty)"}`, talk.length ? `Recent comments:\n${talk.join("\n\n")}` : ""];
+  const reviewed = kind === "review" ? reviewAgain(target)[0]?.reviewed : undefined;
+  if (!reviewed) return about.filter(Boolean).join("\n\n");
+  // Asked again: what I said, and the commits since [REV-02].
+  const [me, { participants = [] }, { values: commits }] = await Promise.all([
+    api<{ uuid?: string; account_id?: string }>("/user", { fields: "uuid,account_id" }),
+    api<{ participants?: BbParticipant[] }>(base, { fields: "participants.state,participants.user.uuid,participants.user.account_id" }),
+    api<{ values: { hash: string; date?: string }[] }>(`${base}/commits`, { pagelen: "50", fields: "values.hash,values.date" }),
+  ]);
+  const isMe = (user: BbComment["user"]) => (!!me.uuid && user.uuid === me.uuid) || (!!me.account_id && user.account_id === me.account_id);
+  const state = participants.find((p) => isMe(p.user))?.state;
+  return [againContext(comments, isMe, state ?? null, reviewed.at, commits, target), ...about].filter(Boolean).join("\n\n");
+}
+
+// Review asked again on Bitbucket: when I last looked, the threads I'm in with what came after, and the commits since. Bitbucket
+// doesn't record which commit a review was on, so it's the newest commit dated before then [REV-02].
+export function againContext(
+  comments: BbComment[],
+  isMe: (user: BbComment["user"]) => boolean,
+  state: BbParticipant["state"],
+  at: string,
+  commits: { hash: string; date?: string }[],
+  target: Pick<Target, "headRefOid" | "baseRefName">,
+): string {
+  const who = (comment: BbComment) => (isMe(comment.user) ? "you" : (comment.user.display_name ?? "someone"));
+  const decided = state === "approved" ? "approved" : state === "changes_requested" ? "requested changes" : "took part";
+  const mine = threadsOf(comments).filter((thread) => thread.some((comment) => isMe(comment.user)));
+  const threads = mine.map((thread) => {
+    const where = thread[0].inline ? `${thread[0].inline.path}${(thread[0].inline.to ?? thread[0].inline.from) ? `:${thread[0].inline.to ?? thread[0].inline.from}` : ""}` : "conversation";
+    const open = thread[0].inline ? (thread[0].resolution ? " (resolved)" : " (unresolved)") : "";
+    return [`- ${where}${open}`, ...thread.map((comment) => `  ${who(comment)}: ${clip(comment.content.raw, 800).replace(/\n/g, "\n  ")}`)].join("\n");
+  });
+  const before = commits.find((commit) => commit.date && new Date(commit.date).toISOString() <= at);
+  const head = target.headRefOid ?? commits[0]?.hash;
+  const base = target.baseRefName ?? "its base";
+  const steps =
+    before && head
+      ? `Bitbucket doesn't record which commit you reviewed; ${before.hash} is the newest commit dated before then, so treat it as approximate.\n${sinceSteps(before.hash, head, base)}`
+      : `No commit of the PR is dated before your last review (it may have been rebased), so review the whole diff against ${base} and say you couldn't narrow it down.`;
+  return [`Your last review: you ${decided}, last active on ${at}.\n${steps}`, threads.length ? `Threads you're in, with the replies:\n${threads.join("\n")}` : ""].filter(Boolean).join("\n\n");
 }
 
 const CONVERSATION_THREADS = 10;

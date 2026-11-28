@@ -60,6 +60,8 @@ export type ActionId =
   | "refresh"
   | "ready"
   | "request_review"
+  // Bitbucket has no re-request: a comment tagging reviewers who decided before my latest push asks them again [PRS-16].
+  | "ask_again"
   | "automerge"
   | "merge"
   // A session that merges my ready PR, offered only once a `land` template gives its prompt [SES-13].
@@ -258,6 +260,8 @@ export interface Item {
   waitingOn?: WaitingOn[];
   wait?: Wait;
   actions: ActionId[];
+  // Bitbucket only: reviewers who decided before my latest push or reply and weren't asked since, for Ask again [PRS-16].
+  askAgain?: ReReviewer[];
   // Linked PRs under an issue, or the PRs above the bottom of a stack.
   children: SubRow[];
   target: Target;
@@ -284,6 +288,15 @@ export interface Item {
   change?: OthersChange;
   // Doing's Wrap up only: its open sessions and what finishing looked like [ATT-22].
   wrap?: WrapInfo;
+}
+
+// A Bitbucket reviewer Ask again can tag: `accountId` is what a mention is written with [PRS-16].
+export interface ReReviewer {
+  login: string;
+  accountId: string;
+  avatarUrl?: string;
+  decision: "approved" | "changes_requested";
+  at: string;
 }
 
 // An item with nothing on it yet: no chips, actions or sub-rows, and no one else's activity unless given. Callers add the rest.

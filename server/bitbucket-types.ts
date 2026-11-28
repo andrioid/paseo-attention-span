@@ -61,7 +61,7 @@ export interface BitbucketData {
   // Keyed by prKey.
   comments: Record<string, BbComment[]>;
   statuses: Record<string, BbStatus[]>;
-  // When the latest commit of each PR of mine was made.
+  // When the latest commit of each PR was made.
   commits: Record<string, string>;
 }
 

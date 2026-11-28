@@ -139,6 +139,45 @@ export function ReviewerSheet({
   );
 }
 
+// Who should look at my Bitbucket PR again: reviewers who decided before my latest push, all picked to start, and the words
+// after their tags. Bitbucket has no re-request, so this posts a comment; Undo deletes it [PRS-16, SAFE-02].
+export const ASK_AGAIN_MESSAGE = "I've updated this since your review. Could you take another look?";
+export function AskAgainSheet({ item, onAsk, onClose }: { item: Item; onAsk: (accountIds: string[], message: string) => void; onClose: () => void }) {
+  const styles = useStyles();
+  const reviewers = item.askAgain ?? [];
+  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(reviewers.map((r) => r.accountId)));
+  const [message, setMessage] = useState(ASK_AGAIN_MESSAGE);
+  const toggle = (id: string) => setPicked((now) => (now.has(id) ? new Set([...now].filter((other) => other !== id)) : new Set([...now, id])));
+  const count = `${picked.size} reviewer${picked.size === 1 ? "" : "s"}`;
+  return (
+    <Dialog title={`Ask to review again: ${item.title}`} onClose={onClose}>
+      <Text style={styles.muted}>Bitbucket can't ask a reviewer again, so this posts a comment on PR {item.target.number} tagging them. Bitbucket notifies them.</Text>
+      {reviewers.map((reviewer) => (
+        <CheckRow key={reviewer.accountId} checked={picked.has(reviewer.accountId)} label={reviewer.login} onPress={() => toggle(reviewer.accountId)} style={[styles.row, { paddingVertical: 4 }]}>
+          <Avatar url={reviewer.avatarUrl} />
+          <Text style={{ color: styles.c.foreground, fontSize: 13 }}>
+            {reviewer.login}{" "}
+            <Text style={styles.muted}>
+              · {reviewer.decision === "approved" ? "approved" : "asked for changes"} {ago(reviewer.at)}
+            </Text>
+          </Text>
+        </CheckRow>
+      ))}
+      <TextInput style={styles.input} placeholder="Message after the tags" placeholderTextColor={styles.c.foregroundMuted} value={message} onChangeText={setMessage} multiline />
+      <View style={styles.wrap}>
+        <Button
+          label={`Ask ${count}`}
+          icon="reload"
+          variant="solid"
+          disabled={picked.size === 0}
+          onPress={() => onAsk(reviewers.filter((r) => picked.has(r.accountId)).map((r) => r.accountId), message)}
+        />
+        <Button label="Cancel" onPress={onClose} />
+      </View>
+    </Dialog>
+  );
+}
+
 // Session options in a modal: a bottom sheet on phones [SES-02].
 // Start keeps the sheet open, saying so, until the session is written or the start failed [FRESH-04].
 export function SessionOptions({

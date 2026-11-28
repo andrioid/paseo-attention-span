@@ -691,6 +691,15 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
         await openBitbucketSheet();
         await modalShot("doing-bitbucket-sheet");
         await closeModal();
+        // Bitbucket can't ask a reviewer again: Ask again's sheet, Dana picked, with the comment's words [PRS-16].
+        await tab("Waiting");
+        await card("Split invoice PDFs by page").scrollIntoViewIfNeeded();
+        await page.getByRole("button", { name: "Ask to review again", exact: true }).first().click();
+        await page.getByRole("button", { name: "Ask 1 reviewer" }).waitFor({ timeout: 10000 });
+        await settled();
+        await modalShot("waiting-bitbucket-ask-again");
+        await page.getByRole("button", { name: "Cancel" }).last().click();
+        await settled();
         // Settings: the section, signed in through bkt.
         await page.getByRole("button", { name: "Attention Span settings" }).click();
         const heading = page.getByText("Bitbucket Cloud", { exact: true });

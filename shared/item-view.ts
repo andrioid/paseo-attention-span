@@ -38,6 +38,7 @@ export function actionLabel(action: ActionId, item: Item): string {
     refresh: "Refresh draft",
     ready: "Ready for review",
     request_review: "Request review",
+    ask_again: "Ask to review again",
     automerge: "Auto-merge",
     merge: "Merge",
     land: "Merge with agent",
@@ -71,6 +72,8 @@ export function actionDetail(action: Exclude<ActionId, "rerun">, item: Item): st
     refresh: `An agent rebases the draft onto ${base} and says what it still needs`,
     ready: `Takes ${pr} out of draft, then asks who should review it`,
     request_review: `Pick people or teams to review ${pr}`,
+    // [PRS-16]
+    ask_again: `Pick who should look again; posts a comment on ${pr} tagging them, with Undo`,
     automerge: `GitHub merges ${pr} into ${base} (${target.mergeMethod}) once checks pass`,
     merge: `Merges ${pr} into ${base} (${target.mergeMethod}) now`,
     land: "An agent runs your merge prompt: it checks the PR is ready and merges it",

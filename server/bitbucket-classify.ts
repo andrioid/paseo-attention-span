@@ -1,9 +1,9 @@
 import { withLand } from "../shared/session-templates";
-import { type ActionId, baseItem, type Chip, type Item, type Person, SECTIONS, type SectionId, type Target, type WaitingOn } from "../shared/attention";
+import { type ActionId, baseItem, type Chip, type Item, type LastReview, type Person, type ReReviewer, SECTIONS, type SectionId, type Target, type WaitingOn } from "../shared/attention";
 import type { AttentionConfig } from "../shared/config";
 import { ago, daysSince } from "../shared/format";
 import { same } from "./bitbucket";
-import { type BbComment, type BbPr, type BbStatus, type BbUser, type BitbucketData, bbPrKey } from "./bitbucket-types";
+import { type BbComment, type BbParticipant, type BbPr, type BbStatus, type BbUser, type BitbucketData, bbPrKey } from "./bitbucket-types";
 import { sameName } from "../shared/names";
 import { chip, EPOCH, latest, order } from "./classify";
 import { excerpt } from "./markdown";
@@ -13,8 +13,9 @@ import { nudgeable, pick, PR_RULES, type PrState } from "./rules";
 // Pure, so every rule is testable.
 
 // Bitbucket is read-only here, so the actions that change a pull request on the forge never appear; sessions, which only
-// work in a checkout, and links do [SAFE-02]. A "ready to merge" PR therefore has none, and its card opens Bitbucket.
-export const BITBUCKET_ACTIONS: readonly ActionId[] = ["reply", "address", "fix", "review", "rebase", "refresh", "start", "land"];
+// work in a checkout, and links do [SAFE-02]. A "ready to merge" PR therefore has none, and its card opens Bitbucket. The one
+// write is Ask again, a comment I confirm first, since Bitbucket has no way to ask a reviewer again [PRS-16].
+export const BITBUCKET_ACTIONS: readonly ActionId[] = ["reply", "address", "fix", "review", "rebase", "refresh", "start", "land", "ask_again"];
 
 export interface BitbucketInput {
   data: BitbucketData;
@@ -39,11 +40,16 @@ export function threadsOf(comments: BbComment[]): BbComment[][] {
   return [...threads.values()];
 }
 
-// Whether a comment tags me: Bitbucket writes a mention as @{account id} in the raw text.
-const mentions = (comment: BbComment, me: BbUser): boolean => {
-  const ids = [me.account_id, me.uuid?.replace(/[{}]/g, "")].filter((id): id is string => !!id);
+// Whether a comment tags a person, me by default: Bitbucket writes a mention as @{account id} in the raw text.
+const mentions = (comment: BbComment, user: BbUser): boolean => {
+  const ids = [user.account_id, user.uuid?.replace(/[{}]/g, "")].filter((id): id is string => !!id);
   return ids.some((id) => comment.content.raw.includes(id));
 };
+
+// Ask again's comment: each reviewer tagged, then my words [PRS-16].
+export function askAgainComment(accountIds: string[], message: string): string {
+  return [accountIds.map((id) => `@{${id}}`).join(" "), message.trim()].filter(Boolean).join(" ");
+}
 
 // The quote on a card: the comment as plain words, my tag as "@you".
 function quote(comment: BbComment, me: BbUser): string {
@@ -98,7 +104,7 @@ export function classifyBitbucket({ data, config, now }: BitbucketInput): Item[]
     return last ? person(last.user, f.tagged[0].created_on, { snippet: quote(last, me), url: last.links?.html?.href }) : undefined;
   };
 
-  const target = (pr: BbPr, review?: true): Target => ({
+  const target = (pr: BbPr, review?: true, reviewed?: LastReview): Target => ({
     forge: "bitbucket",
     kind: "pr",
     repo: pr.destination.repository.full_name,
@@ -109,13 +115,13 @@ export function classifyBitbucket({ data, config, now }: BitbucketInput): Item[]
     headRefName: pr.source.branch.name,
     baseRefName: pr.destination.branch.name,
     ...(pr.source.commit?.hash ? { headRefOid: pr.source.commit.hash } : {}),
-    stack: [{ number: pr.id, head: pr.source.branch.name, base: pr.destination.branch.name, ...(review ? { review } : {}) }],
+    stack: [{ number: pr.id, head: pr.source.branch.name, base: pr.destination.branch.name, ...(review ? { review } : {}), ...(reviewed ? { reviewed } : {}) }],
   });
 
-  const item = (pr: BbPr, section: SectionId, more: Partial<Item>, review?: true): Item => ({
+  const item = (pr: BbPr, section: SectionId, more: Partial<Item>, review?: true, reviewed?: LastReview): Item => ({
     ...baseItem({ key: bbPrKey(pr), section, kind: "pr", repo: pr.destination.repository.full_name, number: pr.id, title: pr.title, url: pr.links.html.href }),
     draft: !!pr.draft,
-    target: target(pr, review),
+    target: target(pr, review, reviewed),
     ...more,
   });
 
@@ -132,9 +138,18 @@ export function classifyBitbucket({ data, config, now }: BitbucketInput): Item[]
     const mergeFailing = statuses.filter((status) => failed(status) && isMergeCheck(status)).map((status) => status.name ?? "check");
     const approved = f.reviewers.some((p) => p.state === "approved") && f.changers.length === 0;
     const waiting = waitingMention(f);
+    // Bitbucket has no re-request. A reviewer who decided before my latest push, or before my replies to their changes, is
+    // offered to Ask again; one I've tagged since their decision is asked again, and owes a look [PRS-16, WAI-02].
+    const askedAt = (p: BbParticipant) => latest(...f.comments.filter((c) => isMe(c.user) && mentions(c, p.user)).map((c) => c.created_on));
+    const decided = f.reviewers.filter((p) => p.state && p.participated_on);
+    const askedAgain = decided.filter((p) => askedAt(p) > p.participated_on!);
+    const askable: ReReviewer[] = decided
+      .filter((p) => !askedAgain.includes(p) && !!p.user.account_id)
+      .filter((p) => f.commitAt > p.participated_on! || (p.state === "changes_requested" && f.repliedAt > p.participated_on!))
+      .map((p) => ({ login: name(p.user), accountId: p.user.account_id!, avatarUrl: avatar(p.user), decision: p.state!, at: p.participated_on! }));
     // Requested changes stay mine until I push after them [PRS-02].
     const changes = f.onMe.length > 0 || (f.changers.length > 0 && !(f.commitAt > f.changesAt));
-    const replied = f.changers.length > 0 || f.repliedAt > EPOCH;
+    const replied = f.changers.length > 0 || f.repliedAt > EPOCH || askedAgain.length > 0;
     const waitingSince = latest(f.commitAt, f.repliedAt);
     const flags: PrState = {
       draft: !!pr.draft,
@@ -155,9 +170,10 @@ export function classifyBitbucket({ data, config, now }: BitbucketInput): Item[]
       replied,
     };
     const section = pick(PR_RULES, flags) ?? "wait_review";
-    const actions = withLand(PR_RULES[section]?.actions?.(flags) ?? [], config, "bitbucket").filter((action) => BITBUCKET_ACTIONS.includes(action));
-    const owed = f.reviewers.filter((p) => p.state === null);
-    const changers = replied && !ciPending ? f.changers : [];
+    const ruled = withLand(PR_RULES[section]?.actions?.(flags) ?? [], config, "bitbucket").filter((action) => BITBUCKET_ACTIONS.includes(action));
+    const actions: ActionId[] = askable.length > 0 && !pr.draft ? [...ruled, "ask_again"] : ruled;
+    const owed = f.reviewers.filter((p) => p.state === null || askedAgain.includes(p));
+    const changers = replied && !ciPending ? f.changers.filter((p) => !askedAgain.includes(p)) : [];
     const waits = SECTIONS[section].tab === "waiting";
     const asWaiting = (list: typeof f.reviewers): WaitingOn[] => list.map((p) => ({ login: name(p.user), avatarUrl: avatar(p.user), team: false, since: waitingSince }));
     // In Doing, whoever I asked that hasn't decided yet; in Waiting, them and whoever asked for changes [WAI-02, PRS-15].
@@ -178,6 +194,7 @@ export function classifyBitbucket({ data, config, now }: BitbucketInput): Item[]
       item(pr, section, {
         chips,
         actions,
+        ...(actions.includes("ask_again") ? { askAgain: askable } : {}),
         person: waiting ?? (section === "changes" && changer ? person(changer.user, f.changesAt, { role: "changes" }) : undefined),
         waitingOn: waitingOn.length > 0 ? waitingOn : undefined,
         wait: waits || waitingOn.length > 0 ? { reason, since: waitingSince, ...(tooLong && nudgeable(flags) ? { tooLong } : {}) } : undefined,
@@ -187,25 +204,33 @@ export function classifyBitbucket({ data, config, now }: BitbucketInput): Item[]
     );
   }
 
-  // Others' PRs asking for my review [REV-01]. Once I've decided it's out of my list, unless I'm tagged.
+  // Others' PRs asking for my review [REV-01]. Once I've decided it's out of my list, unless I'm tagged or asked again.
   for (const pr of data.reviewing) {
     const f = facts(pr);
     const mine = pr.participants.find((p) => isMe(p.user));
     const waiting = waitingMention(f);
-    if (mine?.state && !waiting) continue;
-    const section: SectionId = waiting ? "reply" : "review";
+    // Bitbucket has no re-request, so review is asked for again when the author pushed after I last looked and: tagged me
+    // since, as Ask again does [PRS-16]; or I had asked for changes; or Bitbucket reset my decision, or I only commented
+    // [REV-02]. A push after an approval alone doesn't, or every rebase would bring it back; a tag without a push is a Reply.
+    const lookedAt = mine?.state ? (mine.participated_on ?? EPOCH) : latest(mine?.participated_on, f.myLastAt);
+    const tagged = f.tagged.some((c) => same(c.user, pr.author) && c.created_on > lookedAt);
+    const looked = !!mine?.state || lookedAt > EPOCH;
+    const again = looked && f.commitAt > lookedAt && (tagged || mine?.state !== "approved");
+    if (mine?.state && !waiting && !again) continue;
+    const section: SectionId = waiting && !again ? "reply" : "review";
     items.push(
       item(
         pr,
         section,
         {
           chips: [],
-          actions: waiting ? ["reply", "review"] : ["review"],
+          actions: waiting ? (again ? ["review", "reply"] : ["reply", "review"]) : ["review"],
           person: waiting ?? person(pr.author, pr.created_on, { role: "author" }),
           othersActivityAt: latest(f.othersAt, pr.created_on),
           mineAt: f.myLastAt === EPOCH ? undefined : f.myLastAt,
         },
         true,
+        again ? { at: lookedAt } : undefined,
       ),
     );
   }

@@ -2,8 +2,8 @@ import { spawn } from "node:child_process";
 import type { BitbucketStatus } from "../shared/setup";
 import { FIXTURE } from "./gh";
 
-// Bitbucket Cloud goes through the host's existing `bkt` login, read-only: only GET requests are ever made, and no
-// credential is stored here [SEC-02, SAFE-02].
+// Bitbucket Cloud goes through the host's existing `bkt` login, and no credential is stored here [SEC-02]. Reads are GET
+// only; the one write, bktWrite, is Ask again's comment and its Undo, each from a tap I confirmed [SAFE-02, PRS-16].
 
 // Stops bkt and fails the call when Bitbucket takes longer than `timeoutMs`.
 export function runBkt(args: string[], { timeoutMs = 30_000 }: { timeoutMs?: number } = {}): Promise<{ code: number; stdout: string; stderr: string }> {
@@ -56,6 +56,19 @@ export function bktApi(context?: string): BktApi {
     }
     return { ...first, values } as T;
   };
+}
+
+// One POST or DELETE against Bitbucket Cloud's 2.0 API; an empty answer, like a DELETE's, is null.
+export async function bktWrite<T>(method: "POST" | "DELETE", path: string, body?: unknown, context?: string): Promise<T | null> {
+  const args = ["api", path, "--json", "-X", method, ...(body === undefined ? [] : ["-d", JSON.stringify(body)]), ...(context ? ["-c", context] : [])];
+  const { code, stdout, stderr } = await runBkt(args);
+  if (code !== 0) throw new Error(stderr.trim().split("\n").pop() || `bkt exited with ${code}`);
+  if (!stdout.trim()) return null;
+  try {
+    return JSON.parse(stdout) as T;
+  } catch {
+    throw new Error(`bkt answered with something that isn't JSON: ${stdout.slice(0, 80)}`);
+  }
 }
 
 export async function bktStatus(context?: string): Promise<BitbucketStatus> {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AttentionConfig } from "../shared/config";
-import { BITBUCKET_ACTIONS, classifyBitbucket } from "./bitbucket-classify";
+import { askAgainComment, BITBUCKET_ACTIONS, classifyBitbucket } from "./bitbucket-classify";
 import { bbPrKey, type BbComment } from "./bitbucket-types";
 import { fixtureBitbucket } from "./fixture";
 
@@ -31,13 +31,14 @@ describe("Bitbucket classify", () => {
     expect(byNumber(items, 415).chips.map((chip) => chip.text)).toContain("approved");
   });
 
-  it("SAFE-02: offers sessions and links only, never a change on Bitbucket", () => {
+  it("SAFE-02: offers sessions, links and Ask again only, never another change on Bitbucket", () => {
     const items = classify();
     for (const item of items) for (const action of item.actions) expect(BITBUCKET_ACTIONS).toContain(action);
     expect(byNumber(items, 415).actions).toEqual([]);
     expect(byNumber(items, 412).actions).toEqual(["address"]);
     expect(byNumber(items, 421).actions).toEqual(["fix"]);
     expect(byNumber(items, 430).actions).toEqual(["review"]);
+    expect(byNumber(items, 424)).toMatchObject({ section: "wait_reviewer", actions: ["ask_again"] });
   });
 
   it("SES-13: a ready PR offers Merge with agent once a land template gives a Bitbucket prompt, and nothing else changes", () => {
@@ -87,12 +88,70 @@ describe("Bitbucket classify", () => {
   it("REV-01: a review I've decided on leaves my list, unless I'm tagged", () => {
     const data = fixtureBitbucket(now);
     const review = data.reviewing[0];
-    review.participants = review.participants.map((p) => (p.user.uuid === data.me.uuid ? { ...p, state: "approved" as const, approved: true } : p));
+    review.participants = review.participants.map((p) => (p.user.uuid === data.me.uuid ? { ...p, state: "approved" as const, approved: true, participated_on: "2026-11-24T12:00:00.000Z" } : p));
     expect(classify(data).some((item) => item.number === 430)).toBe(false);
     data.comments[bbPrKey(review)] = [{ id: 9, created_on: now.toISOString(), content: { raw: `@{${data.me.account_id}} can you look at this?` }, user: review.author }];
     const item = byNumber(classify(data), 430);
     expect(item.section).toBe("reply");
     expect(item.person?.snippet).toBe("@you can you look at this?");
+  });
+
+  // Others' PR 430, which I decided on a day ago; `state` is my decision, `pushed` when the author's latest commit is.
+  const decidedOn = (state: "approved" | "changes_requested" | null, pushed?: string, comments: BbComment[] = []) => {
+    const data = fixtureBitbucket(now);
+    const review = data.reviewing[0];
+    review.participants = review.participants.map((p) => (p.user.uuid === data.me.uuid ? { ...p, state, approved: state === "approved", participated_on: "2026-11-24T12:00:00.000Z" } : p));
+    if (pushed) data.commits[bbPrKey(review)] = pushed;
+    data.comments[bbPrKey(review)] = comments;
+    return { data, review, item: classify(data).find((item) => item.number === 430) };
+  };
+
+  it("REV-02: a push after I asked for changes asks for my review again, focused on what changed since", () => {
+    const { item } = decidedOn("changes_requested", "2026-11-25T09:00:00.000Z");
+    expect(item).toMatchObject({ section: "review", actions: ["review"] });
+    expect(item!.target.stack?.[0].reviewed).toEqual({ at: "2026-11-24T12:00:00.000Z" });
+    expect(decidedOn("changes_requested", "2026-11-24T08:00:00.000Z").item).toBeUndefined();
+  });
+
+  it("REV-02: after an approval, only a push with the author's tag asks again; a push alone or a tag alone doesn't", () => {
+    const tag = (data: ReturnType<typeof fixtureBitbucket>, by: BbComment["user"]): BbComment => ({ id: 9, created_on: "2026-11-25T10:00:00.000Z", content: { raw: `@{${data.me.account_id}} another look?` }, user: by });
+    expect(decidedOn("approved", "2026-11-25T09:00:00.000Z").item).toBeUndefined();
+    const base = fixtureBitbucket(now);
+    const author = base.reviewing[0].author;
+    const asked = decidedOn("approved", "2026-11-25T09:00:00.000Z", [tag(base, author)]).item!;
+    expect(asked).toMatchObject({ section: "review", actions: ["review", "reply"] });
+    expect(asked.target.stack?.[0].reviewed).toBeDefined();
+    expect(decidedOn("approved", undefined, [tag(base, author)]).item).toMatchObject({ section: "reply" });
+    expect(decidedOn("approved", undefined, [tag(base, author)]).item!.target.stack?.[0].reviewed).toBeUndefined();
+  });
+
+  it("REV-02: a decision Bitbucket reset on push is review again, not a first review", () => {
+    const { item } = decidedOn(null, "2026-11-25T09:00:00.000Z");
+    expect(item!.target.stack?.[0].reviewed).toEqual({ at: "2026-11-24T12:00:00.000Z" });
+    // Never looked before: a first review.
+    expect(byNumber(classify(), 430).target.stack?.[0].reviewed).toBeUndefined();
+  });
+
+  it("PRS-16: offers Ask again for reviewers who decided before my push, and once I've tagged them, waits on them again", () => {
+    const data = fixtureBitbucket(now);
+    const pr = data.mine.find((candidate) => candidate.id === 412)!;
+    data.comments[bbPrKey(pr)] = [];
+    data.commits[bbPrKey(pr)] = now.toISOString();
+    const item = byNumber(classify(data), 412);
+    expect(item.actions).toContain("ask_again");
+    expect(item.askAgain).toEqual([expect.objectContaining({ login: "Dana", accountId: "acct-dana", decision: "changes_requested" })]);
+    // Approved before my latest push too: 415's reviewers, with nothing pushed since, aren't offered.
+    expect(byNumber(classify(data), 415).actions).not.toContain("ask_again");
+    data.comments[bbPrKey(pr)] = [{ id: 20, created_on: now.toISOString(), content: { raw: askAgainComment(["acct-dana"], "Another look?") }, user: data.me }];
+    const asked = byNumber(classify(data), 412);
+    expect(asked.actions).not.toContain("ask_again");
+    expect(asked.askAgain).toBeUndefined();
+    expect(asked.waitingOn?.map((who) => who.login)).toEqual(["Dana"]);
+    expect(asked.wait?.reason).toBe("re-review");
+  });
+
+  it("PRS-16: Ask again's comment tags each reviewer, then my words", () => {
+    expect(askAgainComment(["a1", "b2"], "  Updated, another look?  ")).toBe("@{a1} @{b2} Updated, another look?");
   });
 
   it("MEN-02: my reply after a tag clears it", () => {

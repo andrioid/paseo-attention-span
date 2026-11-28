@@ -745,7 +745,7 @@ describe("Bitbucket", () => {
     await start();
     const view = await service.get(undefined, true);
     const bb = all(view).filter((item) => item.target.forge === "bitbucket");
-    expect(bb.map((item) => item.number).sort()).toEqual([412, 415, 418, 421, 430]);
+    expect(bb.map((item) => item.number).sort()).toEqual([412, 415, 418, 421, 424, 430]);
     expect(chipsOf(view, KEY)).toBeDefined(); // GitHub's are still there
     expect(view.count).toBe(view.doing.reduce((sum, section) => sum + section.items.length, 0));
     expect(view.doing.flatMap((section) => section.items).filter((item) => item.target.forge === "bitbucket")).toHaveLength(4);
@@ -769,7 +769,7 @@ describe("Bitbucket", () => {
     expect(view.bitbucketError).toBe("bkt isn't signed in");
     expect(view.feeds.live.error).toBeNull();
     expect(github.live).toHaveBeenCalledTimes(2);
-    expect(all(view).filter((item) => item.target.forge === "bitbucket")).toHaveLength(5);
+    expect(all(view).filter((item) => item.target.forge === "bitbucket")).toHaveLength(6);
     bitbucket.live.mockImplementation(async (_config, at) => fixtureBitbucket(at));
     jump(MINUTE);
     expect((await service.get("live")).bitbucketError).toBeUndefined();

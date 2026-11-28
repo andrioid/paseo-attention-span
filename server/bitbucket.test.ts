@@ -47,6 +47,32 @@ describe("Bitbucket reader", () => {
     expect(nextCalls.filter((path) => path.endsWith("/comments"))).toEqual(["/repositories/acme/billing/pullrequests/412/comments"]);
   });
 
+  it("PRS-02, REV-02: a force-push counts as a push though the head commit's date is older, as after an amend", async () => {
+    const reader = new BitbucketReader();
+    const pr = { ...data.mine[0], source: { ...data.mine[0].source, commit: { hash: "aaa" } } };
+    const { api } = bitbucket({ "/workspaces/acme/pullrequests/": () => ({ values: [pr] }) });
+    const first = await reader.read(config, now, 30, [], api);
+    expect(first.commits[`bitbucket.org/${pr.destination.repository.full_name}#${pr.id}`]).toBe("2026-11-24T10:00:00.000Z");
+    const later = new Date(now.getTime() + 5 * 60_000);
+    const pushed = { ...pr, source: { ...pr.source, commit: { hash: "bbb" } } };
+    const { api: next } = bitbucket({ "/workspaces/acme/pullrequests/": () => ({ values: [pushed] }) });
+    const second = await reader.read(config, later, 30, [], next);
+    expect(second.commits[`bitbucket.org/${pr.destination.repository.full_name}#${pr.id}`]).toBe(later.toISOString());
+  });
+
+  it("BB-01: a PR with an open inline thread has its comments read again after 10 minutes, to see it resolved", async () => {
+    const reader = new BitbucketReader();
+    const pr = data.mine[0];
+    const thread = { id: 1, created_on: "2026-11-24T09:00:00Z", content: { raw: "rename" }, inline: { path: "a.ts", to: 1 }, user: { display_name: "Dana" } };
+    const { api, calls } = bitbucket({ "/workspaces/acme/pullrequests/": () => ({ values: [pr] }), [`/repositories/${pr.destination.repository.full_name}/pullrequests/${pr.id}/comments`]: () => ({ values: [thread] }) });
+    const comments = () => calls.filter((path) => path.endsWith(`/${pr.id}/comments`)).length;
+    await reader.read(config, now, 30, [], api);
+    await reader.read(config, new Date(now.getTime() + 9 * 60_000), 30, [], api);
+    expect(comments()).toBe(1);
+    await reader.read(config, new Date(now.getTime() + 11 * 60_000), 30, [], api);
+    expect(comments()).toBe(2);
+  });
+
   it("BB-01: asks who bkt is signed in as again when the context changes, or when it didn't say", async () => {
     const reader = new BitbucketReader();
     let me: unknown = {};

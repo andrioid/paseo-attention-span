@@ -141,7 +141,7 @@ async function lastReview(repo: string, stacked: StackPr, named: boolean): Promi
 // How to find the commits since the one I reviewed: they follow it, perhaps with the base merged in, or the branch was
 // rebased or force-pushed past it. The
 // rebase case compares the two versions from where they meet, as the base may have moved too, a stack's parent with it.
-function sinceSteps(reviewed: string | undefined, head: string, base: string): string {
+export function sinceSteps(reviewed: string | undefined, head: string, base: string): string {
   if (!reviewed) return `GitHub no longer has the commit you reviewed, so review the whole diff against ${base} and say you couldn't narrow it down.`;
   if (reviewed === head) return `No commits since: the head is still ${head}. What's new is in the replies below.`;
   return [

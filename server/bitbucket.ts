@@ -42,7 +42,8 @@ function normalize(pr: BbPr): BbPr {
   return { ...pr, created_on: iso(pr.created_on), updated_on: iso(pr.updated_on), participants: (pr.participants ?? []).map((p) => ({ ...p, participated_on: p.participated_on ? iso(p.participated_on) : null })) };
 }
 
-const COMMENT_FIELDS = [
+// Also what session context asks for, so both know who wrote each comment [SES-04, REV-02].
+export const COMMENT_FIELDS = [
   "id",
   "created_on",
   "deleted",
@@ -69,14 +70,23 @@ const RECENT_REPOS_MS = 60 * 60_000;
 const MAX_REPOS = 60;
 // bkt calls running at once. Each costs a process and a connection, so a refresh's time is mostly its rounds of calls.
 const CONCURRENCY = 8;
+// Resolving a thread may not change the PR's `updated_on` or comment count, so a PR with an open inline thread has its
+// comments read again at most this often anyway.
+const OPEN_THREADS_MS = 10 * 60_000;
 
 // What was read about a PR last time, so one that didn't change isn't read again.
 interface Remembered {
   updatedOn: string;
   commentCount: number;
   comments: BbComment[];
-  // The latest commit's date, asked for only on my PRs.
+  // The latest commit's date: on mine, whether I pushed after a decision [PRS-02, PRS-16]; on others', whether they pushed
+  // after mine [REV-02].
   commitAt?: string;
+  // The head commit when last read, and when a refresh first saw it change: a commit's date is its author date, which an
+  // amend or rebase keeps, so a force-push is told by its hash changing [PRS-02, PRS-16, REV-02].
+  head?: string;
+  pushedAt?: string;
+  readAt: number;
 }
 
 export class BitbucketReader {
@@ -98,8 +108,8 @@ export class BitbucketReader {
     const comments: BitbucketData["comments"] = {};
     const commits: BitbucketData["commits"] = {};
     const statuses: BitbucketData["statuses"] = {};
-    const readPr = async (pr: BbPr, own: boolean) => {
-      const read = await this.read1(api, pr, own);
+    const readPr = async (pr: BbPr) => {
+      const read = await this.read1(api, pr, now);
       comments[bbPrKey(pr)] = read.comments;
       if (read.commitAt) commits[bbPrKey(pr)] = read.commitAt;
     };
@@ -126,7 +136,7 @@ export class BitbucketReader {
             });
             const found = list.values.map(normalize).filter((pr) => !same(pr.author, me));
             reviewing.push(...found);
-            await Promise.all(found.map((pr) => readPr(pr, false)));
+            await Promise.all(found.map((pr) => readPr(pr)));
           }),
       );
 
@@ -135,7 +145,7 @@ export class BitbucketReader {
       workspaces.map((workspace) => api<{ values: BbPr[] }>(`/workspaces/${workspace}/pullrequests/${me.uuid}`, { state: "OPEN", pagelen: "50", fields: PR_FIELDS }, { pages: 2 })),
     ).then((lists) => lists.flatMap((list) => list.values).map(normalize).filter((pr) => same(pr.author, me)));
     const recent = this.recentRepos(api, workspaces, now, mentionDays);
-    const ownReads = mine.then((prs) => Promise.all(prs.flatMap((pr) => [readPr(pr, true), readStatuses(pr)])));
+    const ownReads = mine.then((prs) => Promise.all(prs.flatMap((pr) => [readPr(pr), readStatuses(pr)])));
     // The rest, in the order they count towards MAX_REPOS: the recently active, then those of my own PRs.
     const rest = Promise.all([recent, mine]).then(([repos, prs]) => askRepos([...repos, ...prs.map((pr) => pr.destination.repository.full_name)]));
     const [own] = await Promise.all([mine, known, recent, ownReads, rest]);
@@ -173,19 +183,32 @@ export class BitbucketReader {
     return user;
   }
 
-  // A PR's comments, and for mine its latest commit's date; read again only when it changed since the last refresh.
-  private async read1(api: BktApi, pr: BbPr, own: boolean): Promise<Remembered> {
+  // A PR's comments and when it was last pushed; read again only when it changed since the last refresh, or now and then
+  // while it has an open inline thread [BB-01].
+  private async read1(api: BktApi, pr: BbPr, now: Date): Promise<Remembered> {
     const key = bbPrKey(pr);
     const before = this.remembered.get(key);
-    if (before && before.updatedOn === pr.updated_on && before.commentCount === (pr.comment_count ?? 0) && (!own || before.commitAt)) return before;
+    const head = pr.source.commit?.hash;
+    const pushed = !!before?.head && !!head && before.head !== head;
+    const openThread = (before?.comments ?? []).some((comment) => comment.inline && !comment.parent && !comment.resolution);
+    const stale = openThread && now.getTime() - (before?.readAt ?? 0) >= OPEN_THREADS_MS;
+    if (before && !pushed && !stale && before.updatedOn === pr.updated_on && before.commentCount === (pr.comment_count ?? 0) && before.commitAt) return before;
     const repo = pr.destination.repository.full_name;
     const [{ values }, commitAt] = await Promise.all([
       api<{ values: BbComment[] }>(`/repositories/${repo}/pullrequests/${pr.id}/comments`, { pagelen: "100", fields: COMMENT_FIELDS }, { pages: 5 }),
-      own
-        ? api<{ values: { date?: string }[] }>(`/repositories/${repo}/pullrequests/${pr.id}/commits`, { pagelen: "1", fields: "values.date" }).then((list) => list.values[0]?.date)
-        : Promise.resolve(undefined),
+      api<{ values: { date?: string }[] }>(`/repositories/${repo}/pullrequests/${pr.id}/commits`, { pagelen: "1", fields: "values.date" }).then((list) => list.values[0]?.date),
     ]);
-    const read: Remembered = { updatedOn: pr.updated_on, commentCount: pr.comment_count ?? 0, comments: values.filter((comment) => !comment.deleted).map((comment) => ({ ...comment, created_on: iso(comment.created_on) })), commitAt: commitAt ? iso(commitAt) : undefined };
+    const pushedAt = pushed ? now.toISOString() : before?.pushedAt;
+    const dated = commitAt ? iso(commitAt) : undefined;
+    const read: Remembered = {
+      updatedOn: pr.updated_on,
+      commentCount: pr.comment_count ?? 0,
+      comments: values.filter((comment) => !comment.deleted).map((comment) => ({ ...comment, created_on: iso(comment.created_on) })),
+      commitAt: dated && pushedAt ? (dated > pushedAt ? dated : pushedAt) : (dated ?? pushedAt),
+      head,
+      pushedAt,
+      readAt: now.getTime(),
+    };
     this.remembered.set(key, read);
     return read;
   }

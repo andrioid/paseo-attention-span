@@ -108,6 +108,13 @@ export const setReady = defineRpc({ name: "pr.ready", input: z.object({ key: z.s
 export const setAutoMerge = defineRpc({ name: "pr.auto-merge", input: z.object({ key: z.string(), target, on: z.boolean() }), output: view });
 // Ask people or teams ("org/slug") to review; `on: false` withdraws them for Undo [PRS-12].
 export const requestReviewers = defineRpc({ name: "pr.request-reviewers", input: z.object({ key: z.string(), target, reviewers: z.array(z.string()), on: z.boolean() }), output: view });
+// Ask Bitbucket reviewers to look again with a comment tagging them, answered with its id for Undo, which deletes it [PRS-16].
+export const askReviewAgain = defineRpc({
+  name: "pr.ask-review-again",
+  input: z.object({ key: z.string(), target, accountIds: z.array(z.string()).min(1), message: z.string() }),
+  output: z.object({ view, commentId: z.number() }),
+});
+export const withdrawAskAgain = defineRpc({ name: "pr.withdraw-ask-again", input: z.object({ key: z.string(), target, commentId: z.number() }), output: view });
 export const react = defineRpc({ name: "comment.react", input: z.object({ key: z.string(), subjectIds: z.array(z.string()), on: z.boolean() }), output: view });
 export const rerunFailed = defineRpc({ name: "checks.rerun", input: z.object({ key: z.string(), repo: z.string(), runIds: z.array(z.number()) }), output: view });
 

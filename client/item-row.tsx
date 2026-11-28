@@ -16,7 +16,7 @@ import type { IconName } from "./icons";
 import { type Actions, itemDetailsQuery } from "./item-actions";
 import { stateMark } from "./mark";
 import { StackLine } from "./stack";
-import { AcknowledgeSheet, ReviewerSheet } from "./pickers";
+import { AcknowledgeSheet, AskAgainSheet, ReviewerSheet } from "./pickers";
 import { sessionEntry, startAnotherEntry } from "./session-menu";
 import { ActionSheet, DETAILS_STALE_MS, DetailLines, FadeIn, githubEntry, type SheetEntry, useArrived, usePrefetchOnRest } from "./sheet";
 import { Avatar, Hint, LINE_HEIGHT, Meta, mix, TablerIcon, useCopy, useStrongText, useStyles } from "./ui";
@@ -34,6 +34,7 @@ const ACTION_ICONS: Record<ActionId, IconName> = {
   refresh: "agent",
   ready: "pr",
   request_review: "claim",
+  ask_again: "reload",
   automerge: "clock",
   merge: "merge",
   land: "agent",
@@ -115,7 +116,7 @@ export function Card({ items, actions, group }: { items: Item[]; actions: Action
 }
 
 // The sheet, Acknowledge, or the reviewer picker (after Ready for review, or on its own).
-type Sheet = "item" | "acknowledge" | "reviewers" | "reviewers-after-ready" | null;
+type Sheet = "item" | "acknowledge" | "ask-again" | "reviewers" | "reviewers-after-ready" | null;
 
 // A card that works collapsed: its main action and ›. Tapping it opens the sheet with everything else [ATT-05, ATT-06].
 // In Waiting, a card sits under one of whom it waits on: its group.
@@ -144,6 +145,7 @@ export function ItemRow({ item, first, actions, group }: { item: Item; first: bo
     if (action === "merge" || action === "close") setConfirm(action);
     else if (action === "acknowledge") setSheet("acknowledge");
     else if (action === "request_review") setSheet("reviewers");
+    else if (action === "ask_again") setSheet("ask-again");
     // A draft made ready goes straight on to who should review it [PRS-11].
     else if (action === "ready") (actions.act(item, action), setSheet("reviewers-after-ready"));
     else actions.act(item, action);
@@ -209,6 +211,9 @@ export function ItemRow({ item, first, actions, group }: { item: Item; first: bo
         <>
           {sheet === "item" ? <ItemSheet item={item} waitChips={waits} sessions={sessions} actions={actions} {...handlers} /> : null}
           {sheet === "acknowledge" ? <AcknowledgeSheet item={item} onReact={(ids) => (setSheet(null), actions.acknowledge(item, ids))} onClose={() => setSheet(null)} /> : null}
+          {sheet === "ask-again" ? (
+            <AskAgainSheet item={item} onAsk={(ids, message) => (setSheet(null), actions.askAgain(item, ids, message))} onClose={() => setSheet(null)} />
+          ) : null}
           {sheet === "reviewers" || sheet === "reviewers-after-ready" ? (
             <ReviewerSheet
               item={item}

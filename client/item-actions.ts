@@ -87,6 +87,7 @@ export interface Actions {
   fetchDetails: FetchDetails;
   act: (item: Item, action: ActionId) => void;
   requestReviewers: (item: Item, reviewers: string[]) => void;
+  askAgain: (item: Item, accountIds: string[], message: string) => void;
   // Without run ids, it finds them first: Rerun pressed before the sheet had the failing checks.
   rerun: (item: Item, runIds?: number[]) => void;
   acknowledge: (item: Item, commentIds: string[]) => void;
@@ -134,6 +135,8 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
   const setAutoMerge = useRpc(rpc.setAutoMerge);
   const react = useRpc(rpc.react);
   const requestReviewers = useRpc(rpc.requestReviewers);
+  const askReviewAgain = useRpc(rpc.askReviewAgain);
+  const withdrawAskAgain = useRpc(rpc.withdrawAskAgain);
   const rerunFailed = useRpc(rpc.rerunFailed);
   const fetchDetails = useRpc(rpc.itemDetails);
   const setCodeRepo = useRpc(rpc.setCodeRepo);
@@ -344,6 +347,23 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
         const names = reviewers.length === 1 ? reviewers[0] : `${reviewers.length} reviewers`;
         change(item.key, "Request review", () => requestReviewers({ key: item.key, target, reviewers, on: true }), `Asked ${names} to review PR ${target.number}`, () =>
           requestReviewers({ key: item.key, target, reviewers, on: false }),
+        );
+      },
+      // Bitbucket's Ask again: a comment tagging them; Undo deletes it [PRS-16].
+      askAgain: (item, accountIds, message) => {
+        const { target } = item;
+        let commentId: number | null = null;
+        const names = accountIds.length === 1 ? (item.askAgain?.find((r) => r.accountId === accountIds[0])?.login ?? "1 reviewer") : `${accountIds.length} reviewers`;
+        change(
+          item.key,
+          "Ask again",
+          async () => {
+            const asked = await askReviewAgain({ key: item.key, target, accountIds, message });
+            commentId = asked.commentId;
+            return asked.view;
+          },
+          `Asked ${names} to review PR ${target.number} again`,
+          () => withdrawAskAgain({ key: item.key, target, commentId: commentId! }),
         );
       },
       // [MEN-07]

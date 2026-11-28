@@ -53,7 +53,7 @@ functional:
   reviews:
     As a developer, I can:
       REV-01: see pull requests where my review is requested by name; so that I don't hold up others.
-      REV-02: see a pull request whose review was re-requested after I reviewed it marked "Review again", with its Review session given what I said last time and focused on the commits since my last review; so that a second look costs less than the first.
+      REV-02: see a pull request whose review was re-requested after I reviewed it marked "Review again", with its Review session given what I said last time and focused on the commits since my last review, on Bitbucket, which can't re-request, once the author pushed after I asked for changes, after my decision was reset, or after I approved with the author tagging me since; so that a second look costs less than the first.
   own_pull_requests:
     As a developer, I can:
       PRS-01: see my pull requests whose checks fail; so that I fix them before they block review or merge.
@@ -71,6 +71,7 @@ functional:
       PRS-13: see an approved pull request that the repo's rules still block as waiting, without Merge; so that Merge is offered only when GitHub would allow it.
       PRS-14: have checks the repo doesn't require not hold up a pull request, where the repo requires others; so that a failing or slow optional check doesn't keep finished work from shipping.
       PRS-15: see on my pull requests in Doing whom I asked to review and who hasn't yet, approved or not, and find those pull requests in Waiting under each of them too; so that I know someone I wanted to read it still hasn't before I merge or move on, and can nudge them.
+      PRS-16: ask reviewers of my Bitbucket pull request who decided before my latest push, or my replies to their changes, to review it again, picking whom and the words of a comment that tags them, with Undo, and then see it waiting on them again; so that Bitbucket's missing re-request doesn't leave updated work unseen.
   upstream:
     As a developer, I can:
       UPS-01: see my pull requests that conflict with their base; so that pull requests needing updates from upstream are easy to fix.
@@ -147,7 +148,7 @@ non_functional:
     BB-01: keeps its load on Bitbucket's API light, reading a pull request's comments only when it changed and a failing Bitbucket never holding up GitHub's lists; so that it stays within Bitbucket's rate limits and one forge's outage doesn't hide the other.
   safety:
     SAFE-01: changes nothing on GitHub unless I asked for that change; so that nothing is published in my name by surprise.
-    SAFE-02: only reads Bitbucket, never approving, commenting, merging or changing anything there, and tells its sessions the same, except a session whose prompt is a slash command I set, which goes as I wrote it, and a merge session I set up [SES-13]; so that nothing is published in my name from Bitbucket.
+    SAFE-02: only reads Bitbucket, never approving, commenting, merging or changing anything there, and tells its sessions the same, except a session whose prompt is a slash command I set, which goes as I wrote it, a merge session I set up [SES-13], and the Ask again comment I confirm [PRS-16]; so that nothing is published in my name from Bitbucket.
   security:
     SEC-01: uses the GitHub sign-in already on its host and stores no GitHub credentials of its own; so that there is no extra secret to protect.
     SEC-02: uses the Bitbucket sign-in already on its host, through bkt, and stores no Bitbucket credentials of its own; so that credentials stay on the daemon's host in the keychain bkt already uses.
@@ -165,7 +166,7 @@ non_functional:
 deferred:
   bitbucket:
     "[deferred] BB-02": see the Bitbucket pull requests I merged in History and finished work with open sessions in Wrap up; so that Bitbucket work is reported and tidied up like GitHub's.
-    "[deferred] BB-03": see Bitbucket pull requests in a stack as one item, and ones asked for my review again marked; so that stacks and second looks work as on GitHub.
+    "[deferred] BB-03": see Bitbucket pull requests in a stack as one item; so that stacks work as on GitHub.
     "[deferred] BB-04": approve, merge or comment on a Bitbucket pull request from Attention Span, each saying what it will do; so that Bitbucket needs no trip to its site either.
   feedback:
     "[deferred] FB-02": see replies to discussions I started, the way I see replies on my own issues; so that an answer in a discussion doesn't get lost.
