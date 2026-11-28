@@ -1,12 +1,13 @@
-import { type Attention, type AttentionView, baseItem, type CloseAsk, type DismissTab, type FeedId, type FeedStatus, type HistoryFilter, type Item, memberKeys, type ProjectsAccess, type Reviewer } from "../shared/attention";
+import { type Attention, type AttentionView, baseItem, type CloseAsk, type DismissTab, type FeedId, type FeedStatus, type HistoryFilter, type Item, memberKeys, type NextUpIssue, type ProjectsAccess, type Reviewer } from "../shared/attention";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
-import { AttentionConfig, type FieldRole } from "../shared/config";
+import { AttentionConfig, type FieldRole, jiraProjects } from "../shared/config";
 import { newIssueRepos } from "../shared/new-issue";
 import type { IssueField } from "../shared/setup";
 import type { ArchiveOutcome, ArchiveTarget, KeptRow, KeptWorktree } from "../shared/archive";
 import { rememberGroups } from "../shared/wrap-up";
 import { acknowledge, ownClosed } from "./changes";
 import { classifyBitbucket } from "./bitbucket-classify";
+import { classifyJira, type JiraIssues } from "./jira";
 import { classify, classifyCloseAsks, classifyHistory, order } from "./classify";
 import { probeAnswer, projectsFailure, projectsWarning } from "./projects";
 import type { Port } from "./port";
@@ -346,7 +347,7 @@ export class AttentionService {
     await this.reloadConfig().catch(() => {});
     const { orgs, repos, nextUp } = this.config;
     const live = this.state.live?.attention;
-    const shown = [...(live?.unclaimed ?? []), ...(live?.assigned ?? [])].map((issue) => issue.repo);
+    const shown = [...(live?.unclaimed ?? []), ...(live?.assigned ?? [])].filter((issue) => issue.forge !== "jira").map((issue) => issue.repo);
     const owners = [...orgs, ...nextUp.orgs, ...[...repos, ...nextUp.repos, ...this.state.projectRepos, ...shown].map((repo) => repo.split("/")[0])];
     return this.port.github.issueFields(uniqueKeys(owners));
   }
@@ -359,6 +360,20 @@ export class AttentionService {
 
   bitbucketStatus() {
     return this.port.bitbucket.status(this.config);
+  }
+
+  // Jira Cloud, chosen in settings [SRC-04]. Only the live feed has it.
+  async setJira(change: Partial<Pick<AttentionConfig["jira"], "enabled" | "projects">>): Promise<void> {
+    this.configure(await this.port.store.saveJira(change));
+    await this.refresh("live").catch(() => {});
+  }
+
+  jiraStatus() {
+    return this.port.jira.status();
+  }
+
+  checkJiraProject(name: string) {
+    return this.port.jira.checkProject(name);
   }
 
   checkBitbucketRepo(repo: string) {
@@ -414,6 +429,14 @@ export class AttentionService {
   // Not a filter, so Clear leaves it [NXT-14]. Answered with the view, so a refresh that read the old choice can't undo it.
   async setUnclaimedByRepo(on: boolean): Promise<AttentionView> {
     this.state.unclaimedByRepo = on;
+    await this.save();
+    return this.view();
+  }
+
+  // A repository group folded or unfolded, remembered like the grouping itself [NXT-14].
+  async setRepoFolded(repo: string, folded: boolean): Promise<AttentionView> {
+    const key = repo.toLowerCase();
+    this.state.foldedRepos = [...this.state.foldedRepos.filter((other) => other !== key), ...(folded ? [key] : [])];
     await this.save();
     return this.view();
   }
@@ -557,20 +580,84 @@ export class AttentionService {
   private async fetchLive(now: Date): Promise<Attention> {
     // Bitbucket is read alongside GitHub, and never fails the feed: its last good items stay, with what went wrong [SRC-03].
     const bitbucket = this.fetchBitbucket(now);
+    // Jira the same, for Next up [SRC-04].
+    const jira = this.fetchJira(now);
     // The asked issues come from History, not this refresh, so they're looked up meanwhile [ATT-24].
     const asked = this.askOff();
-    const projectRepos = await this.projectRepos();
-    const login = this.config.nextUp.mine ? await this.login() : null;
-    const unclaimed = unclaimedSearches(this.config, projectRepos, login);
-    const { data, details } = await this.searchLive(now, unclaimed.searches);
-    this.state.changes = await this.port.github.changes(this.state.changes, data, now, this.config, () => this.state.changes.gotIt);
+    const { data, details, unclaimed } = await this.fetchGitHub(now).catch(async (error: unknown) => {
+      await this.keepGitHub(bitbucket, jira);
+      throw error;
+    });
     const own = ownClosed(data, data.viewer.login);
     const askOff = await asked;
     const found = classify({ data, details, config: this.config, now });
     const { items: bitbucketItems, error: bitbucketError, read } = await bitbucket;
     const items = bitbucketItems.length ? [...found.items, ...bitbucketItems].sort(order) : found.items;
     this.noteSeen(items, read);
-    return { ...found, items, unclaimedFrom: unclaimed.from, ...(own.length ? { ownClosed: own } : {}), ...(askOff.length ? { askOff } : {}), ...(bitbucketError ? { bitbucketError } : {}) };
+    const { error: jiraError, ...fromJira } = await jira;
+    // Jira's projects are somewhere to look, even with nowhere on GitHub [NXT-08, NXT-13].
+    const from = unclaimed.from === "none" && jiraProjects(this.config).length ? "config" : unclaimed.from;
+    return {
+      ...found,
+      items,
+      ...withJira(found, fromJira),
+      unclaimedFrom: from,
+      ...(own.length ? { ownClosed: own } : {}),
+      ...(askOff.length ? { askOff } : {}),
+      ...(bitbucketError ? { bitbucketError } : {}),
+      ...(jiraError ? { jiraError } : {}),
+    };
+  }
+
+  private async fetchGitHub(now: Date) {
+    const projectRepos = await this.projectRepos();
+    const login = this.config.nextUp.mine ? await this.login() : null;
+    const unclaimed = unclaimedSearches(this.config, projectRepos, login);
+    const { data, details } = await this.searchLive(now, unclaimed.searches);
+    this.state.changes = await this.port.github.changes(this.state.changes, data, now, this.config, () => this.state.changes.gotIt);
+    return { data, details, unclaimed };
+  }
+
+  // GitHub failed: its last items stay, and Bitbucket's and Jira's still update, since they don't depend on it. The feed
+  // keeps GitHub's error and its last fetch time [SRC-03, SRC-04].
+  private async keepGitHub(bitbucket: Promise<{ items: Item[]; error?: string; read: boolean }>, jira: Promise<JiraIssues & { error?: string }>): Promise<void> {
+    const [fromBitbucket, fromJira] = await Promise.all([bitbucket, jira]);
+    const last = this.state.live;
+    if (!last || (!this.config.bitbucket.enabled && jiraProjects(this.config).length === 0)) return;
+    const isJira = (issue: NextUpIssue) => issue.forge === "jira";
+    const github = {
+      assigned: last.attention.assigned.filter((issue) => !isJira(issue)),
+      unclaimed: last.attention.unclaimed.filter((issue) => !isJira(issue)),
+      ...(last.attention.projects ? { projects: last.attention.projects.filter((project) => !project.id.startsWith("jira:")) } : {}),
+    };
+    const items = [...last.attention.items.filter((item) => item.target.forge !== "bitbucket"), ...fromBitbucket.items].sort(order);
+    this.noteSeen(items, fromBitbucket.read);
+    const { error: jiraError, ...issues } = fromJira;
+    const { bitbucketError: _bitbucketError, jiraError: _jiraError, ...attention } = last.attention;
+    this.state.live = {
+      fetchedAt: last.fetchedAt,
+      attention: { ...attention, items, ...withJira(github, issues), ...(fromBitbucket.error ? { bitbucketError: fromBitbucket.error } : {}), ...(jiraError ? { jiraError } : {}) },
+    };
+    await this.save();
+  }
+
+  // Jira's issues for Next up, or on failure the last good ones with the reason [SRC-04].
+  private async fetchJira(now: Date): Promise<JiraIssues & { error?: string }> {
+    if (jiraProjects(this.config).length === 0) return { assigned: [], unclaimed: [], projects: [] };
+    try {
+      return classifyJira(await this.port.jira.live(this.config, now));
+    } catch (error) {
+      const message = (error as Error).message;
+      console.error("Attention Span Jira refresh failed:", message);
+      const last = this.state.live?.attention;
+      const jira = (issue: NextUpIssue) => issue.forge === "jira";
+      return {
+        assigned: (last?.assigned ?? []).filter(jira),
+        unclaimed: (last?.unclaimed ?? []).filter(jira),
+        projects: (last?.projects ?? []).filter((project) => project.id.startsWith("jira:")),
+        error: message,
+      };
+    }
   }
 
   // Bitbucket's items, or on failure the last good ones with the reason [SRC-03]. `read` says the data really came from Bitbucket.
@@ -736,8 +823,10 @@ export class AttentionService {
 
   // The repositories the New issue sheet offers: the ones covered, from my projects and what's on screen [ISS-01].
   private newIssueRepos(attention: Attention | null): string[] {
-    const shown = [...(attention?.items ?? []), ...(this.state.history?.items ?? [])].map((item) => item.repo);
-    const issues = [...(attention?.unclaimed ?? []), ...(attention?.assigned ?? [])].map((issue) => issue.repo);
+    // New issue files on GitHub, so Bitbucket's repositories aren't offered [SRC-03].
+    const shown = [...(attention?.items ?? []), ...(this.state.history?.items ?? [])].filter((item) => item.target.forge !== "bitbucket").map((item) => item.repo);
+    // Jira's projects aren't repositories to file in [SRC-04].
+    const issues = [...(attention?.unclaimed ?? []), ...(attention?.assigned ?? [])].filter((issue) => issue.forge !== "jira").map((issue) => issue.repo);
     return newIssueRepos(this.config, this.state.projectRepos, [...shown, ...issues], attention?.login ?? null);
   }
 
@@ -787,11 +876,13 @@ export class AttentionService {
       sources: this.state.sources,
       projectFilter: this.state.projectFilter,
       unclaimedByRepo: this.state.unclaimedByRepo,
+      foldedRepos: this.state.foldedRepos,
       historyFilter: this.state.historyFilter,
       groups: Object.fromEntries(Object.entries(this.state.groups).map(([key, group]) => [key, group.keys])),
       config: this.config,
       pending: Object.keys(pending).length,
       ...(shown.attention?.bitbucketError ? { bitbucketError: shown.attention.bitbucketError } : {}),
+      ...(shown.attention?.jiraError ? { jiraError: shown.attention.jiraError } : {}),
       newIssue: { repos: this.newIssueRepos(shown.attention), ...this.state.newIssue },
       kept: this.state.kept,
       closeAsks: this.closeAsks(pending),
@@ -802,4 +893,22 @@ export class AttentionService {
       this.timeZone,
     );
   }
+}
+
+// GitHub's and Jira's issues in one Next up, each list in NXT-02's order: priority by its own place in its own tracker's order,
+// then age [SRC-04, NXT-02]. GitHub's order within itself is kept where ranks tie.
+export function withJira(github: Pick<Attention, "assigned" | "unclaimed" | "projects">, jira: JiraIssues): Pick<Attention, "assigned" | "unclaimed" | "projects"> {
+  if (jira.assigned.length === 0 && jira.unclaimed.length === 0) return { assigned: github.assigned, unclaimed: github.unclaimed, ...(github.projects ? { projects: github.projects } : {}) };
+  const merge = (a: NextUpIssue[], b: NextUpIssue[]) => {
+    const out: NextUpIssue[] = [];
+    let [i, j] = [0, 0];
+    const before = (x: NextUpIssue, y: NextUpIssue) => (x.priorityRank ?? Infinity) - (y.priorityRank ?? Infinity) || x.createdAt.localeCompare(y.createdAt);
+    while (i < a.length || j < b.length) out.push(j >= b.length || (i < a.length && before(a[i], b[j]) <= 0) ? a[i++] : b[j++]);
+    return out;
+  };
+  return {
+    assigned: merge(github.assigned, jira.assigned),
+    unclaimed: merge(github.unclaimed, jira.unclaimed),
+    projects: [...(github.projects ?? []), ...jira.projects],
+  };
 }

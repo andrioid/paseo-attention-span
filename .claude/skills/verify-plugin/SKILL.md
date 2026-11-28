@@ -76,6 +76,9 @@ Never connect a browser, SDK client or script to the Paseo daemon that runs you 
    | `<layout>-next-up-projects.png` | Unclaimed filtered to TODO's Todo and all of Ideas: #160, #163, #164, #166; the button reads "Filter · 2" |
    | `<layout>-next-up-source.png` | Unclaimed filtered to the My repos source: only "Devcontainers for pull requests" |
    | `<layout>-next-up-code-repo.png` | Start on "Price list import skips quoted rows" (in `acme/issues`, no checkout): the picker asking where its code lives |
+   | `<layout>-next-up-jira.png` | Next up with Jira on (projects OPS, PAY) [SRC-04]: PAY-311 under Assigned; OPS-87 (Highest, bug) first in Unclaimed, PAY-342 (Medium, task) among GitHub's by rank; each led by its key and "Jira", with its project and status pill |
+   | `<layout>-next-up-jira-sheet.png` | The sheet of "Nightly backup job skips the ledger database": Claim & start…, Claim, "Open issue on Jira · OPS-87" with a copy icon, and no Close issue |
+   | `<layout>-settings-jira.png` | Settings' Jira section: the switch on, "Reading acme.atlassian.net", Project OPS and Project PAY with Remove, Add a project |
    | `<layout>-next-up-code-repo-after.png` | After picking `acme/shop`: the shooter has checked config.json gained the mapping, and the start went on there: "Session started on #151", and the issue has left Next up's Assigned for Doing's In progress, with no ⟳ [FRESH-04] |
    | `<layout>-next-up-code-repo-again.png` | Start another session… from #151's In progress card: the options sheet goes straight to `acme/shop` (New worktree, profiles, prompt), no picker and no missing project |
    | `<layout>-settings-typo.png` | The settings screen from the gear, after adding `acme/shpo`: "wasn't found on GitHub" |

@@ -14,6 +14,7 @@ functional:
       SRC-01: choose which GitHub organizations and repositories Attention Span covers; so that it works for any project.
       SRC-02: choose those organizations and repositories in the app, each checked on GitHub as I add it; so that I don't edit files on the daemon's machine and a typo shows right away.
       SRC-03: see the open pull requests I opened on Bitbucket Cloud, and those asking for my review, in the same lists as GitHub's, once I turn it on in Settings; so that I stop checking Bitbucket by hand for updates.
+      SRC-04: see in Next up the open Jira issues assigned to me, or to nobody, in the Jira projects I add in Settings, ranked with GitHub's by their own priority, with their project, status, priority and type, and claim, unclaim or start a session on one in the GitHub or Bitbucket repository I pick once for its project, on a branch named after its key; so that work tracked in Jira is picked up like GitHub's.
   setup:
     As a developer, I can:
       SET-01: see what's missing and how to fix it when Attention Span can't load, along with what it covers and which projects and agent it will use; so that getting started doesn't end at an error.
@@ -112,7 +113,7 @@ functional:
       NXT-11: close an issue from Next up as completed or not planned, with an optional comment, and undo it; so that work that's done or won't be done stops being suggested.
       NXT-12: see which open GitHub projects my Next up issues are on, and where on each board, once my gh login may read projects, with Settings saying the one command that allows it until then; so that I know whether work is planned or just an idea, without Next up breaking for anyone who hasn't allowed it.
       NXT-13: see a calm scene in Next up when it has nothing at all to show, pointing me to Settings, plainly when it has nowhere to look and quietly when it found nothing to pick up, the latter only once a refresh has confirmed it; so that an empty Next up says how to fill it rather than looking broken.
-      NXT-14: group unclaimed issues by repository, each under its name, the repository with the most important issue first and NXT-02's order within each, offered whenever more than one repository is shown, and have my choice remembered; so that I can see which project each issue belongs to when I have many going.
+      NXT-14: group unclaimed issues by repository, each under its name, the repository with the most important issue first and NXT-02's order within each, offered whenever more than one repository is shown, each showing its top 5 with the rest behind "Show more" and folding away when I press its name, and have my grouping and folds remembered; so that I can see which project each issue belongs to when I have many going.
       NXT-15: see what kind of work each Next up issue is, as History tells it [HIS-04]: its tile the kind's icon and color (bug red, feature and epic green, debt amber, task plain) and its name at the end of the meta line and in the sheet, with an issue type it doesn't know named as it is under the plain issue icon; so that I can tell bugs from features at a glance, and an issue reads the same before and after I finish it.
   waiting:
     As a developer, I can:
@@ -151,7 +152,7 @@ non_functional:
     SAFE-02: only reads Bitbucket, never approving, commenting, merging or changing anything there, and tells its sessions the same, except a session whose prompt is a slash command I set, which goes as I wrote it, a merge session I set up [SES-13], and the Ask again comment I confirm [PRS-16]; so that nothing is published in my name from Bitbucket.
   security:
     SEC-01: uses the GitHub sign-in already on its host and stores no GitHub credentials of its own; so that there is no extra secret to protect.
-    SEC-02: uses the Bitbucket sign-in already on its host, through bkt, and stores no Bitbucket credentials of its own; so that credentials stay on the daemon's host in the keychain bkt already uses.
+    SEC-02: uses the Bitbucket sign-in already on its host, through bkt, and the Atlassian sign-in of twg for Jira, and stores no Bitbucket or Jira credentials of its own; so that credentials stay on the daemon's host in the keychains bkt and twg already use.
   privacy:
     PRIV-01: may keep a local copy of the GitHub data it shows; so that Attention Span shows instantly after a restart.
   reach:
@@ -168,6 +169,9 @@ deferred:
     "[deferred] BB-02": see the Bitbucket pull requests I merged in History and finished work with open sessions in Wrap up; so that Bitbucket work is reported and tidied up like GitHub's.
     "[deferred] BB-03": see Bitbucket pull requests in a stack as one item; so that stacks work as on GitHub.
     "[deferred] BB-04": approve, merge or comment on a Bitbucket pull request from Attention Span, each saying what it will do; so that Bitbucket needs no trip to its site either.
+  jira:
+    "[deferred] JIRA-01": close a Jira issue from Next up, as done or won't do, with Undo; so that work that's done or won't be done stops being suggested, as on GitHub.
+    "[deferred] JIRA-02": see on a Jira issue in Next up the open pull requests whose branch or title carries its key, and the issues I finished in History; so that Jira work shows who's on it and is reported like GitHub's.
   feedback:
     "[deferred] FB-02": see replies to discussions I started, the way I see replies on my own issues; so that an answer in a discussion doesn't get lost.
 

@@ -13,6 +13,9 @@ describe("session templates", () => {
     expect(sessionTemplate(config, "address")).toEqual({ provider: "claude", thinking: "high", model: "opus", ask: false });
     expect(sessionTemplate(config, "review")).toEqual({ provider: "claude", thinking: "high", ask: true });
     expect(sessionTemplate(AttentionConfig.parse({}), "fix")).toEqual({});
+    // Nor the default's per-forge prompts.
+    const forges = AttentionConfig.parse({ sessions: { default: { github: { prompt: "g" }, bitbucket: { prompt: "b" }, jira: { prompt: "j" } } } });
+    expect(sessionTemplate(forges, "start")).toEqual({});
   });
 
   it("SES-12: my own PRs start on their branch's workspace and others' in a new worktree, unless the template says", () => {

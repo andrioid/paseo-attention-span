@@ -1,6 +1,6 @@
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import type { ArchiveResult } from "../shared/archive";
-import { type AttentionConfig, githubRepoOf } from "../shared/config";
+import { type AttentionConfig, githubRepoOf, jiraProjects } from "../shared/config";
 import type { SessionWorkspaceEntry } from "../shared/item-sessions";
 import type { PaseoAgentEntry } from "../shared/linked-sessions";
 import { everyPage } from "../shared/paging";
@@ -8,8 +8,10 @@ import { archiveSessions } from "./archive";
 import { type GitHub, gitHub } from "./fetch";
 import { BitbucketReader } from "./bitbucket";
 import type { BitbucketData } from "./bitbucket-types";
-import type { BitbucketStatus } from "../shared/setup";
+import type { BitbucketStatus, JiraStatus } from "../shared/setup";
 import { bktApi, bktStatus } from "./bkt";
+import { checkJiraProject, type JiraData, JiraReader } from "./jira";
+import { twgAnswer } from "./twg";
 import { graphql, graphqlResult } from "./gh";
 import type { Store } from "./store";
 
@@ -26,6 +28,13 @@ export interface Port {
     status(config: AttentionConfig): Promise<BitbucketStatus>;
     // Whether a workspace or a "workspace/slug" repo exists, for Settings; its exact name, or why not.
     checkRepo(config: AttentionConfig, repo: string): Promise<{ name: string; error: null } | { name: null; error: string }>;
+  };
+  // Jira Cloud, read through twg, for Next up [SRC-04].
+  jira: {
+    live(config: AttentionConfig, now: Date): Promise<JiraData>;
+    status(): Promise<JiraStatus>;
+    // Whether a project exists, by its key, for Settings; its key as Jira spells it, or why not.
+    checkProject(name: string): Promise<{ name: string; error: null } | { name: null; error: string }>;
   };
   paseo: {
     // My Paseo projects' GitHub repos [NXT-08].
@@ -54,6 +63,7 @@ export function setTimer(run: () => void, ms: number): () => void {
 
 export function realPort(store: Store): Port {
   const reader = new BitbucketReader();
+  const jira = new JiraReader();
   return {
     github: gitHub({ graphql, graphqlResult }),
     bitbucket: {
@@ -70,6 +80,11 @@ export function realPort(store: Store): Port {
           return { name: null, error: /404|not found/i.test((error as Error).message) ? `${name} wasn't found on Bitbucket, or bkt's account can't see it` : (error as Error).message };
         }
       },
+    },
+    jira: {
+      live: (config, now) => jira.read(jiraProjects(config), now.getTime()),
+      status: () => jiraStatus(),
+      checkProject: checkJiraProject,
     },
     paseo: {
       projectRepos: async (paseo) => {
@@ -88,4 +103,15 @@ export function realPort(store: Store): Port {
     now: Date.now,
     setTimer,
   };
+}
+
+// Whether twg can read Jira: one search for an issue of mine, which also says which site it asks [SRC-04].
+export async function jiraStatus(): Promise<JiraStatus> {
+  try {
+    const answer = await twgAnswer(["jira", "workitem", "query", "--jql", "assignee = currentUser()", "--limit", "1"]);
+    return { found: true, site: answer.request?.site ?? "your Atlassian site", error: null };
+  } catch (error) {
+    const message = (error as Error).message;
+    return { found: !/isn't on the daemon's PATH/.test(message), site: null, error: message };
+  }
 }

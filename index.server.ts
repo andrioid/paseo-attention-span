@@ -29,6 +29,9 @@ import type { AttentionView, Chip } from "./shared/attention";
 import { readyProviders } from "./shared/providers";
 import { askReviewAgain, deleteAskComment } from "./server/bitbucket-actions";
 import { bitbucketContext } from "./server/bitbucket-context";
+import { bitbucketMainBranch } from "./server/bkt";
+import { claimJiraIssue, jiraContext } from "./server/jira";
+import { codeRepoPlace } from "./shared/config";
 import * as rpc from "./shared/rpc";
 
 export default function contribute(server: PluginServerContext) {
@@ -95,6 +98,9 @@ export default function contribute(server: PluginServerContext) {
   server.handle(rpc.setOnlyQuestionsWait, ({ on }) => ready(() => attention.setOnlyQuestionsWait(on)).then(() => ({ ok: true as const })));
   server.handle(rpc.setBitbucket, (change) => ready(() => attention.setBitbucket(change)).then(() => ({ ok: true as const })));
   server.handle(rpc.bitbucketStatus, () => ready(() => attention.bitbucketStatus()));
+  server.handle(rpc.setJira, (change) => ready(() => attention.setJira(change)).then(() => ({ ok: true as const })));
+  server.handle(rpc.jiraStatus, () => ready(() => attention.jiraStatus()));
+  server.handle(rpc.checkJiraProject, ({ name }) => ready(() => attention.checkJiraProject(name)));
   server.handle(rpc.checkBitbucketRepo, ({ name }) => ready(() => attention.checkBitbucketRepo(name.trim().replace(/^(https?:\/\/)?bitbucket\.org\//i, "").replace(/\/+$/, ""))));
   server.handle(rpc.markSeen, ({ keys }) => ready(() => attention.markSeen(keys)).then(shown));
   server.handle(rpc.myOrgs, async () => ({ orgs: await answers.myOrgs() }));
@@ -102,14 +108,17 @@ export default function contribute(server: PluginServerContext) {
   server.handle(rpc.setSources, ({ sources }) => ready(() => attention.setSources(sources)).then(shown));
   server.handle(rpc.setProjectFilter, ({ projects }) => ready(() => attention.setProjectFilter(projects)).then(shown));
   server.handle(rpc.setUnclaimedByRepo, ({ on }) => ready(() => attention.setUnclaimedByRepo(on)).then(shown));
+  server.handle(rpc.setRepoFolded, ({ repo, folded }) => ready(() => attention.setRepoFolded(repo, folded)).then(shown));
   server.handle(rpc.setNewIssueChoice, ({ repo, profileId }) => ready(() => attention.setNewIssueChoice(repo, profileId)).then(shown));
   server.handle(rpc.projectsAccess, () => ready(() => attention.projectsAccess(true)));
   server.handle(rpc.updateBranch, ({ key, target }) => act(key, () => updateBranch(target), chip("updating")));
   server.handle(rpc.mergePullRequest, ({ key, target }) => act(key, () => mergePullRequest(target), { kind: "finished" }));
   server.handle(rpc.closePullRequest, ({ key, target, comment }) => act(key, () => closePullRequest(target, comment), { kind: "gone" }));
-  server.handle(rpc.claimIssue, ({ key, target }) => act(key, () => claimIssue(target), { kind: "claimed" }));
-  server.handle(rpc.unclaimIssue, ({ key, target }) => act(key, () => unclaimIssue(target), { kind: "unclaimed" }));
-  server.handle(rpc.closeIssue, ({ key, target, reason, comment }) => act(key, () => closeIssue(target, reason, comment), { kind: "finished", notPlanned: reason === "not_planned" }));
+  // A Jira issue is claimed through twg [SRC-04, NXT-05, NXT-07].
+  const jiraWork = (work: () => Promise<void>) => (FIXTURE ? Promise.resolve() : work());
+  server.handle(rpc.claimIssue, ({ key, target }) => act(key, () => (target.forge === "jira" ? jiraWork(() => claimJiraIssue(key, true)) : claimIssue(target)), { kind: "claimed" }));
+  server.handle(rpc.unclaimIssue, ({ key, target }) => act(key, () => (target.forge === "jira" ? jiraWork(() => claimJiraIssue(key, false)) : unclaimIssue(target)), { kind: "unclaimed" }));
+  server.handle(rpc.closeIssue, ({ key, target, reason, comment }) => target.forge === "jira" ? Promise.reject(new Error("Closing Jira issues isn't supported yet")) : act(key, () => closeIssue(target, reason, comment), { kind: "finished", notPlanned: reason === "not_planned" }));
   server.handle(rpc.reopenIssue, ({ key, target }) => act(key, () => reopenIssue(target), null));
   server.handle(rpc.setReady, ({ key, target, ready }) => act(key, () => setReady(target, ready), ready ? chip("ready for review", "good") : null));
   server.handle(rpc.setAutoMerge, ({ key, target, on }) => act(key, () => setAutoMerge(target, on), on ? chip("auto-merge on", "good") : null));
@@ -133,7 +142,12 @@ export default function contribute(server: PluginServerContext) {
   server.handle(rpc.react, ({ key, subjectIds, on }) => act(key, () => react(subjectIds, on), on ? chip("acknowledged", "neutral", "thumbUp") : null));
   server.handle(rpc.rerunFailed, ({ key, repo, runIds }) => act(key, () => rerunFailed(repo, runIds), chip("rerunning")));
   server.handle(rpc.itemDetails, ({ subject, target, checks }) => answers.itemDetails(subject, target, checks));
-  server.handle(rpc.defaultBranch, async ({ repo }) => ({ name: await answers.defaultBranch(repo) }));
+  // A Bitbucket code repo, "bitbucket.org/workspace/slug", asks Bitbucket for its main branch [SRC-04, SES-07].
+  server.handle(rpc.defaultBranch, async ({ repo }) => {
+    const place = codeRepoPlace(repo);
+    if (place.forge === "bitbucket" && !FIXTURE) return { name: await bitbucketMainBranch(place.repo, (await store.loadConfig()).bitbucket.context).catch(() => null) };
+    return { name: await answers.defaultBranch(place.repo) };
+  });
   server.handle(rpc.feedbackInfo, () => feedbackInfo());
   // [UPD-01]
   server.handle(rpc.checkUpdate, () => ready(async () => {
@@ -145,7 +159,14 @@ export default function contribute(server: PluginServerContext) {
   // The server's Paseo connection expands the snapshot; the app's may not (getpaseo compact snapshots) [SES-06].
   server.handle(rpc.readyProviders, async (_input, { paseo }) => ({ providers: readyProviders((await paseo.providers.snapshot()).entries) }));
   server.handle(rpc.sessionContext, async ({ kind, target }) => ({
-    context: target.forge === "bitbucket" && !FIXTURE ? await bitbucketContext(kind, target, (await store.loadConfig()).bitbucket.context) : await answers.sessionContext(kind, target),
+    context:
+      target.forge === "jira"
+        ? FIXTURE
+          ? ""
+          : await jiraContext(`${target.repo}-${target.number}`)
+        : target.forge === "bitbucket" && !FIXTURE
+          ? await bitbucketContext(kind, target, (await store.loadConfig()).bitbucket.context)
+          : await answers.sessionContext(kind, target),
   }));
 
   return () => attention.stop();

@@ -5,7 +5,7 @@ import { type AttentionView, checkoutPr, type Forge, forgeName, forgeOf, session
 import { closedBranches } from "../shared/linked-sessions";
 import { ITEM_LABEL, KIND_LABEL, LABEL } from "../shared/item-sessions";
 import { chooseAgent, type ReadyProvider } from "../shared/providers";
-import { type AttentionConfig, bitbucketRepoOf, codeRepoFor, githubRepoOf, SessionKind } from "../shared/config";
+import { type AttentionConfig, bitbucketRepoOf, codeRepoFor, codeRepoPlace, githubRepoOf, SessionKind } from "../shared/config";
 import * as rpc from "../shared/rpc";
 import type { SessionWorkspaceEntry } from "../shared/item-sessions";
 import type { PaseoAgentEntry } from "../shared/linked-sessions";
@@ -221,6 +221,14 @@ export async function findCheckout(
   target: Target,
   defaultBranch: (repo: string) => Promise<string | null>,
 ): Promise<Checkout> {
+  // A Jira project's code lives in the GitHub or Bitbucket repo picked for it; until then, nowhere [SRC-04].
+  if (target.forge === "jira") {
+    const mapped = codeRepoFor(config, target.repo);
+    if (sameName(mapped, target.repo)) return { repo: target.repo, project: null };
+    const place = codeRepoPlace(mapped);
+    const project = await findProject(paseo, place.repo, place.forge);
+    return { repo: mapped, project, baseBranch: project ? ((await defaultBranch(mapped)) ?? undefined) : undefined };
+  }
   const repo = target.kind === "issue" ? codeRepoFor(config, target.repo) : target.repo;
   const project = await findProject(paseo, repo, forgeOf({ target }));
   if (sameName(repo, target.repo)) return { repo, project, baseBranch: target.defaultBranch };
@@ -228,6 +236,12 @@ export async function findCheckout(
 }
 
 export function noProjectMessage(checkout: Checkout, target: Target): string {
+  if (target.forge === "jira") {
+    const place = codeRepoPlace(checkout.repo);
+    return sameName(checkout.repo, target.repo)
+      ? `No repository is picked yet for Jira's ${target.repo} issues.`
+      : `No Paseo project has ${place.repo}, where ${target.repo}'s code lives, as its ${place.forge === "bitbucket" ? "Bitbucket" : "GitHub"} remote. Add the repository as a project first.`;
+  }
   const where = sameName(checkout.repo, target.repo) ? checkout.repo : `${checkout.repo}, where ${target.repo}'s code lives,`;
   return `No Paseo project has ${where} as its ${forgeName({ target })} remote. Add the repository as a project first.`;
 }
@@ -359,7 +373,8 @@ export async function startSession(paseo: Paseo, source: SessionSource, input: S
                 projectId: project.projectId,
                 action: "branch-off",
                 baseBranch: checkout.baseBranch,
-                branchName: `issue-${target.number}-${slug(target.title)}`,
+                // A Jira issue's branch carries its key, so Jira links it, and its automation can move the issue [SRC-04].
+                branchName: target.forge === "jira" ? [`${target.repo}-${target.number}`, slug(target.title)].filter(Boolean).join("-") : `issue-${target.number}-${slug(target.title)}`,
               },
       });
   const agent = await source.createAgent(input.workspaceId ?? workspace!.id, {

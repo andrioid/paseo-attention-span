@@ -32,10 +32,11 @@ export const SessionTemplate = z.object({
   workspace: SessionWorkspace.optional(),
   // The action opens the options sheet instead of starting at once.
   ask: z.boolean().optional(),
-  // Replaces the built-in prompt; per forge, `github` or `bitbucket` replaces it again.
+  // Replaces the built-in prompt; per forge, `github`, `bitbucket` or, for a Jira issue's start, `jira` replaces it again.
   prompt: z.string().optional(),
   github: z.object({ prompt: z.string().optional() }).optional(),
   bitbucket: z.object({ prompt: z.string().optional() }).optional(),
+  jira: z.object({ prompt: z.string().optional() }).optional(),
 });
 export type SessionTemplate = z.infer<typeof SessionTemplate>;
 
@@ -54,7 +55,8 @@ export const AttentionConfig = z.object({
   prompts: z.partialRecord(SessionKind, z.string()).default({}),
   // A template per session type, and "default" for every type; ahead of `profiles` and `prompts` [SES-01, SES-04].
   sessions: z.partialRecord(z.enum([...SessionKind.options, "default"]), SessionTemplate).default({}),
-  // Where an issue repo's code lives, "owner/name" -> "owner/name", for issues kept apart from the code [SES-07].
+  // Where an issue repo's code lives, "owner/name" -> "owner/name", for issues kept apart from the code [SES-07]. A Jira
+  // project's key maps the same way, to a GitHub repo or a Bitbucket one as "bitbucket.org/workspace/slug" [SRC-04].
   codeRepos: z.record(z.string(), z.string()).default({}),
   // Merge method per "owner/name" [PRS-04].
   mergeMethods: z.record(z.string(), MergeMethod).default({}),
@@ -85,6 +87,14 @@ export const AttentionConfig = z.object({
       mergeChecks: z.record(z.string(), z.array(z.string())).default({}),
     })
     .default({ enabled: false, workspaces: [], repos: [], mergeChecks: {} }),
+  // Jira Cloud, read through the host's `twg` login, for Next up: issues assigned to me or nobody in these projects, by
+  // key, like "PROJ" [SRC-04]. The only writes are Claim and Unclaim, each from a tap.
+  jira: z
+    .object({
+      enabled: z.boolean().default(false),
+      projects: z.array(z.string()).default([]),
+    })
+    .default({ enabled: false, projects: [] }),
   // Unclaimed issues to pick from [NXT-04]. With no sources chosen, Next up looks in `orgs` and `repos` [NXT-08].
   nextUp: z
     .object({
@@ -108,13 +118,21 @@ export interface NextUpSource {
   label: string;
 }
 
-export function nextUpSources({ nextUp }: Pick<AttentionConfig, "nextUp">): NextUpSource[] {
+export function nextUpSources({ nextUp, jira }: Pick<AttentionConfig, "nextUp"> & Partial<Pick<AttentionConfig, "jira">>): NextUpSource[] {
   return [
     ...(nextUp.mine ? [{ id: "mine", label: "My repos" }] : []),
     ...nextUp.orgs.map((org) => ({ id: `org:${org}`, label: org })),
     ...nextUp.repos.map((repo) => ({ id: `repo:${repo}`, label: repo })),
+    ...jiraProjects({ jira }).map((project) => ({ id: jiraSource(project), label: `Jira ${project}` })),
   ];
 }
+
+// The Jira projects Next up reads, once Jira is on [SRC-04].
+export function jiraProjects({ jira }: Partial<Pick<AttentionConfig, "jira">>): string[] {
+  return jira?.enabled ? jira.projects : [];
+}
+// The source id of a Jira project, for Next up's source filter [NXT-09, SRC-04].
+export const jiraSource = (project: string) => `jira:${project.toUpperCase()}`;
 
 // What Next up uses org issue fields for, chosen in settings [NXT-04].
 export const FIELD_ROLES = ["priority", "effort", "scope"] as const;
@@ -144,4 +162,11 @@ export function bitbucketRepoOf(projectKey: string | null | undefined): string |
 export function codeRepoFor(config: Pick<AttentionConfig, "codeRepos">, repo: string): string {
   const mapped = Object.entries(config.codeRepos).find(([issues]) => sameName(issues, repo));
   return mapped?.[1] ?? repo;
+}
+
+// A codeRepos value as a repo and its forge: "bitbucket.org/acme/shop" is Bitbucket's acme/shop, anything else GitHub's
+// [SES-07, SRC-04].
+export function codeRepoPlace(value: string): { repo: string; forge: "github" | "bitbucket" } {
+  const bitbucket = /^bitbucket\.org\/(.+)$/i.exec(value)?.[1];
+  return bitbucket ? { repo: bitbucket, forge: "bitbucket" } : { repo: value, forge: "github" };
 }

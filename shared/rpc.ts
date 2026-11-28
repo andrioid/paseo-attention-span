@@ -3,7 +3,7 @@ import { z } from "zod";
 import { type AttentionView, FeedId, HistoryFilter, IssueCloseReason, type ItemDetails, type ProjectsAccess, type ReviewerChoices, type Target } from "./attention";
 import { type ArchiveOutcome, ArchiveTarget } from "./archive";
 import { SessionKind } from "./config";
-import { type ConfigStatus, type BitbucketStatus, type CoverageCheck, CoverageKind, type IssueField, type SetupStatus } from "./setup";
+import { type ConfigStatus, type BitbucketStatus, type CoverageCheck, CoverageKind, type IssueField, type JiraStatus, type SetupStatus } from "./setup";
 import type { FeedbackInfo } from "./feedback";
 import type { ReadyProvider } from "./providers";
 import type { UpdateNotice } from "./update";
@@ -80,6 +80,14 @@ export const setBitbucket = defineRpc({
 });
 export const bitbucketStatus = defineRpc({ name: "config.bitbucket-status", input: z.object({}), output: z.custom<BitbucketStatus>() });
 export const checkBitbucketRepo = defineRpc({ name: "config.check-bitbucket-repo", input: z.object({ name: z.string() }), output: z.custom<CoverageCheck>() });
+// Jira Cloud, read through twg, for Next up [SRC-04]: its settings, whether twg can read it, and a project checked before it's added.
+export const setJira = defineRpc({
+  name: "config.set-jira",
+  input: z.object({ enabled: z.boolean().optional(), projects: z.array(z.string()).optional() }),
+  output: done,
+});
+export const jiraStatus = defineRpc({ name: "config.jira-status", input: z.object({}), output: z.custom<JiraStatus>() });
+export const checkJiraProject = defineRpc({ name: "config.check-jira-project", input: z.object({ name: z.string() }), output: z.custom<CoverageCheck>() });
 // Looked at: the items' new-activity dots go until someone else does something [ATT-25].
 export const markSeen = defineRpc({ name: "attention.seen", input: z.object({ keys: z.array(z.string()) }), output: view });
 export const myOrgs = defineRpc({ name: "config.my-orgs", input: z.object({}), output: z.object({ orgs: z.array(z.string()) }) });
@@ -90,6 +98,7 @@ export const setSources = defineRpc({ name: "next-up.sources", input: z.object({
 export const setProjectFilter = defineRpc({ name: "next-up.projects", input: z.object({ projects: z.array(z.string()) }), output: view });
 // Unclaimed grouped by repository, or not [NXT-14].
 export const setUnclaimedByRepo = defineRpc({ name: "next-up.by-repo", input: z.object({ on: z.boolean() }), output: view });
+export const setRepoFolded = defineRpc({ name: "next-up.fold-repo", input: z.object({ repo: z.string(), folded: z.boolean() }), output: view });
 // Whether the gh login may read projects, asked again now, for Settings [NXT-12].
 export const projectsAccess = defineRpc({ name: "config.projects-access", input: z.object({}), output: z.custom<ProjectsAccess>() });
 

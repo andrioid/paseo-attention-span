@@ -1,5 +1,5 @@
 import { Text, View } from "react-native";
-import type { GithubColor, IssueProject, NextUpIssue } from "../shared/attention";
+import { type GithubColor, type IssueProject, issueRef, type NextUpIssue } from "../shared/attention";
 import type { FieldRole } from "../shared/config";
 import { repoLabel, shortValue } from "../shared/format";
 import type { IconName } from "./icons";
@@ -16,6 +16,8 @@ export interface Place {
   repo: string;
   number: number;
   login: string | null;
+  // A Jira issue goes by its key alone, which names its project [SRC-04].
+  forge?: "jira";
 }
 
 // "#160", standing out a little from the quiet text it leads, like a stack's rows in a sheet.
@@ -26,11 +28,22 @@ export function NumberText({ number }: { number: number }) {
 // "#160 · acme/shop", to lead a Meta line: the number on its own first, then the repo with its name standing out from its
 // owner, so cards from several repos scan.
 export function PlaceText({ place }: { place: Place }) {
+  if (place.forge === "jira") return <JiraKeyText place={place} />;
   return (
     <>
       <NumberText number={place.number} />
       {" · "}
       <RepoText repo={place.repo} login={place.login} />
+    </>
+  );
+}
+
+// "PROJ-12": the key, standing out like a number, then "Jira" [SRC-04, ATT-20].
+function JiraKeyText({ place }: { place: Place }) {
+  return (
+    <>
+      <Text style={useStrongText()}>{issueRef(place)}</Text>
+      {" · Jira"}
     </>
   );
 }

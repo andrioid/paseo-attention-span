@@ -1,4 +1,4 @@
-import { type ActionId, forgeOf, ownStack, reviewAgain, type Target } from "./attention";
+import { type ActionId, forgeOf, issueRef, ownStack, reviewAgain, type Target } from "./attention";
 import type { AttentionConfig, SessionKind } from "./config";
 import { sessionTemplate, skillsLine, templatePrompt } from "./session-templates";
 
@@ -106,6 +106,15 @@ export const ACTION_SESSION: Partial<Record<ActionId, SessionKind>> = {
   land: "land",
 };
 
+// A Jira issue's start: by its key, on the branch that carries it, leaving the issue itself to me [SRC-04, SES-04].
+export const JIRA_START_TEMPLATE = `Start work on Jira issue {{key}} "{{title}}" ({{url}}).
+
+Read the issue and the code it touches, then propose a plan before changing anything. You're on a new branch named after the issue's key, so Jira links the work to it.
+
+{{context}}`;
+
+export const JIRA_HANDS_OFF = "Don't comment on, assign, transition or edit the issue on Jira. Tell me instead what should change there.";
+
 export const BITBUCKET_READ_ONLY =
   "This pull request is on Bitbucket Cloud, which Attention Span reads but never changes: don't comment, approve, request changes, merge or decline there. Report back to me instead.";
 
@@ -118,8 +127,9 @@ export function renderPrompt(
   const stack = target.stack ?? [];
   const reviewStack = kind === "review" && stack.length > 1;
   const again = kind === "review" && reviewAgain(target).length > 0;
-  const builtIn = reviewStack ? (again ? REVIEW_STACK_AGAIN_TEMPLATE : REVIEW_STACK_TEMPLATE) : again ? REVIEW_AGAIN_TEMPLATE : PROMPT_TEMPLATES[kind];
   const forge = forgeOf({ target });
+  const jira = forge === "jira";
+  const builtIn = jira ? JIRA_START_TEMPLATE : reviewStack ? (again ? REVIEW_STACK_AGAIN_TEMPLATE : REVIEW_STACK_TEMPLATE) : again ? REVIEW_AGAIN_TEMPLATE : PROMPT_TEMPLATES[kind];
   const bitbucket = forge === "bitbucket";
   const session = sessionTemplate(config, kind);
   // The template's prompt for the forge, then the old per-type one, then the built-in, whose words say Bitbucket there.
@@ -131,7 +141,13 @@ export function renderPrompt(
   const withSkills = command || chosen.includes("{{skills}}") || !skills ? chosen : `${chosen.trimEnd()}\n\n${skills}`;
   // Bitbucket Cloud is read-only here: the agent is told to change nothing there, whatever prompt replaced the built-in [SAFE-02].
   // Land merges, as its prompt (always mine) asks, so it isn't told to leave Bitbucket alone [SES-13].
-  const template = bitbucket && !command && kind !== "land" ? `${withSkills.trimEnd()}\n\n${BITBUCKET_READ_ONLY}` : withSkills;
+  // A Jira issue is changed only by Claim and Unclaim, so the agent leaves it alone, unless my own prompt says otherwise [SRC-04].
+  const template =
+    bitbucket && !command && kind !== "land"
+      ? `${withSkills.trimEnd()}\n\n${BITBUCKET_READ_ONLY}`
+      : jira && !command && chosen === builtIn
+        ? `${withSkills.trimEnd()}\n\n${JIRA_HANDS_OFF}`
+        : withSkills;
   // Review reads the whole stack; the rest act on my PRs in it [ATT-04].
   const shown = kind === "review" ? stack : ownStack(target);
   const asking = stack.filter((pr) => pr.review);
@@ -139,6 +155,7 @@ export function renderPrompt(
   const values: Record<string, string> = {
     repo: target.repo,
     number: String(target.number),
+    key: target.kind === "issue" ? issueRef(target).replace(/^#/, "") : String(target.number),
     title: target.title,
     url: target.url,
     head: (reviewStack ? stack.at(-1)?.head : target.headRefName) ?? "",

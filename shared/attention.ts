@@ -163,9 +163,15 @@ export const IssueCloseReason = z.enum(["completed", "not_planned"]);
 export type IssueCloseReason = z.infer<typeof IssueCloseReason>;
 
 // Where an item lives. Bitbucket Cloud is read-only: no action changes it [SAFE-02].
-export type Forge = "github" | "bitbucket";
+// Where an item lives. Jira holds only Next up's issues, never PRs [SRC-04].
+export type Forge = "github" | "bitbucket" | "jira";
 export const forgeOf = (item: { forge?: Forge } | { target: { forge?: Forge } }): Forge => ("target" in item ? item.target.forge : item.forge) ?? "github";
-export const forgeName = (item: { forge?: Forge } | { target: { forge?: Forge } }): string => (forgeOf(item) === "bitbucket" ? "Bitbucket" : "GitHub");
+const FORGE_NAMES: Record<Forge, string> = { github: "GitHub", bitbucket: "Bitbucket", jira: "Jira" };
+export const forgeName = (item: { forge?: Forge } | { target: { forge?: Forge } }): string => FORGE_NAMES[forgeOf(item)];
+
+// How an issue or PR is named in words: "#12" on GitHub and Bitbucket, its key, "PROJ-12", on Jira, where `repo` is the
+// Jira project's key [SRC-04].
+export const issueRef = (item: { forge?: Forge; repo: string; number: number }): string => (item.forge === "jira" ? `${item.repo}-${item.number}` : `#${item.number}`);
 
 // What a session or GitHub action works on.
 export interface Target {
@@ -220,8 +226,9 @@ export function checkoutPr(kind: SessionKind, target: Pick<Target, "number" | "h
 }
 
 // The name of a session and its new workspace; a review says so, apart from work on my own PRs [SES-09].
-export function sessionTitle(kind: SessionKind, target: Pick<Target, "kind" | "number" | "title">): string {
-  const item = `${target.kind === "pr" ? "PR" : "Issue"} ${target.number}: ${target.title}`;
+export function sessionTitle(kind: SessionKind, target: Pick<Target, "kind" | "number" | "title"> & Partial<Pick<Target, "forge" | "repo">>): string {
+  // A Jira issue by its key [SRC-04].
+  const item = target.forge === "jira" && target.repo ? `${target.repo}-${target.number}: ${target.title}` : `${target.kind === "pr" ? "PR" : "Issue"} ${target.number}: ${target.title}`;
   return (kind === "review" ? `Review ${item}` : item).slice(0, 120);
 }
 
@@ -380,6 +387,8 @@ export interface ProjectsAccess {
 
 // An issue to pick up: assigned to me [NXT-06] or nobody [NXT-01].
 export interface NextUpIssue {
+  // Missing means GitHub; a Jira issue's key is its Jira key, "PROJ-12", its repo the project's key, "PROJ" [SRC-04].
+  forge?: "jira";
   key: string;
   repo: string;
   number: number;
@@ -446,6 +455,8 @@ export interface Attention {
   checksRunning?: boolean;
   // Why Bitbucket couldn't be read on the last refresh; its last good items are kept meanwhile [SRC-03].
   bitbucketError?: string;
+  // Why Jira couldn't be read on the last refresh; its last good issues are kept meanwhile [SRC-04].
+  jiraError?: string;
 }
 
 export interface Section {
@@ -585,6 +596,8 @@ export interface AttentionView {
   projectFilter: string[];
   // Unclaimed grouped by repository rather than one list by priority [NXT-14].
   unclaimedByRepo: boolean;
+  // Next up's repository groups folded away, lower case [NXT-14].
+  foldedRepos: string[];
   // Reviewed and Changed by others shown in each of History's weeks; none means finished only [HIS-07].
   historyFilter: HistoryFilter[];
   config: AttentionConfig;
@@ -592,6 +605,8 @@ export interface AttentionView {
   newIssue: NewIssueInfo;
   // Why Bitbucket Cloud couldn't be read on the last refresh [SRC-03].
   bitbucketError?: string;
+  // Why Jira couldn't be read on the last refresh [SRC-04].
+  jiraError?: string;
   // Changes I just made that GitHub's search hasn't caught up with; the app checks back sooner while there are any [FRESH-02].
   pending: number;
   // Fixture mode only: the app shows made-up sessions, since the preview daemon has no agents (shared/fixture-sessions.ts);

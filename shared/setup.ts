@@ -18,6 +18,8 @@ export interface ConfigStatus {
   onlyQuestionsWait: boolean;
   // Bitbucket Cloud through bkt [SRC-03].
   bitbucket: { enabled: boolean; workspaces: string[]; repos: string[] };
+  // Jira Cloud through twg, for Next up [SRC-04].
+  jira: { enabled: boolean; projects: string[] };
 }
 
 export interface SetupStatus {
@@ -45,6 +47,14 @@ export interface IssueField {
   name: string;
   options: string[];
   orgs: string[];
+}
+
+// Whether twg can read Jira, and which site it reads, for Settings [SRC-04].
+export interface JiraStatus {
+  found: boolean;
+  // The Atlassian site twg asks, like "acme.atlassian.net"; null when it can't read Jira, with its reason in `error`.
+  site: string | null;
+  error: string | null;
 }
 
 // Who bkt is signed in as and which workspace its context uses, for Settings and the setup checklist [SET-01].

@@ -4,7 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { checkoutPr, type Item, type Reviewer } from "../shared/attention";
-import type { AttentionConfig } from "../shared/config";
+import { type AttentionConfig, codeRepoPlace } from "../shared/config";
+import { sameName } from "../shared/names";
 import { ago } from "../shared/format";
 import { renderPrompt } from "../shared/prompts";
 import { sessionTemplate, templateWorkspace } from "../shared/session-templates";
@@ -263,11 +264,41 @@ export function SessionOptions({
   );
 }
 
-// Where an issue repo's code lives, picked from my Paseo projects and saved to config.json [SES-07].
-export function CodeRepoPicker({ issueRepo, missing, onPick, onClose }: { issueRepo: string; missing: string; onPick: (repo: string) => void; onClose: () => void }) {
+// Where an issue repo's code lives, picked from my Paseo projects and saved to config.json [SES-07]. A Jira project's code
+// can be on GitHub or Bitbucket, so both are offered for it, Bitbucket's saved as "bitbucket.org/workspace/slug" [SRC-04].
+export function CodeRepoPicker({ issueRepo, missing, jira = false, onPick, onClose }: { issueRepo: string; missing: string; jira?: boolean; onPick: (repo: string) => void; onClose: () => void }) {
   const styles = useStyles();
   const paseo = usePaseo();
-  const projects = useQuery({ queryKey: ["attention-span", "github-projects"], queryFn: () => githubProjects(paseo) });
+  const projects = useQuery({
+    queryKey: ["attention-span", jira ? "code-projects" : "github-projects"],
+    queryFn: async () =>
+      jira
+        ? [...(await githubProjects(paseo)), ...(await githubProjects(paseo, "bitbucket")).map((project) => ({ ...project, repo: `bitbucket.org/${project.repo}` }))]
+        : githubProjects(paseo),
+  });
+  if (jira) {
+    const placed = codeRepoPlace(missing);
+    return (
+      <Dialog title={`Where does the code for Jira's ${issueRepo} live?`} onClose={onClose}>
+        <View style={{ gap: 10 }}>
+          <Text style={styles.text}>
+            {sameName(missing, issueRepo) ? `Pick the Paseo project that holds the code for ${issueRepo}'s issues.` : `No Paseo project has ${placed.repo} as its remote. Pick the project that holds the code for ${issueRepo}'s issues.`}
+          </Text>
+          {projects.isLoading ? <Loading text="Loading projects…" /> : null}
+          {projects.data?.length === 0 ? <Text style={styles.danger}>No Paseo project has a GitHub or Bitbucket remote. Add the code repository as a project first.</Text> : null}
+          <View style={styles.wrap}>
+            {projects.data?.map((project) => (
+              <Button key={`${project.projectId}:${project.repo}`} label={project.repo.replace(/^bitbucket\.org\//, "")} icon={project.repo.startsWith("bitbucket.org/") ? "bitbucket" : "github"} variant="calm" onPress={() => onPick(project.repo)} />
+            ))}
+          </View>
+          <Text style={styles.muted}>Saved to codeRepos in config.json, so the next start goes straight there.</Text>
+          <View style={styles.wrap}>
+            <Button label="Cancel" onPress={onClose} />
+          </View>
+        </View>
+      </Dialog>
+    );
+  }
   return (
     <Dialog title={`Where does the code for ${issueRepo} live?`} onClose={onClose}>
       <View style={{ gap: 10 }}>

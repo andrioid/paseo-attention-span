@@ -35,6 +35,8 @@ export const State = z.object({
   projectFilter: z.array(z.string()).default([]),
   // Unclaimed grouped by repository rather than one list by priority [NXT-14].
   unclaimedByRepo: z.boolean().default(false).catch(false),
+  // Next up's repository groups folded away, lower case [NXT-14].
+  foldedRepos: z.array(z.string()).default([]).catch([]),
   // Reviewed and Changed by others shown in each of History's weeks; none means finished only [HIS-07].
   historyFilter: z.array(z.enum(["reviewed", "changed"])).default([]).catch([] as HistoryFilter[]),
   // The device's IANA time zone, which History's weeks follow; the last device to send one wins. UTC until then [HIS-01].
@@ -169,6 +171,14 @@ export function createStore(dir: string, oldDir?: string) {
     });
   }
 
+  // Jira Cloud from settings [SRC-04]; the rest of `jira` is kept.
+  function saveJira(change: Partial<Pick<AttentionConfig["jira"], "enabled" | "projects">>): Promise<AttentionConfig> {
+    return updateConfig((file) => {
+      const jira = file.jira && typeof file.jira === "object" ? (file.jira as Record<string, unknown>) : {};
+      return { ...file, jira: { ...jira, ...change } };
+    });
+  }
+
   // Whether replies on others' threads count without a tag, from settings [ATT-17].
   function saveFollowThreads(followThreads: boolean): Promise<AttentionConfig> {
     return updateConfig((file) => ({ ...file, followThreads }));
@@ -209,6 +219,6 @@ export function createStore(dir: string, oldDir?: string) {
     await writeAtomically(state, JSON.stringify(saved, null, 2));
   }
 
-  return { moveOldFiles, loadConfig, saveCodeRepo, saveCoverage, saveNextUpSources, saveNextUpFields, saveFollowThreads, saveOnlyQuestionsWait, saveBitbucket, loadState, saveState };
+  return { moveOldFiles, loadConfig, saveCodeRepo, saveCoverage, saveNextUpSources, saveNextUpFields, saveFollowThreads, saveOnlyQuestionsWait, saveBitbucket, saveJira, loadState, saveState };
 }
 export type Store = ReturnType<typeof createStore>;

@@ -3,7 +3,7 @@ import { Modal } from "@getpaseo/plugin/client/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef } from "react";
 import { Animated, Platform, Pressable, Text, View } from "react-native";
-import { type Chip, type Forge, forgeName, type ItemDetails, ownStack, type Target } from "../shared/attention";
+import { type Chip, type Forge, forgeName, issueRef, type ItemDetails, ownStack, type Target } from "../shared/attention";
 import type { FilterGroup, FilterOption } from "../shared/next-up-filter";
 import { githubColor } from "./entity";
 import type { IconName } from "./icons";
@@ -249,6 +249,11 @@ export function githubEntry(
   const copy = (number: number, url: string) => ({ text: url, label: `Copy link to #${number}`, done: `Copied link to #${number}` });
   const forge = item.target ? forgeName({ target: item.target }) : "GitHub";
   const icon = forge === "Bitbucket" ? "bitbucket" : "github";
+  // A Jira issue is named by its key [SRC-04].
+  if (item.target?.forge === "jira") {
+    const ref = issueRef({ forge: "jira", repo: item.repo, number: item.number });
+    return { key: "github", icon: "jira", label: "Open issue on Jira", detail: ref, onPress: () => onOpen(item.url), copy: { text: item.url, label: `Copy link to ${ref}`, done: `Copied link to ${ref}` } };
+  }
   if (!pr || item.kind !== "issue") {
     return { key: "github", icon, label: `Open ${item.kind === "issue" ? "issue" : "PR"} on ${forge}`, detail: `${item.repo}#${item.number}`, onPress: () => onOpen(item.url), copy: copy(item.number, item.url) };
   }

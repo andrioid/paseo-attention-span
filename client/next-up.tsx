@@ -1,12 +1,13 @@
 import { openExternalUrl } from "@getpaseo/plugin/client";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { ago } from "../shared/format";
 import {
   type AgentSummary,
   type Chip,
   type IssueCloseReason,
+  issueRef,
   matchSessions,
   type NextUpIssue,
   type ProjectInfo,
@@ -47,6 +48,9 @@ interface Props {
   // Unclaimed grouped by repository, and turning it on or off [NXT-14].
   byRepo: boolean;
   onByRepo: (on: boolean) => void;
+  // Repository groups folded away, lower case, and folding one [NXT-14].
+  folded: string[];
+  onFold: (repo: string, folded: boolean) => void;
   agents: AgentSummary[];
   // Mine, so my repos show without the owner.
   login: string | null;
@@ -66,10 +70,10 @@ interface Props {
 
 export type IssueRowProps = RowProps;
 
-type RowProps = Omit<Props, "calm" | "openSettings" | "assigned" | "unclaimed" | "unclaimedFrom" | "selected" | "sources" | "selectedSources" | "projects" | "selectedProjects" | "onFilter" | "byRepo" | "onByRepo" | "onNewIssue">;
+type RowProps = Omit<Props, "calm" | "openSettings" | "assigned" | "unclaimed" | "unclaimedFrom" | "selected" | "sources" | "selectedSources" | "projects" | "selectedProjects" | "onFilter" | "byRepo" | "onByRepo" | "folded" | "onFold" | "onNewIssue">;
 
 // Assigned issues first [NXT-06], then unclaimed ones [NXT-01]; both already ranked by the server [NXT-02].
-export function NextUpList({ calm, openSettings, assigned, unclaimed, unclaimedFrom, selected, sources, selectedSources, projects, selectedProjects, onFilter, byRepo, onByRepo, onNewIssue, ...rowProps }: Props) {
+export function NextUpList({ calm, openSettings, assigned, unclaimed, unclaimedFrom, selected, sources, selectedSources, projects, selectedProjects, onFilter, byRepo, onByRepo, folded, onFold, onNewIssue, ...rowProps }: Props) {
   const styles = useStyles();
   const filter = useMemo(
     () => nextUpFilter({ unclaimed, selected, sources, selectedSources, projects, selectedProjects }),
@@ -137,10 +141,15 @@ export function NextUpList({ calm, openSettings, assigned, unclaimed, unclaimedF
         ) : byRepo && repos ? (
           <View style={{ gap: 8 }}>
             {repos.map((group, index) => (
-              <View key={group.repo} style={{ gap: 8, marginTop: index ? 10 : 0 }}>
-                <RepoHeading repo={group.repo} count={group.issues.length} login={rowProps.login} />
-                <IssueList issues={group.issues} claim {...rowProps} />
-              </View>
+              <RepoGroupList
+                key={group.repo}
+                repo={group.repo}
+                issues={group.issues}
+                first={index === 0}
+                folded={folded.includes(group.repo.toLowerCase())}
+                onFold={(on) => onFold(group.repo, on)}
+                {...rowProps}
+              />
             ))}
           </View>
         ) : (
@@ -151,18 +160,58 @@ export function NextUpList({ calm, openSettings, assigned, unclaimed, unclaimedF
   );
 }
 
+// How many of a repository's issues show before "Show more", so a busy one doesn't push the next out of reach [NXT-14].
+export const GROUP_PREVIEW = 5;
+
+// One repository's issues under its name: its top few, the rest behind "Show n more"; its heading folds it away, and
+// that's remembered [NXT-14].
+function RepoGroupList({ repo, issues, first, folded, onFold, ...rowProps }: RowProps & { repo: string; issues: NextUpIssue[]; first: boolean; folded: boolean; onFold: (folded: boolean) => void }) {
+  const styles = useStyles();
+  const [all, setAll] = useState(false);
+  const shown = all ? issues : issues.slice(0, GROUP_PREVIEW);
+  const hidden = issues.length - shown.length;
+  return (
+    <View style={{ gap: 8, marginTop: first ? 0 : 10 }}>
+      <RepoHeading repo={repo} count={issues.length} login={rowProps.login} folded={folded} onPress={() => onFold(!folded)} />
+      {folded ? null : (
+        <>
+          <IssueList issues={shown} claim {...rowProps} />
+          {hidden > 0 || issues.length > GROUP_PREVIEW ? (
+            <View style={styles.row}>
+              <Button
+                label={hidden > 0 ? `Show ${hidden} more` : "Show fewer"}
+                accessibilityLabel={hidden > 0 ? `Show ${hidden} more in ${repo}` : `Show fewer in ${repo}`}
+                icon={hidden > 0 ? "chevronDown" : "chevronRight"}
+                variant="ghost"
+                onPress={() => setAll(hidden > 0)}
+              />
+            </View>
+          ) : null}
+        </>
+      )}
+    </View>
+  );
+}
+
 // A repository's name over its issues, standing out more than History's sub-groups, since it's what the list is sorted by
-// [NXT-14]. Cards keep their repo too, for when this has scrolled away [NXT-10].
-function RepoHeading({ repo, count, login }: { repo: string; count: number; login: string | null }) {
+// [NXT-14]. Cards keep their repo too, for when this has scrolled away [NXT-10]. Pressing it folds or unfolds the group.
+function RepoHeading({ repo, count, login, folded, onPress }: { repo: string; count: number; login: string | null; folded: boolean; onPress: () => void }) {
   const styles = useStyles();
   return (
-    <View style={[styles.row, { gap: 6, paddingVertical: 2 }]} accessibilityRole="header">
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${repo}, ${count} issues, ${folded ? "folded" : "unfolded"}`}
+      accessibilityState={{ expanded: !folded }}
+      style={[styles.row, { gap: 6, paddingVertical: 2, alignSelf: "flex-start" }]}
+    >
+      <TablerIcon name={folded ? "chevronRight" : "chevronDown"} size={14} color={styles.c.foregroundMuted} />
       <TablerIcon name="folder" size={14} color={styles.c.foregroundMuted} />
       <Text style={[styles.muted, { fontSize: 13 }]}>
         <RepoText repo={repo} login={login} bold />
         {` · ${count}`}
       </Text>
-    </View>
+    </Pressable>
   );
 }
 
@@ -186,8 +235,10 @@ function prSignal(issue: NextUpIssue): Chip[] {
 }
 
 // What an issue's sheet fetches when it opens; resting the pointer on its card fetches the same ahead [ATT-06].
-export function issueDetailsQuery(issue: Pick<NextUpIssue, "repo" | "number">, fetchDetails: FetchDetails): DetailsQuery {
+export function issueDetailsQuery(issue: Pick<NextUpIssue, "repo" | "number" | "forge">, fetchDetails: FetchDetails): DetailsQuery {
   const subject = { kind: "issue" as const, repo: issue.repo, number: issue.number };
+  // Jira has nothing to fetch: the details are GitHub's PRs [SRC-04].
+  if (issue.forge === "jira") return { queryKey: ["attention-span", "details", "jira", subject.repo, subject.number], queryFn: async () => ({ linked: [], failing: [] }) };
   return { queryKey: detailsKey(subject, undefined, false), queryFn: () => fetchDetails({ subject, checks: false }) };
 }
 
@@ -215,7 +266,7 @@ export function IssueRow({ issue, claim, first, agents, login, busy, fetchDetail
       mark={{ icon: kind ? KIND_ICONS[kind] : "issue", tone: (kind && KIND_TONES[kind]) ?? "neutral" }}
       title={issue.title}
       accessibilityLabel={`${issue.work ? `${issue.work.name}: ` : ""}${issue.title}, more`}
-      meta={{ place: { repo: issue.repo, number: issue.number, login }, when: issueFacts(issue).join(" · "), signals: sessions[0] ? [...prSignal(issue), sessionSignal(sessions[0])] : prSignal(issue) }}
+      meta={{ place: { repo: issue.repo, number: issue.number, login, forge: issue.forge }, when: issueFacts(issue).join(" · "), signals: sessions[0] ? [...prSignal(issue), sessionSignal(sessions[0])] : prSignal(issue) }}
       extra={<IssuePills issue={issue} />}
       onOpen={open}
       hover={prefetch}
@@ -226,11 +277,11 @@ export function IssueRow({ issue, claim, first, agents, login, busy, fetchDetail
           : // Claim first so teammates see it's taken [NXT-05].
             { label: startLabel, accessibilityLabel: `${startLabel} ${issue.title}`, icon: "agent", onPress: () => onStart(issue, claim) }
       }
-      secondary={[{ label: `Details for #${issue.number}`, icon: "chevronRight", onPress: open }]}
+      secondary={[{ label: `Details for ${issueRef(issue)}`, icon: "chevronRight", onPress: open }]}
       confirm={
         closing
           ? {
-              text: `Close #${issue.number}? A comment is only posted if you write one.`,
+              text: `Close ${issueRef(issue)}? A comment is only posted if you write one.`,
               comment: true,
               choices: [
                 { label: "Completed", icon: "issueClosed", solid: true, onConfirm: close("completed") },
@@ -297,10 +348,12 @@ function IssueSheet({
       ? { key: "claim", icon: "claim", label: "Claim", detail: "Assigns you, without starting a session", onPress: close(() => onClaim(issue, true)) }
       : { key: "unclaim", icon: "unclaim", label: "Unclaim", detail: "Removes you as assignee, so it goes back to Unclaimed", housekeeping: true, onPress: close(() => onClaim(issue, false)) },
     // Someone's PR open against it sits beside the issue [ATT-12].
-    githubEntry({ kind: "issue", ...issue }, (url) => close(() => void openExternalUrl(url))(), issue.openPrs[0]),
+    githubEntry({ kind: "issue", ...issue, target: { forge: issue.forge } }, (url) => close(() => void openExternalUrl(url))(), issue.openPrs[0]),
     ...(sessions.length ? [startAnotherEntry(true, withOptions)] : []),
-    // Giving it up or closing it sits apart, below the work [ATT-06].
-    { key: "close", icon: "issueClosed", label: "Close issue", detail: "Asks first: as completed or not planned, with an optional comment", housekeeping: true, onPress: close(onCloseIssue) },
+    // Giving it up or closing it sits apart, below the work [ATT-06]. Jira's issues close through their workflow, on Jira [SRC-04].
+    ...(issue.forge === "jira"
+      ? []
+      : [{ key: "close", icon: "issueClosed" as const, label: "Close issue", detail: "Asks first: as completed or not planned, with an optional comment", housekeeping: true, onPress: close(onCloseIssue) }]),
   ];
   return (
     <ActionSheet
@@ -309,7 +362,7 @@ function IssueSheet({
       top={
         <>
           {/* The sheet always names the owner, even of my own repos. */}
-          <Meta lead={<PlaceText place={{ repo: issue.repo, number: issue.number, login: null }} />} facts={issueFacts(issue)} chips={prSignal(issue)} />
+          <Meta lead={<PlaceText place={{ repo: issue.repo, number: issue.number, login: null, forge: issue.forge }} />} facts={issueFacts(issue)} chips={prSignal(issue)} />
           <IssuePills issue={issue} full />
         </>
       }

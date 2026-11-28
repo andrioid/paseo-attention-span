@@ -9,6 +9,7 @@ import type { CoverageCheck, CoverageKind, IssueField, SetupStatus } from "../sh
 import { sameName } from "../shared/names";
 import type { BbComment, BbPr, BbUser, BitbucketData } from "./bitbucket-types";
 import { bbPrKey } from "./bitbucket-types";
+import type { JiraData, JiraIssueRaw, JiraPriority } from "./jira";
 import type { Actor, Comment, Details, IssueNode, MentionNode, PickableNode, PullRequestNode, SearchResult } from "./github-types";
 import type { Port } from "./port";
 import { setTimer } from "./port";
@@ -463,6 +464,11 @@ export function fixturePort(store: Store, dir: string): Port {
       status: async () => ({ found: true, user: "Me", workspace: "acme", error: null }),
       checkRepo: async (_config, repo) => (FIXTURE_BITBUCKET_REPOS.find((candidate) => sameName(candidate, repo)) ? { name: repo, error: null } : { name: null, error: `${repo} wasn't found on Bitbucket` }),
     },
+    jira: {
+      live: async (_config, now) => (quiet() ? { assigned: [], unclaimed: [], priorities: FIXTURE_JIRA_PRIORITIES } : fixtureJira(now)),
+      status: async () => ({ found: true, site: "acme.atlassian.net", error: null }),
+      checkProject: async (name) => (FIXTURE_JIRA_PROJECTS.includes(name.trim().toUpperCase()) ? { name: name.trim().toUpperCase(), error: null } : { name: null, error: `${name} wasn't found on Jira` }),
+    },
     paseo: {
       projectRepos: async () => [],
       projectKeys: async () => [],
@@ -582,5 +588,37 @@ export function fixtureBitbucket(now: Date, quiet = false, fresh = false): Bitbu
     },
     statuses: { [key(failing)]: [{ state: "FAILED", name: "unit tests" }], [key(ready)]: [{ state: "SUCCESSFUL", name: "build" }] },
     commits: { [key(changes)]: daysAgo(3), [key(ready)]: daysAgo(2), [key(waiting)]: daysAgo(1), [key(failing)]: daysAgo(1), [key(pushed)]: daysAgo(1) },
+  };
+}
+
+// Made-up Jira Cloud, for previews and tests [SRC-04].
+const FIXTURE_JIRA_PROJECTS = ["OPS", "PAY"];
+export const FIXTURE_JIRA_PRIORITIES: JiraPriority[] = [
+  { id: "1", name: "Highest", statusColor: "#d04437" },
+  { id: "2", name: "High", statusColor: "#f15C75" },
+  { id: "3", name: "Medium", statusColor: "#f79232" },
+  { id: "4", name: "Low", statusColor: "#707070" },
+];
+
+export function fixtureJira(now: Date): JiraData {
+  const daysAgo = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString();
+  const projects: Record<string, string> = { OPS: "Operations", PAY: "Payments" };
+  const issue = (key: string, summary: string, type: string, priority: string, status: [string, string], age: number): JiraIssueRaw => ({
+    key,
+    url: `https://acme.atlassian.net/browse/${key}`,
+    summary,
+    created: daysAgo(age),
+    status: { name: status[0], statusCategory: { key: status[1] } },
+    issueType: { name: type },
+    priority: { id: FIXTURE_JIRA_PRIORITIES.find((p) => p.name === priority)?.id, name: priority },
+    project: { key: key.split("-")[0], name: projects[key.split("-")[0]] },
+  });
+  return {
+    assigned: [issue("PAY-311", "Refunds over 30 days need a manager's approval", "Story", "High", ["In Progress", "indeterminate"], 9)],
+    unclaimed: [
+      issue("OPS-87", "Nightly backup job skips the ledger database", "Bug", "Highest", ["To Do", "new"], 3),
+      issue("PAY-342", "Show the exchange rate used on each receipt", "Task", "Medium", ["To Do", "new"], 21),
+    ],
+    priorities: FIXTURE_JIRA_PRIORITIES,
   };
 }

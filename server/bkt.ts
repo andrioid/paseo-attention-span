@@ -94,3 +94,9 @@ export function activeWorkspace(json: string, context?: string): string | null {
     return null;
   }
 }
+
+// A Bitbucket repo's main branch, where a session on a Jira issue whose code lives there branches off [SRC-04, SES-07].
+export async function bitbucketMainBranch(repo: string, context?: string): Promise<string | null> {
+  const found = await bktApi(context)<{ mainbranch?: { name?: string } }>(`/repositories/${repo}`, { fields: "mainbranch.name" });
+  return found.mainbranch?.name ?? null;
+}

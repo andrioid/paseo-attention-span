@@ -23,11 +23,11 @@ export async function ghStatus(): Promise<SetupStatus["gh"]> {
 
 export async function configStatus(store: Pick<Store, "loadConfig">): Promise<ConfigStatus> {
   try {
-    const { orgs, repos, nextUp, followThreads, onlyQuestionsWait, bitbucket } = await store.loadConfig();
+    const { orgs, repos, nextUp, followThreads, onlyQuestionsWait, bitbucket, jira } = await store.loadConfig();
     const fields = Object.fromEntries(FIELD_ROLES.flatMap((role) => (nextUp[role] === undefined ? [] : [[role, nextUp[role]?.field ?? null]])));
-    return { error: null, orgs, repos, nextUp: { mine: nextUp.mine, orgs: nextUp.orgs, repos: nextUp.repos }, fields, followThreads, onlyQuestionsWait, bitbucket: { enabled: bitbucket.enabled, workspaces: bitbucket.workspaces, repos: bitbucket.repos } };
+    return { error: null, orgs, repos, nextUp: { mine: nextUp.mine, orgs: nextUp.orgs, repos: nextUp.repos }, fields, followThreads, onlyQuestionsWait, bitbucket: { enabled: bitbucket.enabled, workspaces: bitbucket.workspaces, repos: bitbucket.repos }, jira: { enabled: jira.enabled, projects: jira.projects } };
   } catch (error) {
-    return { error: (error as Error).message, orgs: [], repos: [], nextUp: { mine: false, orgs: [], repos: [] }, fields: {}, followThreads: false, onlyQuestionsWait: false, bitbucket: { enabled: false, workspaces: [], repos: [] } };
+    return { error: (error as Error).message, orgs: [], repos: [], nextUp: { mine: false, orgs: [], repos: [] }, fields: {}, followThreads: false, onlyQuestionsWait: false, bitbucket: { enabled: false, workspaces: [], repos: [] }, jira: { enabled: false, projects: [] } };
   }
 }
 

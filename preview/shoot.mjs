@@ -722,6 +722,35 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
         await settled();
       }
     },
+    // Jira on: its issues in Next up beside GitHub's, a Jira issue's sheet, and its Settings [SRC-04].
+    jira: async () => {
+      const card = (title) => page.getByRole("button", { name: `${title}, more` }).first();
+      try {
+        await writeFile(configPath, JSON.stringify({ ...JSON.parse(originalConfig), jira: { enabled: true, projects: ["OPS", "PAY"] } }));
+        await page.getByRole("button", { name: "Refresh now" }).click();
+        await tab("Next up");
+        await card("Nightly backup job skips the ledger database").waitFor({ timeout: 15000 });
+        await settled();
+        await top("next-up-jira");
+        await card("Nightly backup job skips the ledger database").click();
+        await page.getByText("Open issue on Jira", { exact: true }).last().waitFor({ timeout: 10000 });
+        await settled();
+        await modalShot("next-up-jira-sheet");
+        await closeModal();
+        await page.getByRole("button", { name: "Attention Span settings" }).click();
+        const heading = page.getByText("Jira", { exact: true });
+        await heading.waitFor({ timeout: 15000 });
+        await page.getByText(/Reading acme\.atlassian\.net/).waitFor({ timeout: 10000 });
+        await heading.scrollIntoViewIfNeeded();
+        await settled();
+        await capture("settings-jira", async () => {
+          const box = await heading.boundingBox();
+          return { ...fold(), y: Math.max(0, box.y - 24), height: 420 };
+        });
+      } finally {
+        await start();
+      }
+    },
     // The setup checklist, from a config.json that doesn't parse; fixed, Check again brings the tabs back [SET-01].
     setup: async () => {
       try {

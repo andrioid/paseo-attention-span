@@ -3,7 +3,7 @@ import { openExternalUrl, type PluginScreenProps, usePaseo, useRpc } from "@getp
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { type ActionId, type AgentSummary, type AttentionView, type DismissTab, forgeOf, type HistoryFilter, type IssueCloseReason, type Item, type NextUpIssue, type Target, type WrapItem } from "../shared/attention";
+import { type ActionId, type AgentSummary, type AttentionView, type DismissTab, forgeOf, type HistoryFilter, type IssueCloseReason, issueRef, type Item, type NextUpIssue, type Target, type WrapItem } from "../shared/attention";
 import type { AttentionConfig, SessionKind } from "../shared/config";
 import { summarizeRerun } from "../shared/checks";
 import { ALL_NOTES, ALL_WRAP } from "../shared/got-it";
@@ -100,7 +100,7 @@ export interface Actions {
 }
 
 function issueTarget(issue: NextUpIssue): Target {
-  return { kind: "issue", repo: issue.repo, number: issue.number, title: issue.title, url: issue.url, defaultBranch: issue.defaultBranch };
+  return { ...(issue.forge ? { forge: issue.forge } : {}), kind: "issue", repo: issue.repo, number: issue.number, title: issue.title, url: issue.url, defaultBranch: issue.defaultBranch };
 }
 
 // Everything the screen does on GitHub and in Paseo: each card's change runs on its own, with Undo where it can be taken
@@ -123,6 +123,7 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
   const saveSources = useRpc(rpc.setSources);
   const saveProjects = useRpc(rpc.setProjectFilter);
   const saveByRepo = useRpc(rpc.setUnclaimedByRepo);
+  const saveFolded = useRpc(rpc.setRepoFolded);
   const closeIssue = useRpc(rpc.closeIssue);
   const reopenIssue = useRpc(rpc.reopenIssue);
   const keepOpen = useRpc(rpc.keepOpen);
@@ -198,7 +199,7 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
   async function startOn(write: Write, itemKey: string, kind: SessionKind, target: Target, config: AttentionConfig, choice: OptionsChoice) {
     const created = await startSession(paseo, sessionSource!, { itemKey, kind, target, config, fetchProviders, ...choice });
     write({ sessions: createdResult(created) });
-    toast.show(`Session started on #${target.number}`, { variant: "success" });
+    toast.show(`Session started on ${target.kind === "issue" ? issueRef(target) : `#${target.number}`}`, { variant: "success" });
   }
 
   // One tap: start a session with defaults [SES-01]. An open one is offered first, by the card [SES-03].
@@ -400,7 +401,7 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
     onClaim: (issue: NextUpIssue, on: boolean) => {
       const target = issueTarget(issue);
       const [take, giveBack] = [() => claim({ key: issue.key, target }), () => unclaim({ key: issue.key, target })];
-      change(issue.key, on ? "Claim" : "Unclaim", on ? take : giveBack, `${on ? "Claimed" : "Unclaimed"} #${issue.number}`, on ? giveBack : take);
+      change(issue.key, on ? "Claim" : "Unclaim", on ? take : giveBack, `${on ? "Claimed" : "Unclaimed"} ${issueRef(issue)}`, on ? giveBack : take);
     },
     // Undo reopens; a comment already posted stays [NXT-11].
     onCloseIssue: (issue: NextUpIssue, reason: IssueCloseReason, comment: string) => {
@@ -458,6 +459,12 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
   function groupNextUp(view: AttentionView, on: boolean) {
     choose(view, { unclaimedByRepo: on }, "Saving the grouping", async () => [await saveByRepo({ on })]);
   }
+  // A repository group folded or unfolded: shown at once, and remembered [NXT-14].
+  function foldRepo(view: AttentionView, repo: string, folded: boolean) {
+    const key = repo.toLowerCase();
+    const foldedRepos = [...(view.foldedRepos ?? []).filter((other) => other !== key), ...(folded ? [key] : [])];
+    choose(view, { foldedRepos }, "Saving the fold", async () => [await saveFolded({ repo, folded })]);
+  }
 
   return {
     busy,
@@ -493,5 +500,6 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
     filterHistory,
     filterNextUp,
     groupNextUp,
+    foldRepo,
   };
 }

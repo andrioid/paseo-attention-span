@@ -14,6 +14,18 @@ describe("prompts", () => {
     expect(prompt).not.toContain("{{");
   });
 
+  it("SRC-04, SES-04: a Jira issue's start names it by its key and leaves the issue on Jira alone", () => {
+    const jira = { forge: "jira" as const, kind: "issue" as const, repo: "PROJ", number: 12, title: "T", url: "https://acme.atlassian.net/browse/PROJ-12" };
+    const prompt = renderPrompt("start", jira, "Description:\nfix it", config);
+    expect(prompt).toContain('Jira issue PROJ-12 "T"');
+    expect(prompt).toContain("Description:\nfix it");
+    expect(prompt).toContain("Don't comment on, assign, transition or edit the issue on Jira.");
+    expect(prompt).not.toContain("{{");
+    // My own prompt for Jira goes as I wrote it.
+    const mine = AttentionConfig.parse({ sessions: { start: { jira: { prompt: "/pick-up {{key}}" } } } });
+    expect(renderPrompt("start", jira, "", mine)).toBe("/pick-up PROJ-12");
+  });
+
   it("UPS-05, UPS-06: a rebase pushes a clean result itself, and after resolving conflicts only when I reply push", () => {
     const prompt = renderPrompt("rebase", target, "", config);
     expect(prompt).toContain("#7 → #8");

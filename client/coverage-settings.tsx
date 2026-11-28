@@ -37,6 +37,7 @@ function Coverage() {
   const saveOnlyQuestions = useRpc(rpc.setOnlyQuestionsWait);
   const saveFields = useRpc(rpc.setNextUpFields);
   const saveBitbucket = useRpc(rpc.setBitbucket);
+  const saveJira = useRpc(rpc.setJira);
   const coverage = useQuery({ queryKey: COVERAGE_QUERY_KEY, queryFn: () => fetchCoverage({}) });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,7 +50,7 @@ function Coverage() {
         </SettingsCard>
       </SettingsSection>
     );
-  const { orgs, repos, nextUp, fields, followThreads, onlyQuestionsWait, bitbucket } = coverage.data;
+  const { orgs, repos, nextUp, fields, followThreads, onlyQuestionsWait, bitbucket, jira } = coverage.data;
   // A file that doesn't parse is left for the person who edited it.
   if (coverage.data.error)
     return (
@@ -117,6 +118,7 @@ function Coverage() {
               : "None chosen: using your Paseo projects."}
         </Text>
       </View>
+      <JiraSettings value={jira} disabled={saving} onChange={(next) => write({ jira: { ...jira, ...next } }, () => saveJira(next))} />
       <NextUpFields value={fields} disabled={saving} onChange={(role, field) => write({ fields: { ...fields, [role]: field } }, () => saveFields({ [role]: field }))} />
       <BitbucketSettings value={bitbucket} disabled={saving} onChange={(next) => write({ bitbucket: { ...bitbucket, ...next } }, () => saveBitbucket(next))} />
       <View style={{ gap: 8 }}>
@@ -351,6 +353,53 @@ function BitbucketSettings({ value, disabled, onChange }: { value: ConfigStatus[
       {value.enabled ? (
         <Text style={[styles.muted, CAPTION]}>
           {value.workspaces.length ? "Pull requests from these workspaces." : "With none added, the workspace of bkt's active context."} Review requests are asked of your Paseo projects' repositories, the recently active ones in these workspaces, and any added here.
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+// Jira Cloud for Next up, read through the host's twg login; no credential kept here [SRC-04, SEC-02].
+const TWG_LOGIN_COMMAND = "twg login";
+const JIRA_QUERY_KEY = ["attention-span", "jira-status"] as const;
+
+function JiraSettings({ value, disabled, onChange }: { value: ConfigStatus["jira"]; disabled: boolean; onChange: (next: Partial<ConfigStatus["jira"]>) => Promise<void> }) {
+  const styles = useStyles();
+  const copy = useCopy();
+  const fetchStatus = useRpc(rpc.jiraStatus);
+  const checkProject = useRpc(rpc.checkJiraProject);
+  const status = useQuery({ queryKey: JIRA_QUERY_KEY, queryFn: () => fetchStatus({}), staleTime: 0, enabled: value.enabled });
+  const site = status.data?.site;
+  const hint = !value.enabled
+    ? "Adds Jira issues assigned to you, or to nobody, in the projects you add here. Claim assigns you on Jira; uses the login of the twg CLI on this host"
+    : status.isLoading
+      ? "Checking twg…"
+      : site
+        ? `Reading ${site}. Refreshes with the other lists`
+        : status.data && !status.data.found
+          ? "The twg CLI isn't on this host's PATH"
+          : `twg can't read Jira${status.data?.error ? `: ${status.data.error}` : ""}`;
+  return (
+    <View style={{ gap: 8 }}>
+      <SettingsSection title="Jira">
+        <SettingsCard>
+          <SettingsSwitch label="Show Jira issues in Next up" hint={hint} value={value.enabled} disabled={disabled} onValueChange={(enabled) => void onChange({ enabled })} />
+          {value.enabled && status.data && !site && status.data.found ? (
+            <SettingsAction label="Sign in" hint={`Run ${TWG_LOGIN_COMMAND} on this host`} actionLabel="Copy command" onPress={() => copy(TWG_LOGIN_COMMAND, "Copied the command")} />
+          ) : null}
+          {value.enabled
+            ? value.projects.map((project) => (
+                <SettingsAction key={project} label={`Project ${project}`} actionLabel="Remove" disabled={disabled} onPress={() => void onChange({ projects: value.projects.filter((other) => other !== project) })} />
+              ))
+            : null}
+          {value.enabled ? (
+            <AddRow kind="org" label="Add a project" placeholder="PROJ" existing={value.projects} disabled={disabled} lookUp={(name) => checkProject({ name })} onAdd={(name) => onChange({ projects: [...value.projects, name] })} />
+          ) : null}
+        </SettingsCard>
+      </SettingsSection>
+      {value.enabled ? (
+        <Text style={[styles.muted, CAPTION]}>
+          {value.projects.length ? "Next up lists these projects' open issues assigned to you or to nobody." : "Add a project by its key to see its issues in Next up."} Starting one asks once which repository holds its code.
         </Text>
       ) : null}
     </View>

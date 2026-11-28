@@ -14,12 +14,15 @@ export interface ViewMeta {
   sources: string[];
   projectFilter: string[];
   unclaimedByRepo: boolean;
+  foldedRepos: string[];
   historyFilter: HistoryFilter[];
   groups?: Record<string, string[]>;
   config: AttentionConfig;
   pending: number;
   // Why Bitbucket couldn't be read on the last refresh [SRC-03].
   bitbucketError?: string;
+  // Why Jira couldn't be read on the last refresh [SRC-04].
+  jiraError?: string;
   newIssue: NewIssueInfo;
   kept?: KeptRow[];
   // History's asks, less those kept open or just closed [ATT-24].

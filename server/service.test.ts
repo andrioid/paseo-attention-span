@@ -6,7 +6,7 @@ import { type Gh, type GitHub, gitHub, type ProbeResult } from "./fetch";
 import type { HistoryResult } from "./github-types";
 import { PARENT_AGENT_LABEL } from "../shared/linked-sessions";
 import { paseoAgent, paseoWorkspace, startedAgent } from "../shared/test-builders";
-import { checksDone, fixture, fixtureBitbucket, REPO } from "./fixture";
+import { checksDone, fixture, fixtureBitbucket, fixtureJira, REPO } from "./fixture";
 import type { Port } from "./port";
 import { AttentionService } from "./service";
 import { SETTLE_MS } from "./view";
@@ -49,6 +49,11 @@ function harness(config: Record<string, unknown> = {}, history?: GitHub["history
     status: vi.fn<Port["bitbucket"]["status"]>(async () => ({ found: true, user: "me", workspace: "acme", error: null })),
     checkRepo: vi.fn<Port["bitbucket"]["checkRepo"]>(async (_config, repo) => ({ name: repo, error: null })),
   };
+  const jira = {
+    live: vi.fn<Port["jira"]["live"]>(async () => ({ assigned: [], unclaimed: [], priorities: [] })),
+    status: vi.fn<Port["jira"]["status"]>(async () => ({ found: true, site: "acme.atlassian.net", error: null })),
+    checkProject: vi.fn<Port["jira"]["checkProject"]>(async (name) => ({ name, error: null })),
+  };
   const store = {
     moveOldFiles: async () => {},
     loadConfig: async () => AttentionConfig.parse(config),
@@ -58,6 +63,7 @@ function harness(config: Record<string, unknown> = {}, history?: GitHub["history
   const port: Port = {
     github,
     bitbucket,
+    jira,
     paseo: {
       projectRepos: async () => [],
       projectKeys: async () => [],
@@ -78,6 +84,7 @@ function harness(config: Record<string, unknown> = {}, history?: GitHub["history
     service,
     github,
     bitbucket,
+    jira,
     // Paseo as the service reaches it, for a test to say what archiving answers.
     paseo: port.paseo,
     // The server started again on the same port, as after a restart.
@@ -775,6 +782,28 @@ describe("Bitbucket", () => {
     expect((await service.get("live")).bitbucketError).toBeUndefined();
   });
 
+  it("SRC-03: a GitHub failure says so, and Bitbucket's items still update", async () => {
+    const { service, bitbucket, github, start, jump } = harness(on);
+    await start();
+    bitbucket.live.mockImplementation(async (_config, at) => fixtureBitbucket(at));
+    github.live.mockRejectedValue(new Error("GitHub is down"));
+    jump(MINUTE);
+    const view = await service.get("live").catch(() => service.get(undefined, true));
+    expect(view.feeds.live.error).toBe("GitHub is down");
+    expect(all(view).filter((item) => item.target.forge === "bitbucket")).toHaveLength(6);
+    expect(chipsOf(view, KEY)).toBeDefined(); // GitHub's last items stay
+  });
+
+  it("ISS-01: Bitbucket's repositories aren't offered to file a GitHub issue in", async () => {
+    const { service, bitbucket, start } = harness(on);
+    bitbucket.live.mockImplementation(async (_config, at) => fixtureBitbucket(at));
+    await start();
+    const view = await service.get(undefined, true);
+    const bb = new Set(all(view).filter((item) => item.target.forge === "bitbucket").map((item) => item.repo));
+    expect(bb.size).toBeGreaterThan(0);
+    expect(view.newIssue.repos.filter((repo) => bb.has(repo))).toEqual([]);
+  });
+
   it("ATT-25: what was there when Bitbucket was first read isn't new; later activity is, until I look", async () => {
     const { service, bitbucket, start, jump } = harness(on);
     bitbucket.live.mockImplementation(async (_config, at) => fixtureBitbucket(at));
@@ -803,5 +832,70 @@ describe("Bitbucket", () => {
     const view = await service.get(undefined, true);
     // The first read marks everything seen, so nothing is new yet.
     expect(all(view).some((item) => item.unread)).toBe(false);
+  });
+});
+
+describe("Jira", () => {
+  const on = { jira: { enabled: true, projects: ["OPS", "PAY"] } };
+  const jiraKeys = (issues: { key: string; forge?: string }[]) => issues.filter((issue) => issue.forge === "jira").map((issue) => issue.key);
+
+  it("SRC-04: Jira's issues join Next up, mine under Assigned and nobody's under Unclaimed, ranked with GitHub's", async () => {
+    const { service, jira, start } = harness(on);
+    jira.live.mockImplementation(async (_config, at) => fixtureJira(at));
+    await start();
+    const view = await service.get(undefined, true);
+    expect(jiraKeys(view.assigned)).toEqual(["PAY-311"]);
+    expect(jiraKeys(view.unclaimed)).toEqual(["OPS-87", "PAY-342"]);
+    expect(view.unclaimed.some((issue) => !issue.forge)).toBe(true); // GitHub's are still there
+    // Each list stays in priority order across both trackers [NXT-02].
+    const ranks = view.unclaimed.map((issue) => issue.priorityRank ?? Infinity);
+    expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
+    expect(view.projects?.map((project) => project.id)).toEqual(expect.arrayContaining(["jira:OPS", "jira:PAY"]));
+    // Jira's projects aren't repositories to file a new issue in [ISS-01].
+    expect(view.newIssue.repos).not.toContain("OPS");
+  });
+
+  it("SRC-04: Jira stays off until it's enabled with a project, and is never asked then", async () => {
+    const { service, jira, start } = harness({ jira: { enabled: true, projects: [] } });
+    await start();
+    const view = await service.get(undefined, true);
+    expect(jira.live).not.toHaveBeenCalled();
+    expect(jiraKeys([...view.assigned, ...view.unclaimed])).toEqual([]);
+  });
+
+  it("SRC-04: a Jira failure keeps its last good issues and says why, while GitHub's refresh goes on", async () => {
+    const { service, jira, github, start, jump } = harness(on);
+    jira.live.mockImplementation(async (_config, at) => fixtureJira(at));
+    await start();
+    jira.live.mockRejectedValue(new Error("twg isn't signed in"));
+    jump(MINUTE);
+    const view = await service.get("live");
+    expect(view.jiraError).toBe("twg isn't signed in");
+    expect(view.feeds.live.error).toBeNull();
+    expect(github.live).toHaveBeenCalledTimes(2);
+    expect(jiraKeys(view.unclaimed)).toEqual(["OPS-87", "PAY-342"]);
+    jira.live.mockImplementation(async (_config, at) => fixtureJira(at));
+    jump(MINUTE);
+    expect((await service.get("live")).jiraError).toBeUndefined();
+  });
+
+  it("SRC-04, NXT-07: claiming a Jira issue moves it to Assigned at once", async () => {
+    const { service, jira, start } = harness(on);
+    jira.live.mockImplementation(async (_config, at) => fixtureJira(at));
+    await start();
+    const view = await service.act("OPS-87", async () => {}, { kind: "claimed" });
+    expect(jiraKeys(view.assigned)).toContain("OPS-87");
+    expect(jiraKeys(view.unclaimed)).not.toContain("OPS-87");
+  });
+});
+
+describe("Next up's repository groups", () => {
+  it("NXT-14: a folded group is remembered, whatever the case of its name, until it's unfolded", async () => {
+    const { service, saved, start } = harness();
+    await start();
+    expect((await service.setRepoFolded("PROJ", true)).foldedRepos).toEqual(["proj"]);
+    expect(saved.at(-1)?.foldedRepos).toEqual(["proj"]);
+    expect((await service.setRepoFolded("acme/Shop", true)).foldedRepos).toEqual(["proj", "acme/shop"]);
+    expect((await service.setRepoFolded("proj", false)).foldedRepos).toEqual(["acme/shop"]);
   });
 });

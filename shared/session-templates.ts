@@ -4,7 +4,7 @@ import type { ReadyProvider } from "./providers";
 
 // A session type's template, over the "default" one [SES-01]. The prompt is the type's own: a default prompt would fit no type.
 export function sessionTemplate(config: Pick<AttentionConfig, "sessions">, kind: SessionKind): SessionTemplate {
-  const { prompt: _prompt, github: _github, bitbucket: _bitbucket, ...shared } = config.sessions.default ?? {};
+  const { prompt: _prompt, github: _github, bitbucket: _bitbucket, jira: _jira, ...shared } = config.sessions.default ?? {};
   const own = config.sessions[kind] ?? {};
   const defined = (template: SessionTemplate) => Object.fromEntries(Object.entries(template).filter(([, value]) => value !== undefined));
   return { ...defined(shared), ...defined(own) };

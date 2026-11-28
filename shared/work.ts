@@ -39,6 +39,8 @@ const NAMES = new Map<string, WorkKind>([
   ["task", "task"],
   ["chore", "task"],
   ["maintenance", "task"],
+  ["sub task", "task"],
+  ["subtask", "task"],
 ]);
 
 // Conventional Commit types: "fix: …", "feat(api)!: …". Some only make sense at the front of a title.

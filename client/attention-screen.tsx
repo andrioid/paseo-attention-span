@@ -191,6 +191,7 @@ function AttentionList({
       {feed.error ? <Text style={styles.danger}>{feed.error}</Text> : null}
       {/* Bitbucket failing doesn't stop GitHub's lists; its last items stay [SRC-03]. */}
       {view.bitbucketError && TAB_FEED[tab] === "live" ? <Text style={styles.danger}>Bitbucket: {view.bitbucketError}</Text> : null}
+      {view.jiraError && tab === "next" ? <Text style={styles.danger}>Jira: {view.jiraError}</Text> : null}
       <UpdateNotice />
 
       {act.undoable.map((row) => (
@@ -274,6 +275,8 @@ function AttentionList({
           onFilter={(change) => act.filterNextUp(view, change)}
           byRepo={view.unclaimedByRepo ?? false}
           onByRepo={(on) => act.groupNextUp(view, on)}
+          folded={view.foldedRepos ?? []}
+          onFold={(repo, folded) => act.foldRepo(view, repo, folded)}
           // Narrowed to one repository, a new issue starts there [ISS-01].
           onNewIssue={() => setNewIssue({ nextUp: view.sources.length === 1 && view.sources[0].startsWith("repo:") ? view.sources[0].slice(5) : undefined })}
           agents={actions.agents}
@@ -298,7 +301,7 @@ function AttentionList({
       ) : null}
       {newIssue ? <NewIssueSheet request={newIssue} view={view} settle={act.settle} startElsewhere={act.startElsewhere} onClose={() => setNewIssue(null)} /> : null}
       {act.options ? <SessionOptions spec={act.options} config={view.config} onStart={act.startWithChoice} onClose={act.closeOptions} /> : null}
-      {act.placing ? <CodeRepoPicker issueRepo={act.placing.target.repo} missing={act.placing.missing} onPick={act.place} onClose={act.cancelPlacing} /> : null}
+      {act.placing ? <CodeRepoPicker issueRepo={act.placing.target.repo} missing={act.placing.missing} jira={act.placing.target.forge === "jira"} onPick={act.place} onClose={act.cancelPlacing} /> : null}
     </ScrollView>
   );
 }
