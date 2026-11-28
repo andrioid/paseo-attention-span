@@ -38,6 +38,8 @@ interface Placing {
   target: Target;
   missing: string;
   before?: () => Promise<AttentionView>;
+  // Picked from the options sheet, which opens again once it's placed [SES-02].
+  options?: OptionsSpec;
 }
 
 // Session options, before it starts [SES-02].
@@ -222,12 +224,15 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
 
   function place(codeRepo: string) {
     if (!placing) return;
-    const { itemKey, kind, target, before } = placing;
+    const { itemKey, kind, target, before, options: from } = placing;
     setPlacing(null);
     void settle(itemKey, "Starting the session", async (write) => {
       const next = await setCodeRepo({ issueRepo: target.repo, codeRepo });
       write({ view: next });
-      await startNow(write, itemKey, kind, target, next.config, before);
+      if (!from) return startNow(write, itemKey, kind, target, next.config, before);
+      // Its options were read before there was a checkout.
+      queryClient.removeQueries({ queryKey: ["attention-span", "options", itemKey, kind] });
+      setOptions(from);
     });
   }
 
@@ -262,6 +267,14 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
     view: outcome.view,
     ...(outcome.ok ? { sessions: { archivedAgents: outcome.archivedAgents, archivedWorkspaces: outcome.archivedWorkspaces } } : {}),
   });
+
+  // The options sheet found no checkout for an issue: ask where its code lives, then open the sheet again [SES-07].
+  function placeFromOptions(missing: string) {
+    if (!options) return;
+    const spec = options;
+    setOptions(null);
+    setPlacing({ itemKey: spec.itemKey, kind: spec.kind, target: spec.target, missing, before: spec.before, options: spec });
+  }
 
   // Archive sessions, with the busy key that makes it wait for Archive all clean and the other way round [ATT-22].
   // No Undo: Paseo's SDK can't restore a workspace and its agents, so the sheet is the safeguard instead.
@@ -489,6 +502,7 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
     startWithChoice,
     settle,
     startElsewhere,
+    placeFromOptions,
     fetchDetails,
     openAgent,
     archiveRows,

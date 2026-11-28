@@ -300,7 +300,7 @@ function AttentionList({
         />
       ) : null}
       {newIssue ? <NewIssueSheet request={newIssue} view={view} settle={act.settle} startElsewhere={act.startElsewhere} onClose={() => setNewIssue(null)} /> : null}
-      {act.options ? <SessionOptions spec={act.options} config={view.config} onStart={act.startWithChoice} onClose={act.closeOptions} /> : null}
+      {act.options ? <SessionOptions spec={act.options} config={view.config} onStart={act.startWithChoice} onPlace={act.placeFromOptions} onClose={act.closeOptions} /> : null}
       {act.placing ? <CodeRepoPicker issueRepo={act.placing.target.repo} missing={act.placing.missing} jira={act.placing.target.forge === "jira"} onPick={act.place} onClose={act.cancelPlacing} /> : null}
     </ScrollView>
   );

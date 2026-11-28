@@ -1,7 +1,7 @@
 import { usePaseo, useRpc } from "@getpaseo/plugin/client";
 import { Markdown, TextInput } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
 import { checkoutPr, type Item, type Reviewer } from "../shared/attention";
 import { type AttentionConfig, codeRepoPlace } from "../shared/config";
@@ -180,16 +180,19 @@ export function AskAgainSheet({ item, onAsk, onClose }: { item: Item; onAsk: (ac
 }
 
 // Session options in a modal: a bottom sheet on phones [SES-02].
+// An issue whose code has no checkout yet asks where it lives instead, then comes back here [SES-07, SRC-04].
 // Start keeps the sheet open, saying so, until the session is written or the start failed [FRESH-04].
 export function SessionOptions({
   spec,
   config,
   onStart,
+  onPlace,
   onClose,
 }: {
   spec: OptionsSpec;
   config: AttentionConfig;
   onStart: (spec: OptionsSpec, choice: OptionsChoice) => Promise<boolean>;
+  onPlace?: (missing: string) => void;
   onClose: () => void;
 }) {
   const styles = useStyles();
@@ -222,6 +225,10 @@ export function SessionOptions({
   const [starting, setStarting] = useState(false);
   const data = options.data;
   const workspaceId = picked === undefined ? data?.branch : (picked ?? undefined);
+  const unplaced = !!data && !data.checkout.project && target.kind === "issue" && !!onPlace;
+  useEffect(() => {
+    if (unplaced) onPlace!(data!.checkout.repo);
+  }, [unplaced]);
 
   async function start() {
     if (!data) return;
@@ -235,7 +242,7 @@ export function SessionOptions({
     <Dialog title={spec.title} onClose={onClose}>
       {options.isLoading ? <Loading text="Loading context…" /> : null}
       {!options.isLoading && !data ? <Text style={styles.danger}>{(options.error as Error)?.message ?? "No options"}</Text> : null}
-      {data && !data.checkout.project ? <Text style={styles.danger}>{noProjectMessage(data.checkout, target)}</Text> : null}
+      {data && !data.checkout.project && !unplaced ? <Text style={styles.danger}>{noProjectMessage(data.checkout, target)}</Text> : null}
       {data?.checkout.project ? (
         <View style={{ gap: 10 }}>
           <Text style={styles.muted}>Workspace</Text>
