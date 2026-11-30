@@ -1,7 +1,8 @@
 import { type Attention, baseItem, type CloseAsk, type DismissTab, type FeedId, type FeedStatus, type Item } from "../shared/attention";
 import type { AttentionConfig } from "../shared/config";
 import { rememberGroups } from "../shared/wrap-up";
-import { acknowledge, type ChangeLedger } from "./changes";
+import { sameName } from "../shared/names";
+import { acknowledge, type ChangeLedger, EMPTY_LEDGER } from "./changes";
 import { classify, classifyCloseAsks, classifyHistory } from "./classify";
 import type { ReferencedIssue } from "./model";
 import type { Port } from "./port";
@@ -77,6 +78,9 @@ export class SourceFeeds {
   private wants: Want[] = [];
   private extra: { at: number; cancel: () => void } | null = null;
   private lastExtraAt = -Infinity;
+  // How often the account changed, so a fetch knows whether it did while it ran.
+  private accounts = 0;
+  private accountChangedAt = -Infinity;
 
   constructor(
     readonly source: Source,
@@ -212,10 +216,16 @@ export class SourceFeeds {
   }
 
   private async fetchLive(now: Date): Promise<void> {
+    const { accounts } = this;
     const projectRepos = await this.service.projectRepos(this.host);
-    const found = await this.source.live({ config: this.service.config(), now, projectRepos, login: this.state.live?.attention.login ?? null });
-    this.state.changes = await this.source.changes(this.state.changes, found, now, this.service.config(), () => this.state.changes.gotIt);
+    const found = await this.source.live({ config: this.service.config(), now, projectRepos, login: this.state.account ?? null });
+    const { login } = found.data.viewer;
+    if (!this.from(login, "live", accounts)) return;
+    const changes = await this.source.changes(this.state.changes, found, now, this.service.config(), () => this.state.changes.gotIt);
+    if (!this.from(login, "live", accounts)) return;
+    this.state.changes = changes;
     const askOff = await this.askOff();
+    if (!this.from(login, "live", accounts)) return;
     const attention: Attention = {
       ...classify({ data: found.data, config: this.service.config(), now }),
       ...(found.unclaimedFrom ? { unclaimedFrom: found.unclaimedFrom } : {}),
@@ -230,7 +240,9 @@ export class SourceFeeds {
 
   // History, the issues to ask about closing, and which issues my merged PRs refer to were found open [ATT-24].
   private async fetchHistory(now: Date): Promise<void> {
+    const { accounts } = this;
     const data = await this.source.history(this.service.config(), now, this.service.timeZone());
+    if (!this.from(data.viewer?.login, "history", accounts)) return;
     const items = classifyHistory(data);
     this.fetched({ history: { fetchedAt: now.toISOString(), items, asks: classifyCloseAsks(data) } });
     // Keep open, and an issue closed when asked, last as long as History's weeks: an ask missing from one fetch, while
@@ -241,6 +253,27 @@ export class SourceFeeds {
     // Reopened there, it's open again: only a lookup that answered says so, so a failed one keeps it.
     const open = new Set(Object.entries(data.referenced).flatMap(([key, issue]) => (issue.open ? [key] : [])));
     for (const [key, item] of Object.entries(this.state.closedAsks)) if (listed.has(key) || open.has(key) || (item.closedAt ?? "") < since) delete this.state.closedAsks[key];
+  }
+
+  // Whether an answer is the current account's, taking the account from it. Another account's first answer drops what's from
+  // the last one's: cached feeds, pending changes, notes and the closed issues History stands in for. Dismissals, Keep open
+  // and the groups sessions are found by stay. The other feed is fetched again; an answer asked for before the change, when
+  // it was the other account's or doesn't say, is dropped.
+  private from(login: string | undefined, id: FeedId, accounts: number): boolean {
+    const { account } = this.state;
+    if (accounts !== this.accounts) return sameName(login, account);
+    if (!login) return true;
+    this.state.account = login;
+    if (!account || sameName(login, account)) return true;
+    this.accounts += 1;
+    Object.assign(this.state, { live: null, history: null, pending: {}, changes: EMPTY_LEDGER, closedAsks: {} } satisfies Partial<SourceState>);
+    this.historyAskedFor.clear();
+    this.service.changed();
+    // Once in a while: two feeds that never agree on who I am mustn't fetch each other for ever. The schedule does it then.
+    const often = this.now() - this.accountChangedAt < RETRY_MS;
+    this.accountChangedAt = this.now();
+    if (!often) void this.refresh(id === "live" ? "history" : "live", true).catch(() => {});
+    return true;
   }
 
   // Takes a feed that was fetched, and forgets what it settles.

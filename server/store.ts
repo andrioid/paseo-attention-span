@@ -26,6 +26,8 @@ export const CACHE_VERSION = 1;
 
 // What's kept for one source: what I did to its items, and its cached feeds. What it's keyed by is the source's own.
 const sourceFields = {
+  // The login its cached feeds, pending changes and notes are from; a state from before this was saved has it in its live feed.
+  account: z.string().optional().catch(undefined),
   // Item key -> others' activity, section, and my latest words or push, when dismissed [ATT-08].
   dismissed: z.record(z.string(), z.object({ at: z.string(), section: z.custom<SectionId>(), mine: z.string().optional() })).default(() => ({})),
   // Item key -> what I just changed there, until a fetch shows it [FRESH-02].
@@ -106,11 +108,16 @@ export const State = z.object({
 });
 export type State = z.infer<typeof State>;
 
+function accountOf({ account, live }: Pick<SourceState, "account" | "live">): string | undefined {
+  return account ?? (typeof live?.attention.login === "string" && live.attention.login ? live.attention.login : undefined);
+}
+
 // The state in memory: every source's alike, by host, whether it's listed now or only saved.
 export type Memory = Omit<State, keyof SourceState | "hosts"> & { hosts: Record<string, SourceState> };
 
 export function toMemory({ hosts, ...state }: State): Memory {
   const github = Object.fromEntries(Object.keys(sourceFields).map((field) => [field, state[field as keyof SourceState]])) as SourceState;
+  github.account = accountOf(state);
   const own = Object.fromEntries(Object.entries(state).filter(([field]) => !(field in sourceFields))) as Omit<Memory, "hosts">;
   return { ...own, hosts: { ...hosts, [GITHUB_HOST]: github } };
 }
@@ -226,7 +233,7 @@ export function createStore(dir: string, oldDir?: string) {
     if (!parsed.success) return State.parse({});
     if (parsed.data.cacheVersion === CACHE_VERSION) return parsed.data;
     const hosts = Object.fromEntries(Object.entries(parsed.data.hosts).map(([host, source]) => [host, { ...source, live: null, history: null }]));
-    return { ...parsed.data, cacheVersion: CACHE_VERSION, live: null, history: null, hosts };
+    return { ...parsed.data, account: accountOf(parsed.data), cacheVersion: CACHE_VERSION, live: null, history: null, hosts };
   }
 
   async function saveState(saved: State): Promise<void> {

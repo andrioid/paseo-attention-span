@@ -5,6 +5,7 @@ import { item, paseoAgent, startedAgent } from "../shared/test-builders";
 import type { AttentionService } from "./service";
 import { checksDone, fixture, fixtureChanges, fixtureGotIt, fixtureSource, onHost, REPO } from "./fixture";
 import { liveData } from "./github-adapter";
+import stateBefore from "./golden/state-before.json";
 import { deferred, harness, MINUTE, settle, START } from "./test-harness";
 import type { LiveFound, Source } from "./source";
 import { SETTLE_MS } from "./view";
@@ -107,6 +108,7 @@ describe("people on two hosts", () => {
   it("ATT-20, PRS-12: who I am is the item's own source's account, and so are its repository's reviewers", async () => {
     const { service, source } = await both({ start: false });
     source.live.mockImplementation(async ({ now: when }) => found(when, (data) => ({ viewer: { ...data.viewer, login: "acme" } })));
+    source.history.mockImplementation(async () => ({ merged: [], reviewed: [], closed: [], referenced: {} }));
     await service.start();
     await settle();
     const view = await now(service);
@@ -401,6 +403,112 @@ describe("extra refreshes", () => {
     await h.service.get("live");
     await h.advance(SETTLES);
     expect([h.github.history.mock.calls.length, h.source.history.mock.calls.length]).toEqual([1, 2]);
+  });
+});
+
+describe("another account on a host", () => {
+  const as = (login: string) => async ({ now: when }: { now: Date }) => found(when, (data) => ({ viewer: { ...data.viewer, login }, mine: [], reviews: [], mentions: [], involved: [] }));
+  const historyAs = (login: string) => async () => ({ viewer: { host: HOST, login }, merged: [], reviewed: [], closed: [], referenced: {} });
+
+  it("PRIV-01, ATT-08: drops what's cached, pending and noted from the last one, keeps dismissals, and leaves the other source alone", async () => {
+    const { service, source, github, saved } = await both();
+    await service.dismiss(KEY);
+    await service.dismiss(OTHER_KEY);
+    await service.act(KEY, async () => {}, updating);
+    await service.act(OTHER_KEY, async () => {}, updating);
+    const before = structuredClone(saved.at(-1)!);
+    expect(before.hosts[HOST].changes.events.length).toBeGreaterThan(0);
+    const listing = source.live.getMockImplementation()!;
+    source.live.mockImplementation(as("someone"));
+    source.history.mockImplementation(historyAs("someone"));
+    source.changes = async (ledger) => ledger;
+    const view = await service.get("live");
+    await settle();
+    const after = saved.at(-1)!;
+    expect(after.hosts[HOST]).toMatchObject({ account: "someone", pending: {}, changes: { events: [], assigned: null }, dismissed: before.hosts[HOST].dismissed, groups: before.hosts[HOST].groups });
+    expect(after.hosts[HOST].history!.items).toEqual([]);
+    expect([view.logins, view.pending]).toEqual([{ [HOST]: "someone" }, 1]);
+    expect([after.pending, after.dismissed, after.account, after.history]).toEqual([before.pending, before.dismissed, "me", before.history]);
+    expect([source.history.mock.calls.length, github.history.mock.calls.length]).toEqual([2, 1]);
+    // Its own refreshes don't prune the last account's dismissals: back as me, what I dismissed still is.
+    await service.get("live");
+    source.live.mockImplementation(listing);
+    source.history.mockImplementation(historyAs("me"));
+    const back = await service.get("live");
+    expect([back.dismissed.doing, doing(back).includes(OTHER_KEY)]).toEqual([2, false]);
+  });
+
+  it("PRIV-01: the same login in other case, or a failed fetch, is no change", async () => {
+    const { service, source, saved } = await both();
+    await service.act(OTHER_KEY, async () => {}, updating);
+    const { changes } = saved.at(-1)!.hosts[HOST];
+    source.live.mockRejectedValueOnce(new Error("signed out"));
+    await service.get("live");
+    source.live.mockImplementationOnce(async ({ now: when }) => found(when, (data) => ({ viewer: { ...data.viewer, login: "ME" } })));
+    const view = await service.get("live");
+    await settle();
+    expect([view.pending, source.history.mock.calls.length]).toEqual([1, 1]);
+    expect(saved.at(-1)!.hosts[HOST].changes).toEqual(changes);
+  });
+
+  it("PRIV-01: seen by History first, an answer still on its way from the last account is dropped, and asked again", async () => {
+    const { service, source, saved } = await both();
+    const held = deferred<LiveFound>();
+    source.live.mockImplementationOnce(() => held.promise);
+    const slow = service.get("live");
+    await settle();
+    source.live.mockImplementation(as("someone"));
+    source.history.mockImplementation(historyAs("someone"));
+    await service.get("history");
+    held.resolve(found(new Date(START)));
+    await slow;
+    await settle();
+    expect(saved.at(-1)!.hosts[HOST].account).toBe("someone");
+    expect(saved.at(-1)!.hosts[HOST].live!.attention).toMatchObject({ login: "someone", items: [] });
+    expect(source.live).toHaveBeenCalledTimes(3);
+    // Nothing of the new account's was dropped for it.
+    expect(saved.at(-1)!.hosts[HOST].history).not.toBeNull();
+    expect(source.history).toHaveBeenCalledTimes(2);
+  });
+
+  it("GH-01: two feeds that never agree on the account don't fetch each other for ever", async () => {
+    const { service, source } = await both();
+    source.history.mockImplementation(historyAs("someone"));
+    await service.get("live");
+    await service.get("history");
+    await settle();
+    expect(source.live.mock.calls.length + source.history.mock.calls.length).toBeLessThan(8);
+  });
+
+  it("PRIV-01: an old state's account is its live feed's, so another's first answer drops what's from it; with none known nothing is", async () => {
+    const restart = async (state: unknown) => {
+      const h = harness({ refreshMinutes: 60 }, undefined, { state });
+      h.github.live.mockImplementation(async (_config, when) => {
+        const { data, details } = fixture(when);
+        return { data: { ...data, viewer: { ...data.viewer, login: "someone" } }, details };
+      });
+      h.github.history.mockRejectedValue(new Error("down"));
+      await h.start();
+      await h.service.get("live");
+      return h.saved.at(-1)!;
+    };
+    const changed = await restart(stateBefore);
+    expect([changed.account, changed.pending, changed.changes.events, changed.history, changed.closedAsks]).toEqual(["someone", {}, [], null, {}]);
+    expect([changed.dismissed, changed.keptOpen, changed.kept]).toEqual([stateBefore.dismissed, stateBefore.keptOpen, stateBefore.kept]);
+    const unknown = await restart({ ...stateBefore, live: null });
+    expect([unknown.account, unknown.history, unknown.changes.events.length]).toEqual(["someone", stateBefore.history, stateBefore.changes.events.length]);
+  });
+
+  it("NXT-04: My repos are the new account's from the first refresh", async () => {
+    const h = harness({ nextUp: { mine: true } });
+    await h.start();
+    h.github.live.mockImplementation(async (_config, when) => {
+      const { data, details } = fixture(when);
+      return { data: { ...data, viewer: { ...data.viewer, login: "someone" } }, details };
+    });
+    await h.service.get("live");
+    const asked = h.github.live.mock.calls.map(([, , unclaimed]) => unclaimed[0].query.match(/user:(\S+)/)![1]);
+    expect(asked).toEqual(["me", "me", "someone"]);
   });
 });
 

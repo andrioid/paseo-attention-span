@@ -1,5 +1,6 @@
 import type { ProjectsAccess } from "../shared/attention";
 import { GITHUB_HOST } from "../shared/identity";
+import { sameName } from "../shared/names";
 import { ownClosed } from "./changes";
 import type { GitHub } from "./fetch";
 import { historyData, liveData, referencedIssues } from "./github-adapter";
@@ -67,7 +68,10 @@ export function gitHubSource(github: GitHub, now: () => number): Source<GitHubFo
       // My repos needs my login [NXT-04]: asked once, unless the last fetch already says.
       const login = ask.config.nextUp.mine ? ask.login || (await github.login()) : null;
       const unclaimed = unclaimedSearches(ask.config, ask.projectRepos, login);
-      const { data, details } = await search(ask, unclaimed.searches);
+      let { data, details } = await search(ask, unclaimed.searches);
+      // Signed in as someone else since: My repos are theirs now.
+      const me = data.viewer.login;
+      if (login && !sameName(login, me)) ({ data, details } = await search(ask, unclaimedSearches(ask.config, ask.projectRepos, me).searches));
       return { result: data, data: liveData(data, details), unclaimedFrom: unclaimed.from, ownClosed: ownClosed(data, data.viewer.login) };
     },
     changes: (ledger, { result }, at, config, gotIt) => github.changes(ledger, result, at, config, gotIt),

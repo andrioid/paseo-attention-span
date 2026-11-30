@@ -69,7 +69,7 @@ describe("a state saved by another version", () => {
 
   it.each([CACHE_VERSION + 1, 0, "new"])("PRIV-01: feeds of version %j are fetched again, and nothing else is lost", async (cacheVersion) => {
     const loaded = await load({ ...stateBefore, cacheVersion });
-    expect(loaded).toEqual({ ...stateBefore, cacheVersion: CACHE_VERSION, live: null, history: null, hosts: {} });
+    expect(loaded).toEqual({ ...stateBefore, account: "me", cacheVersion: CACHE_VERSION, live: null, history: null, hosts: {} });
   });
 });
 
