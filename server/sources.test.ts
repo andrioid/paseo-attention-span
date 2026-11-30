@@ -3,9 +3,9 @@ import { type AttentionView, loginAt } from "../shared/attention";
 import { isClear, waitingClear } from "../shared/still";
 import { item, paseoAgent, startedAgent } from "../shared/test-builders";
 import type { AttentionService } from "./service";
-import { checksDone, fixture, fixtureChanges, fixtureGotIt, fixtureSource, onHost, REPO } from "./fixture";
+import { fixture, fixtureChanges, fixtureGotIt, REPO } from "./fixture";
 import { liveData } from "./github-adapter";
-import { deferred, harness, MINUTE, settle, START, stateBefore } from "./test-harness";
+import { checksDone, deferred, fixtureSource, harness, MINUTE, onHost, settle, START, stateBefore } from "./test-harness";
 import type { LiveFound, Source } from "./source";
 import { SETTLE_MS } from "./view";
 

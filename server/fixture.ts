@@ -5,15 +5,13 @@ import type { ArchiveResult, KeptRow } from "../shared/archive";
 import { fixtureEntries } from "../shared/fixture-sessions";
 import { subAgentsOf } from "../shared/linked-sessions";
 import type { OthersChange } from "../shared/changes";
-import { GITHUB_HOST } from "../shared/identity";
 import type { CoverageCheck, CoverageKind, IssueField, SetupStatus } from "../shared/setup";
 import { sameName } from "../shared/names";
 import type { Actor, Comment, Details, IssueNode, MentionNode, PickableNode, PullRequestNode, SearchResult } from "./github-types";
 import { gitHubSource } from "./github-source";
 import type { Port } from "./port";
 import { setTimer } from "./port";
-import { historyData, liveData } from "./github-adapter";
-import type { Actions, Source } from "./source";
+import type { Actions } from "./source";
 import { State, type Store } from "./store";
 
 // Made-up GitHub data for tests and for previews without GitHub (PASEO_ATTENTION_SPAN_FIXTURE=1).
@@ -23,7 +21,7 @@ export const REPO = "acme/shop";
 export const ISSUES_REPO = "acme/issues";
 // What the settings screen can add in previews [SRC-02]; anything else isn't found.
 const FIXTURE_ORGS = ["acme"];
-const FIXTURE_REPOS = [REPO, ISSUES_REPO, "acme/web", "me/tool"];
+export const FIXTURE_REPOS = [REPO, ISSUES_REPO, "acme/web", "me/tool"];
 // The orgs Next up's org picker offers in previews [NXT-04].
 const FIXTURE_MY_ORGS = ["acme", "globex"];
 // The org issue fields settings offers for Next up [NXT-04].
@@ -428,35 +426,6 @@ export function fixtureDetails(subject: { kind: "pr" | "issue"; repo: string; nu
             },
           ]
         : [],
-  };
-}
-
-// The fixture as GitHub has it once every check on my PRs has reported, none still running [FRESH-01].
-export function checksDone({ data, details }: ReturnType<typeof fixture>): ReturnType<typeof fixture> {
-  const done = (pr: SearchResult["mine"]["nodes"][number]) =>
-    pr && "commits" in pr ? { ...pr, commits: { nodes: pr.commits.nodes.map(({ commit }) => ({ commit: { ...commit, statusCheckRollup: { state: "SUCCESS" } } })) } } : pr;
-  return { data: { ...data, mine: { nodes: data.mine.nodes.map(done) } }, details };
-}
-
-// The fixture's facts as they'd be on another host: the same repository paths, numbers, people and ids, under that host.
-export function onHost<T>(host: string, facts: T): T {
-  const repos = new RegExp(`"(${FIXTURE_REPOS.join("|")})(#\\d+)?"`, "g");
-  return JSON.parse(JSON.stringify(facts).replaceAll(GITHUB_HOST, host).replace(repos, `"${host}/$1$2"`)) as T;
-}
-
-// A second source made up for tests: the whole fixture again, on another host.
-export function fixtureSource(host: string, settleMs: number): Source {
-  return {
-    ...fixtureActions,
-    host,
-    settleMs,
-    live: async ({ now }) => {
-      const { data, details } = fixture(now);
-      return { data: onHost(host, liveData(data, details)), ownClosed: [] };
-    },
-    changes: async (ledger, _found, now, _config, gotIt) => ({ ...ledger, events: onHost(host, fixtureChanges(now)), gotIt: gotIt() }),
-    history: async (_config, now) => onHost(host, historyData(fixture(now).data)),
-    issues: async () => ({}),
   };
 }
 

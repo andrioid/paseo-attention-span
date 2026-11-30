@@ -5,11 +5,11 @@ import { type Gh, type GitHub, gitHub } from "./fetch";
 import type { HistoryResult } from "./github-types";
 import { PARENT_AGENT_LABEL } from "../shared/linked-sessions";
 import { paseoAgent, paseoWorkspace, startedAgent } from "../shared/test-builders";
-import { checksDone, fixture, fixtureSource, REPO } from "./fixture";
+import { fixture, REPO } from "./fixture";
 import type { Port } from "./port";
 import type { AttentionService } from "./service";
 import { SETTLE_MS } from "./view";
-import { deferred, harness, MINUTE, settle, START, stateBefore } from "./test-harness";
+import { checksDone, deferred, fixtureSource, harness, MINUTE, settle, START, stateBefore } from "./test-harness";
 
 const KEY = `${REPO}#101`; // a PR of mine in Doing
 

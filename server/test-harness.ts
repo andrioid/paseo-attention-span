@@ -1,8 +1,11 @@
 import { vi } from "vitest";
 import { change, issue, item } from "../shared/test-builders";
 import { AttentionConfig } from "../shared/config";
+import { GITHUB_HOST } from "../shared/identity";
 import type { GitHub, ProbeResult } from "./fetch";
-import { fixture, fixtureActions } from "./fixture";
+import type { SearchResult } from "./github-types";
+import { fixture, FIXTURE_REPOS, fixtureActions, fixtureChanges } from "./fixture";
+import { historyData, liveData } from "./github-adapter";
 import { gitHubSource } from "./github-source";
 import type { Port } from "./port";
 import { AttentionService } from "./service";
@@ -24,6 +27,35 @@ export function deferred<T = void>() {
 export const settle = async () => {
   for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
 };
+
+// The fixture as GitHub has it once every check on my PRs has reported, none still running [FRESH-01].
+export function checksDone({ data, details }: ReturnType<typeof fixture>): ReturnType<typeof fixture> {
+  const done = (pr: SearchResult["mine"]["nodes"][number]) =>
+    pr && "commits" in pr ? { ...pr, commits: { nodes: pr.commits.nodes.map(({ commit }) => ({ commit: { ...commit, statusCheckRollup: { state: "SUCCESS" } } })) } } : pr;
+  return { data: { ...data, mine: { nodes: data.mine.nodes.map(done) } }, details };
+}
+
+// The fixture's facts as they'd be on another host: the same repository paths, numbers, people and ids, under that host.
+export function onHost<T>(host: string, facts: T): T {
+  const repos = new RegExp(`"(${FIXTURE_REPOS.join("|")})(#\\d+)?"`, "g");
+  return JSON.parse(JSON.stringify(facts).replaceAll(GITHUB_HOST, host).replace(repos, `"${host}/$1$2"`)) as T;
+}
+
+// A second source made up for tests: the whole fixture again, on another host.
+export function fixtureSource(host: string, settleMs: number): Source {
+  return {
+    ...fixtureActions,
+    host,
+    settleMs,
+    live: async ({ now }) => {
+      const { data, details } = fixture(now);
+      return { data: onHost(host, liveData(data, details)), ownClosed: [] };
+    },
+    changes: async (ledger, _found, now, _config, gotIt) => ({ ...ledger, events: onHost(host, fixtureChanges(now)), gotIt: gotIt() }),
+    history: async (_config, now) => onHost(host, historyData(fixture(now).data)),
+    issues: async () => ({}),
+  };
+}
 
 // The service on a made-up GitHub (server/fixture.ts) and the `others`, from a saved `state`, with a clock that
 // moves only when told and saves kept in order.
