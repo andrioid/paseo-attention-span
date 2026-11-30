@@ -9,7 +9,7 @@ import { hands, historyData, liveData, referencedIssues, reopening } from "./git
 import type { Details, LiveResult } from "./github-types";
 import { probeAnswer, projectsFailure, projectsWarning } from "./projects";
 import { unclaimedSearches, type UnclaimedSearch } from "./queries";
-import { checkCoverage, coverageOnGitHub, ghStatus, myOrgs } from "./setup";
+import { checkCoverage, coverageOnGitHub, GH, ghStatus, myOrgs } from "./setup";
 import type { Actions, LiveAsk, Source } from "./source";
 import { SETTLE_MS } from "./view";
 
@@ -74,6 +74,8 @@ export function gitHubSource(github: GitHub, actions: Actions, now: () => number
   return {
     ...actions,
     host: GITHUB_HOST,
+    cli: GH,
+    covers: true,
     settleMs: SETTLE_MS,
     async live(ask) {
       // My repos needs my login [NXT-04]: asked once, unless the last fetch already says.

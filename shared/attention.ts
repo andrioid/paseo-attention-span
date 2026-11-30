@@ -616,6 +616,8 @@ export interface AttentionView {
   fixtureNoStarted?: boolean;
   // Wrap up rows whose sessions are archived but whose worktree stayed, until it's gone or dismissed [ATT-22].
   kept?: KeptRow[];
+  // Every host is switched off, so there's nothing to show or fetch [SRC-07].
+  everyHostOff?: boolean;
   // The server's count of its own changes when it answered: a view answered before a change has a lower one, so it can't
   // undo the change's own answer, however late it arrives [FRESH-04].
   revision: number;

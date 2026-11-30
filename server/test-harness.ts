@@ -49,6 +49,7 @@ export function fixtureSource(host: string, settleMs: number): Source {
   return {
     ...fixtureActions,
     host,
+    cli: { name: "forge", title: "Forge CLI", site: "Forge", signIn: "forge login", install: "https://forge.example" },
     settleMs,
     live: async ({ now }) => {
       const { data, details } = fixture(now);

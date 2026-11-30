@@ -1,21 +1,18 @@
-import { openExternalUrl, usePaseo } from "@getpaseo/plugin/client";
+import { usePaseo } from "@getpaseo/plugin/client";
+import { useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Text, View } from "react-native";
 import { AttentionConfig } from "../shared/config";
+import { type ChecklistLine, checklistIntro, type Help, hostLines } from "../shared/hosts";
 import type { SetupStatus } from "../shared/setup";
+import { useHostSwitch } from "./data";
 import { githubProjects, listProfiles } from "./sessions";
-import { Button, useCopy, useStyles } from "./ui";
+import { Button, useHelp, useStyles } from "./ui";
 import { sameName } from "../shared/names";
 
-type State = "done" | "missing" | "optional";
-
-interface Line {
-  key: string;
-  state: State;
-  title: string;
-  detail?: string;
-  action?: { label: string; onPress: () => void };
-}
+type Line = Omit<ChecklistLine, "help"> & {
+  action?: { label: string; busy?: boolean; onPress: () => void };
+};
 
 // What's needed and how to fix it, in place of the tabs while nothing can load [SET-01].
 // The last three lines don't block; they say what Attention Span will use.
@@ -35,35 +32,15 @@ export function SetupChecklist({
 }) {
   const styles = useStyles();
   const paseo = usePaseo();
-  const copy = useCopy();
+  const toast = useToast();
   const projects = useQuery({ queryKey: ["attention-span", "github-projects"], queryFn: () => githubProjects(paseo) });
   const profiles = useQuery({ queryKey: ["attention-span", "profiles"], queryFn: () => listProfiles(paseo) });
-  const { gh, config } = status;
+  const { config } = status;
+  const getHelp = useHelp();
+  const { switchHost, taps } = useHostSwitch();
+  const get = (help: Help) => ("switchOn" in help ? void switchHost(help.switchOn, true).catch((failure: Error) => toast.error(`Couldn't switch ${help.switchOn} on: ${failure.message}`)) : getHelp(help));
 
-  const lines: Line[] = [];
-  if (gh) lines.push(
-    gh.found
-      ? { key: "gh", state: "done", title: "GitHub CLI installed" }
-      : {
-          key: "gh",
-          state: "missing",
-          title: "Install the GitHub CLI",
-          detail: "On the machine that runs Paseo. Attention Span reads GitHub through it.",
-          action: { label: "cli.github.com ↗", onPress: () => void openExternalUrl("https://cli.github.com") },
-        },
-  );
-  if (gh?.found)
-    lines.push(
-      gh.login
-        ? { key: "login", state: "done", title: `Signed in to GitHub as ${gh.login}` }
-        : {
-            key: "login",
-            state: "missing",
-            title: "Sign in to GitHub",
-            detail: `Run gh auth login on the machine that runs Paseo. gh says: ${gh.error}`,
-            action: { label: "Copy command", onPress: () => copy("gh auth login", "Copied gh auth login") },
-          },
-    );
+  const lines: Line[] = hostLines(status).map(({ help, ...line }) => ({ ...line, action: help && { label: help.label, busy: "switchOn" in help && taps.some(({ host }) => host === help.switchOn), onPress: () => get(help) } }));
   lines.push(
     config.error
       ? { key: "config", state: "missing", title: "Fix config.json", detail: config.error }
@@ -86,7 +63,7 @@ export function SetupChecklist({
     <View style={{ gap: 16 }}>
       <View style={{ gap: 4 }}>
         <Text style={styles.title}>Set up Attention Span</Text>
-        <Text style={styles.muted}>A few things are needed before it can show what's waiting on you.</Text>
+        <Text style={styles.muted}>{checklistIntro(status)}</Text>
       </View>
       <View style={styles.card}>
         {lines.map((line, index) => (
@@ -96,7 +73,7 @@ export function SetupChecklist({
               <Text style={styles.text}>{line.title}</Text>
               {line.detail ? <Text style={styles.muted}>{line.detail}</Text> : null}
             </View>
-            {line.action ? <Button label={line.action.label} variant="calm" onPress={line.action.onPress} /> : null}
+            {line.action ? <Button label={line.action.label} variant="calm" busy={line.action.busy} onPress={line.action.onPress} /> : null}
           </View>
         ))}
       </View>
@@ -107,7 +84,7 @@ export function SetupChecklist({
   );
 }
 
-function Mark({ state }: { state: State }) {
+function Mark({ state }: { state: Line["state"] }) {
   const styles = useStyles();
   const { glyph, color } = {
     done: { glyph: "✓", color: styles.c.statusSuccess },

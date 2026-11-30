@@ -8,11 +8,12 @@ import type { OthersChange } from "../shared/changes";
 import type { CliStatus, CoverageCheck, CoverageKind, IssueField } from "../shared/setup";
 import { sameName } from "../shared/names";
 import type { Actor, Comment, Details, IssueNode, MentionNode, PickableNode, PullRequestNode, SearchResult } from "./github-types";
+import { historyData, liveData } from "./github-adapter";
 import { gitHubSource } from "./github-source";
 import type { Port } from "./port";
 import { setTimer } from "./port";
 import { checkCoverage } from "./setup";
-import type { Actions } from "./source";
+import type { Actions, Source } from "./source";
 import { State, type Store } from "./store";
 
 // Made-up GitHub data for tests and for previews without GitHub (PASEO_ATTENTION_SPAN_FIXTURE=1).
@@ -433,6 +434,22 @@ export function fixturePort(store: Store, dir: string): Port {
   // A quiet day: GitHub has nothing for me, so the preview can show the empty tabs' scenes [ATT-18, HIS-08, WAI-04, NXT-13].
   // On while this file exists in the plugin's folder; the shooter creates it last.
   const quiet = () => existsSync(join(dir, "fixture-quiet"));
+  // Signed out of GitHub, or in to a second host that has nothing for me, while these exist [SRC-07].
+  const signedOut = () => existsSync(join(dir, "fixture-signed-out"));
+  const second: Source = {
+    ...fixtureActions,
+    host: "git.example.com",
+    cli: { name: "forge", title: "Forge CLI", site: "Forge", signIn: "forge login", install: "https://forge.example" },
+    settleMs: 0,
+    live: async ({ now }) => {
+      const { data, details } = fixtureNow(now, true);
+      return { data: liveData(data, details) };
+    },
+    hands: async () => new Map(),
+    reopenings: async () => new Map(),
+    history: async (_config, now) => historyData(fixtureNow(now, true).data),
+    issues: async () => ({}),
+  };
   return {
     sources: [
       gitHubSource(
@@ -448,10 +465,11 @@ export function fixturePort(store: Store, dir: string): Port {
           // Asked issues are as History found them [ATT-24].
           issues: async () => (quiet() ? {} : (fixture(new Date()).data.referenced ?? {})),
         },
-        fixtureActions,
+        { ...fixtureActions, cliStatus: async () => (signedOut() ? { found: true, login: null, error: "You are not logged into any GitHub hosts." } : fixtureAnswers.ghStatus()) },
         Date.now,
       ),
     ],
+    adapters: [async () => (existsSync(join(dir, "fixture-second-host")) ? [second] : [])],
     // Previews have no Paseo agents, but archiving still acknowledges, so their screenshots can show the cleanup; their
     // sessions are the made-up ones the client shows (shared/fixture-sessions.ts).
     paseo: {

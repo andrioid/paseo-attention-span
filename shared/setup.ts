@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { AttentionView } from "./attention";
 import type { FieldRole } from "./config";
 
 // What getting started needs, for the setup checklist [SET-01] and the settings screen [SRC-02].
@@ -26,15 +27,36 @@ export interface CliStatus {
   error: string | null;
 }
 
+// What a host's CLI is called and needs, as the checklist and settings say it.
+export interface HostCli {
+  name: string;
+  title: string;
+  site: string;
+  signIn: string;
+  install: string;
+}
+
+// A host Attention Span works with here, as the server reports it.
+export interface HostStatus {
+  host: string;
+  // Switched off in config.json [SRC-07].
+  off: boolean;
+  cli: HostCli;
+  // Null while it's switched off, as its CLI isn't asked then, and until it has answered.
+  status: CliStatus | null;
+  // Whether what it covers is chosen in settings: config.json's `orgs`, `repos` and `nextUp` are github.com's.
+  covers: boolean;
+}
+
 export interface SetupStatus {
-  // Null while GitHub is switched off, so it isn't asked for.
-  gh: CliStatus | null;
+  hosts: HostStatus[];
   config: ConfigStatus;
 }
 
-// Nothing loads until these are fixed, so the checklist takes the tabs' place.
-export function blocks(status: SetupStatus): boolean {
-  return (!!status.gh && (!status.gh.found || !status.gh.login)) || !!status.config.error;
+// What switching a host on or off answers with: the list and the host as they are after it [FRESH-04].
+export interface HostSwitched {
+  view: AttentionView;
+  host: HostStatus;
 }
 
 // An org or repo checked on GitHub before it's saved: its exact name, or why it can't be added.

@@ -1,8 +1,11 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Target } from "../shared/attention";
+import type { AttentionView, Target } from "../shared/attention";
+import { blocks, hostLines } from "../shared/hosts";
+import type { HostSwitched, SetupStatus } from "../shared/setup";
+import { historyClear, isClear, nextUpClear, waitingClear } from "../shared/still";
 import type * as Ports from "./port";
 import type { Source } from "./source";
 import type { Store } from "./store";
@@ -82,7 +85,7 @@ describe("setup and settings", () => {
   it("SET-01, SRC-02, NXT-04: GitHub's adapter answers through gh, also while it's signed out", async () => {
     const ask = await plugin(false);
     gh.runGh.mockResolvedValue({ code: 1, stdout: "", stderr: "signed out" });
-    expect(await ask("setup.status", {})).toMatchObject({ gh: { found: true, login: null, error: "signed out" } });
+    expect(await ask("setup.status", {})).toMatchObject({ hosts: [{ host: "github.com", off: false, status: { found: true, login: null, error: "signed out" } }] });
     expect(await ask("config.check-coverage", { kind: "org", name: "acme" })).toEqual({ name: null, error: "signed out" });
     gh.graphql.mockResolvedValue({ viewer: { organizations: { nodes: [{ login: "acme" }] } } });
     expect(await ask("config.my-orgs", {})).toEqual({ orgs: ["acme"] });
@@ -90,7 +93,7 @@ describe("setup and settings", () => {
 
   it("SET-01, SRC-01: with GitHub switched off gh isn't run", async () => {
     const ask = await plugin(false, { hostsOff: ["github.com"] });
-    expect(await ask("setup.status", {})).toMatchObject({ gh: null });
+    expect(await ask("setup.status", {})).toMatchObject({ hosts: [{ host: "github.com", off: true, status: null }] });
     await expect(ask("config.my-orgs", {})).rejects.toThrow("github.com is switched off in config.json.");
     expect([...gh.runGh.mock.calls, ...gh.graphql.mock.calls]).toEqual([]);
   });
@@ -113,6 +116,67 @@ describe("setup and settings", () => {
     expect(await shown()).toBe(false);
     await ask("config.coverage", {});
     await vi.waitFor(async () => expect(await shown()).toBe(true));
+  });
+});
+
+describe("switching a host", () => {
+  const FORGE = "git.example.com";
+  const forge = fixtureSource(FORGE, 5_000);
+  const saved = () => JSON.parse(readFileSync(join(process.env.PASEO_ATTENTION_SPAN_DIR!, "config.json"), "utf8"));
+  const shown = (view: unknown) => JSON.stringify(view).includes(`${FORGE}/`);
+
+  it("SRC-07, FRESH-04: off, it's gone with the answer and not fetched, the rest of config.json is kept, and on again it's back", async () => {
+    const live = vi.fn(forge.live);
+    const ask = await plugin(false, { hostsOff: [" Other.example"], orgs: ["acme"], extra: { mine: 1 } }, async () => [{ ...forge, live }]);
+    await vi.waitFor(async () => expect(shown(await ask("attention.get", { cached: true }))).toBe(true));
+    const off = (await ask("config.set-host", { host: FORGE, on: false })) as HostSwitched;
+    expect(shown(off.view)).toBe(false);
+    expect(off.host).toMatchObject({ host: FORGE, off: true });
+    expect(saved()).toEqual({ hostsOff: [" Other.example", FORGE], orgs: ["acme"], extra: { mine: 1 } });
+    live.mockClear();
+    expect(shown(await ask("attention.get", { refresh: "live" }))).toBe(false);
+    expect(live).not.toHaveBeenCalled();
+    const on = (await ask("config.set-host", { host: FORGE, on: true })) as HostSwitched;
+    expect(shown(on.view)).toBe(true);
+    expect(on.host).toMatchObject({ off: false, status: { login: "me" } });
+    expect(saved().hostsOff).toEqual([" Other.example"]);
+  });
+
+  it("SRC-07, ATT-18: with every host off nothing is calm and the checklist is due; its button brings one back, and neither is lost to quick taps", async () => {
+    const ask = await plugin(false, {}, async () => [forge]);
+    await Promise.all(["github.com", FORGE].map((host) => ask("config.set-host", { host, on: false })));
+    expect(saved().hostsOff.sort()).toEqual([FORGE, "github.com"]);
+    const view = (await ask("attention.get", {})) as AttentionView;
+    expect(view.everyHostOff).toBe(true);
+    expect([isClear(view), waitingClear(view), historyClear(view, 0), nextUpClear(view)]).toEqual([false, false, false, "setup"]);
+    const status = (await ask("setup.status", {})) as SetupStatus;
+    expect(blocks(status)).toBe(true);
+    const help = hostLines(status).find(({ title }) => title.startsWith(FORGE))?.help as { switchOn: string };
+    await ask("config.set-host", { host: help.switchOn, on: true });
+    const back = (await ask("attention.get", { cached: true })) as AttentionView;
+    expect(back.everyHostOff).toBeUndefined();
+    expect(shown(back)).toBe(true);
+    expect(blocks((await ask("setup.status", {})) as SetupStatus)).toBe(false);
+  });
+
+  it("SRC-07: when saving fails it says why and the host stays as it was, and one that isn't here is refused", async () => {
+    const ask = await plugin(false, { refreshMinutes: "soon" }, async () => [forge]);
+    await expect(ask("config.set-host", { host: FORGE, on: false })).rejects.toThrow("config.json is invalid");
+    expect(saved()).toEqual({ refreshMinutes: "soon" });
+    expect(((await ask("setup.status", {})) as SetupStatus).hosts).toMatchObject([{ off: false }, { host: FORGE, off: false }]);
+    await expect(ask("config.set-host", { host: "elsewhere.example", on: false })).rejects.toThrow("elsewhere.example");
+  });
+
+  it("GH-01, SRC-07: sign-ins are asked when Settings or the checklist opens, not with refreshes or while it's off", async () => {
+    const ask = await plugin(false);
+    const asked = () => gh.runGh.mock.calls.filter(([args]) => args[1] === "user").length;
+    for (const refresh of ["live", "history", undefined]) await ask("attention.get", { refresh });
+    await ask("config.coverage", {});
+    await ask("config.set-host", { host: "github.com", on: false });
+    await ask("setup.status", {});
+    expect(asked()).toBe(0);
+    await ask("config.set-host", { host: "github.com", on: true });
+    expect(asked()).toBeGreaterThan(0);
   });
 });
 
@@ -162,7 +226,7 @@ describe("a target's source", () => {
     const ask = await plugin(true);
     expect(await ask("attention.get", { cached: true })).toMatchObject({ fixture: true });
     for (const [name, input] of requests(pr)) await ask(name, input);
-    expect(await ask("setup.status", {})).toMatchObject({ gh: { found: true, login: "me" } });
+    expect(await ask("setup.status", {})).toMatchObject({ hosts: [{ host: "github.com", status: { found: true, login: "me" } }] });
     expect(await ask("config.check-coverage", { kind: "repo", name: "github.com/ACME/Shop" })).toEqual({ name: "acme/shop", error: null });
     expect(await ask("config.my-orgs", {})).toEqual({ orgs: ["acme", "globex"] });
     for (const [name, input] of requests({ ...pr, repo: "gitlab.com/acme/shop" })) await expect(ask(name, input), name).rejects.toThrow("gitlab.com");

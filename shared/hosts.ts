@@ -1,0 +1,110 @@
+import type { ConfigStatus, HostStatus, HostSwitched, SetupStatus } from "./setup";
+
+// What settings' hosts and the setup checklist say and offer, decided here and drawn by client/host-settings.tsx and
+// client/setup.tsx [SET-01, SRC-07].
+
+// What gets one past what's missing: a command to copy, a page to open, or a host to switch on.
+export type Help = { label: string } & ({ command: string } | { url: string } | { switchOn: string });
+
+export interface ChecklistLine {
+  key: string;
+  state: "done" | "missing" | "optional";
+  title: string;
+  detail?: string;
+  help?: Help;
+}
+
+// What a host's CLI still needs; null once it's signed in, and while that isn't known.
+function need({ cli, status }: HostStatus): (Pick<ChecklistLine, "title"> & { detail: string; help: Help }) | null {
+  if (status && !status.found)
+    return {
+      title: `Install the ${cli.title}`,
+      detail: `On the machine that runs Paseo. Attention Span reads ${cli.site} through it.`,
+      help: { label: `${cli.install.replace(/^https:\/\//, "")} ↗`, url: cli.install },
+    };
+  if (status && !status.login)
+    return { title: `Sign in to ${cli.site}`, detail: `Run ${cli.signIn} on the machine that runs Paseo. ${cli.name} says: ${status.error}`, help: { label: "Copy command", command: cli.signIn } };
+  return null;
+}
+
+export const everyHostOff = ({ hosts }: Pick<SetupStatus, "hosts">): boolean => hosts.length > 0 && hosts.every(({ off }) => off);
+
+// Nothing loads until these are fixed, or a host is switched on, so the checklist takes the tabs' place.
+export function blocks(status: SetupStatus): boolean {
+  return !!status.config.error || status.hosts.some(need) || everyHostOff(status);
+}
+
+// The checklist's lines on hosts. One switched off is said only when none is on: until then nothing is missing.
+export function hostLines(status: SetupStatus): ChecklistLine[] {
+  if (everyHostOff(status))
+    return status.hosts.map(({ host }) => ({ key: `off:${host}`, state: "optional", title: `${host} is switched off`, detail: "Nothing from it is shown or fetched.", help: { label: "Switch on", switchOn: host } }));
+  return status.hosts.flatMap((of) => {
+    const { host, cli, status: is } = of;
+    if (!is) return [];
+    const missing = need(of);
+    const key = `${host}:${is.found ? "login" : "cli"}`;
+    const installed: ChecklistLine[] = is.found ? [{ key: `${host}:cli`, state: "done", title: `${cli.title} installed` }] : [];
+    return [...installed, missing ? { key, state: "missing", ...missing } : { key, state: "done", title: `Signed in to ${cli.site} as ${is.login}` }];
+  });
+}
+
+export function checklistIntro(status: SetupStatus): string {
+  return everyHostOff(status) && !status.config.error ? "Every host is switched off, so there's nothing to show." : "A few things are needed before it can show what's waiting on you.";
+}
+
+export interface HostRow {
+  host: string;
+  text: string;
+  // Something's missing, with what gets past it.
+  help: Help | null;
+  // Null where there's nothing to switch: signed out, or no CLI.
+  on: boolean | null;
+  // What's inside shows, and whether the row folds it.
+  open: boolean;
+  folds: boolean;
+  // Names can be checked, so something can be added.
+  canAdd: boolean;
+}
+
+const some = (count: number, one: string, many: string) => (count ? [`${count} ${count === 1 ? one : many}`] : []);
+
+function coverage({ covers }: HostStatus, { orgs, repos }: Pick<ConfigStatus, "orgs" | "repos">): string {
+  const chosen = covers ? [...some(orgs.length, "organization", "organizations"), ...some(repos.length, "repository", "repositories")] : [];
+  return chosen.join(", ") || "everything that involves you";
+}
+
+// Settings' rows. `opened` are the ones I opened: none at first, though a lone host always is.
+export function hostRows(hosts: HostStatus[], config: Pick<ConfigStatus, "orgs" | "repos">, opened: ReadonlySet<string>): HostRow[] {
+  return hosts.map((of) => {
+    const { host, off, cli, status, covers } = of;
+    const missing = need(of);
+    const inside = covers && !off && !!status;
+    const text = off
+      ? "Off. Nothing from here is shown or fetched"
+      : missing
+        ? `${missing.title}. ${missing.detail}`
+        : status
+          ? `Signed in as ${status.login} with ${cli.name} · ${coverage(of, config)}`
+          : "Checking…";
+    return { host, text, help: missing?.help ?? null, on: missing ? null : !off, open: inside && (hosts.length === 1 || opened.has(host)), folds: inside && hosts.length > 1, canAdd: !off && !!status?.login };
+  });
+}
+
+export interface HostTap {
+  host: string;
+  on: boolean;
+}
+
+// The hosts with what I tapped and isn't answered yet: the last tap on each shows. One that failed is no longer among
+// them, so its switch is back where the server last said.
+export function withTaps(hosts: HostStatus[], taps: HostTap[]): HostStatus[] {
+  return hosts.map((of) => {
+    const tap = taps.filter(({ host }) => host === of.host).at(-1);
+    return !tap || tap.on === !of.off ? of : { ...of, off: !tap.on, status: null };
+  });
+}
+
+// What's known of every host, with one just switched as the server answered.
+export function withSwitched(status: SetupStatus | undefined, { host }: Pick<HostSwitched, "host">): SetupStatus | undefined {
+  return status && { ...status, hosts: status.hosts.map((of) => (of.host === host.host ? host : of)) };
+}

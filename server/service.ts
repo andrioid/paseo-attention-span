@@ -2,7 +2,7 @@ import { type Attention, type AttentionView, type DismissTab, type FeedId, chang
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { AttentionConfig, type FieldRole } from "../shared/config";
 import { newIssueRepos } from "../shared/new-issue";
-import type { IssueField } from "../shared/setup";
+import type { HostStatus, HostSwitched, IssueField } from "../shared/setup";
 import type { ArchiveOutcome, ArchiveTarget, KeptRow, KeptWorktree } from "../shared/archive";
 import { combineParts, combineStatuses, ownIds } from "./combine";
 import type { Port } from "./port";
@@ -112,6 +112,7 @@ export class AttentionService {
 
   private configure(config: AttentionConfig): void {
     this.config = config;
+    this.configError = null;
     this.changed();
     this.list();
   }
@@ -197,6 +198,29 @@ export class AttentionService {
 
   isListed(host: string): boolean {
     return !!this.at(host);
+  }
+
+  // Every host there is, for the setup checklist and settings [SET-01, SRC-07]. It runs each listed one's CLI, so it's asked
+  // only when one of them opens, never with a refresh [GH-01]; one switched off isn't asked.
+  hosts(): Promise<HostStatus[]> {
+    return Promise.all(this.known.map((source) => this.hostStatus(source)));
+  }
+
+  private async hostStatus(source: Source): Promise<HostStatus> {
+    const { host, cli, covers } = source;
+    const off = !this.isListed(host);
+    const status = off ? null : await source.cliStatus().catch((error: Error) => ({ found: true, login: null, error: error.message }));
+    return { host, off, cli, status, covers: !!covers };
+  }
+
+  // Switched on or off in settings or the checklist [SRC-07]. Off, it's gone with the answer; on, it's fetched first, and
+  // History catches up behind.
+  async setHost(host: string, on: boolean): Promise<HostSwitched> {
+    const source = this.known.find((known) => known.host === host);
+    if (!source) throw new Error(`Attention Span doesn't work with ${host} yet.`);
+    this.configure(await this.port.store.saveHost(host, on));
+    const [status] = await Promise.all([this.hostStatus(source), on ? this.at(host)?.refresh("live").catch(() => {}) : null]);
+    return { view: this.view(), host: status };
   }
 
   // The one at a host: GitHub's for setup and settings, which don't name one yet.
@@ -486,7 +510,6 @@ export class AttentionService {
   private async reloadConfig(): Promise<void> {
     try {
       this.configure(await this.port.store.loadConfig());
-      this.configError = null;
     } catch (error) {
       this.configError = (error as Error).message;
       this.changed();
@@ -569,6 +592,7 @@ export class AttentionService {
         kept: this.state.kept.filter((row) => this.at(repoPlace(row.repo).host)),
         closeAsks: shown.closeAsks,
         ...(shown.logins ? { logins: shown.logins } : {}),
+        ...(this.sources.length ? {} : { everyHostOff: true }),
         revision: this.revision,
       },
       shown.ledger,
