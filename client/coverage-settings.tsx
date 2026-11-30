@@ -89,7 +89,7 @@ function Coverage() {
   const persistNextUp = (next: ConfigStatus["nextUp"]) => writeGitHub({ nextUp: next }, () => saveNextUp(next));
   const flip = (host: string, on: boolean) =>
     void switchHost(host, on).then(
-      () => setError(null),
+      () => setError((held) => (held?.host === host ? null : held)),
       (failure: Error) => setError({ host, text: `Saving failed: ${failure.message}` }),
     );
   const chosen = nextUp.mine || nextUp.orgs.length > 0 || nextUp.repos.length > 0;

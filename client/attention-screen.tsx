@@ -93,6 +93,10 @@ function AttentionList({
   // Only when something fails: is it setup, and what's missing [SET-01]?
   const failing = !!attention.error || !!view?.feeds.live.error;
   const setup = useSetup(failing);
+  // Switched off elsewhere, like in config.json, while something failed already: what's known is from before.
+  useEffect(() => {
+    if (view?.everyHostOff) void setup.refetch();
+  }, [view?.everyHostOff]);
   const [checking, setChecking] = useState(false);
 
   if (failing && setup.data && blocks(setup.data)) {

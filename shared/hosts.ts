@@ -1,6 +1,6 @@
 import type { ConfigStatus, HostStatus, HostSwitched, SetupStatus } from "./setup";
 
-// What settings' hosts and the setup checklist say and offer, decided here and drawn by client/host-settings.tsx and
+// What settings' hosts and the setup checklist say and offer, decided here and drawn by client/coverage-settings.tsx and
 // client/setup.tsx [SET-01, SRC-07].
 
 // What gets one past what's missing: a command to copy, a page to open, or a host to switch on.

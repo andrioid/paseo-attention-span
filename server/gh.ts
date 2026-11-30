@@ -5,6 +5,12 @@ import { spawn } from "node:child_process";
 // Previews run on made-up data and never reach GitHub.
 export const FIXTURE = process.env.PASEO_ATTENTION_SPAN_FIXTURE === "1";
 
+export class NoGh extends Error {
+  constructor() {
+    super("The GitHub CLI (gh) isn't on the daemon's PATH.");
+  }
+}
+
 // `timeoutMs` stops gh and fails the call when GitHub takes longer, for asks that mustn't hold anything else up.
 export function runGh(args: string[], input?: string, { timeoutMs }: { timeoutMs?: number } = {}): Promise<{ code: number; stdout: string; stderr: string }> {
   if (FIXTURE) return Promise.reject(new Error("GitHub is off in fixture mode."));
@@ -22,7 +28,7 @@ export function runGh(args: string[], input?: string, { timeoutMs }: { timeoutMs
     child.stderr.on("data", (chunk) => (stderr += chunk));
     child.on("error", (error: NodeJS.ErrnoException) => {
       clearTimeout(timer);
-      reject(error.code === "ENOENT" ? new Error("The GitHub CLI (gh) isn't on the daemon's PATH.") : error);
+      reject(error.code === "ENOENT" ? new NoGh() : error);
     });
     child.on("close", (code) => {
       clearTimeout(timer);

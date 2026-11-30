@@ -61,7 +61,7 @@ export function useScreenOpened() {
 // The hosts and their sign-ins, asked anew each time what needs them opens, as that runs their CLIs [SET-01, GH-01].
 export function useSetup(enabled = true) {
   const fetchSetup = useRpc(setupStatus);
-  return useQuery({ queryKey: SETUP_QUERY_KEY, queryFn: () => fetchSetup({}), enabled, staleTime: 0 });
+  return useQuery({ queryKey: SETUP_QUERY_KEY, queryFn: () => fetchSetup({}), enabled, staleTime: 0, refetchOnWindowFocus: false });
 }
 
 // Switches a host on or off, with the taps not answered yet [SRC-07].

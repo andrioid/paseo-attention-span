@@ -22,6 +22,7 @@ vi.mock("node:child_process", () => {
   return { spawn: run, execFile: run, exec: run };
 });
 const gh = vi.hoisted(() => ({ runGh: vi.fn(), graphql: vi.fn(), graphqlResult: vi.fn() }));
+class NoGh extends Error {}
 
 type Handler = (input: unknown, context: unknown) => unknown;
 
@@ -34,7 +35,7 @@ async function plugin(fixture: boolean, config = {}, signedIn: () => Promise<Sou
   vi.stubEnv("PASEO_ATTENTION_SPAN_DIR", dir);
   vi.stubEnv("PASEO_ATTENTION_SPAN_FIXTURE", fixture ? "1" : "");
   if (fixture) vi.doUnmock("./gh");
-  else vi.doMock("./gh", () => ({ ...gh, FIXTURE: false }));
+  else vi.doMock("./gh", () => ({ ...gh, NoGh, FIXTURE: false }));
   vi.doMock("./port", async (original) => {
     const port = await original<typeof Ports>();
     return { ...port, realPort: (store: Store) => ({ ...port.realPort(store), adapters: [signedIn] }) };
@@ -82,6 +83,14 @@ const requests = (target: Target): [string, object][] => [
 ];
 
 describe("setup and settings", () => {
+  it("SET-01: a gh that doesn't answer isn't said to be missing; only one that isn't there is", async () => {
+    const ask = await plugin(false);
+    gh.runGh.mockRejectedValue(new Error("GitHub didn't answer within 10 s"));
+    expect(await ask("setup.status", {})).toMatchObject({ hosts: [{ status: { found: true, login: null, error: "GitHub didn't answer within 10 s" } }] });
+    gh.runGh.mockRejectedValue(new NoGh());
+    expect(await ask("setup.status", {})).toMatchObject({ hosts: [{ status: { found: false } }] });
+  });
+
   it("SET-01, SRC-02, NXT-04: GitHub's adapter answers through gh, also while it's signed out", async () => {
     const ask = await plugin(false);
     gh.runGh.mockResolvedValue({ code: 1, stdout: "", stderr: "signed out" });

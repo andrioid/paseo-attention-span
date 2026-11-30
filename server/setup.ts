@@ -1,6 +1,6 @@
 import { FIELD_ROLES } from "../shared/config";
 import type { CliStatus, ConfigStatus, CoverageCheck, CoverageKind, HostCli, HostStatus, SetupStatus } from "../shared/setup";
-import { graphql, runGh } from "./gh";
+import { graphql, NoGh, runGh } from "./gh";
 import type { Store } from "./store";
 
 // What the setup checklist and settings ask; GitHub's answers are its adapter's (github-source.ts), made up in previews (fixture.ts).
@@ -13,14 +13,17 @@ export async function setupStatus(store: Pick<Store, "loadConfig">, hosts: () =>
 
 export const GH: HostCli = { name: "gh", title: "GitHub CLI", site: "GitHub", signIn: "gh auth login", install: "https://cli.github.com" };
 
+// Settings and the checklist wait on it, so a stuck gh mustn't keep them waiting.
+const STATUS_TIMEOUT_MS = 10_000;
+
 // `gh api user` answers both questions at once: is gh there, and who is it signed in as.
 export async function ghStatus(): Promise<CliStatus> {
   try {
-    const { code, stdout, stderr } = await runGh(["api", "user", "--jq", ".login"]);
+    const { code, stdout, stderr } = await runGh(["api", "user", "--jq", ".login"], undefined, { timeoutMs: STATUS_TIMEOUT_MS });
     const login = stdout.trim();
     return code === 0 && login ? { found: true, login, error: null } : { found: true, login: null, error: stderr.trim() || `gh exited with ${code}` };
   } catch (error) {
-    return { found: false, login: null, error: (error as Error).message };
+    return { found: !(error instanceof NoGh), login: null, error: (error as Error).message };
   }
 }
 
