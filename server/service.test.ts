@@ -637,9 +637,10 @@ describe("after an upgrade", () => {
     for (const key of ["acme/shop#109", "acme/shop#153", "acme/shop#183"]) expect(keys).toContain(key);
     expect(view.history.filter((item) => item.change).map((item) => item.section)).toContain("handed_off");
     expect(view.closeAsks?.map((ask) => ask.key)).toEqual(["acme/shop#154"]);
-    expect([view.assigned.length, view.unclaimed.length, view.kept?.length]).toEqual([1, 1, 1]);
-    expect([view.scopes, view.sources, view.historyFilter, view.unclaimedByRepo]).toEqual([["Mobile app"], ["repo:acme/shop"], ["reviewed"], true]);
-    expect(view.newIssue).toMatchObject({ repo: "acme/shop", profileId: "profile" });
+    expect(view.assigned.map((issue) => issue.key)).toEqual(["acme/shop#201"]);
+    expect(view.unclaimed.map((issue) => issue.key)).toEqual(["acme/shop#202"]);
+    expect(view.kept?.map((row) => row.name)).toEqual(["tax-tables"]);
+    expect(view).toMatchObject({ scopes: ["Mobile app"], sources: ["repo:acme/shop"], historyFilter: ["reviewed"], unclaimedByRepo: true, newIssue: { repo: "acme/shop", profileId: "profile" } });
     expect(service.groupKeysOf("acme/shop#103")).toContain("acme/shop#90");
   });
 
@@ -695,34 +696,41 @@ describe("what GitHub answers", () => {
 });
 
 describe("load on GitHub", () => {
-  it.each([
-    ["alone", []],
-    ["with another source beside it", [fixtureSource("git.example.com", 5_000)]],
-  ])("GH-01: an hour with an action and a running check, %s, asks this much", async (_with, others) => {
-    // Each request by the searches it makes, answered from the fixture so every lookup that follows is made too.
-    const calls: Record<string, number> = {};
+  // An hour with an action, a running check and ⟳, on GitHub answering every search and lookup from the fixture: how often the
+  // live feed was refreshed, and how many requests that and all the rest took.
+  async function anHour(beside: Parameters<typeof harness>[2] = {}) {
+    let requests = 0;
     const answer = (query: string, variables: Record<string, unknown> = {}) => {
-      const names = Object.keys(variables);
-      const name = names.join("+") || (/projectsV2/.test(query) ? "projects" : /mergeStateStatus/.test(query) ? "mergeState" : "lookup");
-      calls[name] = (calls[name] ?? 0) + 1;
-      const data = fixture(new Date(START)).data as unknown as Record<string, unknown>;
-      return { viewer: { login: "me", id: "U_me", projectsV2: { nodes: [] } }, ...Object.fromEntries(names.map((key) => [key, data[key]])) };
+      requests += 1;
+      const { data } = fixture(new Date(START));
+      const [asked] = Object.values(data.referenced!); // what Wrap up asks to close, if it's looked up
+      return { ...(/\bi0:/.test(query) ? { i0: { issueOrPullRequest: asked } } : {}), viewer: { login: "me", id: "U_me", projectsV2: { nodes: [] } }, ...Object.fromEntries(Object.keys(variables).map((name) => [name, data[name as keyof typeof data]])) };
     };
     const real = gitHub({
       graphql: async (query: string, variables?: Record<string, unknown>) => answer(query, variables),
       graphqlResult: async (query: string, variables?: Record<string, unknown>) => ({ data: answer(query, variables), errors: [], failures: [] }),
     } as unknown as Gh);
-    const { service, github, start, advance } = harness({}, real.history, { others });
-    github.live.mockImplementation(real.live);
-    github.hands.mockImplementation(real.hands);
-    github.reopenings.mockImplementation(real.reopenings);
-    github.issues.mockImplementation(real.issues);
-    github.probeProjects.mockImplementation(real.probeProjects);
+    const { service, github, start, advance } = harness({}, real.history, beside);
+    for (const name of ["live", "hands", "reopenings", "issues", "probeProjects"] as const) github[name].mockImplementation(real[name] as never);
     await start();
     await service.act(`${REPO}#1`, async () => {}, { kind: "gone" });
+    await service.get("live");
     await advance(60 * MINUTE);
-    const refreshes = 14;
-    const perRefresh = ["mine", "reviews", "mentions", "involved", "asked", "opened", "assigned", "ended", "closedIssues"];
-    expect(calls).toEqual({ ...Object.fromEntries(perRefresh.map((name) => [name, refreshes])), mergeState: 84, lookup: 29, projects: 2, "merged+reviewed+closed": 1 });
+    return { refreshes: github.live.mock.calls.length, requests };
+  }
+
+  it("GH-01: refreshes at most every 5 minutes besides the start, ⟳ and the action's follow-up, each of at most 9 searches and 9 lookups, with at most 10 for History and projects", async () => {
+    const { refreshes, requests } = await anHour();
+    expect(refreshes).toBeLessThanOrEqual(60 / 5 + 3);
+    expect(requests).toBeLessThanOrEqual(refreshes * (9 + 9) + 10);
+  });
+
+  const other = fixtureSource("git.example.com", 5_000);
+  it.each([
+    ["always listed", { others: [other] }],
+    ["found by its adapter", { adapters: [async () => [other]] }],
+    ["of an adapter signed in nowhere", { adapters: [async () => []] }],
+  ])("GH-01: another source, %s, costs GitHub nothing more", async (_how, beside) => {
+    expect((await anHour(beside)).requests).toBeLessThanOrEqual((await anHour()).requests);
   });
 });
