@@ -5,11 +5,11 @@ import { type Gh, type GitHub, gitHub } from "./fetch";
 import type { HistoryResult } from "./github-types";
 import { PARENT_AGENT_LABEL } from "../shared/linked-sessions";
 import { paseoAgent, paseoWorkspace, startedAgent } from "../shared/test-builders";
-import { fixture, REPO } from "./fixture";
+import { builders, fixture, REPO } from "./fixture";
 import type { Port } from "./port";
 import type { AttentionService } from "./service";
 import { SETTLE_MS } from "./view";
-import { checksDone, deferred, fixtureSource, harness, MINUTE, settle, START, stateBefore } from "./test-harness";
+import { at, checksDone, deferred, finished, fixtureSource, harness, MINUTE, never, notedOn, notes, now, settle, START, stateBefore } from "./test-harness";
 
 const KEY = `${REPO}#101`; // a PR of mine in Doing
 
@@ -641,6 +641,56 @@ describe("after an upgrade", () => {
     expect([view.scopes, view.sources, view.historyFilter, view.unclaimedByRepo]).toEqual([["Mobile app"], ["repo:acme/shop"], ["reviewed"], true]);
     expect(view.newIssue).toMatchObject({ repo: "acme/shop", profileId: "profile" });
     expect(service.groupKeysOf("acme/shop#103")).toContain("acme/shop#90");
+  });
+
+  it("PRIV-01: another account than the saved list's is shown nothing of the last one's; with none known nothing is lost", async () => {
+    const upgraded = async (state: unknown) => {
+      const h = harness({ refreshMinutes: 60 }, undefined, { state });
+      h.github.live.mockImplementation(async (_config, when) => {
+        const { data, details } = fixture(when);
+        return { data: { ...data, viewer: { ...data.viewer, login: "someone" } }, details };
+      });
+      h.github.history.mockRejectedValue(new Error("down"));
+      await h.start();
+      return h.service.get("live");
+    };
+    const changed = await upgraded(stateBefore);
+    expect(changed).toMatchObject({ login: "someone", pending: 0, history: [] });
+    expect(changed.kept).toHaveLength(1);
+    const unknown = await upgraded({ ...stateBefore, live: null });
+    expect(finished(unknown)).toContain("acme/shop#183");
+    expect(notedOn(unknown)).not.toEqual([]);
+  });
+});
+
+describe("what GitHub answers", () => {
+  it("NXT-04: My repos are the new account's from the first refresh", async () => {
+    const { service, github, start } = harness({ nextUp: { mine: true } }, never);
+    let login = "me";
+    // GitHub, finding an issue in whoever's repos are asked about.
+    github.live.mockImplementation(async (_config, when, [search]) => {
+      const { data, details } = fixture(when);
+      const repo = `${search.query.match(/user:(\S+)/)![1]}/tool`;
+      return { data: { ...data, viewer: { ...data.viewer, login }, unclaimed: { nodes: [builders(when).pickable(1, {}, 1, "Bug", "t", repo)] } }, details };
+    });
+    await start();
+    const repos = (view: AttentionView) => view.unclaimed.map((issue) => issue.repo);
+    expect(repos(await now(service))).toEqual(["me/tool"]);
+    login = "someone";
+    expect(repos(await service.get("live"))).toEqual(["someone/tool"]);
+  });
+
+  it("HIS-07: GitHub's lookups say the same: one left out failed, a null one is gone", async () => {
+    const { service, github, start } = harness();
+    const ended = { id: "PR_77", number: 77, title: "T", url: "u", merged: true, mergedAt: at(0), closedAt: at(0), repository: { nameWithOwner: REPO }, mergedBy: { login: "carol" }, assignees: { nodes: [{ login: "carol" }] }, timelineItems: { nodes: [] } };
+    github.live.mockImplementation(async (_config, when) => {
+      const { data, details } = fixture(when);
+      return { data: { ...data, ended: { nodes: [ended] } }, details };
+    });
+    await start();
+    expect(notes(await now(service))).toEqual([]);
+    github.hands.mockImplementation(async (ids) => new Map(ids.map((id) => [id, null])));
+    expect(notedOn(await service.get("live"))).toEqual([`${REPO}#77`]);
   });
 });
 

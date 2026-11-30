@@ -1,16 +1,18 @@
 import { vi } from "vitest";
 import { change, issue, item } from "../shared/test-builders";
+import type { AttentionView } from "../shared/attention";
 import { AttentionConfig } from "../shared/config";
 import { GITHUB_HOST } from "../shared/identity";
 import { type ChangeLedger, EMPTY_LEDGER } from "./changes";
 import type { GitHub, ProbeResult } from "./fetch";
 import type { SearchResult } from "./github-types";
-import { fixture, FIXTURE_REPOS, fixtureActions, fixtureChanges } from "./fixture";
+import { builders, fixture, FIXTURE_REPOS, fixtureActions, fixtureChanges, REPO } from "./fixture";
 import { historyData, liveData } from "./github-adapter";
 import { gitHubSource } from "./github-source";
+import type { HistoryData } from "./model";
 import type { Port } from "./port";
 import { AttentionService } from "./service";
-import type { Source } from "./source";
+import type { LiveFound, Source } from "./source";
 import { State, type Store } from "./store";
 
 export const START = Date.parse("2026-11-14T12:00:00Z");
@@ -112,7 +114,6 @@ export function harness(config: Record<string, unknown> = {}, history?: GitHub["
     restarted: () => new AttentionService(port),
     store,
     saved,
-    waiting: () => timers.length,
     // Moves the clock on, running the timers due on the way.
     async advance(ms: number) {
       const until = now + ms;
@@ -173,3 +174,73 @@ export const stateBefore = {
     asks: [{ key: "acme/shop#154", repo: "acme/shop", number: 154, title: "Statements", url: "u", prs: [], mergedAt: "2026-11-14T09:00:00.000Z" }],
   },
 };
+
+// ---- GitHub and another source ----
+
+export const HOST = "git.example.com";
+export const SETTLES = 5_000;
+export const ours = (key: string) => `${HOST}/${key}`;
+export const at = (ms: number) => new Date(START + ms).toISOString();
+export const never = () => new Promise<never>(() => {});
+
+// What the other source finds, changed by `change`.
+export function found(now: Date, change: (data: LiveFound["data"]) => Partial<LiveFound["data"]> = () => ({})): LiveFound {
+  const { data, details } = fixture(now);
+  const live = onHost(HOST, liveData(data, details));
+  return { data: { ...live, ...change(live) } };
+}
+
+// A change of mine on the other host, merged a minute before the start, as its History has it.
+export const mergedModel = (number: number): HistoryData["merged"][number] =>
+  ({ key: ours(`${REPO}#${number}`), repo: ours(REPO), number, title: "t", url: "u", mergedAt: at(-MINUTE), mergedBy: null, labels: [], linked: [], closing: [] });
+export const noHistory: HistoryData = { merged: [], reviewed: [], closed: [], referenced: {} };
+
+// BothOptions sources, on an hourly schedule with no checks running, so only what a test does refreshes them. Others did things on
+// the other host before. With `signedIn`, the other is listed while its adapter answers with it; without, always.
+export type BothOptions = { config?: Record<string, unknown>; state?: unknown; start?: boolean; signedIn?: (source: Source) => Promise<Source[]> };
+export async function both({ config = {}, state = { hosts: { [HOST]: { changes: onHost(HOST, noted) } } }, start = true, signedIn }: BothOptions = {}) {
+  const made = fixtureSource(HOST, SETTLES);
+  const source = { ...made, live: vi.fn(made.live), history: vi.fn(made.history) };
+  const h = harness(Object.assign(config, { refreshMinutes: 60 }), undefined, { ...(signedIn ? { adapters: [() => signedIn(source)] } : { others: [source] }), state });
+  const serve = (news?: number) => {
+    const facts = (when: Date) => {
+      const { data, details } = checksDone(fixture(when));
+      if (!news) return { data, details };
+      const [mine, merged] = [builders(when).pr(news), { ...data.merged.nodes[0]!, number: news + 1000 }];
+      return { data: { ...data, mine: { nodes: [...data.mine.nodes, mine] }, merged: { nodes: [merged, ...data.merged.nodes] } }, details };
+    };
+    h.github.live.mockImplementation(async (_config, when) => facts(when));
+    h.github.history.mockImplementation(async (_config, when) => facts(when).data);
+    source.live.mockImplementation(async ({ now: when }) => ({ data: onHost(HOST, liveData(facts(when).data, facts(when).details)) }));
+    source.history.mockImplementation(async (_config, when) => onHost(HOST, historyData(facts(when).data)));
+  };
+  // Something new at each: a PR of mine in Doing, and one merged in History.
+  let published = 900;
+  const publish = () => serve(++published);
+  // Whose latest news shows.
+  async function news(feed: "live" | "history" = "live") {
+    const view = await now(h.service);
+    const [keys, key] = feed === "live" ? [doing(view), `${REPO}#${published}`] : [finished(view), `${REPO}#${published + 1000}`];
+    return [...(keys.includes(key) ? ["github"] : []), ...(keys.includes(ours(key)) ? ["other"] : [])];
+  }
+  // That one's next live fetch fails.
+  const fail = (side: "github" | "other") => void (side === "github" ? h.github.live.mockRejectedValueOnce(new Error("down")) : source.live.mockRejectedValueOnce(new Error("down")));
+  serve();
+  if (start) await h.start();
+  return { ...h, source, publish, news, fail };
+}
+export type Both = Awaited<ReturnType<typeof both>>;
+
+// The server started again from what was saved, while no fetch answers.
+export async function restarted(h: Pick<Both, "saved">) {
+  const again = await both({ state: JSON.parse(JSON.stringify(h.saved.at(-1))), start: false });
+  for (const mock of [again.github.live, again.github.history, again.source.live, again.source.history]) mock.mockImplementation(never);
+  await again.start();
+  return again;
+}
+
+export const now = (service: AttentionService) => service.get(undefined, true);
+export const doing = (view: AttentionView) => view.doing.flatMap((section) => section.items.map((item) => item.key));
+export const finished = (view: AttentionView) => view.history.filter((item) => item.section === "done").map((item) => item.key);
+export const notes = (view: AttentionView) => view.history.filter((item) => item.section === "changed");
+export const notedOn = (view: AttentionView) => notes(view).map((item) => `${item.repo}#${item.number}`);
