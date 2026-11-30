@@ -78,13 +78,17 @@ Never connect a browser, SDK client or script to the Paseo daemon that runs you 
    | `<layout>-next-up-code-repo.png` | Start on "Price list import skips quoted rows" (in `acme/issues`, no checkout): the picker asking where its code lives |
    | `<layout>-next-up-code-repo-after.png` | After picking `acme/shop`: the shooter has checked config.json gained the mapping, and the start went on there: "Session started on #151", and the issue has left Next up's Assigned for Doing's In progress, with no ⟳ [FRESH-04] |
    | `<layout>-next-up-code-repo-again.png` | Start another session… from #151's In progress card: the options sheet goes straight to `acme/shop` (New worktree, profiles, prompt), no picker and no missing project |
-   | `<layout>-settings-typo.png` | The settings screen from the gear, after adding `acme/shpo`: "wasn't found on GitHub" |
+   | `<layout>-settings-typo.png` | The settings screen from the gear: General, its caption, then Hosts with github.com alone, open without a chevron. After adding `acme/shpo` under Covers: "wasn't found on GitHub" |
    | `<layout>-settings.png` | After adding `acme/web`: the shooter has checked config.json kept `orgs` and `nextUp` |
-   | `<layout>-settings-next-up.png` | The Next up section after adding `me/tool`: My repos on, `acme`, `me/tool` |
+   | `<layout>-settings-next-up.png` | Next up in github.com's row, after adding `me/tool`: My repos on, `acme`, `me/tool` |
    | `<layout>-settings-org-picker.png` | The org picker open, offering only `globex` (`acme` is already added) |
    | `<layout>-settings-fields.png` | Next up fields: Priority and Scope "Picked by its name" (the preview config names only Effort), Effort as config.json has it, then Projects "On" (fixture mode can always read projects; the missing-scope row with Copy command isn't shown) |
    | `<layout>-settings-fields-picked.png` | After setting Scope to Team: the shooter has checked config.json saved only that, leaving Priority out (still found by its name) and Effort's `order` kept |
-   | `<layout>-settings-waiting.png` | Replies, then Waiting with Only questions wait switched on: the shooter has checked config.json saved `onlyQuestionsWait`, and its caption says only questions wait. It's switched back off after |
+   | `<layout>-settings-general.png` | General with Only questions wait switched on: the shooter has checked config.json saved `onlyQuestionsWait`, and its hint says only questions wait. It's switched back off after |
+   | `<layout>-settings-off.png` | github.com switched off [SRC-07]: "Off. Nothing from here is shown or fetched", its groups folded away; the shooter has checked config.json saved `hostsOff` and kept `orgs` |
+   | `<layout>-setup-off.png` | The checklist then: "Every host is switched off", github.com's line with a grey ○ and Switch on, nothing red. The shooter presses it, and the tabs are back |
+   | `<layout>-settings-signed-out.png` | Signed out of GitHub (the `fixture-signed-out` file): why, with Copy command below it, no switch; `acme` can be removed, each Add is off |
+   | `<layout>-settings-several.png` | A made-up second host (the `fixture-second-host` file): both rows folded, github.com's with a chevron, git.example.com's without as it has nothing to choose |
 | `<layout>-setup.png` | The setup checklist, from a `config.json` that doesn't parse. The shooter restores it and presses Check again |
    | `<layout>-doing-wrap-archived.png` | Right after Archive session on the clean "Retry failed webhooks" (#183) row, never ⟳: the row is gone from Wrap up and Archive all clean counts one less [ATT-22, FRESH-04] |
    | `<layout>-doing-review-started.png` | Right after Review again on "Group order emails by customer" (#199), never ⟳: its card offers Open session in place of Review again [SES-10, FRESH-04] |
