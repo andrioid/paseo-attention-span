@@ -55,7 +55,7 @@ export const compareItems = (a: Item, b: Item) => rank(a.section) - rank(b.secti
 const latest = (...dates: (string | null | undefined)[]) => dates.reduce<string>((max, date) => (date && date > max ? date : max), EPOCH);
 const chip = (text: string, tone: Chip["tone"] = "neutral"): Chip => ({ text, tone });
 // Behind is shown on rows that appear anyway, neutral and never a reason by itself; conflicts are what's flagged [UPS-07].
-const behindChip = (count: number, base: string) => chip(`${count} behind ${base}`);
+const behindChip = (count: number | true, base: string) => chip(count === true ? `behind ${base}` : `${count} behind ${base}`);
 const person = (who: Person | null, since: string): ShownPerson | undefined =>
   who ? { login: who.login, avatarUrl: who.avatarUrl, bot: who.kind === "bot", since } : undefined;
 
@@ -138,8 +138,9 @@ function prState(
     commentedAt: latest(...pr.comments.filter((c) => isMe(c.author)).map((c) => c.createdAt)),
     lastCommitAt,
     behindBy,
+    updateFirst: !!behindBy && !pr.mergesBehind,
     // A stacked PR no longer builds on its parent's latest version [UPS-02].
-    outOfSync: !!parentOf(pr) && behindBy > 0,
+    outOfSync: !!parentOf(pr) && !!behindBy,
     stale: daysSince(pr.updatedAt, now) >= config.staleDraftDays,
     othersActivityAt: latest(
       ...pr.comments.filter((c) => isOther(c.author)).map((c) => c.createdAt),
@@ -156,7 +157,7 @@ type ChipFacts = { pr: Change; s: PrFacts; base: string; now: Date; section?: Se
 type ChipRule = [when: (c: ChipFacts) => boolean, chip: Chip | ((c: ChipFacts) => Chip)];
 const CI_FAILING: ChipRule = [({ s }) => s.ciFailing, chip("CI failing", "bad")];
 const CONFLICTS: ChipRule = [({ s }) => s.conflicts, chip("conflicts", "bad")];
-const BEHIND: ChipRule = [({ s }) => s.behindBy > 0, ({ s, base }) => behindChip(s.behindBy, base)];
+const BEHIND: ChipRule = [({ s }) => !!s.behindBy, ({ s, base }) => behindChip(s.behindBy, base)];
 const PR_CHIPS: ChipRule[] = [
   [({ pr, s }) => pr.draft && s.stale, ({ pr, now }) => chip(`untouched ${ago(pr.updatedAt, now)}`, "warn")],
   [({ pr, s }) => s.approved && !pr.draft, chip("approved", "good")],
@@ -247,7 +248,7 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
       blocked: s.conflicts || outOfSync,
       autoMerge: s.autoMerge,
       autoMergeAllowed: bottom.autoMergeAllowed,
-      behindBy: s.behindBy,
+      updateFirst: s.updateFirst,
       stacked: stack.length > 1,
       stale: s.stale,
       asked: s.asked,

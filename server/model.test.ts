@@ -40,6 +40,34 @@ describe("unknown facts", () => {
   });
 });
 
+describe("behind its base", () => {
+
+  it.each([
+    [3, "3 behind main"],
+    [true, "behind main"],
+  ] as const)("PRS-04, UPS-07: behind (%s) is updated first, unless the provider says it may merge; either way the card says so", (behindBy, text) => {
+    for (const fields of [{ behindBy }, { behindBy, mergesBehind: false }]) expect(mine(fields)).toMatchObject({ section: "ready", actions: ["update"], chips: [{ text: "approved" }, { text }] });
+    expect(mine({ behindBy, mergesBehind: true })).toMatchObject({ section: "ready", actions: ["merge"], chips: [{ text: "approved" }, { text }] });
+    const nobodyAsked = { behindBy, decision: "undecided" as const };
+    expect(mine(nobodyAsked).actions).toEqual(["request_review"]);
+    expect(mine({ ...nobodyAsked, mergesBehind: true }).actions).toEqual(["request_review", "merge"]);
+  });
+
+  it("UPS-02: a stacked one behind its parent, counted or not, is out of sync whatever the provider would merge", () => {
+    const stack = [changeModel(KEY, me), changeModel("acme/shop#2", me, { base: "branch-1", behindBy: true, mergesBehind: true, decision: "undecided" })];
+    const [item] = run({ mine: stack }).items;
+    expect(item.children[0]).toMatchObject({ attention: true, chips: [{ text: "2/2" }, { text: "no reviewer" }, { text: "behind #1" }] });
+  });
+
+  it("PRS-04: an unknown one isn't merged, whatever the provider would merge", () => {
+    expect(mine({ behindBy: undefined, mergesBehind: true }).actions).toEqual([]);
+  });
+
+  it("PRS-04: one its provider calls approved is ready, though nobody reviewed it and nobody is asked to", () => {
+    expect(mine({ decision: "approved", reviews: [], requested: [] })).toMatchObject({ section: "ready", actions: ["merge"], chips: [{ text: "approved" }, { text: "CI passed" }] });
+  });
+});
+
 describe("people of different providers with the same handle", () => {
   const otherMe = personAt("me", "gitlab.com");
   const at = (day: number) => `2026-10-${day}T00:00:00Z`;

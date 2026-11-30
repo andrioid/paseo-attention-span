@@ -41,7 +41,8 @@ export interface PrState {
   blocked: boolean;
   autoMerge: boolean;
   autoMergeAllowed: boolean;
-  behindBy: number;
+  // Behind its base, and its provider doesn't say it may merge so [UPS-07].
+  updateFirst: boolean;
   stacked: boolean;
   stale: boolean;
   // Someone has the next move: a person or team is requested, or someone else has reviewed [PRS-12].
@@ -58,10 +59,10 @@ export const rulesBlock = (s: PrState) => !s.draft && s.mergeBlocked && s.approv
 // stack out of sync, changes to make, a reply I owe), nor while CI runs, which a reviewer may fairly wait out [ATT-11].
 export const nudgeable = (s: PrState) => !s.draft && !s.waiting && !s.answer && !s.ciFailing && !s.ciPending && !s.changes && !s.blocked;
 
-// Merge only once CI passed against the current base [PRS-04, UPS-07]. Until then, auto-merge if the repo allows it [PRS-10].
+// Merge only once CI passed against the current base, or the provider says it may merge behind it [PRS-04, UPS-07]. Until then, auto-merge if the repo allows it [PRS-10].
 // What isn't known is no reason to offer either.
 function readyActions(s: PrState): ActionId[] {
-  if (s.behindBy > 0) return [s.stacked ? "rebase" : "update"];
+  if (s.updateFirst) return [s.stacked ? "rebase" : "update"];
   if (s.unknown) return [];
   if (s.ciPending) return s.autoMergeAllowed ? ["automerge"] : [];
   return ["merge"];
@@ -89,7 +90,7 @@ export const PR_RULES: Rules<PrState> = {
   // and the repo's rules allow it [PRS-12, PRS-04, PRS-13].
   needs_reviewer: {
     when: (s) => !s.draft && !s.asked,
-    actions: (s) => (!s.ciFailing && !s.ciPending && s.behindBy === 0 && !s.mergeBlocked && !s.unknown ? ["request_review", "merge"] : ["request_review"]),
+    actions: (s) => (!s.ciFailing && !s.ciPending && !s.updateFirst && !s.mergeBlocked && !s.unknown ? ["request_review", "merge"] : ["request_review"]),
   },
   drafts: { when: (s) => s.draft, actions: draftActions },
   // Otherwise it waits on others: CI, the reviewer after my reply, or a review, however long; Waiting says when that's too

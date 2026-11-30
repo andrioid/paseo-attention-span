@@ -91,8 +91,10 @@ export interface Change extends ItemRef {
   conflicts?: boolean;
   // The repository's rules block merging it now, whichever they are [PRS-13].
   mergeBlocked?: boolean;
-  // Commits its head is behind its base.
-  behindBy?: number;
+  // Commits its head is behind its base; true where it's behind and the provider doesn't count.
+  behindBy?: number | true;
+  // The provider says it may merge while behind. Otherwise it's updated first [PRS-04].
+  mergesBehind?: boolean;
   // What its reviews come to: undecided while one is required, or none is.
   decision?: "approved" | "changes_requested" | "undecided";
   // Pending review requests; null for a reviewer I can't see.
