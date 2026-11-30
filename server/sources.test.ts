@@ -435,6 +435,20 @@ describe("the ledger from what a source reports", () => {
     expect(saved.at(-1)!.hosts[HOST].changes.gotIt).toEqual([changes.events[0].id]);
   });
 
+  it("HIS-07: GitHub's lookups say the same: one left out failed, a null one is gone", async () => {
+    const h = harness();
+    const ended = { id: "PR_77", number: 77, title: "T", url: "u", merged: true, mergedAt: at(0), closedAt: at(0), repository: { nameWithOwner: REPO }, mergedBy: { login: "carol" }, assignees: { nodes: [{ login: "carol" }] }, timelineItems: { nodes: [] } };
+    h.github.live.mockImplementation(async (_config, when) => {
+      const { data, details } = fixture(when);
+      return { data: { ...data, ended: { nodes: [ended] } }, details };
+    });
+    await h.start();
+    expect([h.github.hands.mock.lastCall, h.saved.at(-1)!.changes.events]).toEqual([[["PR_77"]], []]);
+    h.github.hands.mockImplementationOnce(async () => new Map([["PR_77", null]]));
+    await h.service.get("live");
+    expect(h.saved.at(-1)!.changes).toMatchObject({ events: [{ id: `merged:PR_77:${at(0)}`, actor: "carol" }], handed: { PR_77: "carol" } });
+  });
+
   it("ATT-22, FRESH-03: what ended is finished work, as a card, with its branch and whoever merged it", async () => {
     const { refresh } = await refreshes();
     const own = endedModel(ours(`${REPO}#79`), mine, { merged: false, mergedAt: null });
