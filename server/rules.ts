@@ -59,11 +59,12 @@ export const rulesBlock = (s: PrState) => !s.draft && s.mergeBlocked && s.approv
 export const nudgeable = (s: PrState) => !s.draft && !s.waiting && !s.answer && !s.ciFailing && !s.ciPending && !s.changes && !s.blocked;
 
 // Merge only once CI passed against the current base [PRS-04, UPS-07]. Until then, auto-merge if the repo allows it [PRS-10].
-// What isn't known is no reason to offer it.
+// What isn't known is no reason to offer either.
 function readyActions(s: PrState): ActionId[] {
   if (s.behindBy > 0) return [s.stacked ? "rebase" : "update"];
+  if (s.unknown) return [];
   if (s.ciPending) return s.autoMergeAllowed ? ["automerge"] : [];
-  return s.unknown ? [] : ["merge"];
+  return ["merge"];
 }
 
 // A stale draft offers Refresh and Close instead of Rebase [PRS-07]; a healthy one, Ready for review [PRS-11].

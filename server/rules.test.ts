@@ -25,8 +25,8 @@ describe("rules", () => {
     for (const s of prStates()) expect(waiting.filter((id) => PR_RULES[id]!.when(s)).length, JSON.stringify(s)).toBeLessThanOrEqual(1);
   });
 
-  it("PRS-04: Merge is never offered while something it depends on isn't known", () => {
-    const offered = prStates().filter((s) => PR_RULES[pick(PR_RULES, s)!]!.actions?.(s).includes("merge"));
+  it.each(["merge", "automerge"] as const)("PRS-04, PRS-10: %s is never offered while something it depends on isn't known", (action) => {
+    const offered = prStates().filter((s) => PR_RULES[pick(PR_RULES, s)!]!.actions?.(s).includes(action));
     expect(offered.length).toBeGreaterThan(0);
     expect(offered.filter((s) => s.unknown)).toEqual([]);
   });
