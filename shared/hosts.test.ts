@@ -32,11 +32,11 @@ describe("settings' hosts", () => {
     expect(rows([github(null, true)], ["github.com"])).toMatchObject([{ text: "Off. Nothing from here is shown or fetched", help: null, on: false, open: false, folds: false }]);
   });
 
-  it("SRC-07: signed out or without its CLI, it says why and how, has no switch, and keeps what's chosen but adds nothing", () => {
+  it("SRC-07: signed out or without its CLI, it says why and how, can be switched off, and keeps what's chosen but adds nothing", () => {
     const [out] = rows([github(OUT)]);
-    expect(out).toMatchObject({ help: { label: "Copy command", command: "gh auth login" }, on: null, open: true, canAdd: false });
+    expect(out).toMatchObject({ help: { label: "Copy command", command: "gh auth login" }, on: true, open: true, canAdd: false });
     expect(out.text).toMatch(/Run gh auth login .*not logged in/);
-    expect(rows([github(NONE)])).toMatchObject([{ help: { label: "cli.github.com ↗", url: "https://cli.github.com" }, on: null, open: true, canAdd: false }]);
+    expect(rows([github(NONE)])).toMatchObject([{ help: { label: "cli.github.com ↗", url: "https://cli.github.com" }, on: true, open: true, canAdd: false }]);
     expect(rows([github()])).toMatchObject([{ help: null, on: true, canAdd: true }]);
   });
 });

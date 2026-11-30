@@ -190,7 +190,7 @@ function Host({ row, error, onFold, onSwitch, children }: { row: HostRow; error:
           {error ? <Text style={styles.danger}>{error}</Text> : null}
         </View>
         {folds ? <Button icon={open ? "chevronDown" : "chevronRight"} variant="ghost" accessibilityLabel={`${open ? "Fold" : "Open"} ${host}`} onPress={onFold} /> : null}
-        {on === null ? null : <Switch label={host} value={on} onChange={onSwitch} />}
+        <Switch label={host} value={on} onChange={onSwitch} />
       </View>
       {children ? <View style={styles.compact ? null : { paddingLeft: 26 }}>{children}</View> : null}
     </View>

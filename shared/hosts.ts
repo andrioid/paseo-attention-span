@@ -59,8 +59,8 @@ export interface HostRow {
   text: string;
   // Something's missing, with what gets past it.
   help: Help | null;
-  // Null where there's nothing to switch: signed out, or no CLI.
-  on: boolean | null;
+  // Signed out or with no CLI too, so one I don't use can always be switched off.
+  on: boolean;
   // What's inside shows, and whether the row folds it.
   open: boolean;
   folds: boolean;
@@ -88,7 +88,7 @@ export function hostRows(hosts: HostStatus[], config: Pick<ConfigStatus, "orgs" 
         : status
           ? `Signed in as ${status.login} with ${cli.name} · ${coverage(of, config)}`
           : "Checking…";
-    return { host, text, help: missing?.help ?? null, on: missing ? null : !off, open: inside && (hosts.length === 1 || opened.has(host)), folds: inside && hosts.length > 1, canAdd: !off && !!status?.login };
+    return { host, text, help: missing?.help ?? null, on: !off, open: inside && (hosts.length === 1 || opened.has(host)), folds: inside && hosts.length > 1, canAdd: !off && !!status?.login };
   });
 }
 

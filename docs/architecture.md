@@ -34,7 +34,7 @@ flowchart LR
   - A row opens to Covers, Next up and Next up fields. None is open at first; a lone host always is. A host whose adapter has nothing to choose (`covers`) is just its row.
   - Covers: orgs and repos, each checked with `gh api users/<org>` (it must be an organization, since searches use `org:`) or `gh api repos/<owner>/<name>` before it's saved, and GitHub's exact name is kept. Saving rewrites only `orgs` and `repos` in `config.json`, refuses a file that doesn't parse, and refreshes the lists. They, and `nextUp`, are github.com's.
   - The switch writes `hostsOff`, with no confirmation. The answer has the view and the host as they are after it: off, the host is gone with it; on, its live feed is fetched first. Taps go one after the other (`client/host-switch.ts`), the switch shows the last, and one that fails goes back to what the server last said [FRESH-04].
-  - Signed out, or with no CLI, the row says why and how, as the checklist does, and has no switch. What's chosen stays and can be removed; nothing can be added, as names can't be checked.
+  - Signed out, or with no CLI, the row says why and how, as the checklist does, and keeps its switch, so it can be switched off. What's chosen stays and can be removed; nothing can be added, as names can't be checked.
   - Queries about one host have it in their key.
 - **Local files** live in `~/.config/paseo-attention-span/`:
   - `config.json`, edited by hand, except what the settings screen saves and `codeRepos`, which the screen can add to:
