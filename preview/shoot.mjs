@@ -29,6 +29,9 @@ const originalConfig = await readFile(configPath, "utf8");
 const quietPath = `${process.env.HOME}/.config/paseo-attention-span/fixture-quiet`;
 // While this exists, the sessions started on issues are gone, as if archived, so Doing can clear [SES-11].
 const noStartedPath = `${process.env.HOME}/.config/paseo-attention-span/fixture-no-started`;
+// While these exist, gh is signed out, or a second host is signed in to [SRC-07].
+const signedOutPath = `${process.env.HOME}/.config/paseo-attention-span/fixture-signed-out`;
+const secondHostPath = `${process.env.HOME}/.config/paseo-attention-span/fixture-second-host`;
 const seconds = (since) => `${((Date.now() - since) / 1000).toFixed(1)}s`;
 
 const browser = await chromium.launch({ executablePath: "/usr/bin/chromium", args: ["--no-sandbox"] });
@@ -120,19 +123,19 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
   // Screens without tabs: the top of the page is enough.
   const top = (name) => capture(name, { ...fold(), height: layout.isMobile ? 1080 : 900 });
   // On phones the sidebar sits behind a menu button. Wait for the entry first, so a slow load doesn't look like a phone.
-  const openAttention = async () => {
+  const openAttention = async (until = page.getByRole("button", { name: "Refresh now" })) => {
     const entry = page.getByText("Attention", { exact: true }).first();
     await entry.waitFor({ state: "attached", timeout: 15000 });
     if (!(await entry.isVisible())) await page.getByRole("button", { name: /menu|sidebar/i }).first().click().catch(() => {});
     await entry.click();
-    await page.getByRole("button", { name: "Refresh now" }).waitFor({ timeout: 15000 });
+    await until.waitFor({ timeout: 15000 });
   };
   // The app from the start, with the full fixture and config: before the first scenario, after one that leaves the
   // plugin's screen, and after a failure.
   const start = async () => {
     await writeFile(configPath, originalConfig);
     await rm(quietPath, { force: true });
-    await rm(noStartedPath, { force: true });
+    for (const path of [noStartedPath, signedOutPath, secondHostPath]) await rm(path, { force: true });
     // The container's daemon serves the web app and is the only host it knows.
     await page.goto("http://127.0.0.1:6767/", { waitUntil: "domcontentloaded" });
     await openAttention();
@@ -648,21 +651,56 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
           throw new Error(`config.json after picking a field: ${JSON.stringify(withFields)}`);
         await capture("settings-fields-picked", fieldsBand);
         // Only questions wait: off by default, saved on its own when switched, then switched back [WAI-01].
-        const waitingHeading = page.getByText("Replies", { exact: true });
-        // Paseo draws the switch beside its label; Waiting's is the last on the page.
-        const onlyQuestions = page.getByRole("switch").last();
+        const onlyQuestions = page.getByRole("switch", { name: "Only questions wait" });
         await onlyQuestions.click();
         await until(async () => (await config()).onlyQuestionsWait === true, "config.json to save onlyQuestionsWait");
         await page.getByText(/only when they ask a question/).waitFor({ timeout: 10000 });
         await settled();
-        await capture("settings-waiting", async () => {
-          const box = await waitingHeading.boundingBox();
-          return { ...fold(), y: Math.max(0, box.y - 24), height: 420 };
-        });
+        await top("settings-general");
         await onlyQuestions.click();
         await until(async () => (await config()).onlyQuestionsWait === false, "config.json to save onlyQuestionsWait off");
       } finally {
         // Out of Paseo's settings: phones have only a back arrow, so start over from the app.
+        await start();
+      }
+    },
+    // Hosts in Settings [SRC-07]: switched off, which leaves the checklist with a button to switch it on, signed out, and
+    // folded beside a second one.
+    "settings-hosts": async () => {
+      const openSettings = async (text) => {
+        await tab("Doing");
+        await page.getByRole("button", { name: "Attention Span settings" }).click();
+        await page.getByText(text).first().waitFor({ timeout: 15000 });
+        await settled();
+      };
+      const gitHub = page.getByRole("switch", { name: "github.com" });
+      try {
+        await openSettings(/Signed in as me with gh/);
+        await gitHub.click();
+        await page.getByText("Off. Nothing from here is shown or fetched").waitFor({ timeout: 10000 });
+        await until(async () => (await config()).hostsOff?.[0] === "github.com", "config.json to save hostsOff");
+        if ((await config()).orgs?.[0] !== "acme") throw new Error("switching off lost orgs");
+        await settled();
+        await top("settings-off");
+        await page.goto("http://127.0.0.1:6767/", { waitUntil: "domcontentloaded" });
+        await openAttention(page.locator(`text="github.com is switched off" >> visible=true`));
+        await settled();
+        await top("setup-off");
+        await page.getByRole("button", { name: "Switch on", exact: true }).click();
+        await page.getByRole("tab", { name: /Doing/ }).first().waitFor({ timeout: 15000 });
+        await writeFile(signedOutPath, "");
+        await openSettings(/Sign in to GitHub/);
+        for (const add of await page.getByLabel(/^Add a/).and(page.getByRole("textbox")).all()) if (await add.isEditable()) throw new Error("something can be added while signed out");
+        await top("settings-signed-out");
+        await start();
+        await writeFile(secondHostPath, "");
+        await openSettings("git.example.com");
+        await top("settings-several");
+        // Opened once more, so the server notices the second is gone.
+        await start();
+        await openSettings(/Signed in as me with gh/);
+        await page.getByText("git.example.com").waitFor({ state: "detached", timeout: 10000 });
+      } finally {
         await start();
       }
     },
