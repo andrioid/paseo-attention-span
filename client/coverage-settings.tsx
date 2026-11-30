@@ -1,24 +1,27 @@
 import { type PluginSurfaceProps, useRpc } from "@getpaseo/plugin/client";
 import { SettingsAction, SettingsCard, SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch, TextInput } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { Children, isValidElement, type ReactNode, useState } from "react";
 import { Text, View } from "react-native";
 import * as rpc from "../shared/rpc";
 import { DEFAULT_FIELD, FIELD_ROLES, type FieldRole } from "../shared/config";
 import type { ConfigStatus, CoverageKind, IssueField } from "../shared/setup";
-import { VIEW_QUERY_KEY } from "./data";
-import { Button, StylesProvider, useCopy, useStyles } from "./ui";
+import { type HostRow, hostRows, withTaps } from "../shared/hosts";
+import { GITHUB_HOST } from "../shared/identity";
+import { useHostSwitch, useSetup, VIEW_QUERY_KEY } from "./data";
+import { Button, StylesProvider, Switch, TablerIcon, useCopy, useHelp, useStyles } from "./ui";
 import { sameName } from "../shared/names";
 
 const COVERAGE_QUERY_KEY = ["attention-span", "coverage"] as const;
-const MY_ORGS_QUERY_KEY = ["attention-span", "my-orgs"] as const;
-const FIELDS_QUERY_KEY = ["attention-span", "issue-fields"] as const;
-const PROJECTS_QUERY_KEY = ["attention-span", "projects-access"] as const;
+// What's asked of one host, so another's answer is never shown for it. The rest of Settings is GitHub's own.
+const MY_ORGS_QUERY_KEY = ["attention-span", "my-orgs", GITHUB_HOST] as const;
+const FIELDS_QUERY_KEY = ["attention-span", "issue-fields", GITHUB_HOST] as const;
+const PROJECTS_QUERY_KEY = ["attention-span", "projects-access", GITHUB_HOST] as const;
 // A caption belongs to the card above it, so it sits closer to that card than to the next heading.
 const CAPTION = { marginTop: -24, marginBottom: 16 };
 
-// Settings → Plugins → Attention Span: which orgs and repos the lists cover, and where Next up looks,
-// saved to config.json [SRC-02, NXT-04].
+// Settings → Plugins → Attention Span: what applies to every host, then a row per host with what's chosen there: what the
+// lists cover and where Next up looks. All of it is saved to config.json [SRC-02, SRC-07, NXT-04].
 export function CoverageSettings({ theme, layout }: PluginSurfaceProps) {
   return (
     <StylesProvider theme={theme} compact={layout.compact}>
@@ -38,11 +41,15 @@ function Coverage() {
   const saveFields = useRpc(rpc.setNextUpFields);
   const coverage = useQuery({ queryKey: COVERAGE_QUERY_KEY, queryFn: () => fetchCoverage({}) });
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Why the last save failed, shown where it was made: at a host, or under General.
+  const [error, setError] = useState<{ host: string | null; text: string } | null>(null);
+  const setup = useSetup();
+  const { switchHost, taps } = useHostSwitch();
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
 
   if (!coverage.data)
     return (
-      <SettingsSection title="Orgs and repos">
+      <SettingsSection title="General">
         <SettingsCard>
           <SettingsRow label={coverage.error ? "Couldn't read the settings" : "Loading…"} error={coverage.error ? (coverage.error as Error).message : null} />
         </SettingsCard>
@@ -52,7 +59,7 @@ function Coverage() {
   // A file that doesn't parse is left for the person who edited it.
   if (coverage.data.error)
     return (
-      <SettingsSection title="Orgs and repos">
+      <SettingsSection title="General">
         <SettingsCard>
           <SettingsRow label="config.json can't be read" hint="Fix the file by hand. Nothing here overwrites it." error={coverage.data.error} />
         </SettingsCard>
@@ -61,7 +68,7 @@ function Coverage() {
 
   // Saving refreshes the lists on the daemon; the screen's view is read again before Saving ends, and settings read before
   // it are cancelled, so neither shows what was there before [FRESH-04].
-  async function write(next: Partial<ConfigStatus>, send: () => Promise<unknown>) {
+  async function write(host: string | null, next: Partial<ConfigStatus>, send: () => Promise<unknown>) {
     setSaving(true);
     setError(null);
     try {
@@ -72,125 +79,186 @@ function Coverage() {
       // Other orgs may have other fields.
       if (next.orgs || next.repos || next.nextUp) void queryClient.invalidateQueries({ queryKey: FIELDS_QUERY_KEY });
     } catch (failure) {
-      setError(`Saving failed: ${(failure as Error).message}`);
+      setError({ host, text: `Saving failed: ${(failure as Error).message}` });
     } finally {
       setSaving(false);
     }
   }
-  const persist = (next: Pick<ConfigStatus, "orgs" | "repos">) => write(next, () => save(next));
-  const persistNextUp = (next: ConfigStatus["nextUp"]) => write({ nextUp: next }, () => saveNextUp(next));
+  const writeGitHub = (next: Partial<ConfigStatus>, send: () => Promise<unknown>) => write(GITHUB_HOST, next, send);
+  const persist = (next: Pick<ConfigStatus, "orgs" | "repos">) => writeGitHub(next, () => save(next));
+  const persistNextUp = (next: ConfigStatus["nextUp"]) => writeGitHub({ nextUp: next }, () => saveNextUp(next));
+  const flip = (host: string, on: boolean) =>
+    void switchHost(host, on).then(
+      () => setError(null),
+      (failure: Error) => setError({ host, text: `Saving failed: ${failure.message}` }),
+    );
   const chosen = nextUp.mine || nextUp.orgs.length > 0 || nextUp.repos.length > 0;
 
-  return (
-    <View style={{ gap: 24 }}>
-      <SettingsSection title="Organizations">
-        <SettingsCard>
-          {orgs.map((org) => (
-            <SettingsAction key={org} label={org} actionLabel="Remove" disabled={saving} onPress={() => void persist({ orgs: orgs.filter((other) => other !== org), repos })} />
-          ))}
-          <AddRow kind="org" existing={orgs} disabled={saving} onAdd={(name) => persist({ orgs: [...orgs, name], repos })} />
-        </SettingsCard>
-      </SettingsSection>
-      <View style={{ gap: 8 }}>
-        <SettingsSection title="Repositories">
-          <SettingsCard>
-            {repos.map((repo) => (
-              <SettingsAction key={repo} label={repo} actionLabel="Remove" disabled={saving} onPress={() => void persist({ orgs, repos: repos.filter((other) => other !== repo) })} />
-            ))}
-            <AddRow kind="repo" existing={repos} disabled={saving} onAdd={(name) => persist({ orgs, repos: [...repos, name] })} />
-          </SettingsCard>
-        </SettingsSection>
-        <Text style={[styles.muted, CAPTION]}>
-          {orgs.length || repos.length
+  // What's inside GitHub's row, the only host with something to choose so far.
+  const inside = ({ canAdd }: HostRow) => (
+    <>
+      <Group
+        title="Covers"
+        caption={
+          orgs.length || repos.length
             ? "Attention Span only shows pull requests and issues from the organizations and repositories above."
-            : "With none chosen, Attention Span shows everything on GitHub that involves you."}
-        </Text>
-      </View>
-      <View style={{ gap: 8 }}>
-        <NextUpSources value={nextUp} disabled={saving} onChange={persistNextUp} />
-        <Text style={[styles.muted, CAPTION]}>
-          {chosen
+            : "With none chosen, Attention Span shows everything on GitHub that involves you."
+        }
+      >
+        {orgs.map((org) => (
+          <SettingsAction key={`org:${org}`} label={org} actionLabel="Remove" disabled={saving} onPress={() => void persist({ orgs: orgs.filter((other) => other !== org), repos })} />
+        ))}
+        <AddRow kind="org" existing={orgs} disabled={saving || !canAdd} onAdd={(name) => persist({ orgs: [...orgs, name], repos })} />
+        {repos.map((repo) => (
+          <SettingsAction key={`repo:${repo}`} label={repo} actionLabel="Remove" disabled={saving} onPress={() => void persist({ orgs, repos: repos.filter((other) => other !== repo) })} />
+        ))}
+        <AddRow kind="repo" existing={repos} disabled={saving || !canAdd} onAdd={(name) => persist({ orgs, repos: [...repos, name] })} />
+      </Group>
+      <NextUpSources
+        value={nextUp}
+        disabled={saving}
+        canAdd={canAdd}
+        onChange={persistNextUp}
+        caption={
+          chosen
             ? "Next up suggests unclaimed issues from these."
             : orgs.length || repos.length
               ? "None chosen: using the orgs and repos above."
-              : "None chosen: using your Paseo projects."}
-        </Text>
-      </View>
-      <NextUpFields value={fields} disabled={saving} onChange={(role, field) => write({ fields: { ...fields, [role]: field } }, () => saveFields({ [role]: field }))} />
+              : "None chosen: using your Paseo projects."
+        }
+      />
+      <NextUpFields value={fields} disabled={saving} onChange={(role, field) => writeGitHub({ fields: { ...fields, [role]: field } }, () => saveFields({ [role]: field }))} />
+    </>
+  );
+
+  return (
+    <View style={{ gap: 24 }}>
       <View style={{ gap: 8 }}>
-        <SettingsSection title="Replies">
+        <SettingsSection title="General">
           <SettingsCard>
             <SettingsSwitch
               label="Follow threads I've commented on"
+              hint={
+                followThreads
+                  ? "Recent replies after your comment on other people's threads show under Answered"
+                  : "Only tags bring other people's threads back. Your own issues and PRs show any recent reply"
+              }
               value={followThreads}
               disabled={saving}
-              onValueChange={(on) => void write({ followThreads: on }, () => saveFollow({ on }))}
+              onValueChange={(on) => void write(null, { followThreads: on }, () => saveFollow({ on }))}
             />
-          </SettingsCard>
-        </SettingsSection>
-        <Text style={[styles.muted, CAPTION]}>
-          {followThreads
-            ? "Recent replies after your comment on other people's threads show under Answered."
-            : "Only tags bring other people's threads back. Your own issues and PRs show any recent reply."}
-        </Text>
-      </View>
-      <View style={{ gap: 8 }}>
-        <SettingsSection title="Waiting">
-          <SettingsCard>
             <SettingsSwitch
               label="Only questions wait"
-              hint="A comment that tags someone waits on them only if it asks a question"
+              hint={
+                onlyQuestionsWait
+                  ? "Your issues and comments wait on someone only when they ask a question. A tag alone waits on nobody"
+                  : "Your issues and comments wait on whoever they tag, and on an answer to any question"
+              }
               value={onlyQuestionsWait}
               disabled={saving}
-              onValueChange={(on) => void write({ onlyQuestionsWait: on }, () => saveOnlyQuestions({ on }))}
+              onValueChange={(on) => void write(null, { onlyQuestionsWait: on }, () => saveOnlyQuestions({ on }))}
             />
           </SettingsCard>
         </SettingsSection>
-        <Text style={[styles.muted, CAPTION]}>
-          {onlyQuestionsWait
-            ? "Your issues and comments wait on someone only when they ask a question. Tagging someone without asking waits on nobody."
-            : "Your issues and comments wait on whoever they tag, and on an answer to any question, until someone replies."}
-        </Text>
+        <View style={[CAPTION, { gap: 4 }]}>
+          {error?.host === null ? <Text style={styles.danger}>{error.text}</Text> : null}
+          {/* Until more moves here, point to the file for the rest. */}
+          <Text style={styles.muted}>Settings are not complete yet. Until then, check out your ~/.config/paseo-attention-span/config.json for more options.</Text>
+        </View>
       </View>
-      <View style={{ gap: 4 }}>
-        {error ? <Text style={styles.danger}>{error}</Text> : null}
-        {/* Until more moves here, point to the file for the rest. */}
-        <Text style={styles.muted}>Settings are not complete yet. Until then, check out your ~/.config/paseo-attention-span/config.json for more options.</Text>
+      <SettingsSection title="Hosts">
+        <SettingsCard>
+          {setup.data ? (
+            hostRows(withTaps(setup.data.hosts, taps), coverage.data, opened).map((row) => (
+              <Host
+                key={row.host}
+                row={row}
+                error={error?.host === row.host ? error.text : null}
+                onFold={() => setOpened((before) => new Set(before.has(row.host) ? [...before].filter((host) => host !== row.host) : [...before, row.host]))}
+                onSwitch={(on) => flip(row.host, on)}
+              >
+                {row.open ? inside(row) : null}
+              </Host>
+            ))
+          ) : (
+            <SettingsRow label={setup.error ? "Couldn't check your hosts" : "Checking your hosts…"} error={setup.error ? (setup.error as Error).message : null} />
+          )}
+        </SettingsCard>
+      </SettingsSection>
+    </View>
+  );
+}
+
+// A host: whether I'm signed in and what it covers, its switch, and what's chosen there below. What gets it signed in is
+// below its text, so nothing is squeezed on a phone [SRC-07].
+function Host({ row, error, onFold, onSwitch, children }: { row: HostRow; error: string | null; onFold: () => void; onSwitch: (on: boolean) => void; children: ReactNode }) {
+  const styles = useStyles();
+  const getHelp = useHelp();
+  const { host, text, help, on, open, folds } = row;
+  return (
+    <View>
+      <View style={[styles.row, { gap: 12, padding: 16, alignItems: help ? "flex-start" : "center" }]}>
+        <View style={{ width: 30, height: 30, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: styles.c.surface2 }}>
+          <TablerIcon name={host === GITHUB_HOST ? "github" : "branch"} size={18} color={styles.c.foreground} />
+        </View>
+        <View style={{ flex: 1, minWidth: 0, alignItems: "flex-start", gap: 4 }}>
+          <Text style={styles.text}>{host}</Text>
+          <Text style={[styles.muted, help ? { color: styles.c.statusDanger } : null]}>{text}</Text>
+          {help ? <Button label={help.label} variant="calm" onPress={() => getHelp(help)} /> : null}
+          {error ? <Text style={styles.danger}>{error}</Text> : null}
+        </View>
+        {folds ? <Button icon={open ? "chevronDown" : "chevronRight"} variant="ghost" accessibilityLabel={`${open ? "Fold" : "Open"} ${host}`} onPress={onFold} /> : null}
+        {on === null ? null : <Switch label={host} value={on} onChange={onSwitch} />}
       </View>
+      {children ? <View style={styles.compact ? null : { paddingLeft: 26 }}>{children}</View> : null}
+    </View>
+  );
+}
+
+// A host's settings of one kind, in its row of the Hosts card.
+function Group({ title, caption, children }: { title: string; caption: string; children: ReactNode }) {
+  const styles = useStyles();
+  return (
+    <View>
+      <Text style={[styles.muted, styles.divider, { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 4 }]}>{title}</Text>
+      {Children.toArray(children).map((row, at) => (
+        <View key={isValidElement(row) ? row.key : at} style={at > 0 ? styles.divider : null}>
+          {row}
+        </View>
+      ))}
+      <Text style={[styles.muted, { paddingHorizontal: 16, paddingBottom: 16 }]}>{caption}</Text>
     </View>
   );
 }
 
 // Where Next up looks [NXT-04]: my own repos, orgs I belong to, and single repos. Each is its own chip on Next up [NXT-09].
-function NextUpSources({ value, disabled, onChange }: { value: ConfigStatus["nextUp"]; disabled: boolean; onChange: (next: ConfigStatus["nextUp"]) => Promise<void> }) {
+function NextUpSources({ value, disabled, canAdd, onChange, caption }: { value: ConfigStatus["nextUp"]; disabled: boolean; canAdd: boolean; onChange: (next: ConfigStatus["nextUp"]) => Promise<void>; caption: string }) {
   const fetchOrgs = useRpc(rpc.myOrgs);
-  const myOrgs = useQuery({ queryKey: MY_ORGS_QUERY_KEY, queryFn: () => fetchOrgs({}) });
+  const myOrgs = useQuery({ queryKey: MY_ORGS_QUERY_KEY, queryFn: () => fetchOrgs({}), enabled: canAdd });
   const choosable = (myOrgs.data?.orgs ?? []).filter((org) => !value.orgs.some((added) => sameName(added, org)));
   return (
-    <SettingsSection title="Next up">
-      <SettingsCard>
-        <SettingsSwitch label="My repos" value={value.mine} disabled={disabled} onValueChange={(mine) => void onChange({ ...value, mine })} />
-        {value.orgs.map((org) => (
-          <SettingsAction key={`org:${org}`} label={org} actionLabel="Remove" disabled={disabled} onPress={() => void onChange({ ...value, orgs: value.orgs.filter((other) => other !== org) })} />
-        ))}
-        {value.repos.map((repo) => (
-          <SettingsAction key={`repo:${repo}`} label={repo} actionLabel="Remove" disabled={disabled} onPress={() => void onChange({ ...value, repos: value.repos.filter((other) => other !== repo) })} />
-        ))}
-        {myOrgs.data && myOrgs.data.orgs.length === 0 ? (
-          <SettingsRow label="Add an organization" hint="You're not a member of any organizations" />
-        ) : (
-          <SettingsSelect
-            label="Add an organization"
-            error={myOrgs.error ? (myOrgs.error as Error).message : null}
-            value=""
-            options={[{ label: myOrgs.isLoading ? "Loading…" : "Choose…", value: "" }, ...choosable.map((org) => ({ label: org, value: org }))]}
-            disabled={disabled || choosable.length === 0}
-            onValueChange={(org) => void (org && onChange({ ...value, orgs: [...value.orgs, org] }))}
-          />
-        )}
-        <AddRow kind="repo" placeholder="owner/name" existing={value.repos} disabled={disabled} onAdd={(name) => onChange({ ...value, repos: [...value.repos, name] })} />
-      </SettingsCard>
-    </SettingsSection>
+    <Group title="Next up" caption={caption}>
+      <SettingsSwitch label="My repos" value={value.mine} disabled={disabled} onValueChange={(mine) => void onChange({ ...value, mine })} />
+      {value.orgs.map((org) => (
+        <SettingsAction key={`org:${org}`} label={org} actionLabel="Remove" disabled={disabled} onPress={() => void onChange({ ...value, orgs: value.orgs.filter((other) => other !== org) })} />
+      ))}
+      {value.repos.map((repo) => (
+        <SettingsAction key={`repo:${repo}`} label={repo} actionLabel="Remove" disabled={disabled} onPress={() => void onChange({ ...value, repos: value.repos.filter((other) => other !== repo) })} />
+      ))}
+      {myOrgs.data && myOrgs.data.orgs.length === 0 ? (
+        <SettingsRow label="Add an organization" hint="You're not a member of any organizations" />
+      ) : (
+        <SettingsSelect
+          label="Add an organization"
+          error={myOrgs.error ? (myOrgs.error as Error).message : null}
+          value=""
+          options={[{ label: myOrgs.isLoading ? "Loading…" : "Choose…", value: "" }, ...choosable.map((org) => ({ label: org, value: org }))]}
+          disabled={disabled || !canAdd || choosable.length === 0}
+          onValueChange={(org) => void (org && onChange({ ...value, orgs: [...value.orgs, org] }))}
+        />
+      )}
+      <AddRow kind="repo" placeholder="owner/name" existing={value.repos} disabled={disabled || !canAdd} onAdd={(name) => onChange({ ...value, repos: [...value.repos, name] })} />
+    </Group>
   );
 }
 
@@ -204,7 +272,6 @@ const ROLE_HINT: Record<FieldRole, string> = {
 // Which org issue fields rank and filter Next up [NXT-04], picked from the fields its orgs have. Until I pick, a field
 // named after the role is used, so an org with Priority and Effort needs no setup.
 function NextUpFields({ value, disabled, onChange }: { value: ConfigStatus["fields"]; disabled: boolean; onChange: (role: FieldRole, field: string | null) => Promise<void> }) {
-  const styles = useStyles();
   const fetchFields = useRpc(rpc.issueFields);
   const available = useQuery({ queryKey: FIELDS_QUERY_KEY, queryFn: () => fetchFields({}) });
   const fields: IssueField[] = available.data?.fields ?? [];
@@ -218,36 +285,34 @@ function NextUpFields({ value, disabled, onChange }: { value: ConfigStatus["fiel
   const none = available.isLoading ? "Loading…" : "None";
 
   return (
-    <View style={{ gap: 8 }}>
-      <SettingsSection title="Next up fields">
-        <SettingsCard>
-          {FIELD_ROLES.map((role) => {
-            const chosen = current(role);
-            // A field no org has any more still shows, so it can be seen and changed.
-            const missing = chosen && available.data && !find(chosen) ? [{ label: `${chosen} (not found)`, value: chosen }] : [];
-            const hint = !(role in value) && chosen ? `${ROLE_HINT[role]}. Picked by its name` : ROLE_HINT[role];
-            return (
-              <SettingsSelect
-                key={role}
-                label={ROLE_LABEL[role]}
-                hint={hint}
-                error={role === "priority" && available.error ? (available.error as Error).message : null}
-                value={chosen ?? ""}
-                options={[{ label: none, value: "" }, ...missing, ...fields.map((field) => ({ label: field.name, value: field.name }))]}
-                disabled={disabled || !available.data}
-                onValueChange={(field) => void onChange(role, field || null)}
-              />
-            );
-          })}
-          <ProjectsRow />
-        </SettingsCard>
-      </SettingsSection>
-      <Text style={[styles.muted, CAPTION]}>
-        {available.data && fields.length === 0
+    <Group
+      title="Next up fields"
+      caption={
+        available.data && fields.length === 0
           ? "None of the organizations Next up looks in have issue fields, so it lists issues oldest first."
-          : "Org issue fields from the organizations Next up looks in. Values rank in the order the organization lists them."}
-      </Text>
-    </View>
+          : "Org issue fields from the organizations Next up looks in. Values rank in the order the organization lists them."
+      }
+    >
+      {FIELD_ROLES.map((role) => {
+        const chosen = current(role);
+        // A field no org has any more still shows, so it can be seen and changed.
+        const missing = chosen && available.data && !find(chosen) ? [{ label: `${chosen} (not found)`, value: chosen }] : [];
+        const hint = !(role in value) && chosen ? `${ROLE_HINT[role]}. Picked by its name` : ROLE_HINT[role];
+        return (
+          <SettingsSelect
+            key={role}
+            label={ROLE_LABEL[role]}
+            hint={hint}
+            error={role === "priority" && available.error ? (available.error as Error).message : null}
+            value={chosen ?? ""}
+            options={[{ label: none, value: "" }, ...missing, ...fields.map((field) => ({ label: field.name, value: field.name }))]}
+            disabled={disabled || !available.data}
+            onValueChange={(field) => void onChange(role, field || null)}
+          />
+        );
+      })}
+      <ProjectsRow />
+    </Group>
   );
 }
 
