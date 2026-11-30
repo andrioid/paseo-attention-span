@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkoutPr } from "./attention";
-import { AttentionConfig } from "./config";
+import { AttentionConfig, SessionKind } from "./config";
 import { renderPrompt } from "./prompts";
 
 const config = AttentionConfig.parse({});
@@ -40,6 +40,23 @@ describe("prompts", () => {
   it("SES-04: a template in config.json replaces the built-in one", () => {
     const custom = AttentionConfig.parse({ prompts: { fix: "Fix {{repo}}#{{number}} on {{head}}: {{context}}" } });
     expect(renderPrompt("fix", target, "log", custom)).toBe("Fix o/r#7 on feature: log");
+  });
+
+  it("SES-04: every template from before still renders, and what it doesn't know stays as written", () => {
+    const before = "{{repo}} {{number}} {{title}} {{url}} {{head}} {{base}} {{stack}} {{review}} {{context}} {{mine}}";
+    for (const kind of SessionKind.options) {
+      const custom = AttentionConfig.parse({ prompts: { [kind]: before } });
+      expect(renderPrompt(kind, target, "log", custom), kind).toBe(`o/r 7 T https://x/7 ${kind === "review" ? "next" : "feature"} main #7 → #8 #7, #8 log {{mine}}`);
+    }
+  });
+
+  it("SES-04: a template in config.json may use the provider's words", () => {
+    const custom = AttentionConfig.parse({ prompts: { fix: "{{Change}} {{repo}}{{sigil}}{{number}}, {{aPr}} on {{provider}}: a {{change}} of many {{changes}}, or {{pr}}" } });
+    expect(renderPrompt("fix", target, "", custom)).toBe("Pull request o/r#7, a PR on GitHub: a pull request of many pull requests, or PR");
+  });
+
+  it("SES-04: no template is filled with GitHub's words for another host's target", () => {
+    expect(() => renderPrompt("fix", { ...target, repo: "gitlab.com/group/app" }, "", config)).toThrow("Attention Span doesn't work with gitlab.com yet.");
   });
 
   describe("review asked for again", () => {
