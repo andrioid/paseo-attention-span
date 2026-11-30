@@ -111,7 +111,7 @@ function prState(
   const unresolved = pr.threads.filter((thread) => !thread.resolved);
   const last = (thread: (typeof unresolved)[number]) => thread.messages.at(-1);
   const onMe = unresolved.filter((thread) => !isMe(last(thread)?.author));
-  const lastCommitAt = pr.lastCommitAt ?? pr.createdAt;
+  const pushedAt = pr.pushedAt ?? pr.lastCommitAt ?? pr.createdAt;
   const changesRequestedAt = latest(...pr.reviews.filter((r) => r.state === "changes_requested").map((r) => r.at));
   return {
     ciFailing,
@@ -133,11 +133,11 @@ function prState(
     threadsOnMe: onMe.length,
     botThreadsOnly: onMe.length > 0 && onMe.every((thread) => thread.openedBy?.kind === "bot"),
     // Requested changes stay mine until I push after them.
-    changes: onMe.length > 0 || (pr.decision === "changes_requested" && !(lastCommitAt > changesRequestedAt)),
+    changes: onMe.length > 0 || (pr.decision === "changes_requested" && !(pushedAt > changesRequestedAt)),
     repliedAt: latest(...unresolved.filter((thread) => isMe(last(thread)?.author)).map((thread) => last(thread)?.createdAt)),
     // My last conversation comment, like a nudge: it brings a dismissed PR back, but doesn't restart its wait [ATT-08].
     commentedAt: latest(...pr.comments.filter((c) => isMe(c.author)).map((c) => c.createdAt)),
-    lastCommitAt,
+    pushedAt,
     behindBy,
     updateFirst: !!behindBy && !pr.mergesBehind,
     // A stacked PR no longer builds on its parent's latest version [UPS-02].
@@ -235,7 +235,7 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
     // A conversation comment after mine on any PR in the stack [ATT-16].
     const answer = stack.map((pr) => answerOn(pr.key)).find(Boolean);
     const base = bottom.base;
-    const waitingSince = latest(s.lastCommitAt, s.repliedAt);
+    const waitingSince = latest(s.pushedAt, s.repliedAt);
     const replied = s.repliedAt > EPOCH || bottom.decision === "changes_requested";
     const flags: PrState = {
       draft: bottom.draft,
@@ -294,7 +294,7 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
       person:
         waiting ??
         (section === "answered" ? answer : undefined) ??
-        (section === "changes" && s.botThreadsOnly ? { login: "review bot", bot: true, since: s.lastCommitAt, role: "changes" as const } : undefined),
+        (section === "changes" && s.botThreadsOnly ? { login: "review bot", bot: true, since: s.pushedAt, role: "changes" as const } : undefined),
       waitingOn: waitingOn.length > 0 ? waitingOn : undefined,
       othersActivityAt: latest(...stack.map((pr) => state(pr).othersActivityAt), waiting?.since, answer?.since),
       mineAt: latest(waitingSince, ...stack.map((pr) => state(pr).commentedAt)),
@@ -312,13 +312,13 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
   // Others' PRs in a stack that ask for my review: one Review for them all [REV-01, ATT-04], marked when it's asked again [REV-02].
   const reviewPart = (stack: Change[]): Part => {
     const waiting = stack.map((pr) => mentions.get(pr.key)).find(Boolean);
-    const lastCommitAt = latest(...stack.map((pr) => state(pr).lastCommitAt));
+    const pushedAt = latest(...stack.map((pr) => state(pr).pushedAt));
     return {
       section: waiting ? "reply" : "review",
       actions: waiting ? [...replyActions(waiting), "review"] : ["review"],
       chips: [...(stack.some(lastReview) ? [chip("review again")] : []), ...(stack.some((pr) => state(pr).ciFailing) ? [chip("CI failing", "bad")] : [])],
-      person: waiting ?? author(stack[0].author, lastCommitAt),
-      othersActivityAt: latest(...stack.map((pr) => state(pr).othersActivityAt), lastCommitAt, waiting?.since),
+      person: waiting ?? author(stack[0].author, pushedAt),
+      othersActivityAt: latest(...stack.map((pr) => state(pr).othersActivityAt), pushedAt, waiting?.since),
     };
   };
 

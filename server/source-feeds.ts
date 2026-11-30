@@ -4,7 +4,7 @@ import { rememberGroups } from "../shared/wrap-up";
 import { sameName } from "../shared/names";
 import { acknowledge, changeCandidates, type ChangeLedger, EMPTY_LEDGER, nextLedger, ownClosed, reopenCandidates, withGotIt } from "./changes";
 import { classify, classifyCloseAsks, classifyHistory } from "./classify";
-import type { LiveData, ReferencedIssue } from "./model";
+import type { Change as ChangeFacts, LiveData, ReferencedIssue } from "./model";
 import type { Port } from "./port";
 import { historySince } from "./queries";
 import type { Source } from "./source";
@@ -224,7 +224,7 @@ export class SourceFeeds {
     if (!this.from(login, "live", accounts)) return;
     const finished = ownClosed(found.data);
     const attention: Attention = {
-      ...classify({ data: found.data, config: this.service.config(), now }),
+      ...classify({ data: this.withPushes(found.data, now), config: this.service.config(), now }),
       ...(found.unclaimedFrom ? { unclaimedFrom: found.unclaimedFrom } : {}),
       ...(finished.length ? { ownClosed: finished } : {}),
       ...(askOff.length ? { askOff } : {}),
@@ -233,6 +233,26 @@ export class SourceFeeds {
     const { mentionDays, historyWeeks } = this.service.config();
     this.state.groups = rememberGroups(this.state.groups, attention.items, now, Math.max(mentionDays, historyWeeks * 7 + 7));
     this.followMerges();
+  }
+
+  // When each open change was pushed, where the source doesn't know: its last commit's date or when its head was first seen
+  // to have changed, whichever is later, as an amend or a rebase can keep the commit's date [PRS-02]. Only what's listed now
+  // is remembered.
+  private withPushes(data: LiveData, now: Date): LiveData {
+    const { heads = {} } = this.state;
+    const seen: typeof heads = {};
+    const withPush = (change: ChangeFacts): ChangeFacts => {
+      if (change.pushedAt) return change;
+      const { key, headCommit: head, lastCommitAt = "" } = change;
+      const before = heads[key];
+      const pushedAt = before && before.head !== head ? now.toISOString() : before?.pushedAt;
+      seen[key] = { head, pushedAt };
+      return pushedAt && pushedAt > lastCommitAt ? { ...change, pushedAt } : change;
+    };
+    const { mine, reviews } = data;
+    const pushed = { ...data, mine: mine.map(withPush), reviews: reviews.map(withPush) };
+    this.state.heads = Object.keys(seen).length ? seen : undefined;
+    return pushed;
   }
 
   // The ledger after what others did to my work since the last refresh [HIS-07]. Only PRs whose hands changed, issues that
@@ -277,7 +297,7 @@ export class SourceFeeds {
     this.state.account = login;
     if (!account || sameName(login, account)) return true;
     this.accounts += 1;
-    Object.assign(this.state, { live: null, history: null, pending: {}, changes: EMPTY_LEDGER, closedAsks: {} } satisfies Partial<SourceState>);
+    Object.assign(this.state, { live: null, history: null, pending: {}, changes: EMPTY_LEDGER, closedAsks: {}, heads: undefined } satisfies Partial<SourceState>);
     this.historyAskedFor.clear();
     this.service.changed();
     // Once in a while: two feeds that never agree on who I am mustn't fetch each other for ever. The schedule does it then.

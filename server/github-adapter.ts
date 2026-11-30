@@ -137,6 +137,8 @@ function change(pr: PullRequestNode, details: Details, me: string): Change {
     autoMergeAllowed: !!repository.autoMergeAllowed,
     autoMerge: !!pr.autoMergeRequest,
     lastCommitAt: commit?.committedDate,
+    // GitHub doesn't say when it was pushed; the commit's date is taken for it.
+    pushedAt: commit?.committedDate ?? pr.createdAt,
     checks: checksOf(commit?.statusCheckRollup?.state),
     requiredChecks: details.checks[prKey(pr)],
     conflicts: pr.mergeable === "CONFLICTING",

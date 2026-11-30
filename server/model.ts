@@ -83,7 +83,10 @@ export interface Change extends ItemRef {
   mergeMethods: MergeMethod[];
   autoMergeAllowed: boolean;
   autoMerge: boolean;
+  // Its last commit's own date, which an amend or a rebase can keep.
   lastCommitAt?: string;
+  // When its head was last pushed. Unknown: when Attention Span first saw this head stands in (source-feeds.ts).
+  pushedAt?: string;
   // Every check on its last commit, required or not.
   checks?: "passing" | "pending" | "failing" | "none";
   // The checks the repository requires, as far as they've reported. Unknown: every check counts [PRS-14].

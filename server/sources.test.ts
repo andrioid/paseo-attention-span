@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { type AttentionView, loginAt } from "../shared/attention";
 import { isClear, waitingClear } from "../shared/still";
-import { endedModel, issueModel, paseoAgent, personAt, startedAgent } from "../shared/test-builders";
+import { changeModel, endedModel, issueModel, paseoAgent, personAt, startedAgent } from "../shared/test-builders";
 import { EMPTY_LEDGER } from "./changes";
 import type { AttentionService } from "./service";
-import { fixture, fixtureChanges, REPO } from "./fixture";
+import { builders, fixture, fixtureChanges, REPO } from "./fixture";
 import { liveData } from "./github-adapter";
 import { checksDone, deferred, fixtureSource, harness, MINUTE, noted, onHost, settle, START, stateBefore } from "./test-harness";
-import type { Hands, Person, Reopening } from "./model";
+import type { Change, Hands, Person, Reopening } from "./model";
 import type { LiveFound, Source } from "./source";
 import { SETTLE_MS } from "./view";
 
@@ -443,6 +443,85 @@ describe("the ledger from what a source reports", () => {
       { key: P, mergedBy: "bob", target: { headRefName: "fix-77" } },
       { key: own.key, closedUnmerged: true },
     ]);
+  });
+});
+
+describe("pushes a source doesn't date", () => {
+  const P = ours(`${REPO}#77`);
+  const [mine, bob] = ["me", "bob"].map((login) => personAt(login, HOST));
+  const reviews = [{ by: bob, state: "changes_requested" as const, at: at(0) }];
+  // Changes requested after its last commit, on head `headCommit`.
+  const change = (headCommit: string, fields: Partial<Change> = {}) => changeModel(P, mine, { headCommit, lastCommitAt: at(-MINUTE), decision: "changes_requested", reviews, ...fields });
+  // A refresh of the other host, a minute after the last, finding these changes of mine.
+  async function refreshed(h: Awaited<ReturnType<typeof both>>, ...changes: Change[]) {
+    h.source.live.mockImplementationOnce(async ({ now: when }) => found(when, () => ({ mine: changes })));
+    h.jump(MINUTE);
+    await h.service.get("live");
+    const { live, heads } = h.saved.at(-1)!.hosts[HOST];
+    return { item: live!.attention.items.find((item) => item.key === P), heads };
+  }
+
+  it("PRS-02: a head that changed since it was last seen is a push, though its commit kept its date, on every refresh after", async () => {
+    const h = await both();
+    expect((await refreshed(h, change("a"))).item).toMatchObject({ section: "changes", mineAt: at(-MINUTE) });
+    for (let i = 0; i < 2; i++) expect((await refreshed(h, change("b"))).item).toMatchObject({ section: "wait_reviewer", mineAt: at(2 * MINUTE) });
+    // Asked for changes again since.
+    const again = [{ ...reviews[0], at: at(4 * MINUTE) }];
+    expect((await refreshed(h, change("b", { reviews: again }))).item?.section).toBe("changes");
+    expect((await refreshed(h, change("c", { reviews: again }))).item?.section).toBe("wait_reviewer");
+  });
+
+  it("PRS-02: the later of the last commit's date and the changed head counts, and a source's own push time before both", async () => {
+    const h = await both();
+    await refreshed(h, change("a"));
+    expect((await refreshed(h, change("b", { lastCommitAt: at(90 * MINUTE) }))).item?.mineAt).toBe(at(90 * MINUTE));
+    expect((await refreshed(h, change("c", { pushedAt: at(-2 * MINUTE) }))).item).toMatchObject({ section: "changes", mineAt: at(-2 * MINUTE) });
+  });
+
+  it("ATT-08: a new head on a change asking for my review is its author's activity", async () => {
+    const h = await both();
+    const asked = async (headCommit: string) => {
+      h.source.live.mockImplementationOnce(async ({ now: when }) => found(when, () => ({ mine: [], reviews: [changeModel(P, bob, { headCommit, lastCommitAt: at(0) })] })));
+      h.jump(MINUTE);
+      return (await h.service.get("live")).doing.flatMap(({ items }) => items).find((item) => item.key === P)?.othersActivityAt;
+    };
+    expect([await asked("a"), await asked("a"), await asked("b")]).toEqual([at(0), at(0), at(3 * MINUTE)]);
+  });
+
+  it("PRIV-01: heads are saved only of what's listed, outlive a restart, and go with the account", async () => {
+    const h = await both();
+    expect((await refreshed(h, change("a"), changeModel(ours(`${REPO}#78`), mine))).heads).toEqual({ [P]: { head: "a" }, [ours(`${REPO}#78`)]: { head: "oid" } });
+    expect((await refreshed(h, change("a"))).heads).toEqual({ [P]: { head: "a" } });
+    const state = JSON.parse(JSON.stringify(h.saved.at(-1))) as unknown;
+    const restarted = await both({ state, start: false });
+    restarted.source.live.mockImplementation(async ({ now: when }) => found(when, () => ({ mine: [change("b")] })));
+    restarted.jump(5 * MINUTE);
+    await restarted.service.start();
+    await settle();
+    await restarted.service.get("live");
+    expect(restarted.saved.at(-1)!.hosts[HOST].heads).toEqual({ [P]: { head: "b", pushedAt: at(5 * MINUTE) } });
+    const someone = found(new Date(START), (data) => ({ viewer: { ...data.viewer, login: "someone" }, mine: [change("c")] }));
+    restarted.source.live.mockImplementation(async () => someone);
+    restarted.source.history.mockImplementation(async () => ({ viewer: personAt("someone", HOST), merged: [], reviewed: [], closed: [], referenced: {} }));
+    await restarted.service.get("live");
+    expect(restarted.saved.at(-1)!.hosts[HOST].heads).toEqual({ [P]: { head: "c" } });
+    expect((await refreshed(h)).heads).toBeUndefined();
+  });
+
+  it("PRS-02, PRIV-01: GitHub's commit date is its push, so a head that changed alone isn't one, and none is saved", async () => {
+    const h = harness();
+    const { pr, commit } = builders(new Date(START));
+    const latestReviews = { nodes: [{ author: { login: "bob" }, state: "CHANGES_REQUESTED", submittedAt: at(0) }] };
+    const sections = [];
+    for (const headRefOid of ["a", "b"]) {
+      h.github.live.mockImplementation(async (_config, when) => {
+        const { data, details } = fixture(when);
+        return { data: { ...data, mine: { nodes: [pr(77, { headRefOid, reviewDecision: "CHANGES_REQUESTED", latestReviews, commits: commit("SUCCESS", 1) })] } }, details };
+      });
+      await (headRefOid === "a" ? h.start() : h.service.get("live"));
+      sections.push(h.saved.at(-1)!.live!.attention.items.find((item) => item.key === `${REPO}#77`)?.section);
+    }
+    expect([sections, h.saved.at(-1)!.heads]).toEqual([["changes", "changes"], undefined]);
   });
 });
 
