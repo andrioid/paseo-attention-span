@@ -58,8 +58,9 @@ export function issueName(key: string): string | null {
 }
 
 // The issues a text names like that, in order: an uppercase letter, then letters, digits or underscores, a hyphen and a number.
+// Not part of a longer name, like "CVE-2024-1234" or "_A-1".
 export function issueNames(text: string): string[] {
-  return [...new Set(text.match(/(?<![A-Za-z0-9])[A-Z][A-Z0-9_]*-\d+(?![A-Za-z0-9])/g))];
+  return [...new Set(text.match(/(?<![A-Za-z0-9]|[A-Z][A-Z0-9_]*[-_]|(?<![A-Za-z0-9])_)[A-Z][A-Z0-9_]*-\d+(?![A-Za-z0-9]|-\d)/g))];
 }
 
 // The host an item is on; github.com for a key that isn't one.

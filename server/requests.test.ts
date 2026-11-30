@@ -95,6 +95,15 @@ describe("setup and settings", () => {
     expect([...gh.runGh.mock.calls, ...gh.graphql.mock.calls]).toEqual([]);
   });
 
+  it("SRC-01: a host switched off isn't asked while the plugin starts, either", async () => {
+    for (const [name, input] of requests(pr)) {
+      const ask = await plugin(false, { hostsOff: ["github.com"] });
+      await expect(ask(name, input), name).rejects.toThrow("github.com is switched off in config.json.");
+      stop();
+    }
+    expect([...gh.runGh.mock.calls, ...gh.graphql.mock.calls, ...gh.graphqlResult.mock.calls]).toEqual([]);
+  });
+
   it("SRC-01: a host signed in to since the start shows once Settings opens", async () => {
     const signedIn: Source[] = [];
     const ask = await plugin(false, {}, async () => [...signedIn]);

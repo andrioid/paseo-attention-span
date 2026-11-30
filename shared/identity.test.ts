@@ -32,6 +32,8 @@ describe("identity", () => {
     ["OPS-87_OPS-88 and WEB_2-1, OPS-87 again", ["OPS-87", "OPS-88", "WEB_2-1"]],
     ["ops-87 Ops-87 oOPS-87 OPS-87a OPS-x OPS_87 OPS87 8OPS-87", []],
     ["fix: rounding (OPS-87)", ["OPS-87"]],
+    ["feature/OPS-87-fix, OPS-88: title, fix-OPS-89", ["OPS-87", "OPS-88", "OPS-89"]],
+    ["CVE-2024-1234 OPS-87-2 _A-1 xMY_A-2 MY-A-3", []],
   ])("ATT-03: %j names %j", (text, names) => {
     expect(issueNames(text)).toEqual(names);
   });

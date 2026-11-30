@@ -111,13 +111,15 @@ export default function contribute(server: PluginServerContext) {
   );
   server.handle(rpc.react, ({ key, repo, subjectIds, on }) => act(key, { repo }, (at) => at.react(subjectIds, on), on ? chip("acknowledged", "neutral", "thumbUp") : null));
   server.handle(rpc.rerunFailed, ({ key, repo, runIds, target }) => act(key, target ?? { repo }, (at) => at.rerunFailed(repo, runIds), chip("rerunning")));
-  server.handle(rpc.itemDetails, async ({ subject, target, checks }) => {
-    const at = attention.source(subject.repo);
-    // One request asks for both.
-    if (target && attention.source(target.repo) !== at) throw new Error(`${subject.repo} and ${target.repo} aren't on the same host.`);
-    return at.itemDetails(subject, target, checks);
-  });
-  server.handle(rpc.defaultBranch, async ({ repo }) => ({ name: await attention.source(repo).defaultBranch(repo) }));
+  server.handle(rpc.itemDetails, ({ subject, target, checks }) =>
+    ready(async () => {
+      const at = attention.source(subject.repo);
+      // One request asks for both.
+      if (target && attention.source(target.repo) !== at) throw new Error(`${subject.repo} and ${target.repo} aren't on the same host.`);
+      return at.itemDetails(subject, target, checks);
+    }),
+  );
+  server.handle(rpc.defaultBranch, ({ repo }) => ready(async () => ({ name: await attention.source(repo).defaultBranch(repo) })));
   server.handle(rpc.feedbackInfo, () => feedbackInfo());
   // [UPD-01]
   server.handle(rpc.checkUpdate, () => ready(async () => {
@@ -128,7 +130,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(rpc.skipUpdate, ({ latest }) => ready(() => attention.skipUpdate(latest)).then(() => ({ ok: true as const })));
   // The server's Paseo connection expands the snapshot; the app's may not (getpaseo compact snapshots) [SES-06].
   server.handle(rpc.readyProviders, async (_input, { paseo }) => ({ providers: readyProviders((await paseo.providers.snapshot()).entries) }));
-  server.handle(rpc.sessionContext, async ({ kind, target }) => ({ context: await attention.source(target.repo).sessionContext(kind, target) }));
+  server.handle(rpc.sessionContext, ({ kind, target }) => ready(async () => ({ context: await attention.source(target.repo).sessionContext(kind, target) })));
 
   return () => attention.stop();
 }
