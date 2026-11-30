@@ -16,7 +16,7 @@ export async function updateBranch(target: Target): Promise<void> {
     `mutation($id: ID!, $oid: GitObjectID) {
       updatePullRequestBranch(input: { pullRequestId: $id, expectedHeadOid: $oid, updateMethod: REBASE }) { clientMutationId }
     }`,
-    { id: pullRequestId(target), oid: target.headRefOid ?? null },
+    { id: pullRequestId(target), oid: target.headRefOid },
   );
 }
 
@@ -26,7 +26,7 @@ export async function merge(target: Target): Promise<void> {
     `mutation($id: ID!, $method: PullRequestMergeMethod!, $oid: GitObjectID) {
       mergePullRequest(input: { pullRequestId: $id, mergeMethod: $method, expectedHeadOid: $oid }) { clientMutationId }
     }`,
-    { id: pullRequestId(target), method: (target.mergeMethod ?? "squash").toUpperCase(), oid: target.headRefOid ?? null },
+    { id: pullRequestId(target), method: (target.mergeMethod ?? "squash").toUpperCase(), oid: target.headRefOid },
   );
 }
 
@@ -84,7 +84,7 @@ export async function setAutoMerge(target: Target, on: boolean): Promise<void> {
     `mutation($id: ID!, $method: PullRequestMergeMethod!, $oid: GitObjectID) {
       enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: $method, expectedHeadOid: $oid }) { clientMutationId }
     }`,
-    { id: pullRequestId(target), method: (target.mergeMethod ?? "squash").toUpperCase(), oid: target.headRefOid ?? null },
+    { id: pullRequestId(target), method: (target.mergeMethod ?? "squash").toUpperCase(), oid: target.headRefOid },
   );
 }
 

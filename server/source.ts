@@ -29,7 +29,7 @@ export interface LiveFound {
 }
 
 // The changes I tap [SAFE-01], each done once it resolves, and what's fetched on demand [GH-01]. Merge, Update branch and
-// auto-merge only go ahead on the head I saw (`target.headRefOid`) [PRS-04].
+// turning auto-merge on only go ahead on the head I saw (`target.headRefOid`), which the server makes sure is there [PRS-04].
 export interface Actions {
   updateBranch(target: Target): Promise<void>;
   merge(target: Target): Promise<void>;

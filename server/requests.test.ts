@@ -79,6 +79,18 @@ describe("a target's source", () => {
     }
   });
 
+  it("PRS-04, PRS-10, UPS-03: without the head I saw, none of them is sent; turning auto-merge off needs none", async () => {
+    const ask = await plugin(false);
+    const unseen = { ...pr, headRefOid: undefined };
+    const changes = () => gh.graphql.mock.calls.filter(([, variables]) => variables?.id);
+    for (const name of ["pr.update-branch", "pr.merge", "pr.auto-merge"])
+      await expect(ask(name, { key, target: unseen, on: true }), name).rejects.toThrow("Attention Span doesn't know the latest commit of acme/shop#7. Refresh and try again.");
+    expect(changes()).toEqual([]);
+    expect(await ask("attention.get", { cached: true })).toMatchObject({ pending: 0 });
+    await ask("pr.auto-merge", { key, target: unseen, on: false });
+    expect(changes()).toHaveLength(1);
+  });
+
   it("SAFE-01: a host with no source is refused by name, and nothing is asked of GitHub about it", async () => {
     const ask = await plugin(false);
     const elsewhere = { ...pr, repo: "gitlab.com/acme/shop" };
