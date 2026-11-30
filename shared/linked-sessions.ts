@@ -53,7 +53,9 @@ export function closedBranches(view: Partial<Pick<AttentionView, "history" | "ow
     if (item.section !== "done" || !item.closedAt) continue;
     if (item.kind === "pr" && item.target.headRefName) found.push({ key: item.key, repo: item.repo, branch: item.target.headRefName, at: item.closedAt });
     for (const child of item.children) {
-      if (child.headRefName) found.push({ key: child.key, repo: parseKey(child.key)?.repo ?? item.repo, branch: child.headRefName, at: child.mergedAt ?? item.closedAt });
+      // A stack's PRs are in its own repository; an issue's may be in any, which only their keys say.
+      const repo = item.kind === "pr" ? item.repo : (parseKey(child.key)?.repo ?? item.repo);
+      if (child.headRefName) found.push({ key: child.key, repo, branch: child.headRefName, at: child.mergedAt ?? item.closedAt });
     }
   }
   const open = new Set(

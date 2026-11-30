@@ -46,9 +46,9 @@ export function parseKey(key: string): { repo: string; sigil: Sigil; number: num
   return match ? { repo: match[1], sigil: match[2] as Sigil, number: Number(match[3]) } : null;
 }
 
-// The repository of a Paseo project with a remote, from its project key "remote:host/path".
+// The repository of a Paseo project with a remote, from its project key "remote:host/path", where the host may have a port.
 export function repoOfProject(projectKey: string | null | undefined): string | null {
-  const match = /^remote:([^/]+)\/(.+)$/i.exec(projectKey ?? "");
+  const match = /^remote:([^/:]+)(?::\d+)?\/(.+)$/i.exec(projectKey ?? "");
   return match ? repoOf({ host: match[1], path: match[2] }) : null;
 }
 

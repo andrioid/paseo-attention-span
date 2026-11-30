@@ -44,6 +44,7 @@ describe("identity", () => {
   it("SES-05: tells a Paseo project's repository, and whether it's on GitHub", () => {
     expect(repoOfProject("remote:github.com/acme/shop")).toBe("acme/shop");
     expect(repoOfProject("remote:gitlab.com/group/app")).toBe("gitlab.com/group/app");
+    expect(repoOfProject("remote:git.example.com:2222/group/sub/app")).toBe("git.example.com/group/sub/app");
     expect(repoOfProject("path:/home/me/shop")).toBeNull();
     expect(githubRepoOf("remote:github.com/acme/shop")).toBe("acme/shop");
     expect(githubRepoOf("remote:gitlab.com/group/app")).toBeNull();

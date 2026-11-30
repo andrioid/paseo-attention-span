@@ -6,7 +6,7 @@ import { closedBranches } from "../shared/linked-sessions";
 import { ITEM_LABEL, KIND_LABEL, LABEL } from "../shared/item-sessions";
 import { chooseAgent, type ReadyProvider } from "../shared/providers";
 import { type AttentionConfig, codeRepoFor, SessionKind } from "../shared/config";
-import { githubRepoOf } from "../shared/identity";
+import { onGitHub, providerOf, repoOfProject } from "../shared/identity";
 import * as rpc from "../shared/rpc";
 import type { SessionWorkspaceEntry } from "../shared/item-sessions";
 import type { PaseoAgentEntry } from "../shared/linked-sessions";
@@ -188,22 +188,27 @@ export interface ProjectMatch {
   rootPath: string;
 }
 
-export interface GitHubProject extends ProjectMatch {
+export interface RemoteProject extends ProjectMatch {
   repo: string;
 }
 
-// Registered Paseo projects with a GitHub remote, by "owner/name".
-export async function githubProjects(paseo: Paseo): Promise<GitHubProject[]> {
+// Registered Paseo projects with a remote, on any host.
+async function remoteProjects(paseo: Paseo): Promise<RemoteProject[]> {
   const { projects } = await paseo.projects.list();
   return projects.flatMap((project) => {
-    const repo = githubRepoOf(project.projectKey);
+    const repo = repoOfProject(project.projectKey);
     return repo ? [{ repo, projectId: project.projectId, rootPath: project.projectRootPath }] : [];
   });
 }
 
-// The local checkout is the registered Paseo project with the repo's GitHub remote [SES-05].
+// The ones on GitHub, to choose from.
+export async function githubProjects(paseo: Paseo): Promise<RemoteProject[]> {
+  return (await remoteProjects(paseo)).filter((project) => onGitHub(project.repo));
+}
+
+// The local checkout is the registered Paseo project whose remote is the repo, host and path [SES-05].
 export async function findProject(paseo: Paseo, repo: string): Promise<ProjectMatch | null> {
-  return (await githubProjects(paseo)).find((project) => sameName(project.repo, repo)) ?? null;
+  return (await remoteProjects(paseo)).find((project) => sameName(project.repo, repo)) ?? null;
 }
 
 export interface Checkout {
@@ -316,8 +321,8 @@ export interface Created {
 
 export const createdResult = ({ agent, workspace }: Created): SessionResult => ({ agents: [agent], ...(workspace ? { workspaces: [workspace] } : {}) });
 
-// A new worktree: checkout-pr for PRs, branch-off from the default branch for issues. Made through the session source, so
-// a preview can make one up.
+// A new worktree: the PR checked out, as its provider has it, or a branch off the default
+// branch for issues. Made through the session source, so a preview can make one up.
 export async function startSession(paseo: Paseo, source: SessionSource, input: StartSession): Promise<Created> {
   const { target, checkout } = input;
   const project = checkout.project;
@@ -336,7 +341,7 @@ export async function startSession(paseo: Paseo, source: SessionSource, input: S
                 cwd: project.rootPath,
                 projectId: project.projectId,
                 action: "checkout",
-                checkoutSource: { kind: "change_request", forge: "github", number: checkoutPr(input.kind, target).number },
+                checkoutSource: { kind: "change_request", forge: providerOf(target.repo), number: checkoutPr(input.kind, target).number },
               }
             : {
                 kind: "worktree",
