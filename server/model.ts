@@ -154,16 +154,17 @@ export interface EndedChange extends ItemRef {
   merged: boolean;
   mergedAt: string | null;
   closedAt: string;
-  // Who merged it, or closed it unmerged; null where the provider doesn't say.
-  by: Person | null;
+  // Who merged it, or closed it unmerged: null for a deleted account, and missing where the provider doesn't say, which is
+  // no reason to say someone else did [HIS-07].
+  by?: Person | null;
   assignees: Person[];
 }
 
-// An issue assigned to me closed lately, with who closed it.
+// An issue assigned to me closed lately, with who closed it, as for a change.
 export interface EndedIssue extends ItemRef {
   id: string;
   closedAt: string;
-  by: Person | null;
+  by?: Person | null;
   reason?: "completed" | "not_planned";
 }
 

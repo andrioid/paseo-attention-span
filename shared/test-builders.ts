@@ -125,7 +125,7 @@ export function issueModel(key: string, fields: Partial<Issue> = {}): Issue {
 }
 
 // A change of mine merged by `by`, unless `fields` says otherwise.
-export function endedModel(key: string, by: Person | null, fields: Partial<EndedChange> = {}): EndedChange {
+export function endedModel(key: string, by: Person | null | undefined, fields: Partial<EndedChange> = {}): EndedChange {
   const { repo, number, title, url } = item(key, "done");
   return { key, repo, number, title, url, id: key, by, merged: true, mergedAt: "2026-11-13T10:00:00Z", closedAt: "2026-11-13T10:00:00Z", assignees: [], ...fields };
 }

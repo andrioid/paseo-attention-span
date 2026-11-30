@@ -49,6 +49,16 @@ describe("what a source reports of others", () => {
     expect(await refresh(after, { hands: tookOver, reopenings: reopened })).toEqual([said]);
   });
 
+  it("HIS-07, ATT-22: where the source doesn't say who, nobody is said to have done it, and it's still finished work; a deleted account is someone else", async () => {
+    const { refresh, service } = await refreshes();
+    const ended = (by: null | undefined) => [endedModel(P, by), endedModel(I, by, { merged: false, mergedAt: null })];
+    const issues = (by: null | undefined) => [{ ...endedModel(ours(`${REPO}#79`), null), by }];
+    expect(await refresh({ ended: ended(undefined), endedIssues: issues(undefined) })).toEqual([]);
+    expect((await now(service)).ownClosed?.map((item) => [item.key, item.mergedBy])).toEqual([[P, undefined], [I, undefined]]);
+    expect(await refresh({ ended: ended(null), endedIssues: issues(null) })).toHaveLength(3);
+    expect((await now(service)).ownClosed?.map((item) => item.key)).toEqual([P]);
+  });
+
   it("HIS-07: a Got it tapped while a refresh looks things up counts", async () => {
     const { refresh, service, source } = await refreshes();
     await refresh(closed);

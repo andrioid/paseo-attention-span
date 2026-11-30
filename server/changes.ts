@@ -95,19 +95,19 @@ function handover(subject: Hands, me: Person): OthersChange | null {
 }
 
 // A PR of mine someone else merged or closed unmerged [HIS-07]. Whether it left my hands before it ended is up to nextLedger,
-// which knows when that happened.
+// which knows when that happened. Nobody's known to have when the provider doesn't say who did.
 function ended(pr: EndedChange, me: Person): OthersChange | null {
-  if (samePerson(pr.by, me)) return null;
+  if (pr.by === undefined || samePerson(pr.by, me)) return null;
   if (!pr.merged) return change(pr, "pr", "closed", pr.closedAt, pr.by);
   return pr.mergedAt ? change(pr, "pr", "merged", pr.mergedAt, pr.by) : null;
 }
 
 // My PRs that ended lately, from the closed search, as finished work whose sessions Wrap up puts away [ATT-22]: those I
-// closed without merging, which no note and no week lists, and merged ones, which stand in for History's entry until its
+// closed without merging, or that closed without the provider saying by whom, which no note and no week lists, and merged ones, which stand in for History's entry until its
 // next fetch has them [FRESH-03]. A merge by someone else says who.
 export function ownClosed({ ended, viewer: me }: Pick<LiveData, "ended" | "viewer">): Item[] {
   return ended
-    .filter((pr) => pr.merged || samePerson(pr.by, me))
+    .filter((pr) => pr.merged || pr.by === undefined || samePerson(pr.by, me))
     .map((pr) => {
       const item = baseItem({ key: pr.key, section: "done", kind: "pr", repo: pr.repo, number: pr.number, title: pr.title, url: pr.url }, pr.closedAt);
       // Its branch, so a session left on it finds its row in Wrap up [ATT-22].
@@ -119,7 +119,7 @@ export function ownClosed({ ended, viewer: me }: Pick<LiveData, "ended" | "viewe
 
 // An issue assigned to me someone else closed, as completed or not planned [HIS-07]. My own closes are mine.
 function closedByOther(issue: EndedIssue, me: Person): OthersChange | null {
-  if (samePerson(issue.by, me)) return null;
+  if (issue.by === undefined || samePerson(issue.by, me)) return null;
   return { ...change(issue, "issue", "issue_closed", issue.closedAt, issue.by), ...(issue.reason ? { reason: issue.reason } : {}) };
 }
 
