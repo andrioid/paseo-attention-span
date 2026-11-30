@@ -34,10 +34,16 @@ function found(now: Date, change: (data: LiveFound["data"]) => Partial<LiveFound
 }
 
 // Both sources, on an hourly schedule with no checks running, so only what a test does refreshes them. Others did things on
-// the other host before.
-async function both({ config = {}, state = { hosts: { [HOST]: { changes: onHost(HOST, noted) } } }, start = true }: { config?: Record<string, unknown>; state?: unknown; start?: boolean } = {}) {
+// the other host before. With `signedIn`, the other is listed while its adapter answers with it; without, always.
+interface Both {
+  config?: Record<string, unknown>;
+  state?: unknown;
+  start?: boolean;
+  signedIn?: (source: Source) => Promise<Source[]>;
+}
+async function both({ config = {}, state = { hosts: { [HOST]: { changes: onHost(HOST, noted) } } }, start = true, signedIn }: Both = {}) {
   const source = other();
-  const h = harness({ refreshMinutes: 60, ...config }, undefined, { others: [source], state });
+  const h = harness(Object.assign(config, { refreshMinutes: 60 }), undefined, { ...(signedIn ? { adapters: [() => signedIn(source)] } : { others: [source] }), state });
   h.github.live.mockImplementation(async (_config, now) => checksDone(fixture(now)));
   source.live.mockImplementation(async ({ now }) => {
     const { data, details } = checksDone(fixture(now));
@@ -752,6 +758,154 @@ describe("another account on a host", () => {
     await h.service.get("live");
     const asked = h.github.live.mock.calls.map(([, , unclaimed]) => unclaimed[0].query.match(/user:(\S+)/)![1]);
     expect(asked).toEqual(["me", "me", "someone"]);
+  });
+});
+
+describe("hosts while running", () => {
+  const paseo = {} as Parameters<AttentionService["turnEnded"]>[0];
+  const calls = ({ github, source }: Awaited<ReturnType<typeof both>>) => [github.live.mock.calls.length, github.history.mock.calls.length, source.live.mock.calls.length, source.history.mock.calls.length];
+  const isShown = (view: AttentionView) => JSON.stringify({ ...view, config: null }).includes(HOST);
+
+  // The other host's adapter, signed in or not as a test says.
+  async function signing(on: boolean, options: Both = {}) {
+    const look = vi.fn(async (source: Source) => (on ? [source] : []));
+    const h = await both({ ...options, signedIn: look });
+    return { ...h, look, signIn: (to: boolean) => ((on = to), h.service.look()) };
+  }
+
+  it("SRC-01: one signed in to while running is found on the schedule and fetched, GitHub no more than it was", async () => {
+    const h = await signing(false);
+    expect([calls(h), isShown(await now(h.service))]).toEqual([[1, 1, 0, 0], false]);
+    await expect(h.service.act(OTHER_KEY, async () => {}, updating)).rejects.toThrow(HOST);
+    h.look.mockImplementation(async (source) => [source]);
+    const { revision } = await now(h.service);
+    await h.advance(60 * MINUTE);
+    const view = await now(h.service);
+    expect([calls(h), doing(view).includes(OTHER_KEY), view.revision > revision]).toEqual([[2, 1, 1, 1], true, true]);
+    await h.advance(60 * MINUTE);
+    expect([calls(h), h.look.mock.calls.length]).toEqual([[3, 1, 2, 1], 3]);
+  });
+
+  it("SRC-01: looked for at the start, on the schedule, when asked and after its own fetch failed; not per refresh, nor for GitHub's", async () => {
+    const h = await signing(true);
+    expect([calls(h), h.look.mock.calls.length]).toEqual([[1, 1, 1, 1], 1]);
+    for (const feed of ["live", "history"] as const) await h.service.get(feed);
+    h.github.live.mockRejectedValueOnce(new Error("signed out"));
+    await h.service.get("live");
+    expect(h.look).toHaveBeenCalledTimes(1);
+    h.source.live.mockRejectedValueOnce(new Error("signed out"));
+    h.look.mockResolvedValueOnce([]);
+    await h.service.get("live");
+    await settle();
+    expect([h.look.mock.calls.length, isShown(await now(h.service))]).toEqual([2, false]);
+  });
+
+  it("SRC-01: an adapter that can't tell changes nothing; one that's late holds up neither the first list nor GitHub, and is asked once", async () => {
+    const h = await signing(true);
+    h.look.mockRejectedValueOnce(new Error("down"));
+    await h.service.look();
+    expect(isShown(await now(h.service))).toBe(true);
+    const late = deferred<Source[]>();
+    const slow = await signing(true, { start: false });
+    slow.look.mockImplementation(() => late.promise);
+    const started = slow.service.start();
+    await settle();
+    expect(doing(await now(slow.service))).toContain(KEY);
+    await slow.advance(10_000);
+    await started;
+    await slow.advance(60 * MINUTE);
+    expect([calls(slow), slow.look.mock.calls.length]).toEqual([[2, 1, 0, 0], 1]);
+    late.resolve([slow.source]);
+    await settle();
+    expect(doing(await now(slow.service))).toContain(OTHER_KEY);
+  });
+
+  it("SET-01, GH-01: GitHub is listed also while its requests fail, and costs no more with an adapter beside it", async () => {
+    const h = await signing(false, { start: false });
+    h.github.live.mockRejectedValue(new Error("gh auth login"));
+    await h.start();
+    const view = await now(h.service);
+    expect([view.feeds.live.error, isClear({ ...view, doing: [] })]).toEqual(["gh auth login", false]);
+    expect(await h.service.sourceAt().cliStatus()).toMatchObject({ found: true });
+    const requests = async (run: Awaited<ReturnType<typeof both>>) => {
+      await run.service.act(KEY, async () => {}, updating);
+      await run.advance(60 * MINUTE);
+      return Object.fromEntries(Object.entries(run.github).map(([name, asked]) => [name, asked.mock.calls.length]));
+    };
+    const alone = harness({ refreshMinutes: 60 });
+    alone.github.live.mockImplementation(async (_config, when) => checksDone(fixture(when)));
+    await alone.start();
+    const expected = await requests(alone as Awaited<ReturnType<typeof both>>);
+    expect(await requests(await signing(true))).toEqual(expected);
+  });
+
+  // The other host with a change pending and its follow-up planned, an extra refresh planned, and a fetch, a History fetch
+  // and a change on their way.
+  async function busy(options: Both = {}) {
+    const h = await signing(true, options);
+    vi.mocked(h.paseo.sessions).mockResolvedValue({ agents: [startedAgent("a1", OTHER_KEY)], workspaces: [] });
+    const held = { live: deferred<LiveFound>(), history: deferred<Awaited<ReturnType<Source["history"]>>>(), act: deferred() };
+    h.source.live.mockImplementationOnce(() => held.live.promise);
+    h.source.history.mockImplementationOnce(() => held.history.promise);
+    const hands = vi.spyOn(h.source, "hands");
+    for (const feed of ["live", "history"] as const) void h.service.refresh(feed);
+    void h.service.refresh("live", true); // another, queued behind the first
+    await settle();
+    await h.advance(10_000); // ⟳ waits no longer
+    await h.service.act(OTHER_KEY, async () => {}, updating);
+    await h.service.turnEnded(paseo, { id: "a1", parentAgentId: null });
+    const acting = h.service.act(ours(`${REPO}#103`), () => held.act.promise, { kind: "finished" });
+    await settle();
+    const own = () => h.saved.at(-1)!.hosts[HOST];
+    const before = structuredClone(own());
+    // Everything on its way arrives, and whatever was planned would come due.
+    const late = async () => {
+      held.live.resolve(found(new Date(START), () => ({ mine: [] })));
+      held.history.resolve({ viewer: { host: HOST, login: "someone" }, merged: [], reviewed: [], closed: [], referenced: {} });
+      held.act.resolve();
+      await acting;
+      await settle();
+      await h.advance(60 * MINUTE);
+      expect(hands).not.toHaveBeenCalled();
+    };
+    return { ...h, own, before, late };
+  }
+
+  it("PRIV-01, FRESH-02: one signed out of isn't shown or fetched, its timers stop, what was on its way changes nothing, and it's back as it was", async () => {
+    const h = await busy();
+    expect(Object.keys(h.before.pending)).toEqual([OTHER_KEY]);
+    expect(h.waiting()).toBeGreaterThan(1);
+    const before = calls(h);
+    await h.signIn(false);
+    const view = await now(h.service);
+    expect([isShown(view), view.pending, h.waiting()]).toEqual([false, 0, 1]); // the schedule's
+    await h.late();
+    expect([calls(h).slice(2), h.waiting()]).toEqual([before.slice(2), 1]);
+    await h.service.setScopes([]); // saves
+    expect(h.own()).toEqual(h.before);
+    // Shown at once, before its fetch answers.
+    const held = deferred<LiveFound>();
+    h.source.live.mockImplementationOnce(() => held.promise);
+    const github = calls(h).slice(0, 2);
+    await h.signIn(true);
+    const back = await now(h.service);
+    expect([doing(back).includes(OTHER_KEY), back.feeds.live.refreshing, back.feeds.live.fetchedAt]).toEqual([true, true, at(0)]);
+    await settle();
+    expect([calls(h).slice(0, 2), calls(h)[2]]).toEqual([github, before[2] + 1]);
+    held.resolve(found(new Date(START), () => ({ mine: [] })));
+    await settle();
+    expect(doing(await now(h.service))).not.toContain(OTHER_KEY);
+  });
+
+  it("PRIV-01: back as someone else, it starts fresh, keeping dismissals", async () => {
+    const h = await signing(true);
+    await h.service.dismiss(OTHER_KEY);
+    await h.signIn(false);
+    h.source.live.mockImplementation(async ({ now: when }) => found(when, (data) => ({ viewer: { ...data.viewer, login: "someone" } })));
+    h.source.history.mockRejectedValue(new Error("down"));
+    await h.signIn(true);
+    await settle();
+    expect(h.saved.at(-1)!.hosts[HOST]).toMatchObject({ account: "someone", changes: { events: [] }, dismissed: { [OTHER_KEY]: expect.anything() } });
   });
 });
 

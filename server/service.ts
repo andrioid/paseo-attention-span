@@ -26,7 +26,10 @@ const LATE_MS = 10_000;
 export class AttentionService {
   private state!: Memory;
   // One per source listed; a saved source that isn't listed any more stays saved, and isn't shown.
-  private readonly sources: SourceFeeds[];
+  private sources: SourceFeeds[] = [];
+  // What each other adapter was signed in to when last asked, and the asking under way.
+  private found: Source[][] = [];
+  private looks: (Promise<void> | undefined)[] = [];
   // Workspaces Paseo said were archived; an archive that keeps one of them after the fact adds no row for it [ATT-22].
   private archivedWorkspaces = new Set<string>();
   private config: AttentionConfig = AttentionConfig.parse({});
@@ -44,19 +47,50 @@ export class AttentionService {
 
   constructor(private readonly port: Port) {
     this.revision = port.now();
-    this.sources = port.sources.map(
-      (source) =>
-        new SourceFeeds(source, {
-          port,
-          config: () => this.config,
-          timeZone: () => this.timeZone,
-          reloadConfig: () => this.reloadConfig(),
-          projectRepos: async (host) => (await this.projectRepos()).filter((repo) => repoPlace(repo).host === host),
-          changed: () => this.changed(),
-          save: () => this.save(),
-        }),
-    );
     this.load(State.parse({}));
+    this.list();
+  }
+
+  private feedsOf(source: Source): SourceFeeds {
+    const { port } = this;
+    return new SourceFeeds(source, {
+      port,
+      config: () => this.config,
+      timeZone: () => this.timeZone,
+      reloadConfig: () => this.reloadConfig(),
+      projectRepos: async (host) => (await this.projectRepos()).filter((repo) => repoPlace(repo).host === host),
+      changed: () => this.changed(),
+      save: () => this.save(),
+      failed: () => void (port.sources.includes(source) || this.look()),
+    });
+  }
+
+  // Lists the hosts there are now. One that went has its timers stopped and stays saved; one that's new, or back, shows what
+  // was saved of it and, once the schedule runs, is fetched.
+  private list(): void {
+    const before = this.sources;
+    this.sources = [...this.port.sources, ...this.found.flat()].map((source) => before.find(({ host }) => host === source.host) ?? this.feedsOf(source));
+    const added = this.sources.filter((feeds) => !before.includes(feeds));
+    const gone = before.filter((feeds) => !this.sources.includes(feeds));
+    for (const feeds of gone) feeds.stop();
+    for (const feeds of added) feeds.state = this.state.hosts[feeds.host] ??= SourceState.parse({});
+    if (added.length || gone.length) this.changed();
+    if (this.timer) for (const feeds of added) feeds.tick();
+  }
+
+  // Asks the adapters beside GitHub's where they're signed in now: at the start, on the schedule, when Settings opens and
+  // after a fetch of theirs failed. Each is asked once at a time, so one that's late holds up no other. GitHub is always
+  // listed, so it's never asked for [GH-01].
+  async look(): Promise<void> {
+    const ask = async (signedIn: () => Promise<Source[]>, at: number) => {
+      try {
+        this.found[at] = await signedIn();
+        this.list();
+      } catch (error) {
+        console.error("Couldn't tell which hosts I'm signed in to:", (error as Error).message);
+      }
+    };
+    await Promise.all((this.port.adapters ?? []).map((signedIn, at) => (this.looks[at] ??= ask(signedIn, at).finally(() => (this.looks[at] = undefined)))));
   }
 
   // Each source listed keeps its own part of the state, the same one that's saved.
@@ -82,6 +116,8 @@ export class AttentionService {
     this.schedule();
     void this.refreshStale();
     for (const feeds of this.sources) feeds.followChecks();
+    // The first list has every host, unless an adapter is late.
+    await this.together([Promise.resolve(true), this.look().then(() => true)]);
   }
 
   connect(paseo: PluginHandlerContext["paseo"]): void {
@@ -442,6 +478,7 @@ export class AttentionService {
     const tick = () => {
       next();
       for (const feeds of this.sources) feeds.tick();
+      void this.look();
     };
     next();
   }

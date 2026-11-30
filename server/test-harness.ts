@@ -64,7 +64,7 @@ export const noted: ChangeLedger = { ...EMPTY_LEDGER, events: fixtureChanges(new
 
 // The service on a made-up GitHub (server/fixture.ts) and the `others`, from a saved `state`, with a clock that
 // moves only when told and saves kept in order.
-export function harness(config: Record<string, unknown> = {}, history?: GitHub["history"], { others = [], state = {} }: { others?: Source[]; state?: unknown } = {}) {
+export function harness(config: Record<string, unknown> = {}, history?: GitHub["history"], { others = [], adapters = [], state = {} }: { others?: Source[]; adapters?: Port["adapters"]; state?: unknown } = {}) {
   let now = START;
   let timers: { at: number; run: () => void }[] = [];
   const saved: State[] = [];
@@ -86,6 +86,7 @@ export function harness(config: Record<string, unknown> = {}, history?: GitHub["
     saveState: vi.fn(async (state: State) => void saved.push(structuredClone(state))),
   } as Partial<Store> as Store;
   const port: Port = {
+    adapters,
     sources: [gitHubSource(github, fixtureActions, () => now), ...others],
     paseo: {
       projectRepos: async () => [],
@@ -111,6 +112,8 @@ export function harness(config: Record<string, unknown> = {}, history?: GitHub["
     restarted: () => new AttentionService(port),
     store,
     saved,
+    // How many timers are waiting.
+    waiting: () => timers.length,
     // Moves the clock on, running the timers due on the way.
     async advance(ms: number) {
       const until = now + ms;

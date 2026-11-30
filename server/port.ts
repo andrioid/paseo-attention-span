@@ -17,8 +17,11 @@ type Paseo = PluginHandlerContext["paseo"];
 // Everything the service reaches outside itself: its sources, Paseo, its files and the clock. Real here; made up for previews
 // in fixture.ts, and for tests.
 export interface Port {
-  // The hosts Attention Span works with, one each; only GitHub so far.
+  // The hosts always listed, one source each: GitHub's, signed in or not, so setup can say what's missing.
   sources: Source[];
+  // Every other kind of adapter, none so far: its sources on the hosts its CLI is signed in to now, each time it's asked. It
+  // fails when it can't tell, which changes nothing, and gives up on a CLI that doesn't answer.
+  adapters?: (() => Promise<Source[]>)[];
   paseo: {
     // My Paseo projects' GitHub repos [NXT-08].
     projectRepos(paseo: Paseo): Promise<string[]>;

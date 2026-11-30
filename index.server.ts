@@ -73,7 +73,10 @@ export default function contribute(server: PluginServerContext) {
   server.handle(rpc.restoreDismissed, ({ tab }) => ready(() => attention.restoreDismissed(tab)).then(shown));
   server.handle(rpc.setCodeRepo, ({ issueRepo, codeRepo }) => ready(() => attention.setCodeRepo(issueRepo, codeRepo)).then(shown));
   server.handle(rpc.setupStatus, () => ready(() => setupStatus(store, () => attention.sourceAt().cliStatus())));
-  server.handle(rpc.getCoverage, () => configStatus(store));
+  server.handle(rpc.getCoverage, () => {
+    void ready(() => attention.look()); // behind it: Settings shows no hosts yet
+    return configStatus(store);
+  });
   server.handle(rpc.checkCoverage, ({ kind, name }) => ready(() => attention.sourceAt().checkCoverage(kind, name)));
   server.handle(rpc.setCoverage, ({ orgs, repos }) => ready(() => attention.setCoverage(orgs, repos)).then(() => ({ ok: true as const })));
   server.handle(rpc.setNextUpSources, (sources) => ready(() => attention.setNextUpSources(sources)).then(() => ({ ok: true as const })));

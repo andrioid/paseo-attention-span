@@ -49,6 +49,8 @@ export interface Service {
   changed(): void;
   // Saves the state, which counts as a change.
   save(): Promise<void>;
+  // A fetch failed, maybe because I'm signed out there.
+  failed(): void;
 }
 
 // What a source has to show: its feeds with what I just did on top.
@@ -77,6 +79,8 @@ export class SourceFeeds {
   // How often the account changed, so a fetch knows whether it did while it ran.
   private accounts = 0;
   private accountChangedAt = -Infinity;
+  // Not listed any more: nothing is fetched or planned from here on, and an answer still on its way changes nothing.
+  private stopped = false;
 
   constructor(
     readonly source: Source,
@@ -92,6 +96,7 @@ export class SourceFeeds {
   }
 
   stop(): void {
+    this.stopped = true;
     for (const cancel of Object.values(this.followUps)) cancel();
     this.extra?.cancel();
     this.extra = null;
@@ -101,6 +106,7 @@ export class SourceFeeds {
 
   // Concurrent callers share one refresh per feed. `fresh` won't share one that began before the call, which can't show a change just made.
   refresh(id: FeedId, fresh = false): Promise<void> {
+    if (this.stopped) return Promise.resolve();
     const feed = this.feeds[id];
     if (fresh && feed.inFlight) {
       feed.next ??= feed.inFlight.catch(() => {}).then(() => ((feed.next = null), this.refresh(id)));
@@ -155,6 +161,7 @@ export class SourceFeeds {
   private planExtra(): void {
     this.extra?.cancel();
     this.extra = null;
+    if (this.stopped) return;
     const now = this.now();
     if (this.wants.length) {
       const at = Math.max(Math.min(...this.wants.map((want) => want.at)), this.lastExtraAt + EXTRA_GAP_MS);
@@ -172,7 +179,7 @@ export class SourceFeeds {
 
   // One fetch once the source has caught up with the latest change, which ends what's pending.
   private followUp(id: FeedId): void {
-    if (!this.service.port.backgroundRefreshes) return;
+    if (this.stopped || !this.service.port.backgroundRefreshes) return;
     this.followUps[id]?.();
     this.followUps[id] = this.service.port.setTimer(() => void this.refresh(id, true).catch(() => {}), this.source.settleMs);
   }
@@ -196,6 +203,7 @@ export class SourceFeeds {
     }
     try {
       await this.service.reloadConfig();
+      if (this.stopped) return; // switched off just now
       const now = new Date(this.now());
       if (id === "live") await this.fetchLive(now);
       else await this.fetchHistory(now);
@@ -204,6 +212,7 @@ export class SourceFeeds {
     } catch (error) {
       feed.error = (error as Error).message;
       this.service.changed();
+      this.service.failed();
       console.error(`Attention Span ${id} refresh of ${this.host} failed:`, feed.error);
       throw error;
     } finally {
@@ -291,6 +300,7 @@ export class SourceFeeds {
   // and the groups sessions are found by stay. The other feed is fetched again; an answer asked for before the change, when
   // it was the other account's or doesn't say, is dropped.
   private from(login: string | undefined, id: FeedId, accounts: number): boolean {
+    if (this.stopped) return false;
     const { account } = this.state;
     if (accounts !== this.accounts) return sameName(login, account);
     if (!login) return true;
@@ -385,8 +395,8 @@ export class SourceFeeds {
   async act(key: string, work: () => Promise<void>, change: Change): Promise<void> {
     const { accounts } = this;
     await work();
-    // Another account's state by now: this was the last one's, so only a fetch may show or clear anything [PRIV-01].
-    if (accounts !== this.accounts) {
+    // Another account's state by now, or the host is gone: only a fetch may show or clear anything [PRIV-01].
+    if (this.stopped || accounts !== this.accounts) {
       this.followUp("live");
       this.followUp("history");
       return;
