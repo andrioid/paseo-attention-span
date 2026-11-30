@@ -426,7 +426,7 @@ export interface Attention {
   ownClosed?: Item[];
   // Issues Wrap up asks to close that the live refresh found closed since, or with a PR open for them [ATT-24].
   askOff?: string[];
-  // Checks still running on an open PR of mine: the live feed is fetched again every few minutes until none are [FRESH-01].
+  // Checks still running on an open PR of mine, or its provider still working out whether it may merge: the live feed is fetched again every few minutes until none are [FRESH-01].
   checksRunning?: boolean;
 }
 

@@ -98,6 +98,7 @@ export function changeModel(key: string, author: Person, fields: Partial<Change>
     checks: "passing",
     conflicts: false,
     mergeBlocked: false,
+    checking: false,
     behindBy: 0,
     decision: "approved",
     requested: [],

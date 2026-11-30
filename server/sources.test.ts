@@ -486,6 +486,17 @@ describe("extra refreshes", () => {
     expect(calls(h)).toEqual(running === "github" ? [2, 1] : [1, 2]);
   });
 
+  it("FRESH-01, GH-01: a verdict the other is still working out refreshes only it, on the budget checks have, until it's known", async () => {
+    const h = await both({ start: false });
+    const checking = (data: LiveFound["data"]) => ({ mine: data.mine.map((pr) => ({ ...pr, checks: "passing" as const, checking: pr.key === OTHER_KEY })) });
+    for (let i = 0; i < 2; i++) h.source.live.mockImplementationOnce(async ({ now: when }) => found(when, checking));
+    await h.start();
+    await h.advance(5 * MINUTE);
+    expect(calls(h)).toEqual([1, 2]);
+    await h.advance(45 * MINUTE);
+    expect(calls(h)).toEqual([1, 3]);
+  });
+
   it("FRESH-01: the schedule, ⟳ and the screen opening refresh both", async () => {
     const h = await both();
     await h.service.get("live");

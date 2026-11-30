@@ -35,7 +35,8 @@ export interface PrState {
   conflicts: boolean;
   // The repo's rules block merging it now, for whatever reason [PRS-13].
   mergeBlocked: boolean;
-  // Something Merge depends on isn't known: its checks, conflicts, reviews, the repo's rules or how far it's behind [PRS-04].
+  // Something Merge depends on isn't known: its checks, conflicts, reviews, the repo's rules or how far it's
+  // behind, or the provider is still working out whether it may merge [PRS-04].
   unknown: boolean;
   // Conflicts, or a PR above it no longer builds on its parent [UPS-01, UPS-02].
   blocked: boolean;

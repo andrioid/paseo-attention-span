@@ -20,7 +20,7 @@ describe("unknown facts", () => {
   it.each(["checks", "conflicts", "mergeBlocked", "behindBy"] as const)("PRS-04, PRS-14: an approved change with unknown %s is neither offered Merge nor said to have passed", (fact) => {
     const item = mine({ [fact]: undefined });
     expect(item).toMatchObject({ section: "ready", actions: [] });
-    expect(item.chips.map((chip) => chip.text)).toEqual(["approved"]);
+    expect(item.chips).toMatchObject([{ text: "approved" }, { text: "can't tell if it can merge", tone: "neutral" }]);
   });
 
   it("PRS-12, PRS-04: an unknown review decision isn't an approval; with nobody asked, only asking someone is offered", () => {
@@ -37,6 +37,26 @@ describe("unknown facts", () => {
     const said = { author: me, createdAt: "2026-10-27T00:00:00Z" };
     expect(run({ involved: [conversationModel(KEY, me, [said])] }).items).toEqual([]);
     expect(run({ involved: [conversationModel(KEY, me, [{ ...said, asks: true }])] }).items[0]).toMatchObject({ section: "wait_answer" });
+  });
+});
+
+describe("a verdict still being worked out", () => {
+  const checking = { checking: true, mergeBlocked: undefined };
+
+  it("PRS-04, PRS-10: an approved change says so, and is neither merged, auto-merged, blocked nor said to have passed", () => {
+    const item = mine({ ...checking, autoMergeAllowed: true });
+    expect(item).toMatchObject({ section: "ready", actions: [], chips: [{ text: "approved" }, { text: "checking if it can merge", tone: "neutral" }] });
+    // Even when everything else is known and fine, or CI runs, or nobody is asked.
+    expect(mine({ checking: true }).actions).toEqual([]);
+    expect(mine({ ...checking, checks: "pending", autoMergeAllowed: true }).actions).toEqual([]);
+    const nobodyAsked = mine({ ...checking, decision: "undecided" });
+    expect(nobodyAsked).toMatchObject({ actions: ["request_review"], chips: [{ text: "checking if it can merge" }] });
+  });
+
+  it("FRESH-01: is asked about again soon, as running checks are, until it's known", () => {
+    expect(run({ mine: [changeModel(KEY, me, checking)] }).checksRunning).toBe(true);
+    expect(run({ mine: [changeModel(KEY, me)] }).checksRunning).toBeUndefined();
+    expect(run({ mine: [changeModel(KEY, me, { mergeBlocked: undefined })] }).checksRunning).toBeUndefined();
   });
 });
 
