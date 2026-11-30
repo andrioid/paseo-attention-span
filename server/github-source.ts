@@ -1,0 +1,84 @@
+import type { ProjectsAccess } from "../shared/attention";
+import { GITHUB_HOST } from "../shared/identity";
+import { ownClosed } from "./changes";
+import type { GitHub } from "./fetch";
+import { historyData, liveData, referencedIssues } from "./github-adapter";
+import type { Details, LiveResult } from "./github-types";
+import { probeAnswer, projectsFailure, projectsWarning } from "./projects";
+import { unclaimedSearches, type UnclaimedSearch } from "./queries";
+import type { LiveAsk, LiveFound, Source } from "./source";
+import { SETTLE_MS } from "./view";
+
+// Whether projects can be read is asked again at most this often, unless Settings asks [NXT-12].
+const PROJECTS_CHECK_MS = 60 * 60_000;
+
+// Where gh's token comes from: an environment variable, which gh reads before its own login, or that login [NXT-12].
+const tokenSource = (): ProjectsAccess["token"] => (process.env.GH_TOKEN ? "GH_TOKEN" : process.env.GITHUB_TOKEN ? "GITHUB_TOKEN" : "gh");
+
+interface GitHubFound extends LiveFound {
+  // GitHub's own answer, whose node ids and events the ledger reads [HIS-07].
+  result: LiveResult;
+}
+
+// GitHub as a source: its requests (fetch.ts) made into models (github-adapter.ts). Projects and the unclaimed searches are
+// GitHub's alone, so they're here.
+export function gitHubSource(github: GitHub, now: () => number): Source<GitHubFound> {
+  let projects: { access: ProjectsAccess; checkedAt: number } = { access: { state: "unknown", token: tokenSource() }, checkedAt: 0 };
+  let probing: Promise<ProjectsAccess> | null = null;
+  let warning: string | undefined;
+
+  // Whether the gh login may read projects, asked at most hourly, or now when Settings asks [NXT-12]. On only when GitHub
+  // actually returns the viewer's projects, as a partial answer with errors isn't a yes. Any attempt counts toward the
+  // hour, so an outage doesn't add a probe to every refresh, and it's given PROBE_TIMEOUT_MS, so a stuck gh can't hold up
+  // the refresh waiting on it. Settings and a refresh asking at once share one probe [GH-01].
+  async function probe(force: boolean): Promise<ProjectsAccess> {
+    if (probing) return probing;
+    if (!force && now() - projects.checkedAt < PROJECTS_CHECK_MS) return projects.access;
+    probing = (async () => {
+      const answer = probeAnswer(await github.probeProjects(), projects.access.state);
+      if (answer.error) console.error("Couldn't read projects:", answer.error);
+      projects = { access: { ...answer, token: tokenSource() }, checkedAt: now() };
+      return projects.access;
+    })().finally(() => (probing = null));
+    return probing;
+  }
+
+  // The live searches, reading projects when they can, and what went wrong with them for Settings [NXT-12].
+  async function search({ config, now: at }: LiveAsk, unclaimed: UnclaimedSearch[]): Promise<{ data: LiveResult; details: Details }> {
+    const on = (await probe(false)).state === "on";
+    // What goes wrong reading projects this refresh.
+    const problems: string[] = [];
+    const failed = (failure: string) => (projects = { access: { ...projectsFailure(failure), token: tokenSource() }, checkedAt: now() });
+    try {
+      const found = await github.live(config, at, unclaimed, { on, problems, failed });
+      if (on) warning = projectsWarning(problems);
+      return found;
+    } catch (error) {
+      // Another search failing doesn't lose what went wrong with projects so far; it can't say they went well either.
+      if (on && problems.length) warning = projectsWarning(problems);
+      throw error;
+    }
+  }
+
+  return {
+    host: GITHUB_HOST,
+    settleMs: SETTLE_MS,
+    async live(ask) {
+      // My repos needs my login [NXT-04]: asked once, unless the last fetch already says.
+      const login = ask.config.nextUp.mine ? ask.login || (await github.login()) : null;
+      const unclaimed = unclaimedSearches(ask.config, ask.projectRepos, login);
+      const { data, details } = await search(ask, unclaimed.searches);
+      return { result: data, data: liveData(data, details), unclaimedFrom: unclaimed.from, ownClosed: ownClosed(data, data.viewer.login) };
+    },
+    changes: (ledger, { result }, at, config, gotIt) => github.changes(ledger, result, at, config, gotIt),
+    history: async (config, at, timeZone) => historyData(await github.history(config, at, timeZone)),
+    issues: async (refs) => referencedIssues(await github.issues(refs)),
+    issueFields: (owners) => github.issueFields(owners),
+    // What went wrong reading projects on the last refresh, while they're on, like boards an org's SSO hides, rides along for
+    // Settings; a later probe that works doesn't clear it, only a refresh that reads them cleanly.
+    async projectsAccess(force) {
+      const access = await probe(force);
+      return warning ? { ...access, warning } : access;
+    },
+  };
+}

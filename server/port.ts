@@ -5,16 +5,19 @@ import type { SessionWorkspaceEntry } from "../shared/item-sessions";
 import type { PaseoAgentEntry } from "../shared/linked-sessions";
 import { everyPage } from "../shared/paging";
 import { archiveSessions } from "./archive";
-import { type GitHub, gitHub } from "./fetch";
+import { gitHub } from "./fetch";
 import { graphql, graphqlResult } from "./gh";
+import { gitHubSource } from "./github-source";
+import type { Source } from "./source";
 import type { Store } from "./store";
 
 type Paseo = PluginHandlerContext["paseo"];
 
-// Everything the service reaches outside itself: GitHub, Paseo, its files and the clock. Real here; made up for previews
+// Everything the service reaches outside itself: its sources, Paseo, its files and the clock. Real here; made up for previews
 // in fixture.ts, and for tests.
 export interface Port {
-  github: GitHub;
+  // The hosts Attention Span reads, one each; only GitHub so far.
+  sources: Source[];
   paseo: {
     // My Paseo projects' GitHub repos [NXT-08].
     projectRepos(paseo: Paseo): Promise<string[]>;
@@ -40,7 +43,7 @@ export function setTimer(run: () => void, ms: number): () => void {
 
 export function realPort(store: Store): Port {
   return {
-    github: gitHub({ graphql, graphqlResult }),
+    sources: [gitHubSource(gitHub({ graphql, graphqlResult }), Date.now)],
     paseo: {
       projectRepos: async (paseo) => {
         const { projects } = await paseo.projects.list();

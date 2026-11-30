@@ -5,14 +5,13 @@ import { newIssueRepos } from "../shared/new-issue";
 import type { IssueField } from "../shared/setup";
 import type { ArchiveOutcome, ArchiveTarget, KeptRow, KeptWorktree } from "../shared/archive";
 import { rememberGroups } from "../shared/wrap-up";
-import { acknowledge, ownClosed } from "./changes";
+import { acknowledge } from "./changes";
 import { classify, classifyCloseAsks, classifyHistory } from "./classify";
-import { probeAnswer, projectsFailure, projectsWarning } from "./projects";
+import type { ReferencedIssue } from "./model";
 import type { Port } from "./port";
 import type { Outcome } from "./provider";
-import { historySince, isTimeZone, type UnclaimedSearch, unclaimedSearches } from "./queries";
-import { historyData, liveData } from "./github-adapter";
-import type { Details, LiveResult, ReferencedIssue } from "./github-types";
+import { historySince, isTimeZone } from "./queries";
+import type { Source } from "./source";
 import { State } from "./store";
 import { applyPending, buildView, dismissedIn, doneItem, type Effect, isPending, type Pending, SETTLE_MS } from "./view";
 import { keySet, uniqueKeys } from "../shared/names";
@@ -23,8 +22,6 @@ import { closedBranches } from "../shared/linked-sessions";
 const HISTORY_MAX_AGE_SECONDS = 24 * 60 * 60;
 // A failed refresh is retried at most this often, except on ⟳.
 const RETRY_MS = 5 * 60_000;
-// Whether projects can be read is asked again at most this often, unless Settings asks [NXT-12].
-const PROJECTS_CHECK_MS = 60 * 60_000;
 // Besides its schedule, the live feed is refreshed after a turn in one of my items' sessions, while my CI runs and when the
 // screen opens on an old one; those extra refreshes share one budget, at most one this often [FRESH-01, FRESH-04, GH-01].
 const EXTRA_GAP_MS = 5 * 60_000;
@@ -35,9 +32,6 @@ const OPENED_MAX_AGE_MS = 5 * 60_000;
 
 // Why an extra live refresh is wanted, and from when on a refresh would do.
 type Want = { why: "turn" | "checks" | "opened"; at: number };
-
-// Where gh's token comes from: an environment variable, which gh reads before its own login, or that login [NXT-12].
-const tokenSource = (): ProjectsAccess["token"] => (process.env.GH_TOKEN ? "GH_TOKEN" : process.env.GITHUB_TOKEN ? "GITHUB_TOKEN" : "gh");
 
 // What a change does to the lists: an effect, Finished (merged or closed, so off the lists and maybe into History), or nothing.
 export type Change = Effect | { kind: "finished"; notPlanned?: boolean } | null;
@@ -76,16 +70,16 @@ export class AttentionService {
   private wants: Want[] = [];
   private extra: { at: number; cancel: () => void } | null = null;
   private lastExtraAt = -Infinity;
-  private projects: { access: ProjectsAccess; checkedAt: number } = { access: { state: "unknown", token: tokenSource() }, checkedAt: 0 };
-  private projectsProbe: Promise<ProjectsAccess> | null = null;
-  private projectsWarning: string | undefined;
   // The app's connection to Paseo, from its last request; background refreshes have none of their own.
   private paseo: PluginHandlerContext["paseo"] | null = null;
   // Counts every change to what the view shows, as it's made, so a view answered before a change can't undo the change's
   // own answer on the screen [FRESH-04]. Started from the clock, so a restarted server's views are newer than the last's.
   private revision: number;
 
+  private readonly source: Source;
+
   constructor(private readonly port: Port) {
+    this.source = port.sources[0];
     this.revision = port.now();
   }
 
@@ -350,7 +344,7 @@ export class AttentionService {
     const live = this.state.live?.attention;
     const shown = [...(live?.unclaimed ?? []), ...(live?.assigned ?? [])].map((issue) => issue.repo);
     const owners = [...orgs, ...nextUp.orgs, ...[...repos, ...nextUp.repos, ...this.state.projectRepos, ...shown].map((repo) => repo.split("/")[0])];
-    return this.port.github.issueFields(uniqueKeys(owners));
+    return this.source.issueFields?.(uniqueKeys(owners)) ?? [];
   }
 
   // Replies on others' threads without a tag [ATT-17]. Only the live feed has them.
@@ -538,14 +532,15 @@ export class AttentionService {
   }
 
   private async fetchLive(now: Date): Promise<Attention> {
-    const projectRepos = await this.projectRepos();
-    const login = this.config.nextUp.mine ? await this.login() : null;
-    const unclaimed = unclaimedSearches(this.config, projectRepos, login);
-    const { data, details } = await this.searchLive(now, unclaimed.searches);
-    this.state.changes = await this.port.github.changes(this.state.changes, data, now, this.config, () => this.state.changes.gotIt);
-    const own = ownClosed(data, data.viewer.login);
+    const found = await this.source.live({ config: this.config, now, projectRepos: await this.projectRepos(), login: this.state.live?.attention.login ?? null });
+    this.state.changes = await this.source.changes(this.state.changes, found, now, this.config, () => this.state.changes.gotIt);
     const askOff = await this.askOff();
-    return { ...classify({ data: liveData(data, details), config: this.config, now }), unclaimedFrom: unclaimed.from, ...(own.length ? { ownClosed: own } : {}), ...(askOff.length ? { askOff } : {}) };
+    return {
+      ...classify({ data: found.data, config: this.config, now }),
+      ...(found.unclaimedFrom ? { unclaimedFrom: found.unclaimedFrom } : {}),
+      ...(found.ownClosed.length ? { ownClosed: found.ownClosed } : {}),
+      ...(askOff.length ? { askOff } : {}),
+    };
   }
 
   // History is fetched daily, so the issues it asks about are looked up again with each live refresh: one closed since,
@@ -554,18 +549,13 @@ export class AttentionService {
   private async askOff(): Promise<string[]> {
     const asks = this.state.history?.asks ?? [];
     if (asks.length === 0) return [];
-    const found = await this.port.github.issues(asks.map((ask) => ({ repo: ask.repo, number: ask.number }))).catch(() => ({}) as Record<string, ReferencedIssue>);
+    const found = await this.source.issues(asks.map((ask) => ({ repo: ask.repo, number: ask.number }))).catch(() => ({}) as Record<string, ReferencedIssue>);
     return asks
       .filter((ask) => {
         const issue = Object.entries(found).find(([key]) => key.toLowerCase() === ask.key.toLowerCase())?.[1];
-        return issue && (issue.state !== "OPEN" || (issue.closedByPullRequestsReferences?.nodes ?? []).some((pr) => pr.state === "OPEN"));
+        return issue && (!issue.open || issue.openChange);
       })
       .map((ask) => ask.key);
-  }
-
-  // The account gh is signed in as, for My repos [NXT-04]. Asked once, unless the last fetch already says.
-  private async login(): Promise<string> {
-    return this.state.live?.attention.login || (await this.port.github.login());
   }
 
   // My Paseo projects' GitHub repos, where Next up looks when no repos are chosen [NXT-08].
@@ -583,49 +573,14 @@ export class AttentionService {
 
   // History, the issues to ask about closing, and which issues my merged PRs refer to were found open [ATT-24].
   private async fetchHistory(now: Date): Promise<{ items: Item[]; asks: CloseAsk[]; open: Set<string> }> {
-    const data = historyData(await this.port.github.history(this.config, now, this.timeZone));
+    const data = await this.source.history(this.config, now, this.timeZone);
     const open = new Set(Object.entries(data.referenced).flatMap(([key, issue]) => (issue.open ? [key] : [])));
     return { items: classifyHistory(data), asks: classifyCloseAsks(data), open };
   }
 
-  // Whether the gh login may read projects, asked at most hourly, or now when Settings asks [NXT-12]. On only when GitHub
-  // actually returns the viewer's projects, as a partial answer with errors isn't a yes. Any attempt counts toward the
-  // hour, so an outage doesn't add a probe to every refresh, and it's given PROBE_TIMEOUT_MS, so a stuck gh can't hold up
-  // the refresh waiting on it. Settings and a refresh asking at once share one probe [GH-01].
-  // What went wrong reading projects on the last refresh, while they're on, like boards an org's SSO hides, rides along for
-  // Settings; a later probe that works doesn't clear it, only a refresh that reads them cleanly.
+  // Whether the gh login may read projects, for Settings [NXT-12].
   async projectsAccess(force = false): Promise<ProjectsAccess> {
-    const access = await this.probeProjects(force);
-    return this.projectsWarning ? { ...access, warning: this.projectsWarning } : access;
-  }
-
-  private async probeProjects(force: boolean): Promise<ProjectsAccess> {
-    if (this.projectsProbe) return this.projectsProbe;
-    if (!force && this.port.now() - this.projects.checkedAt < PROJECTS_CHECK_MS) return this.projects.access;
-    this.projectsProbe = (async () => {
-      const answer = probeAnswer(await this.port.github.probeProjects(), this.projects.access.state);
-      if (answer.error) console.error("Couldn't read projects:", answer.error);
-      this.projects = { access: { ...answer, token: tokenSource() }, checkedAt: this.port.now() };
-      return this.projects.access;
-    })().finally(() => (this.projectsProbe = null));
-    return this.projectsProbe;
-  }
-
-  // The live searches, reading projects when they can, and what went wrong with them for Settings [NXT-12].
-  private async searchLive(now: Date, unclaimed: UnclaimedSearch[]): Promise<{ data: LiveResult; details: Details }> {
-    const on = (await this.probeProjects(false)).state === "on";
-    // What goes wrong reading projects this refresh.
-    const problems: string[] = [];
-    const failed = (failure: string) => (this.projects = { access: { ...projectsFailure(failure), token: tokenSource() }, checkedAt: this.port.now() });
-    try {
-      const found = await this.port.github.live(this.config, now, unclaimed, { on, problems, failed });
-      if (on) this.projectsWarning = projectsWarning(problems);
-      return found;
-    } catch (error) {
-      // Another search failing doesn't lose what went wrong with projects so far; it can't say they went well either.
-      if (on && problems.length) this.projectsWarning = projectsWarning(problems);
-      throw error;
-    }
+    return (await this.source.projectsAccess?.(force)) ?? { state: "unknown", token: "gh" };
   }
 
   private async reloadConfig(): Promise<void> {

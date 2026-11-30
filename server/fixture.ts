@@ -8,6 +8,7 @@ import type { OthersChange } from "../shared/changes";
 import type { CoverageCheck, CoverageKind, IssueField, SetupStatus } from "../shared/setup";
 import { sameName } from "../shared/names";
 import type { Actor, Comment, Details, IssueNode, MentionNode, PickableNode, PullRequestNode, SearchResult } from "./github-types";
+import { gitHubSource } from "./github-source";
 import type { Port } from "./port";
 import { setTimer } from "./port";
 import type { Providers } from "./provider";
@@ -442,18 +443,23 @@ export function fixturePort(store: Store, dir: string): Port {
   // On while this file exists in the plugin's folder; the shooter creates it last.
   const quiet = () => existsSync(join(dir, "fixture-quiet"));
   return {
-    github: {
-      login: async () => "me",
-      // Previews can always read projects [NXT-12].
-      probeProjects: async () => ({ data: { viewer: { projectsV2: { nodes: [] } } }, errors: [], failures: [] }),
-      live: async (_config, now) => (dismissedKept.clear(), fixtureNow(now, quiet())),
-      // Previews start each layout with a refresh, which brings the notes back: Got it would otherwise outlive a layout.
-      changes: async (ledger, _data, now) => ({ ...ledger, events: quiet() ? [] : fixtureChanges(now), gotIt: fixtureGotIt(now) }),
-      history: async (_config, now) => fixtureNow(now, quiet()).data,
-      issueFields: async () => FIXTURE_ISSUE_FIELDS,
-      // Asked issues are as History found them [ATT-24].
-      issues: async () => (quiet() ? {} : (fixture(new Date()).data.referenced ?? {})),
-    },
+    sources: [
+      gitHubSource(
+        {
+          login: async () => "me",
+          // Previews can always read projects [NXT-12].
+          probeProjects: async () => ({ data: { viewer: { projectsV2: { nodes: [] } } }, errors: [], failures: [] }),
+          live: async (_config, now) => (dismissedKept.clear(), fixtureNow(now, quiet())),
+          // Previews start each layout with a refresh, which brings the notes back: Got it would otherwise outlive a layout.
+          changes: async (ledger, _data, now) => ({ ...ledger, events: quiet() ? [] : fixtureChanges(now), gotIt: fixtureGotIt(now) }),
+          history: async (_config, now) => fixtureNow(now, quiet()).data,
+          issueFields: async () => FIXTURE_ISSUE_FIELDS,
+          // Asked issues are as History found them [ATT-24].
+          issues: async () => (quiet() ? {} : (fixture(new Date()).data.referenced ?? {})),
+        },
+        Date.now,
+      ),
+    ],
     // Previews have no Paseo agents, but archiving still acknowledges, so their screenshots can show the cleanup; their
     // sessions are the made-up ones the client shows (shared/fixture-sessions.ts).
     paseo: {

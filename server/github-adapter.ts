@@ -12,11 +12,12 @@ import type {
   PickableNode,
   ProjectItemNode,
   PullRequestNode,
+  ReferencedIssue as GitHubIssue,
   RequestedReviewer,
   ReviewThread,
 } from "./github-types";
 import { asksQuestion, plainText, taggedIn } from "./markdown";
-import type { Change, Conversation, HistoryData, Issue, ItemRef, LiveData, Message, Person, Review, Thread } from "./model";
+import type { Change, Conversation, HistoryData, Issue, ItemRef, LiveData, Message, Person, ReferencedIssue, Review, Thread } from "./model";
 import { prKey } from "./queries";
 import { closingRefs, refKey } from "./references";
 
@@ -257,11 +258,16 @@ export function historyData(data: HistoryResult): HistoryData {
       type: node.issueType?.name,
       labels: labels(node),
     })),
-    referenced: Object.fromEntries(
-      Object.entries(data.referenced ?? {}).map(([key, node]) => [
-        key,
-        { ...ref(node), open: node.state === "OPEN", openChange: (node.closedByPullRequestsReferences?.nodes ?? []).some((pr) => pr.state === "OPEN") },
-      ]),
-    ),
+    referenced: referencedIssues(data.referenced ?? {}),
   };
+}
+
+// The issues my merged PRs refer to, by key.
+export function referencedIssues(found: Record<string, GitHubIssue>): Record<string, ReferencedIssue> {
+  return Object.fromEntries(
+    Object.entries(found).map(([key, node]) => [
+      key,
+      { ...ref(node), open: node.state === "OPEN", openChange: (node.closedByPullRequestsReferences?.nodes ?? []).some((pr) => pr.state === "OPEN") },
+    ]),
+  );
 }

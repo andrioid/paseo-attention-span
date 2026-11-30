@@ -6,9 +6,9 @@ import { closedBranches } from "../shared/linked-sessions";
 import { sessionsFrom } from "../shared/item-sessions";
 import { renderPrompt } from "../shared/prompts";
 import { paseoAgent, paseoWorkspace, startedAgent } from "../shared/test-builders";
-import { type Gh, gitHub } from "./fetch";
+import { type Gh, type GitHub, gitHub } from "./fetch";
 import { fixture, fixtureChanges, fixtureGotIt, fixtureView, REPO } from "./fixture";
-import type { Port } from "./port";
+import { gitHubSource } from "./github-source";
 import { AttentionService } from "./service";
 import stateBefore from "./golden/state-before.json";
 import { State, type Store } from "./store";
@@ -23,7 +23,7 @@ const settle = async () => {
   for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
 };
 
-function run({ config = {}, state = {}, github }: { config?: Record<string, unknown>; state?: unknown; github?: Port["github"] }) {
+function run({ config = {}, state = {}, github }: { config?: Record<string, unknown>; state?: unknown; github?: GitHub }) {
   let now = START;
   let timers: { at: number; run: () => void }[] = [];
   let saved: State | undefined;
@@ -33,16 +33,17 @@ function run({ config = {}, state = {}, github }: { config?: Record<string, unkn
     loadState: async () => State.parse(state),
     saveState: async (next: State) => void (saved = structuredClone(next)),
   } as Partial<Store> as Store;
+  const answers: GitHub = github ?? {
+    login: async () => "me",
+    probeProjects: async () => ({ data: { viewer: { projectsV2: { nodes: [] } } }, errors: [], failures: [] }),
+    live: async (_config, at) => fixture(at),
+    changes: async (ledger, _data, at) => ({ ...ledger, events: fixtureChanges(at), gotIt: fixtureGotIt(at) }),
+    history: async (_config, at) => fixture(at).data,
+    issueFields: async () => [],
+    issues: async (_refs) => fixture(new Date(START)).data.referenced ?? {},
+  };
   const service = new AttentionService({
-    github: github ?? {
-      login: async () => "me",
-      probeProjects: async () => ({ data: { viewer: { projectsV2: { nodes: [] } } }, errors: [], failures: [] }),
-      live: async (_config, at) => fixture(at),
-      changes: async (ledger, _data, at) => ({ ...ledger, events: fixtureChanges(at), gotIt: fixtureGotIt(at) }),
-      history: async (_config, at) => fixture(at).data,
-      issueFields: async () => [],
-      issues: async (_refs) => fixture(new Date(START)).data.referenced ?? {},
-    },
+    sources: [gitHubSource(answers, () => now)],
     paseo: {
       projectRepos: async () => [],
       archive: async () => ({ ok: true, kept: [], archivedAgents: [], archivedWorkspaces: [] }),
@@ -132,7 +133,7 @@ describe("GitHub through the neutral models", () => {
   const oldState = (): unknown => structuredClone(stateBefore);
 
   it("shows an old state before any fetch works", async () => {
-    const never: Port["github"] = {
+    const never: GitHub = {
       login: () => new Promise(() => {}),
       probeProjects: () => new Promise(() => {}),
       live: () => new Promise(() => {}),

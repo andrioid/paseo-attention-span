@@ -3,6 +3,7 @@ import { type AttentionView, newerView } from "../shared/attention";
 import { AttentionConfig } from "../shared/config";
 import { historyWeeks } from "../shared/history-report";
 import { type Gh, type GitHub, gitHub, type ProbeResult } from "./fetch";
+import { gitHubSource } from "./github-source";
 import type { HistoryResult } from "./github-types";
 import { PARENT_AGENT_LABEL } from "../shared/linked-sessions";
 import { paseoAgent, paseoWorkspace, startedAgent } from "../shared/test-builders";
@@ -51,7 +52,7 @@ function harness(config: Record<string, unknown> = {}, history?: GitHub["history
     saveState: vi.fn(async (state: State) => void saved.push(structuredClone(state))),
   } as Partial<Store> as Store;
   const port: Port = {
-    github,
+    sources: [gitHubSource(github, () => now)],
     paseo: {
       projectRepos: async () => [],
       archive: async () => ({ ok: true, kept: [], archivedAgents: [], archivedWorkspaces: [] }),
