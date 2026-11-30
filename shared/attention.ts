@@ -4,6 +4,7 @@ import { keySet, uniqueKeys } from "./names";
 import type { KeptRow } from "./archive";
 import type { NewIssueInfo } from "./new-issue";
 import type { AttentionConfig, MergeMethod, SessionKind } from "./config";
+import { GITHUB_HOST, repoPlace } from "./identity";
 import type { Work } from "./work";
 
 // Tabs tell the story of my work: what I finished, what needs me, what waits on others, what's next.
@@ -100,6 +101,8 @@ export interface Person {
 // Someone my waiting work waits on: a reviewer I asked, one who asked for changes, or someone I tagged. Never a guess [WAI-02].
 export interface WaitingOn {
   login: string;
+  // The host the account is on, where it isn't github.com: the same login there is someone else.
+  host?: string;
   avatarUrl?: string;
   team: boolean;
   // A requested bot reviewer: nobody to send a list to [WAI-03].
@@ -119,6 +122,9 @@ export interface Wait {
   // changes to make or a reply I owe, nor while CI runs [ATT-11].
   tooLong?: boolean;
 }
+
+// The same person or team, whatever the login's case [WAI-01].
+export const waitingKey = ({ login, host = GITHUB_HOST, team }: Pick<WaitingOn, "login" | "host" | "team">): string => `${host}:${team ? "team" : "user"}:${login.toLowerCase()}`;
 
 // Waiting's work under someone it waits on, longest wait first; the last group, without anyone, is work no person holds up.
 // Work waiting on several people is under each [WAI-01, WAI-03].
@@ -532,7 +538,9 @@ export type DismissTab = "doing" | "waiting";
 // What the client renders: dismissed items removed, grouped per tab.
 export interface AttentionView {
   feeds: Record<FeedId, FeedStatus>;
+  // My account on GitHub, and by host on any others.
   login: string | null;
+  logins?: Record<string, string>;
   // Items in Doing that need me; the sidebar shows it, adding Wrap up's rows client-side [ATT-09, ATT-22].
   count: number;
   doing: Section[];
@@ -577,6 +585,13 @@ export interface AttentionView {
   // The server's count of its own changes when it answered: a view answered before a change has a lower one, so it can't
   // undo the change's own answer, however late it arrives [FRESH-04].
   revision: number;
+}
+
+// Who I am, where a repository is.
+export type Viewer = Pick<AttentionView, "login" | "logins">;
+export function loginAt({ login, logins }: Viewer, repo: string): string | null {
+  const { host } = repoPlace(repo);
+  return host === GITHUB_HOST ? login : (logins?.[host] ?? null);
 }
 
 // The view to keep when one arrives: never one the server answered before the one held [FRESH-04].

@@ -3,7 +3,7 @@ import { openExternalUrl, type PluginScreenProps, usePaseo, useRpc } from "@getp
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import type { ActionId, AgentSummary, AttentionView, DismissTab, HistoryFilter, IssueCloseReason, Item, NextUpIssue, Target, WrapItem } from "../shared/attention";
+import type { ActionId, AgentSummary, AttentionView, DismissTab, HistoryFilter, IssueCloseReason, Item, NextUpIssue, Target, Viewer, WrapItem } from "../shared/attention";
 import type { AttentionConfig, SessionKind } from "../shared/config";
 import { summarizeRerun } from "../shared/checks";
 import { ALL_NOTES, ALL_WRAP } from "../shared/got-it";
@@ -79,7 +79,7 @@ export interface Actions {
   startWithOptions: (spec: OptionsSpec) => void;
   busy: ReadonlySet<string>;
   config: AttentionConfig;
-  login: string | null;
+  viewer: Viewer | null;
   fetchDetails: FetchDetails;
   act: (item: Item, action: ActionId) => void;
   requestReviewers: (item: Item, reviewers: string[]) => void;
@@ -289,7 +289,7 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
       startWithOptions: setOptions,
       busy,
       config: view.config,
-      login: view.login,
+      viewer: view,
       fetchDetails,
       openAgent,
       act: (item, action) => {

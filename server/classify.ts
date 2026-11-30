@@ -20,6 +20,7 @@ import {
 } from "../shared/attention";
 import { type AttentionConfig, FIELD_ROLES, type MergeMethod, nextUpField } from "../shared/config";
 import { ago, daysSince } from "../shared/format";
+import { GITHUB_HOST } from "../shared/identity";
 import { workChip, workOf } from "../shared/work";
 import { excerpt, plainText } from "./markdown";
 import { type Change, type Conversation, type HistoryData, type Issue, type ItemRef, type LiveData, type Message, type Person, samePerson } from "./model";
@@ -579,6 +580,9 @@ export function threadState(
   };
 }
 
+// Someone's account: a login, and its host where it isn't github.com.
+const account = ({ host, login }: Person): Pick<WaitingOn, "login" | "host"> => ({ login, ...(host === GITHUB_HOST ? {} : { host }) });
+
 // Who my words since someone else last spoke tag, each from the first that tags them; only the fetched comments
 // count [WAI-02].
 function taggedSince(run: Message[], viewer: Person): WaitingOn[] {
@@ -586,14 +590,14 @@ function taggedSince(run: Message[], viewer: Person): WaitingOn[] {
   for (const { tags = [], createdAt } of run) {
     for (const who of tags) if (!samePerson(who, viewer) && !tagged.some((other) => samePerson(other.who, who))) tagged.push({ who, since: createdAt });
   }
-  return tagged.map(({ who, since }) => ({ login: who.login, team: who.kind === "team", avatarUrl: who.avatarUrl, since }));
+  return tagged.map(({ who, since }) => ({ ...account(who), team: who.kind === "team", avatarUrl: who.avatarUrl, since }));
 }
 
 // Reviewers once each, in order: people and teams by their own picture.
 function reviewers(people: (Person | null)[], since: string): WaitingOn[] {
   const list: Person[] = [];
   for (const who of people) if (who && !list.some((other) => samePerson(other, who))) list.push(who);
-  return list.map((who) => ({ login: who.login, avatarUrl: who.avatarUrl, team: who.kind === "team", ...(who.kind === "bot" ? { bot: true } : {}), since }));
+  return list.map((who) => ({ ...account(who), avatarUrl: who.avatarUrl, team: who.kind === "team", ...(who.kind === "bot" ? { bot: true } : {}), since }));
 }
 
 // Who reviewed or was asked on my PRs, per repo, latest review first, for the reviewer picker [PRS-12]. Bots aren't offered.

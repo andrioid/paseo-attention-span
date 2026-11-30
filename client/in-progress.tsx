@@ -23,7 +23,7 @@ export function InProgress({ entries, actions, issueRow }: { entries: InProgress
           // Next up's card, so its sheet keeps Unclaim and Close issue; it's mine to unclaim once assigned [NXT-07].
           <IssueRow key={entry.started.key} issue={entry.started.issue} claim={!entry.started.assigned} first={index === 0} {...issueRow} />
         ) : (
-          <PlainIssueRow key={entry.started.key} started={entry.started} first={index === 0} login={issueRow.login} fetchDetails={issueRow.fetchDetails} onOpenAgent={issueRow.onOpenAgent} />
+          <PlainIssueRow key={entry.started.key} started={entry.started} first={index === 0} viewer={issueRow.viewer} fetchDetails={issueRow.fetchDetails} onOpenAgent={issueRow.onOpenAgent} />
         ),
       )}
     </CardList>
@@ -32,7 +32,7 @@ export function InProgress({ entries, actions, issueRow }: { entries: InProgress
 
 // An issue Next up doesn't know, assigned to someone else or outside where it looks: what its session says, until a PR
 // that closes it gives it a full card. Like every card, › and a tap open its sheet [ATT-06, SES-11].
-function PlainIssueRow({ started, first, login, fetchDetails, onOpenAgent }: { started: StartedIssue; first: boolean } & Pick<IssueRowProps, "login" | "fetchDetails" | "onOpenAgent">) {
+function PlainIssueRow({ started, first, viewer, fetchDetails, onOpenAgent }: { started: StartedIssue; first: boolean } & Pick<IssueRowProps, "viewer" | "fetchDetails" | "onOpenAgent">) {
   const [sheet, setSheet] = useState(false);
   const session = started.sessions[0];
   const title = session.title ?? `Issue #${started.number}`;
@@ -43,7 +43,7 @@ function PlainIssueRow({ started, first, login, fetchDetails, onOpenAgent }: { s
       first={first}
       mark={{ icon: "issue", tone: "neutral" }}
       title={title}
-      meta={{ place: { repo: started.repo, number: started.number, login }, signals: [sessionSignal(session)] }}
+      meta={{ place: { repo: started.repo, number: started.number, viewer }, signals: [sessionSignal(session)] }}
       onOpen={open}
       hover={prefetch}
       primary={{ label: "Open session", icon: "agent", onPress: () => onOpenAgent(session.id) }}
@@ -66,7 +66,7 @@ function PlainIssueSheet({ started, title, fetchDetails, onOpenAgent, onClose }:
     <ActionSheet
       title={title}
       onClose={onClose}
-      top={<Meta lead={<PlaceText place={{ repo: started.repo, number: started.number, login: null }} />} facts={[]} chips={[]} />}
+      top={<Meta lead={<PlaceText place={{ repo: started.repo, number: started.number, viewer: null }} />} facts={[]} chips={[]} />}
       entries={entries}
       bottom={<DetailLines details={details.data} loading={details.isLoading} error={details.error} linkedLabel="PR" expected={0} />}
     />

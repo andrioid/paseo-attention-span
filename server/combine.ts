@@ -81,12 +81,19 @@ function combineLedgers(parts: Part[]): ChangeLedger {
   };
 }
 
+// Who I am on each host besides GitHub; nothing with GitHub alone.
+function combineLogins(parts: Part[]): { logins?: Record<string, string> } {
+  const others = parts.flatMap(({ host, attention }) => (host !== GITHUB_HOST && attention ? [[host, attention.login]] : []));
+  return others.length ? { logins: Object.fromEntries(others) } : {};
+}
+
 export function combineParts(parts: Part[]) {
   return {
     attention: combineAttention(parts),
     history: interleave(parts.map(({ history }) => history), compareItems),
     closeAsks: parts.flatMap(({ closeAsks }) => closeAsks),
     ledger: combineLedgers(parts),
+    ...combineLogins(parts),
   };
 }
 

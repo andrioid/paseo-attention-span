@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { AttentionView } from "../shared/attention";
+import { type AttentionView, loginAt } from "../shared/attention";
 import { isClear, waitingClear } from "../shared/still";
 import { item, paseoAgent, startedAgent } from "../shared/test-builders";
 import type { AttentionService } from "./service";
@@ -86,6 +86,41 @@ describe("one view of two sources", () => {
     expect(order.slice(order.indexOf(161))).toEqual([161, 162, "other 1", 163, "other 2", 164, 166, "other 3", 165]);
     // Its source and board ids can't be taken for GitHub's in the filter.
     expect(view.unclaimed.find(({ key }) => key === ours(`${REPO}#1`))!.sources).toEqual([`${HOST}/org:acme`]);
+  });
+});
+
+describe("people on two hosts", () => {
+  it("WAI-01, WAI-03: the same login in Waiting is two people, each with the work that waits on them there", async () => {
+    const { service } = await both();
+    const { waiting } = await now(service);
+    const groups = waiting.filter((group) => group.who && !group.who.team && group.who.login === "bob");
+    expect(groups.map((group) => group.who!.host).sort()).toEqual([HOST, undefined]);
+    const [github, theirs] = [groups.find((group) => !group.who!.host)!, groups.find((group) => group.who!.host)!];
+    expect(github.items.length).toBeGreaterThan(0);
+    expect(theirs.items.map((item) => item.key)).toEqual(github.items.map((item) => ours(item.key)));
+    // Still most blocked first, and whoever can't be nudged last.
+    const people = waiting.filter((group) => group.who && !group.who.bot).map((group) => group.items.length);
+    expect(people).toEqual([...people].sort((a, b) => b - a));
+    expect(waiting.filter((group) => !group.who)).toHaveLength(1);
+  });
+
+  it("ATT-20, PRS-12: who I am is the item's own source's account, and so are its repository's reviewers", async () => {
+    const { service, source } = await both({ start: false });
+    source.live.mockImplementation(async ({ now: when }) => found(when, (data) => ({ viewer: { ...data.viewer, login: "acme" } })));
+    await service.start();
+    await settle();
+    const view = await now(service);
+    expect([view.login, view.logins]).toEqual(["me", { [HOST]: "acme" }]);
+    expect([loginAt(view, REPO), loginAt(view, ours(REPO)), loginAt(view, "elsewhere.example/acme/shop")]).toEqual(["me", "acme", null]);
+    expect([service.reviewers(REPO).login, service.reviewers(ours(REPO)).login]).toEqual(["me", "acme"]);
+  });
+
+  it("ATT-20: GitHub unknown, the other's account isn't taken for mine there", async () => {
+    const { service, github } = await both({ start: false });
+    github.live.mockRejectedValue(new Error("down"));
+    await service.start();
+    await settle();
+    expect(await now(service)).toMatchObject({ login: null, logins: { [HOST]: "me" } });
   });
 });
 

@@ -43,6 +43,12 @@ describe("repoLabel", () => {
     expect(repoLabel("acme/app", "andrioid")).toBe("acme/app");
   });
 
+  it("ATT-05, ATT-20: on another host it keeps the host, and drops only an owner that's me there", () => {
+    expect(repoLabel("git.example.com/me/app", "me")).toBe("git.example.com/app");
+    expect(repoLabel("git.example.com/me/sub/app", "me")).toBe("git.example.com/me/sub/app");
+    expect(repoLabel("git.example.com/acme/app", "me")).toBe("git.example.com/acme/app");
+  });
+
   it("ATT-05: keeps the owner when the login isn't known yet", () => {
     expect(repoLabel("andrioid/app", null)).toBe("andrioid/app");
   });

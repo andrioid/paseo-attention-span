@@ -3,7 +3,7 @@ import { useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
-import { liftActive, type Section, type SectionId, SECTIONS, TAB_FEED, type TabId, type WaitingGroup } from "../shared/attention";
+import { liftActive, type Section, type SectionId, SECTIONS, TAB_FEED, type TabId, type WaitingGroup, waitingKey } from "../shared/attention";
 import { inProgressEntries, type StartedIssue, withInProgress } from "../shared/in-progress";
 import { nextUpSources } from "../shared/config";
 import { ago, linkList } from "../shared/format";
@@ -148,7 +148,7 @@ function AttentionList({
 
   const actions = act.itemActions(view, agentsNow);
   // A started issue's card is Next up's, with its sheet's Unclaim and Close issue [SES-11].
-  const issueRow: IssueRowProps = { agents: actions.agents, login: view.login, busy: act.busy, fetchDetails: act.fetchDetails, onOpenAgent: act.openAgent, ...act.issueActions };
+  const issueRow: IssueRowProps = { agents: actions.agents, viewer: view, busy: act.busy, fetchDetails: act.fetchDetails, onOpenAgent: act.openAgent, ...act.issueActions };
 
   const switchTab = (id: TabId) => {
     setTab(id);
@@ -224,7 +224,7 @@ function AttentionList({
                   onArchiveWorktree={act.archiveWorktree}
                   onDismissKept={act.dismissKept}
                   busy={act.busy}
-                  login={view.login}
+                  viewer={view}
                   fixture={!!view.fixture}
                   agents={agentsNow}
                   fetchDetails={act.fetchDetails}
@@ -275,7 +275,7 @@ function AttentionList({
           // Narrowed to one repository, a new issue starts there [ISS-01].
           onNewIssue={() => setNewIssue({ nextUp: view.sources.length === 1 && view.sources[0].startsWith("repo:") ? view.sources[0].slice(5) : undefined })}
           agents={actions.agents}
-          login={view.login}
+          viewer={view}
           busy={act.busy}
           fetchDetails={act.fetchDetails}
           onOpenAgent={act.openAgent}
@@ -367,7 +367,7 @@ function Waiting({ groups, actions }: { groups: WaitingGroup[]; actions: Actions
     const nudge = (login: string) =>
       copy(linkList(items.map((item) => ({ ...item, lead: nudgeLead(item) }))), `Copied ${links} for ${login}`);
     return (
-      <View key={who ? `${who.team ? "team" : "user"}:${who.login.toLowerCase()}` : "nobody"}>
+      <View key={who ? waitingKey(who) : "nobody"}>
         <SectionHeader
           icon={who ? <Avatar url={who.avatarUrl} team={who.team} bot={who.bot} /> : "clock"}
           title={who?.login ?? "Not on a person"}

@@ -1,4 +1,4 @@
-import { type Attention, type AttentionView, baseItem, type Chip, type CloseAsk, type DismissTab, type FeedId, type FeedStatus, type HistoryFilter, type Item, type NextUpIssue, type Section, SECTION_ORDER, SECTIONS, type TabId, type WaitingGroup } from "../shared/attention";
+import { type Attention, type AttentionView, baseItem, type Chip, type CloseAsk, type DismissTab, type FeedId, type FeedStatus, type HistoryFilter, type Item, type NextUpIssue, type Section, SECTION_ORDER, SECTIONS, type TabId, type WaitingGroup, waitingKey } from "../shared/attention";
 import type { AttentionConfig } from "../shared/config";
 import type { KeptRow } from "../shared/archive";
 import type { NewIssueInfo } from "../shared/new-issue";
@@ -22,6 +22,7 @@ export interface ViewMeta {
   kept?: KeptRow[];
   // History's asks, less those kept open or just closed [ATT-24].
   closeAsks?: CloseAsk[];
+  logins?: Record<string, string>;
   revision: number;
 }
 
@@ -109,7 +110,7 @@ export function dismissedIn(items: Item[], dismissed: State["dismissed"], tab: D
 }
 
 // Waiting by who it waits on, so I know whom to nudge: whoever blocks the most first, ties by the longest wait, then bots, who
-// can't be nudged, and last the work no person holds up. Each one's work oldest first; the screen lifts work with an active
+// can't be nudged, and last the work no person holds up. The same login on two hosts is two people. Each one's work oldest first; the screen lifts work with an active
 // session. My PRs in Doing that wait on whom I asked are here too, so nudging them is one list [WAI-01, WAI-03, PRS-15].
 function waitingGroups(items: Item[]): WaitingGroup[] {
   const oldest = (list: Item[]) => list.map((item) => item.wait?.since ?? "").sort()[0] ?? "";
@@ -118,7 +119,7 @@ function waitingGroups(items: Item[]): WaitingGroup[] {
   for (const item of items) {
     if (!item.waitingOn?.length) nobody.push(item);
     for (const who of item.waitingOn ?? []) {
-      const key = `${who.team ? "team" : "user"}:${who.login.toLowerCase()}`;
+      const key = waitingKey(who);
       const group = people.get(key) ?? { who: { ...who }, items: [] };
       // A requested bot is a bot wherever else its name turns up, like a tag [WAI-03].
       if (who.bot) group.who!.bot = true;

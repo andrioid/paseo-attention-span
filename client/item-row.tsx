@@ -159,7 +159,7 @@ export function ItemRow({ item, first, actions, group }: { item: Item; first: bo
       mark={stateMark(item)}
       title={item.title}
       meta={{
-        place: { repo: item.repo, number: item.number, login: actions.login },
+        place: { repo: item.repo, number: item.number, viewer: actions.viewer },
         when: cardWhen(item),
         signals: chips,
       }}
@@ -246,7 +246,7 @@ function ItemSheet({ item, waitChips, sessions, actions, ...handlers }: { item: 
       top={
         <>
           {/* Number first, as on the card; the sheet always names the owner, even of my own repos [ATT-20]. */}
-          <Meta lead={<PlaceText place={{ repo: item.repo, number: item.number, login: null }} />} facts={meta} chips={[...waitChips, ...stackMetaChips(item, targetRow)]} />
+          <Meta lead={<PlaceText place={{ repo: item.repo, number: item.number, viewer: null }} />} facts={meta} chips={[...waitChips, ...stackMetaChips(item, targetRow)]} />
           {item.person ? <PersonQuote person={item.person} expanded /> : null}
           {item.waitingOn ? <WaitingOnLine people={item.waitingOn} reason={item.wait?.reason} expanded /> : null}
           {item.children.length > 0 ? <StackLine rows={item.children} links target={targetRow?.key} /> : null}

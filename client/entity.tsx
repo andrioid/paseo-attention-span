@@ -1,5 +1,5 @@
 import { Text, View } from "react-native";
-import type { GithubColor, IssueProject, NextUpIssue } from "../shared/attention";
+import { type GithubColor, type IssueProject, loginAt, type NextUpIssue, type Viewer } from "../shared/attention";
 import type { FieldRole } from "../shared/config";
 import { repoLabel, shortValue } from "../shared/format";
 import type { IconName } from "./icons";
@@ -10,12 +10,12 @@ import { Pill, type Styles, useStrongText, useStyles } from "./ui";
 
 // ---- Which item [ATT-20] ----
 
-// An item's number and repo. My own repos go without their owner where `login` is given; a sheet passes none, so it always
+// An item's number and repo. My own repos go without their owner where `viewer` is given; a sheet passes none, so it always
 // names the owner.
 export interface Place {
   repo: string;
   number: number;
-  login: string | null;
+  viewer: Viewer | null;
 }
 
 // "#160", standing out a little from the quiet text it leads, like a stack's rows in a sheet.
@@ -30,18 +30,18 @@ export function PlaceText({ place }: { place: Place }) {
     <>
       <NumberText number={place.number} />
       {" · "}
-      <RepoText repo={place.repo} login={place.login} />
+      <RepoText repo={place.repo} viewer={place.viewer} />
     </>
   );
 }
 
-// "acme/shop" with its name standing out from its owner; mine without the owner where `login` is given. Bold where it heads
+// "acme/shop" with its name standing out from its owner; mine without the owner where `viewer` is given. Bold where it heads
 // a group [NXT-14].
-export function RepoText({ repo, login, bold }: { repo: string; login: string | null; bold?: boolean }) {
+export function RepoText({ repo, viewer, bold }: { repo: string; viewer: Viewer | null; bold?: boolean }) {
   const { c } = useStyles();
   const text = useStrongText();
   const strong = bold ? { color: c.foreground, fontWeight: "600" as const } : text;
-  const label = repoLabel(repo, login);
+  const label = repoLabel(repo, viewer && loginAt(viewer, repo));
   const cut = label.lastIndexOf("/") + 1;
   return (
     <>
