@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { AttentionConfig } from "../shared/config";
-import { askAgainComment, BITBUCKET_ACTIONS, classifyBitbucket } from "./bitbucket-classify";
+import { askAgainComment, BITBUCKET_ACTIONS, classifyBitbucket, classifyBitbucketHistory } from "./bitbucket-classify";
 import { bbPrKey, type BbComment } from "./bitbucket-types";
-import { fixtureBitbucket } from "./fixture";
+import { fixtureBitbucket, fixtureBitbucketHistory } from "./fixture";
 
 const now = new Date("2026-11-25T12:00:00Z");
 const config = AttentionConfig.parse({});
@@ -168,5 +168,28 @@ describe("Bitbucket classify", () => {
     const sections = classify().map((item) => item.section);
     expect(sections).toContain("wait_review");
     expect(classify().filter((item) => ["changes", "ready", "ci", "review"].includes(item.section))).toHaveLength(4);
+  });
+});
+
+describe("Bitbucket History", () => {
+  it("BB-02, HIS-01, HIS-05: my merged PRs are Finished, saying who merged them when it wasn't me, keeping their branch", () => {
+    const items = classifyBitbucketHistory(fixtureBitbucketHistory(now));
+    const byDana = byNumber(items, 409);
+    expect(byDana).toMatchObject({ section: "done", key: "bitbucket.org/acme/billing#409", kind: "pr", mergedBy: "Dana", closedAt: "2026-11-23T12:00:00.000Z" });
+    expect(byDana.target).toMatchObject({ forge: "bitbucket", headRefName: "feature/pr-409" });
+    expect(byNumber(items, 406).mergedBy).toBeUndefined();
+  });
+
+  it("BB-02, HIS-04: a PR's kind comes from its title, as Bitbucket has no labels", () => {
+    const items = classifyBitbucketHistory(fixtureBitbucketHistory(now));
+    expect(byNumber(items, 409).work?.kind).toBe("bug");
+    expect(byNumber(items, 406).work?.kind).toBe("feature");
+    expect(byNumber(items, 311).work).toBeUndefined();
+  });
+
+  it("BB-02, HIS-02: others' merged PRs I reviewed are Reviewed, with their author", () => {
+    const reviewed = byNumber(classifyBitbucketHistory(fixtureBitbucketHistory(now)), 311);
+    expect(reviewed).toMatchObject({ section: "reviewed", repo: "acme/portal", person: { login: "Lee", role: "author" } });
+    expect(reviewed.mergedBy).toBe("Lee");
   });
 });

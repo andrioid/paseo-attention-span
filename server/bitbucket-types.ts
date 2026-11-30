@@ -29,6 +29,9 @@ export interface BbPr {
   destination: { branch: { name: string }; repository: { full_name: string } };
   links: { html: { href: string } };
   participants: BbParticipant[];
+  // Read for History only: when and by whom it was merged [BB-02].
+  closed_on?: string | null;
+  closed_by?: BbUser | null;
 }
 
 export interface BbComment {
@@ -63,6 +66,15 @@ export interface BitbucketData {
   statuses: Record<string, BbStatus[]>;
   // When the latest commit of each PR was made.
   commits: Record<string, string>;
+}
+
+// History's worth of Bitbucket, since the Monday its weeks start [BB-02, HIS-01, HIS-02].
+export interface BitbucketHistory {
+  me: BbUser;
+  // My PRs merged since then.
+  merged: BbPr[];
+  // Others' PRs merged since then that I reviewed: decided on, or took part in as a reviewer.
+  reviewed: BbPr[];
 }
 
 // The item key of a Bitbucket PR; the host keeps it apart from a GitHub "owner/name#12" of the same name.

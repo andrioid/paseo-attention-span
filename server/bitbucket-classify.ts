@@ -3,11 +3,12 @@ import { type ActionId, baseItem, type Chip, type Item, type LastReview, type Pe
 import type { AttentionConfig } from "../shared/config";
 import { ago, daysSince } from "../shared/format";
 import { same } from "./bitbucket";
-import { type BbComment, type BbParticipant, type BbPr, type BbStatus, type BbUser, type BitbucketData, bbPrKey } from "./bitbucket-types";
+import { type BbComment, type BbParticipant, type BbPr, type BbStatus, type BbUser, type BitbucketData, type BitbucketHistory, bbPrKey } from "./bitbucket-types";
 import { sameName } from "../shared/names";
 import { chip, EPOCH, latest, order } from "./classify";
 import { excerpt } from "./markdown";
 import { nudgeable, pick, PR_RULES, type PrState } from "./rules";
+import { workChip, workOf } from "../shared/work";
 
 // Turns one refresh of Bitbucket Cloud into items for the same lists as GitHub's, with the same rules (`PR_RULES`) [SRC-03].
 // Pure, so every rule is testable.
@@ -236,4 +237,26 @@ export function classifyBitbucket({ data, config, now }: BitbucketInput): Item[]
   }
 
   return items.sort(order);
+}
+
+// History's Bitbucket PRs, as classifyHistory makes GitHub's: mine merged under Finished, others' I reviewed under Reviewed,
+// each saying who merged it when it wasn't me, and its kind from its title, as Bitbucket has no labels [BB-02, HIS-01,
+// HIS-02, HIS-04, HIS-05]. A PR's branch stays on it, so its sessions find their Wrap up row [ATT-22].
+export function classifyBitbucketHistory(data: BitbucketHistory): Item[] {
+  const done = (pr: BbPr, section: "done" | "reviewed"): Item => {
+    const repo = pr.destination.repository.full_name;
+    const base = baseItem({ key: bbPrKey(pr), section, kind: "pr", repo, number: pr.id, title: pr.title, url: pr.links.html.href });
+    const work = workOf({ title: pr.title });
+    const closedAt = pr.closed_on ?? pr.updated_on;
+    const by = pr.closed_by && !same(pr.closed_by, data.me) ? { mergedBy: name(pr.closed_by) } : {};
+    return {
+      ...base,
+      target: { ...base.target, forge: "bitbucket", id: String(pr.id), headRefName: pr.source.branch.name, baseRefName: pr.destination.branch.name },
+      closedAt,
+      ...by,
+      ...(section === "reviewed" ? { person: person(pr.author, closedAt, { role: "author" }) } : {}),
+      ...(work ? { work, chips: [workChip(work)] } : {}),
+    };
+  };
+  return [...data.merged.map((pr) => done(pr, "done")), ...data.reviewed.map((pr) => done(pr, "reviewed"))].sort(order);
 }

@@ -6,7 +6,7 @@ import type { IssueField } from "../shared/setup";
 import type { ArchiveOutcome, ArchiveTarget, KeptRow, KeptWorktree } from "../shared/archive";
 import { rememberGroups } from "../shared/wrap-up";
 import { acknowledge, ownClosed } from "./changes";
-import { classifyBitbucket } from "./bitbucket-classify";
+import { classifyBitbucket, classifyBitbucketHistory } from "./bitbucket-classify";
 import { classifyJira, type JiraIssues } from "./jira";
 import { classify, classifyCloseAsks, classifyHistory, order } from "./classify";
 import { probeAnswer, projectsFailure, projectsWarning } from "./projects";
@@ -666,12 +666,22 @@ export class AttentionService {
     try {
       if (this.paseo) this.projectKeys = await this.port.paseo.projectKeys(this.paseo).catch(() => this.projectKeys);
       const data = await this.port.bitbucket.live(this.config, now, this.projectKeys);
-      return { items: classifyBitbucket({ data, config: this.config, now }), read: true };
+      const items = classifyBitbucket({ data, config: this.config, now });
+      this.followBitbucketMerges(items);
+      return { items, read: true };
     } catch (error) {
       const message = (error as Error).message;
       console.error("Attention Span Bitbucket refresh failed:", message);
       return { items: (this.state.live?.attention.items ?? []).filter((item) => item.target.forge === "bitbucket"), error: message, read: false };
     }
+  }
+
+  // A PR of mine that left Bitbucket's open list was merged or declined there: History is fetched, so a merge reaches
+  // History and Wrap up within minutes rather than at the daily fetch [BB-02, FRESH-03].
+  private followBitbucketMerges(items: Item[]): void {
+    const mine = (item: Item) => item.target.forge === "bitbucket" && item.kind === "pr" && !item.target.stack?.[0]?.review;
+    const listed = new Set(items.filter(mine).map((item) => item.key));
+    if ((this.state.live?.attention.items ?? []).some((item) => mine(item) && !listed.has(item.key))) this.followUp("history");
   }
 
   // Items first seen with a forge are marked seen at once, so turning Bitbucket on lights up nothing; later ones are new
@@ -722,9 +732,25 @@ export class AttentionService {
 
   // History, the issues to ask about closing, and which issues my merged PRs refer to were found open [ATT-24].
   private async fetchHistory(now: Date): Promise<{ items: Item[]; asks: CloseAsk[]; open: Set<string> }> {
+    const bitbucket = this.fetchBitbucketHistory(now);
     const data = await this.port.github.history(this.config, now, this.timeZone);
     const open = new Set(Object.entries(data.referenced ?? {}).flatMap(([key, issue]) => (issue.state === "OPEN" ? [key] : [])));
-    return { items: classifyHistory(data), asks: classifyCloseAsks(data), open };
+    const fromBitbucket = await bitbucket;
+    const github = classifyHistory(data);
+    return { items: fromBitbucket.length ? [...github, ...fromBitbucket].sort(order) : github, asks: classifyCloseAsks(data), open };
+  }
+
+  // Bitbucket's History, read alongside GitHub's; a failure never fails History, and keeps its last good items [BB-02].
+  private async fetchBitbucketHistory(now: Date): Promise<Item[]> {
+    if (!this.config.bitbucket.enabled) return [];
+    try {
+      if (this.paseo) this.projectKeys = await this.port.paseo.projectKeys(this.paseo).catch(() => this.projectKeys);
+      const since = historySince(now, this.config.historyWeeks, this.timeZone);
+      return classifyBitbucketHistory(await this.port.bitbucket.history(this.config, since, now, this.projectKeys));
+    } catch (error) {
+      console.error("Attention Span Bitbucket History failed:", (error as Error).message);
+      return (this.state.history?.items ?? []).filter((item) => item.target.forge === "bitbucket");
+    }
   }
 
   // Whether the gh login may read projects, asked at most hourly, or now when Settings asks [NXT-12]. On only when GitHub

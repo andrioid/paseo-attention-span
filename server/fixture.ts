@@ -7,7 +7,7 @@ import { subAgentsOf } from "../shared/linked-sessions";
 import type { OthersChange } from "../shared/changes";
 import type { CoverageCheck, CoverageKind, IssueField, SetupStatus } from "../shared/setup";
 import { sameName } from "../shared/names";
-import type { BbComment, BbPr, BbUser, BitbucketData } from "./bitbucket-types";
+import type { BbComment, BbPr, BbUser, BitbucketData, BitbucketHistory } from "./bitbucket-types";
 import { bbPrKey } from "./bitbucket-types";
 import type { JiraData, JiraIssueRaw, JiraPriority } from "./jira";
 import type { Actor, Comment, Details, IssueNode, MentionNode, PickableNode, PullRequestNode, SearchResult } from "./github-types";
@@ -461,6 +461,7 @@ export function fixturePort(store: Store, dir: string): Port {
     bitbucket: {
       // While `fixture-bitbucket-new` exists, Dana has just commented on #412, so the preview can show the new-activity dot [ATT-25].
       live: async (_config, now) => fixtureBitbucket(now, quiet(), existsSync(join(dir, "fixture-bitbucket-new"))),
+      history: async (_config, _since, now) => fixtureBitbucketHistory(now, quiet()),
       status: async () => ({ found: true, user: "Me", workspace: "acme", error: null }),
       checkRepo: async (_config, repo) => (FIXTURE_BITBUCKET_REPOS.find((candidate) => sameName(candidate, repo)) ? { name: repo, error: null } : { name: null, error: `${repo} wasn't found on Bitbucket` }),
     },
@@ -588,6 +589,34 @@ export function fixtureBitbucket(now: Date, quiet = false, fresh = false): Bitbu
     },
     statuses: { [key(failing)]: [{ state: "FAILED", name: "unit tests" }], [key(ready)]: [{ state: "SUCCESSFUL", name: "build" }] },
     commits: { [key(changes)]: daysAgo(3), [key(ready)]: daysAgo(2), [key(waiting)]: daysAgo(1), [key(failing)]: daysAgo(1), [key(pushed)]: daysAgo(1) },
+  };
+}
+
+// Made-up Bitbucket History: a PR of mine Dana merged, and one of Lee's I reviewed [BB-02].
+export function fixtureBitbucketHistory(now: Date, quiet = false): BitbucketHistory {
+  const daysAgo = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString();
+  const user = (name: string, id: string): BbUser => ({ display_name: name, uuid: `{${id}}`, account_id: `acct-${id}` });
+  const meBb = user("Me", "me");
+  const dana = user("Dana", "dana");
+  const lee = user("Lee", "lee");
+  const pr = (id: number, title: string, author: BbUser, closedBy: BbUser, days: number, repo = "acme/billing"): BbPr => ({
+    id,
+    title,
+    created_on: daysAgo(days + 2),
+    updated_on: daysAgo(days),
+    closed_on: daysAgo(days),
+    closed_by: closedBy,
+    author,
+    source: { branch: { name: `feature/pr-${id}` } },
+    destination: { branch: { name: "main" }, repository: { full_name: repo } },
+    links: { html: { href: `https://bitbucket.org/${repo}/pull-requests/${id}` } },
+    participants: author === meBb ? [] : [{ role: "REVIEWER", approved: true, state: "approved", participated_on: daysAgo(days + 1), user: meBb }],
+  });
+  if (quiet) return { me: meBb, merged: [], reviewed: [] };
+  return {
+    me: meBb,
+    merged: [pr(409, "fix: Keep empty invoices out of the monthly export", meBb, dana, 2), pr(406, "feat: Send receipts in the customer's language", meBb, meBb, 5)],
+    reviewed: [pr(311, "Batch ledger reconciliation jobs", lee, lee, 3, "acme/portal")],
   };
 }
 

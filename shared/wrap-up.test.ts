@@ -29,6 +29,13 @@ describe("Wrap up membership", () => {
     expect(rememberGroups(groups, [], new Date(now.getTime() + 40 * 86_400_000), 35)).toEqual({});
   });
 
+  it("BB-02, ATT-22: a Bitbucket PR History lists as merged is a row for its idle session", () => {
+    const key = "bitbucket.org/acme/billing#409";
+    const merged = { ...item(key, "done", 2), mergedBy: "Dana", target: { ...item(key, "done", 2).target, forge: "bitbucket" as const } };
+    const rows = wrapItems(view([merged]), [session("a", key)], now);
+    expect(rows.map((row) => [row.wrap.itemKey, row.wrap.finish])).toEqual([[key, "merged 2h ago by Dana"]]);
+  });
+
   it("ATT-22: my own unmerged close is a row that says so", () => {
     const closed = { ...item("acme/shop#7", "done", 3), closedUnmerged: true as const };
     const rows = wrapItems({ ...view([]), ownClosed: [closed] }, [session("a", "acme/shop#7")], now);

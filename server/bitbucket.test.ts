@@ -3,7 +3,7 @@ import { AttentionConfig } from "../shared/config";
 import { BitbucketReader } from "./bitbucket";
 import type { BbPr } from "./bitbucket-types";
 import type { BktApi } from "./bkt";
-import { fixtureBitbucket } from "./fixture";
+import { fixtureBitbucket, fixtureBitbucketHistory } from "./fixture";
 
 const now = new Date("2026-11-25T12:00:00Z");
 const config = AttentionConfig.parse({ bitbucket: { enabled: true, workspaces: ["acme"] } }).bitbucket;
@@ -149,5 +149,51 @@ describe("Bitbucket reader", () => {
     const { api } = bitbucket();
     await new BitbucketReader().read(config, now, 30, [], api);
     for (const call of (api as unknown as { mock: { calls: unknown[][] } }).mock.calls) expect(call.length).toBeLessThanOrEqual(3); // path, params, paging: no method or body
+  });
+});
+
+describe("Bitbucket History reader", () => {
+  const since = "2026-11-02T00:00:00.000Z";
+  const history = fixtureBitbucketHistory(now);
+  // Bitbucket as bkt would answer History's searches, each call recorded with its parameters.
+  function merged(overrides: Record<string, () => unknown> = {}) {
+    const calls: { path: string; params: Record<string, string> }[] = [];
+    const api = (async (path: string, params: Record<string, string> = {}) => {
+      calls.push({ path, params });
+      const hook = overrides[path.toLowerCase()];
+      if (hook) return hook();
+      if (path === "/user") return history.me;
+      if (path.startsWith("/workspaces/acme/pullrequests/")) return { values: history.merged };
+      if (path === "/repositories/acme") return { values: [{ full_name: "acme/portal" }] };
+      if (path === "/repositories/acme/billing/pullrequests") return { values: [] };
+      if (path === "/repositories/acme/portal/pullrequests") return { values: history.reviewed };
+      throw new Error(`unexpected ${path}`);
+    }) as BktApi;
+    return { api, calls };
+  }
+
+  it("BB-02: asks for my PRs merged since History's first Monday, and others' I'm a reviewer on in each repo", async () => {
+    const { api, calls } = merged();
+    const found = await new BitbucketReader().history(config, since, now, 30, [], api);
+    expect(found.merged.map((pr) => pr.id)).toEqual([409, 406]);
+    expect(found.reviewed.map((pr) => pr.id)).toEqual([311]);
+    const mine = calls.find((call) => call.path.startsWith("/workspaces/acme/pullrequests/"))!;
+    expect(mine.params.q).toBe(`state="MERGED" AND updated_on>${since}`);
+    // The repos of my merged PRs and the recently active are asked, once each.
+    const repos = calls.filter((call) => call.path.endsWith("/pullrequests") && call.path.startsWith("/repositories/"));
+    expect(repos.map((call) => call.path).sort()).toEqual(["/repositories/acme/billing/pullrequests", "/repositories/acme/portal/pullrequests"]);
+    expect(repos[0].params.q).toContain('reviewers.uuid="{me}"');
+  });
+
+  it("BB-02, HIS-01: a PR merged before the weeks, though updated in them, isn't listed", async () => {
+    const old = { ...history.merged[0], closed_on: "2026-10-30T10:00:00+00:00", updated_on: "2026-11-20T10:00:00+00:00" };
+    const { api } = merged({ "/workspaces/acme/pullrequests/{me}": () => ({ values: [old] }) });
+    expect((await new BitbucketReader().history(config, since, now, 30, [], api)).merged).toEqual([]);
+  });
+
+  it("BB-02, HIS-02: a PR I was asked to review but never looked at isn't one I reviewed", async () => {
+    const unseen = { ...history.reviewed[0], participants: [{ ...history.reviewed[0].participants[0], state: null, approved: false, participated_on: null }] };
+    const { api } = merged({ "/repositories/acme/portal/pullrequests": () => ({ values: [unseen] }) });
+    expect((await new BitbucketReader().history(config, since, now, 30, [], api)).reviewed).toEqual([]);
   });
 });

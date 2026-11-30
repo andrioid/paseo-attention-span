@@ -6,7 +6,7 @@ import { type Gh, type GitHub, gitHub, type ProbeResult } from "./fetch";
 import type { HistoryResult } from "./github-types";
 import { PARENT_AGENT_LABEL } from "../shared/linked-sessions";
 import { paseoAgent, paseoWorkspace, startedAgent } from "../shared/test-builders";
-import { checksDone, fixture, fixtureBitbucket, fixtureJira, REPO } from "./fixture";
+import { checksDone, fixture, fixtureBitbucket, fixtureBitbucketHistory, fixtureJira, REPO } from "./fixture";
 import type { Port } from "./port";
 import { AttentionService } from "./service";
 import { SETTLE_MS } from "./view";
@@ -46,6 +46,7 @@ function harness(config: Record<string, unknown> = {}, history?: GitHub["history
   } satisfies GitHub;
   const bitbucket = {
     live: vi.fn<Port["bitbucket"]["live"]>(async () => ({ me: {}, mine: [], reviewing: [], comments: {}, statuses: {}, commits: {} })),
+    history: vi.fn<Port["bitbucket"]["history"]>(async () => ({ me: {}, merged: [], reviewed: [] })),
     status: vi.fn<Port["bitbucket"]["status"]>(async () => ({ found: true, user: "me", workspace: "acme", error: null })),
     checkRepo: vi.fn<Port["bitbucket"]["checkRepo"]>(async (_config, repo) => ({ name: repo, error: null })),
   };
@@ -780,6 +781,50 @@ describe("Bitbucket", () => {
     bitbucket.live.mockImplementation(async (_config, at) => fixtureBitbucket(at));
     jump(MINUTE);
     expect((await service.get("live")).bitbucketError).toBeUndefined();
+  });
+
+  it("BB-02: Bitbucket's merged and reviewed PRs are in History beside GitHub's, from History's first Monday", async () => {
+    const { service, bitbucket, start } = harness({ ...on, historyWeeks: 2 });
+    bitbucket.history.mockImplementation(async (_config, _since, at) => fixtureBitbucketHistory(at));
+    await start();
+    const view = await service.get(undefined, true);
+    const bb = view.history.filter((item) => item.target.forge === "bitbucket");
+    expect(bb.map((item) => [item.number, item.section])).toEqual(expect.arrayContaining([[409, "done"], [406, "done"], [311, "reviewed"]]));
+    expect(view.history.some((item) => item.target.forge !== "bitbucket")).toBe(true);
+    expect(bitbucket.history.mock.calls[0][1]).toBe("2026-11-02T00:00:00.000Z");
+  });
+
+  it("BB-02: Bitbucket's History is never asked while it's off, and a failure keeps its last good items without failing History", async () => {
+    const off = harness();
+    await off.start();
+    expect(off.bitbucket.history).not.toHaveBeenCalled();
+    const { service, bitbucket, start, jump } = harness(on);
+    bitbucket.history.mockImplementation(async (_config, _since, at) => fixtureBitbucketHistory(at));
+    await start();
+    bitbucket.history.mockRejectedValue(new Error("bkt isn't signed in"));
+    jump(MINUTE);
+    const view = await service.get("history");
+    expect(view.feeds.history.error).toBeNull();
+    expect(view.history.filter((item) => item.target.forge === "bitbucket")).toHaveLength(3);
+  });
+
+  it("BB-02, FRESH-03: a PR of mine that leaves Bitbucket's open list has History fetched, so its merge shows within minutes", async () => {
+    const { service, bitbucket, start, advance } = harness(on);
+    bitbucket.live.mockImplementation(async (_config, at) => fixtureBitbucket(at));
+    await start();
+    const asked = bitbucket.history.mock.calls.length;
+    // #415 merges on Bitbucket.
+    bitbucket.live.mockImplementation(async (_config, at) => {
+      const data = fixtureBitbucket(at);
+      return { ...data, mine: data.mine.filter((pr) => pr.id !== 415) };
+    });
+    await service.get("live");
+    await advance(SETTLE_MS);
+    expect(bitbucket.history.mock.calls.length).toBe(asked + 1);
+    // Nothing else left: no more History fetches.
+    await service.get("live");
+    await advance(SETTLE_MS);
+    expect(bitbucket.history.mock.calls.length).toBe(asked + 1);
   });
 
   it("SRC-03: a GitHub failure says so, and Bitbucket's items still update", async () => {

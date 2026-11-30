@@ -1,12 +1,12 @@
 import type { AttentionConfig } from "../shared/config";
 import { bitbucketRepoOf } from "../shared/config";
 import { type BktApi, activeWorkspace, bktApi, runBkt } from "./bkt";
-import { type BbComment, type BbPr, type BbStatus, type BbUser, type BitbucketData, bbPrKey } from "./bitbucket-types";
+import { type BbComment, type BbPr, type BbStatus, type BbUser, type BitbucketData, type BitbucketHistory, bbPrKey } from "./bitbucket-types";
 
 // Reads Bitbucket Cloud through bkt, GET only [SRC-03, SAFE-02], and lightly [BB-01]: one request lists my PRs in a workspace,
 // one asks each repo for review requests, and comments are read only for a PR that changed since the last refresh.
 
-const PR_FIELDS = [
+const PR_FIELD_LIST = [
   "id",
   "title",
   "draft",
@@ -31,15 +31,26 @@ const PR_FIELDS = [
   "participants.user.uuid",
   "participants.user.account_id",
   "participants.user.links.avatar.href",
-]
-  .map((field) => `values.${field}`)
-  .concat("next")
-  .join(",");
+];
+const fieldsOf = (fields: string[]) =>
+  fields
+    .map((field) => `values.${field}`)
+    .concat("next")
+    .join(",");
+const PR_FIELDS = fieldsOf(PR_FIELD_LIST);
+// History's also say when and by whom each was merged [BB-02, HIS-05].
+const HISTORY_FIELDS = fieldsOf([...PR_FIELD_LIST, "closed_on", "closed_by.display_name", "closed_by.uuid", "closed_by.account_id"]);
 
 const iso = (time: string | null | undefined): string => (time ? new Date(time).toISOString() : (time as string));
 // Bitbucket's microsecond times with an offset, as the ISO strings the rest of Attention Span compares.
 function normalize(pr: BbPr): BbPr {
-  return { ...pr, created_on: iso(pr.created_on), updated_on: iso(pr.updated_on), participants: (pr.participants ?? []).map((p) => ({ ...p, participated_on: p.participated_on ? iso(p.participated_on) : null })) };
+  return {
+    ...pr,
+    created_on: iso(pr.created_on),
+    updated_on: iso(pr.updated_on),
+    ...(pr.closed_on ? { closed_on: iso(pr.closed_on) } : {}),
+    participants: (pr.participants ?? []).map((p) => ({ ...p, participated_on: p.participated_on ? iso(p.participated_on) : null })),
+  };
 }
 
 // Also what session context asks for, so both know who wrote each comment [SES-04, REV-02].
@@ -155,6 +166,50 @@ export class BitbucketReader {
     const listed = new Set([...own, ...reviewing].map(bbPrKey));
     for (const key of this.remembered.keys()) if (!listed.has(key)) this.remembered.delete(key);
     return { me, mine: own, reviewing, comments, statuses, commits };
+  }
+
+  // My PRs merged since `since`, one request per workspace, and others' I reviewed, one per repo the live refresh would ask
+  // for review requests plus those of my merged PRs. Bitbucket's filter can only ask for reviewers, so one I decided on
+  // without being added isn't found. A repo that can't be asked costs only its own, unless none can be [BB-02, HIS-02].
+  async history(config: AttentionConfig["bitbucket"], since: string, now: Date, mentionDays: number, projectKeys: string[], bkt: BktApi = bktApi(config.context)): Promise<BitbucketHistory> {
+    const api = limited(bkt, CONCURRENCY);
+    const me = await this.signedIn(api, config.context);
+    const workspaces = config.workspaces.length ? config.workspaces : await this.contextWorkspaces(config.context);
+    if (workspaces.length === 0) throw new Error("No Bitbucket workspace: choose one in Settings, or give bkt's context a workspace.");
+    const inWorkspaces = (repo: string) => workspaces.some((workspace) => repo.toLowerCase().startsWith(`${workspace.toLowerCase()}/`)) || config.repos.includes(repo);
+    // `updated_on` is never before the merge, so it narrows the search; the merge itself decides.
+    const mergedSince = `state="MERGED" AND updated_on>${since}`;
+    const inWeeks = (pr: BbPr) => !!pr.closed_on && pr.closed_on >= since;
+    const recent = this.recentRepos(api, workspaces, now, mentionDays).catch(() => [] as string[]);
+    const merged = (
+      await Promise.all(
+        workspaces.map((workspace) => api<{ values: BbPr[] }>(`/workspaces/${workspace}/pullrequests/${me.uuid}`, { q: mergedSince, sort: "-updated_on", pagelen: "50", fields: HISTORY_FIELDS }, { pages: 4 })),
+      )
+    )
+      .flatMap((list) => list.values)
+      .map(normalize)
+      .filter((pr) => same(pr.author, me) && inWeeks(pr));
+
+    const asked = new Set<string>();
+    const repos = [...config.repos, ...projectKeys.flatMap((key) => bitbucketRepoOf(key) ?? []), ...merged.map((pr) => pr.destination.repository.full_name), ...(await recent)].filter(
+      (repo) => inWorkspaces(repo) && !asked.has(repo.toLowerCase()) && asked.size < MAX_REPOS && asked.add(repo.toLowerCase()),
+    );
+    const failures: Error[] = [];
+    const lists = await Promise.all(
+      repos.map((repo) =>
+        api<{ values: BbPr[] }>(`/repositories/${repo}/pullrequests`, { q: `${mergedSince} AND reviewers.uuid="${me.uuid}"`, sort: "-updated_on", pagelen: "50", fields: HISTORY_FIELDS }, { pages: 2 }).catch((error: Error) => {
+          failures.push(error);
+          return { values: [] as BbPr[] };
+        }),
+      ),
+    );
+    if (repos.length > 0 && failures.length === repos.length) throw failures[0];
+    const looked = (pr: BbPr) => pr.participants.some((p) => same(p.user, me) && (!!p.state || !!p.participated_on));
+    const reviewed = lists
+      .flatMap((list) => list.values)
+      .map(normalize)
+      .filter((pr) => !same(pr.author, me) && inWeeks(pr) && looked(pr));
+    return { me, merged, reviewed };
   }
 
   // Each workspace's most recently active repos, asked again after RECENT_REPOS_MS.

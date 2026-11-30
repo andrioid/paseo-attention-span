@@ -131,6 +131,7 @@ functional:
       HIS-06: see each week's work that left my hands under Changed by others when that is shown, out of the week's copy, even once its new owner merges it, and keep it there when the work comes back to me after I've cleared it; so that my report doesn't claim work that wasn't mine.
       HIS-07: see at the top of History, unread, when someone else merged or closed my pull request, closed an issue assigned to me, reopened a pull request I had seen closed, took over or handed on my work, or unassigned me, with a dot on the tab while any is unread and Got it or Mark all as read to clear them; so that I learn when others move my work without it changing what I have to do.
       HIS-08: see a calm scene in History when I've finished nothing in its weeks and nothing is unread, only once a refresh has confirmed it; so that an empty History reads as a start rather than a blank page.
+      BB-02: see the Bitbucket pull requests I merged, and others' I reviewed that merged, in History beside GitHub's, within minutes of a merge, and finished Bitbucket work with open sessions in Wrap up; so that Bitbucket work is reported and tidied up like GitHub's.
   new_issues:
     As a developer, I can:
       ISS-01: file an issue in a repository I cover from ⌘K anywhere in Paseo or from Next up, starting from a line or two in a sheet that already has the repository, my context and the agent profile filled in, with an agent in my checkout that asks until it's clear, follows the repository's templates, picks labels and type, and posts only once I approve the draft; so that a thought becomes a well-formed issue without leaving what I'm doing.
@@ -166,7 +167,6 @@ non_functional:
 
 deferred:
   bitbucket:
-    "[deferred] BB-02": see the Bitbucket pull requests I merged in History and finished work with open sessions in Wrap up; so that Bitbucket work is reported and tidied up like GitHub's.
     "[deferred] BB-03": see Bitbucket pull requests in a stack as one item; so that stacks work as on GitHub.
     "[deferred] BB-04": approve, merge or comment on a Bitbucket pull request from Attention Span, each saying what it will do; so that Bitbucket needs no trip to its site either.
   jira:

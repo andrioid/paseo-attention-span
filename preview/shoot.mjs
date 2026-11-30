@@ -700,6 +700,17 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
         await modalShot("waiting-bitbucket-ask-again");
         await page.getByRole("button", { name: "Cancel" }).last().click();
         await settled();
+        // History: my Bitbucket PR Dana merged, with its kind from the title, beside GitHub's [BB-02].
+        await tab("History");
+        await page.getByRole("button", { name: "Refresh now" }).click();
+        const merged = page.getByText("Keep empty invoices out of the monthly export").first();
+        await merged.waitFor({ timeout: 15000 });
+        await merged.scrollIntoViewIfNeeded();
+        await settled();
+        await capture("history-bitbucket", async () => {
+          const box = await merged.boundingBox();
+          return { ...fold(), y: Math.max(0, box.y - 200), height: 520 };
+        });
         // Settings: the section, signed in through bkt.
         await page.getByRole("button", { name: "Attention Span settings" }).click();
         const heading = page.getByText("Bitbucket Cloud", { exact: true });

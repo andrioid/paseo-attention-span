@@ -81,7 +81,8 @@ export function workOf({ type, labels = [], title }: { type?: string | null; lab
   const labelled = new Set(labels.map(named));
   const best = RANK.find((kind) => labelled.has(kind));
   if (best) return known(best);
-  const prefix = /^\s*([a-z]+)(?:\([^)]*\))?!?:\s/i.exec(title)?.[1].toLowerCase();
+  // A leading tracker key, like "[CSTP1-12] fix: …", is skipped [BB-02].
+  const prefix = /^\s*(?:\[[^\]]*\]\s*)?([a-z]+)(?:\([^)]*\))?!?:\s/i.exec(title)?.[1].toLowerCase();
   const prefixed = prefix ? PREFIXES.get(prefix) : undefined;
   return prefixed ? known(prefixed) : undefined;
 }

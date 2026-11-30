@@ -9,6 +9,8 @@ describe("workOf", () => {
     expect(workOf({ type: null, labels: ["enhancement"], title: "fix: x" })).toEqual({ name: "feature", kind: "feature" });
     expect(kind({ labels: ["help wanted"], title: "fix(api)!: drop v1" })).toBe("bug");
     expect(kind({ title: "chore: bump deps" })).toBe("task");
+    // A tracker key in front, as Bitbucket titles often carry, doesn't hide it [BB-02].
+    expect(kind({ title: "[CSTP1-3248] refactor: drop the noop runner" })).toBe("debt");
   });
 
   it("HIS-04, NXT-15: an issue type it doesn't know decides by its own name, over labels and title", () => {

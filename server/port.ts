@@ -7,7 +7,7 @@ import { everyPage } from "../shared/paging";
 import { archiveSessions } from "./archive";
 import { type GitHub, gitHub } from "./fetch";
 import { BitbucketReader } from "./bitbucket";
-import type { BitbucketData } from "./bitbucket-types";
+import type { BitbucketData, BitbucketHistory } from "./bitbucket-types";
 import type { BitbucketStatus, JiraStatus } from "../shared/setup";
 import { bktApi, bktStatus } from "./bkt";
 import { checkJiraProject, type JiraData, JiraReader } from "./jira";
@@ -25,6 +25,8 @@ export interface Port {
   bitbucket: {
     // `projectKeys` are my Paseo projects' keys, whose Bitbucket repos are asked for review requests.
     live(config: AttentionConfig, now: Date, projectKeys: string[]): Promise<BitbucketData>;
+    // What I merged and reviewed since `since`, for History and Wrap up [BB-02].
+    history(config: AttentionConfig, since: string, now: Date, projectKeys: string[]): Promise<BitbucketHistory>;
     status(config: AttentionConfig): Promise<BitbucketStatus>;
     // Whether a workspace or a "workspace/slug" repo exists, for Settings; its exact name, or why not.
     checkRepo(config: AttentionConfig, repo: string): Promise<{ name: string; error: null } | { name: null; error: string }>;
@@ -68,6 +70,7 @@ export function realPort(store: Store): Port {
     github: gitHub({ graphql, graphqlResult }),
     bitbucket: {
       live: (config, now, projectKeys) => reader.read(config.bitbucket, now, config.mentionDays, projectKeys),
+      history: (config, since, now, projectKeys) => reader.history(config.bitbucket, since, now, config.mentionDays, projectKeys),
       status: (config) => bktStatus(config.bitbucket.context),
       // A workspace, "acme", or a repo, "acme/shop", checked on Bitbucket before it's saved [SRC-03].
       checkRepo: async (config, name) => {
