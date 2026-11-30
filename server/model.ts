@@ -79,7 +79,7 @@ export interface Change extends ItemRef {
   // Its head is a branch of another repository, so nothing here builds on it.
   fromFork: boolean;
   defaultBranch?: string;
-  // What the repository allows.
+  // What the repository allows me to choose from; none where it isn't chosen per merge, or is none of these.
   mergeMethods: MergeMethod[];
   autoMergeAllowed: boolean;
   autoMerge: boolean;

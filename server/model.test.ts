@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AttentionConfig } from "../shared/config";
+import { actionDetail } from "../shared/item-view";
 import { changeModel, conversationModel, liveModel, personAt } from "../shared/test-builders";
 import { classify } from "./classify";
 import type { Change, LiveData } from "./model";
@@ -58,6 +59,14 @@ describe("a verdict still being worked out", () => {
     expect(run({ mine: [changeModel(KEY, me)] }).checksRunning).toBeUndefined();
     expect(run({ mine: [changeModel(KEY, me, { mergeBlocked: undefined })] }).checksRunning).toBeUndefined();
   });
+});
+
+it("PRS-04: a provider that doesn't choose how per merge names no method, whatever is configured", () => {
+  expect(mine().target.mergeMethod).toBe("squash");
+  const [item] = run({ mine: [changeModel(KEY, me, { mergeMethods: [] })] }, { mergeMethods: { "acme/shop": "rebase" } }).items;
+  expect([item.actions, item.target.mergeMethod]).toEqual([["merge"], undefined]);
+  expect(actionDetail("merge", item)).toBe("Merges #1 into main now");
+  expect(actionDetail("merge", mine())).toBe("Merges #1 into main (squash) now");
 });
 
 describe("behind its base", () => {

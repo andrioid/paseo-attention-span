@@ -45,6 +45,9 @@ export function actionLabel(action: ActionId, item: Item): string {
   }[action];
 }
 
+// How it'd be merged, where that's chosen per merge [PRS-04].
+export const byMethod = ({ mergeMethod }: Item["target"]) => (mergeMethod ? ` (${mergeMethod})` : "");
+
 // What an action will do, in the sheet, so pressing it makes sense [ATT-06]. Rerun's comes from the fetched checks.
 export function actionDetail(action: Exclude<ActionId, "rerun">, item: Item): string {
   const { target } = item;
@@ -69,8 +72,8 @@ export function actionDetail(action: Exclude<ActionId, "rerun">, item: Item): st
     refresh: `An agent rebases the draft onto ${base} and says what it still needs`,
     ready: `Takes ${pr} out of draft, then asks who should review it`,
     request_review: `Pick people or teams to review ${pr}`,
-    automerge: `GitHub merges ${pr} into ${base} (${target.mergeMethod}) once checks pass`,
-    merge: `Merges ${pr} into ${base} (${target.mergeMethod}) now`,
+    automerge: `GitHub merges ${pr} into ${base}${byMethod(target)} once checks pass`,
+    merge: `Merges ${pr} into ${base}${byMethod(target)} now`,
     close: `Closes ${pr}. A comment is posted only if you write one`,
     start: "An agent reads the issue and proposes a plan",
     got_it: "Clears this note. Nothing changes on GitHub",

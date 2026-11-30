@@ -631,6 +631,7 @@ function plain({ key, repo, number, title, url }: ItemRef, kind: "pr" | "issue",
 
 export function mergeMethodFor(pr: Change, config: AttentionConfig): MergeMethod | undefined {
   // The configured method, else the first the repository allows of squash, merge, rebase [PRS-04].
+  if (pr.mergeMethods.length === 0) return undefined;
   return config.mergeMethods[pr.repo] ?? (["squash", "merge", "rebase"] as const).find((method) => pr.mergeMethods.includes(method));
 }
 

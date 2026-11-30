@@ -177,6 +177,7 @@ export interface Target {
   baseRefName?: string;
   headRefOid?: string;
   defaultBranch?: string;
+  // Missing where there's none to choose [PRS-04].
   mergeMethod?: MergeMethod;
   // Every PR in the stack, bottom first: mine, and others' that ask for my review [ATT-04].
   stack?: StackPr[];
