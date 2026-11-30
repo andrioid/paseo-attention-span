@@ -27,13 +27,14 @@ export interface CliStatus {
 }
 
 export interface SetupStatus {
-  gh: CliStatus;
+  // Null while GitHub is switched off, so it isn't asked for.
+  gh: CliStatus | null;
   config: ConfigStatus;
 }
 
 // Nothing loads until these are fixed, so the checklist takes the tabs' place.
 export function blocks(status: SetupStatus): boolean {
-  return !status.gh.found || !status.gh.login || !!status.config.error;
+  return (!!status.gh && (!status.gh.found || !status.gh.login)) || !!status.config.error;
 }
 
 // An org or repo checked on GitHub before it's saved: its exact name, or why it can't be added.

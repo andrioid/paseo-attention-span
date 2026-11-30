@@ -10,7 +10,7 @@ import type { Source } from "./server/source";
 import { createStore, DIR, OLD_DIR } from "./server/store";
 import { fixtureUpdates, paseoUpdates, UpdateCheck } from "./server/update";
 import type { AttentionView, Chip, Target } from "./shared/attention";
-import { itemKey } from "./shared/identity";
+import { GITHUB_HOST, itemKey } from "./shared/identity";
 import { readyProviders } from "./shared/providers";
 import * as rpc from "./shared/rpc";
 
@@ -72,7 +72,7 @@ export default function contribute(server: PluginServerContext) {
   server.on("workspace.archived", ({ workspace }) => void ready(() => attention.forgetKept(workspace.id)));
   server.handle(rpc.restoreDismissed, ({ tab }) => ready(() => attention.restoreDismissed(tab)).then(shown));
   server.handle(rpc.setCodeRepo, ({ issueRepo, codeRepo }) => ready(() => attention.setCodeRepo(issueRepo, codeRepo)).then(shown));
-  server.handle(rpc.setupStatus, () => ready(() => setupStatus(store, () => attention.sourceAt().cliStatus())));
+  server.handle(rpc.setupStatus, () => ready(() => setupStatus(store, attention.isListed(GITHUB_HOST) ? () => attention.sourceAt().cliStatus() : undefined)));
   server.handle(rpc.getCoverage, () => {
     void ready(() => attention.look()); // behind it: Settings shows no hosts yet
     return configStatus(store);

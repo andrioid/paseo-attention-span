@@ -26,12 +26,14 @@ describe("setup", () => {
     expect(blocks(status({ found: false, login: null }))).toBe(true);
     expect(blocks(status({ login: null, error: "gh auth login" }))).toBe(true);
     expect(blocks(status({}, "config.json is invalid"))).toBe(true);
+    // Nor is gh needed with GitHub switched off.
+    expect(blocks({ ...status({}), gh: null })).toBe(false);
   });
 
   it("SET-01: reports a broken config.json with the reason", async () => {
     await writeFile(join(dir, "config.json"), "{ not json");
     const result = await setupStatus(store, fixtureAnswers.ghStatus);
-    expect(result.gh.login).toBe("me");
+    expect(result.gh?.login).toBe("me");
     expect(result.config.error).toMatch(/Can't read .*config\.json/);
   });
 

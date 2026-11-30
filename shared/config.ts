@@ -20,6 +20,8 @@ export const AttentionConfig = z.object({
   // GitHub orgs and "owner/name" repos to cover. Both empty means everything involving me.
   orgs: z.array(z.string()).default([]),
   repos: z.array(z.string()).default([]),
+  // Hosts switched off, like "github.com"; every other one I'm signed in to is on.
+  hostsOff: z.array(z.string()).optional(),
   // Agent profile name per session type. A missing profile falls back to "default",
   // then to Paseo's defaults [SES-06].
   profiles: z

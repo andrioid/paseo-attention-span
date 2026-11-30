@@ -65,11 +65,17 @@ export class AttentionService {
     });
   }
 
-  // Lists the hosts there are now. One that went has its timers stopped and stays saved; one that's new, or back, shows what
+  // Every host there is, switched off or not.
+  private get known(): Source[] {
+    return [...this.port.sources, ...this.found.flat()];
+  }
+
+  // Lists the hosts there are now and not switched off in config.json. One that went has its timers stopped and stays saved; one that's new, or back, shows what
   // was saved of it and, once the schedule runs, is fetched.
   private list(): void {
     const before = this.sources;
-    this.sources = [...this.port.sources, ...this.found.flat()].map((source) => before.find(({ host }) => host === source.host) ?? this.feedsOf(source));
+    const off = keySet((this.config.hostsOff ?? []).map((host) => host.trim()));
+    this.sources = this.known.filter(({ host }) => !off.has(host)).map((source) => before.find(({ host }) => host === source.host) ?? this.feedsOf(source));
     const added = this.sources.filter((feeds) => !before.includes(feeds));
     const gone = before.filter((feeds) => !this.sources.includes(feeds));
     for (const feeds of gone) feeds.stop();
@@ -107,6 +113,7 @@ export class AttentionService {
   private configure(config: AttentionConfig): void {
     this.config = config;
     this.changed();
+    this.list();
   }
 
   async start(): Promise<void> {
@@ -140,6 +147,7 @@ export class AttentionService {
       this.state.timeZone = timeZone;
       await this.save();
     }
+    if (!cached) await this.reloadIfNone();
     const history = rezoned && refresh !== "history" ? this.refresh("history", true) : null;
     // Only with something to show: a screen with nothing yet waits for it.
     const behind = opened && !refresh && !cached && this.sources.some((feeds) => !!feeds.state.live);
@@ -176,13 +184,17 @@ export class AttentionService {
   // The same for what needs one: a host that isn't listed is refused, whatever the app offered [SAFE-01].
   private listed(host: string): SourceFeeds {
     const feeds = this.at(host);
-    if (!feeds) throw new Error(`Attention Span doesn't work with ${host} yet.`);
+    if (!feeds) throw new Error(this.known.some((source) => source.host === host) ? `${host} is switched off in config.json.` : `Attention Span doesn't work with ${host} yet.`);
     return feeds;
   }
 
   // The source a repository is on.
   source(repo: string): Source {
     return this.sourceAt(repoPlace(repo).host);
+  }
+
+  isListed(host: string): boolean {
+    return !!this.at(host);
   }
 
   // The one at a host: GitHub's for setup and settings, which don't name one yet.
@@ -467,6 +479,11 @@ export class AttentionService {
     if (this.timer && this.intervalMinutes !== this.config.refreshMinutes) this.schedule();
   }
 
+  // Each fetch reads config.json; with every host switched off there's none, so one switched on again is noticed here.
+  private async reloadIfNone(): Promise<void> {
+    if (!this.sources.length) await this.reloadConfig().catch(() => {}); // shown as the screen's error
+  }
+
   // A new refreshMinutes restarts the schedule; follow-ups already waiting still run.
   private schedule(): void {
     this.timer?.();
@@ -478,6 +495,7 @@ export class AttentionService {
     const tick = () => {
       next();
       for (const feeds of this.sources) feeds.tick();
+      void this.reloadIfNone();
       void this.look();
     };
     next();
@@ -493,6 +511,7 @@ export class AttentionService {
 
   // The repositories the New issue sheet offers, GitHub's only: the ones covered, from my projects and what's on screen [ISS-01].
   private newIssueRepos(attention: Attention | null): string[] {
+    if (!this.isListed(GITHUB_HOST)) return [];
     const shown = [...(attention?.items ?? []), ...(this.at(GITHUB_HOST)?.state.history?.items ?? [])].map((item) => item.repo);
     const issues = [...(attention?.unclaimed ?? []), ...(attention?.assigned ?? [])].map((issue) => issue.repo);
     return newIssueRepos(this.config, this.state.projectRepos, [...shown, ...issues], attention?.login ?? null);

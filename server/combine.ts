@@ -47,10 +47,11 @@ function qualified({ host, attention }: Part): Attention | null {
   return { ...attention, assigned: attention.assigned.map(issue), unclaimed: attention.unclaimed.map(issue), ...(attention.projects ? { projects: attention.projects.map(board) } : {}) };
 }
 
-// Null until a source has been fetched. The login is GitHub's, empty while it's unknown; the others' are in `logins`.
+// Null until a source has been fetched; with none listed, there's nowhere to look. The login is GitHub's, empty while it's unknown; the others' are in `logins`.
 function combineAttention(parts: Part[]): Attention | null {
   const all = parts.map(qualified).filter((attention): attention is Attention => !!attention);
-  if (parts.length === 1 || all.length === 0) return all[0] ?? null;
+  if (parts.length === 0) return { login: "", items: [], assigned: [], unclaimed: [], unclaimedFrom: "none" };
+  if (all.length === 0 || (parts.length === 1 && parts[0].host === GITHUB_HOST)) return all[0] ?? null;
   const effort = (issue: NextUpIssue) => all.map(({ effortRanks }) => effortRanks?.[issue.key]).find((rank) => rank !== undefined);
   const byRank = (a: NextUpIssue, b: NextUpIssue) => compareIssues({ ...a, effortRank: effort(a) }, { ...b, effortRank: effort(b) });
   // A source that doesn't look for unclaimed issues doesn't say.
@@ -101,6 +102,8 @@ export function combineParts(parts: Part[]) {
 // last fetch worked (shared/still.ts) [ATT-18]. An error says whose it is, unless it's everyone's, like a broken config.json.
 export function combineStatuses(parts: { host: string; status: FeedStatus }[], configError: string | null): FeedStatus {
   if (parts.length === 1) return parts[0].status;
+  // Nothing is fetched, so nothing is calm.
+  if (parts.length === 0) return { fetchedAt: null, refreshing: false, error: configError ?? "Nowhere to look yet." };
   const statuses = parts.map(({ status }) => status);
   const times = statuses.map(({ fetchedAt }) => fetchedAt);
   const errors = parts.flatMap(({ host, status }) => (status.error ? [status.error === configError ? status.error : `${host}: ${status.error}`] : []));

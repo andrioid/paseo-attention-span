@@ -6,8 +6,8 @@ import type { Store } from "./store";
 // What the setup checklist and settings ask; GitHub's answers are its adapter's (github-source.ts), made up in previews (fixture.ts).
 
 // What the setup checklist needs [SET-01]. Asked only when Attention Span can't load.
-export async function setupStatus(store: Pick<Store, "loadConfig">, gh: () => Promise<CliStatus>): Promise<SetupStatus> {
-  return { gh: await gh(), config: await configStatus(store) };
+export async function setupStatus(store: Pick<Store, "loadConfig">, gh?: () => Promise<CliStatus>): Promise<SetupStatus> {
+  return { gh: gh ? await gh() : null, config: await configStatus(store) };
 }
 
 // `gh api user` answers both questions at once: is gh there, and who is it signed in as.
