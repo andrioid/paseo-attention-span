@@ -263,6 +263,13 @@ describe("what I just did", () => {
     expect(shown(await h.refresh({ mine: [pr(A, closes(J)), pr(B, closes(I))] }))).toEqual([I]);
   });
 
+  it("FRESH-02, ATT-08: one merged no longer counts for whether the rest of its card was dismissed", async () => {
+    const h = await onGitHub({ mine: [pr(A), pr(B)] });
+    await h.service.dismiss(key(B));
+    await did(h, A, A, { kind: "finished" });
+    expect(shown(await h.refresh({ mine: [pr(A, closes(I)), pr(B, closes(I))] }))).toEqual([]);
+  });
+
   it("FRESH-02: one done to the other of a card that's split since leaves what was done to the first", async () => {
     const h = await onGitHub({ mine: [pr(A, closes(I)), pr(B, closes(I))] });
     await did(h, I, A, { kind: "finished" });
