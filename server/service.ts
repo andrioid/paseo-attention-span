@@ -1,79 +1,44 @@
-import { type Attention, type AttentionView, baseItem, type CloseAsk, type DismissTab, type FeedId, type FeedStatus, type HistoryFilter, type Item, memberKeys, type ProjectsAccess, type Reviewer } from "../shared/attention";
+import { type Attention, type AttentionView, type DismissTab, type FeedId, changesOn, type FeedStatus, type HistoryFilter, type Item, memberKeys, type ProjectsAccess, type Reviewer, type Target } from "../shared/attention";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { AttentionConfig, type FieldRole } from "../shared/config";
 import { newIssueRepos } from "../shared/new-issue";
 import type { IssueField } from "../shared/setup";
 import type { ArchiveOutcome, ArchiveTarget, KeptRow, KeptWorktree } from "../shared/archive";
-import { rememberGroups } from "../shared/wrap-up";
-import { acknowledge, ownClosed } from "./changes";
-import { classify, classifyCloseAsks, classifyHistory } from "./classify";
-import { probeAnswer, projectsFailure, projectsWarning } from "./projects";
+import { combineParts, combineStatuses, ownIds } from "./combine";
 import type { Port } from "./port";
-import { historySince, isTimeZone, type UnclaimedSearch, unclaimedSearches } from "./queries";
-import type { Details, LiveResult, ReferencedIssue } from "./github-types";
-import { State } from "./store";
-import { applyPending, buildView, dismissedIn, doneItem, type Effect, isPending, type Pending, SETTLE_MS } from "./view";
+import { isTimeZone } from "./queries";
+import type { Source } from "./source";
+import { type Change, SourceFeeds } from "./source-feeds";
+import { type Dismissed, type Memory, SourceState, State, toMemory, toSaved } from "./store";
+import { buildView, dismissedIn, dismissing } from "./view";
+import { GITHUB_HOST, hostOfKey, repoPlace } from "../shared/identity";
 import { keySet, uniqueKeys } from "../shared/names";
 import { itemOfSession } from "../shared/item-sessions";
 import { closedBranches } from "../shared/linked-sessions";
 
-// History changes only when I finish something, so it's fetched daily, on ⟳ in its tab and after a merge.
-const HISTORY_MAX_AGE_SECONDS = 24 * 60 * 60;
-// A failed refresh is retried at most this often, except on ⟳.
-const RETRY_MS = 5 * 60_000;
-// Whether projects can be read is asked again at most this often, unless Settings asks [NXT-12].
-const PROJECTS_CHECK_MS = 60 * 60_000;
-// Besides its schedule, the live feed is refreshed after a turn in one of my items' sessions, while my CI runs and when the
-// screen opens on an old one; those extra refreshes share one budget, at most one this often [FRESH-01, FRESH-04, GH-01].
-const EXTRA_GAP_MS = 5 * 60_000;
-// While checks run on a PR of mine, the live feed is fetched again this long after the last fetch [FRESH-01].
-const CHECKS_MS = 5 * 60_000;
-// Opening the screen fetches a live feed older than this [FRESH-01].
-const OPENED_MAX_AGE_MS = 5 * 60_000;
+export type { Change } from "./source-feeds";
 
-// Why an extra live refresh is wanted, and from when on a refresh would do.
-type Want = { why: "turn" | "checks" | "opened"; at: number };
+// Refreshes of several sources are answered together, but one that answers late holds the others up no longer than this.
+const LATE_MS = 10_000;
 
-// Where gh's token comes from: an environment variable, which gh reads before its own login, or that login [NXT-12].
-const tokenSource = (): ProjectsAccess["token"] => (process.env.GH_TOKEN ? "GH_TOKEN" : process.env.GITHUB_TOKEN ? "GITHUB_TOKEN" : "gh");
-
-// What a change does to the lists: an effect, Finished (merged or closed, so off the lists and maybe into History), or nothing.
-export type Change = Effect | { kind: "finished"; notPlanned?: boolean } | null;
-
-interface Feed {
-  inFlight: Promise<void> | null;
-  // A fetch queued to start once the one in flight is done, for callers that need data from after now.
-  next: Promise<void> | null;
-  lastAttemptAt: number;
-  error: string | null;
-}
-
-// Owns the cache and the background refresh of each feed [FRESH-01, PRIV-01].
+// One list of every source: what's saved, the schedule, and what isn't any one source's. Each source's own is its feeds'
+// (source-feeds.ts) [FRESH-01, PRIV-01].
 export class AttentionService {
-  private state: State = State.parse({});
+  private state!: Memory;
+  // One per source listed; a saved source that isn't listed any more stays saved, and isn't shown.
+  private sources: SourceFeeds[] = [];
+  // What each other adapter was signed in to when last asked, and the asking under way.
+  private found: Source[][] = [];
+  private looks: (Promise<void> | undefined)[] = [];
   // Workspaces Paseo said were archived; an archive that keeps one of them after the fact adds no row for it [ATT-22].
   private archivedWorkspaces = new Set<string>();
-  // Merged PRs of mine a History fetch was asked for, once each, so a search slow to show one doesn't fetch on every refresh.
-  private historyAskedFor = new Set<string>();
   private config: AttentionConfig = AttentionConfig.parse({});
   private configError: string | null = null;
-  private feeds: Record<FeedId, Feed> = {
-    live: { inFlight: null, next: null, lastAttemptAt: 0, error: null },
-    history: { inFlight: null, next: null, lastAttemptAt: 0, error: null },
-  };
   private saving: Promise<void> = Promise.resolve();
   private timer: (() => void) | null = null;
-  private followUps: Partial<Record<FeedId, () => void>> = {};
   private intervalMinutes = 0;
   // When the schedule next refreshes the live feed.
   private tickAt = 0;
-  // Extra live refreshes still wanted, the one waiting for its time, and when the last one began [FRESH-01, FRESH-04].
-  private wants: Want[] = [];
-  private extra: { at: number; cancel: () => void } | null = null;
-  private lastExtraAt = -Infinity;
-  private projects: { access: ProjectsAccess; checkedAt: number } = { access: { state: "unknown", token: tokenSource() }, checkedAt: 0 };
-  private projectsProbe: Promise<ProjectsAccess> | null = null;
-  private projectsWarning: string | undefined;
   // The app's connection to Paseo, from its last request; background refreshes have none of their own.
   private paseo: PluginHandlerContext["paseo"] | null = null;
   // Counts every change to what the view shows, as it's made, so a view answered before a change can't undo the change's
@@ -82,6 +47,62 @@ export class AttentionService {
 
   constructor(private readonly port: Port) {
     this.revision = port.now();
+    this.load(State.parse({}));
+    this.list();
+  }
+
+  // Every host there is, switched off or not.
+  private get known(): Source[] {
+    return [...this.port.sources, ...this.found.flat()];
+  }
+
+  // Lists the hosts there are now and not switched off in config.json. One that went has its timers stopped and stays saved;
+  // one that's new, or back, shows what was saved of it and, once the schedule runs, is fetched.
+  private list(): void {
+    const before = this.sources;
+    const off = keySet((this.config.hostsOff ?? []).map((host) => host.trim()));
+    this.sources = this.known.filter(({ host }) => !off.has(host)).map(
+      (source) =>
+        before.find(({ host }) => host === source.host) ??
+        new SourceFeeds(source, {
+          port: this.port,
+          config: () => this.config,
+          timeZone: () => this.timeZone,
+          reloadConfig: () => this.reloadConfig(),
+          projectRepos: async (host) => (await this.projectRepos()).filter((repo) => repoPlace(repo).host === host),
+          changed: () => this.changed(),
+          save: () => this.save(),
+          grouped: () => this.shown().attention?.items ?? [],
+          failed: () => void (this.port.sources.includes(source) || this.look()),
+        }),
+    );
+    const added = this.sources.filter((feeds) => !before.includes(feeds));
+    const gone = before.filter((feeds) => !this.sources.includes(feeds));
+    for (const feeds of gone) feeds.stop();
+    for (const feeds of added) feeds.state = this.state.hosts[feeds.host] ??= SourceState.parse({});
+    if (gone.length) this.changed(); // one added is, as it's fetched
+    if (this.timer) for (const feeds of added) feeds.tick();
+  }
+
+  // Asks the adapters beside GitHub's where they're signed in now: at the start, on the schedule, when Settings opens and
+  // after a fetch of theirs failed. Each is asked once at a time, so one that's late holds up no other. GitHub is always
+  // listed, so it's never asked for [GH-01].
+  async look(): Promise<void> {
+    const ask = async (signedIn: () => Promise<Source[]>, at: number) => {
+      try {
+        this.found[at] = await signedIn();
+        this.list();
+      } catch (error) {
+        console.error("Couldn't tell which hosts I'm signed in to:", (error as Error).message);
+      }
+    };
+    await Promise.all((this.port.adapters ?? []).map((signedIn, at) => (this.looks[at] ??= ask(signedIn, at).finally(() => (this.looks[at] = undefined)))));
+  }
+
+  // Each source listed keeps its own part of the state, the same one that's saved.
+  private load(saved: State): void {
+    this.state = toMemory(saved);
+    for (const feeds of this.sources) feeds.state = this.state.hosts[feeds.host] ??= SourceState.parse({});
   }
 
   // Called as a change is made, before anything can answer with it [FRESH-04].
@@ -92,15 +113,18 @@ export class AttentionService {
   private configure(config: AttentionConfig): void {
     this.config = config;
     this.changed();
+    this.list();
   }
 
   async start(): Promise<void> {
     await this.port.store.moveOldFiles().catch((error) => console.error("Couldn't move the old settings folder:", error));
-    this.state = await this.port.store.loadState();
+    this.load(await this.port.store.loadState());
     await this.reloadConfig().catch(() => {}); // shown as the screen's error
     this.schedule();
     void this.refreshStale();
-    this.followChecks();
+    for (const feeds of this.sources) feeds.followChecks();
+    // The first list has every host, unless an adapter is late.
+    await this.together([Promise.resolve(true), this.look().then(() => true)]);
   }
 
   connect(paseo: PluginHandlerContext["paseo"]): void {
@@ -110,9 +134,7 @@ export class AttentionService {
   stop(): void {
     this.timer?.();
     this.timer = null;
-    for (const cancel of Object.values(this.followUps)) cancel();
-    this.extra?.cancel();
-    this.extra = null;
+    for (const feeds of this.sources) feeds.stop();
   }
 
   // ⟳ fetches its tab's feed now; otherwise feeds older than their schedule are fetched first.
@@ -125,72 +147,61 @@ export class AttentionService {
       this.state.timeZone = timeZone;
       await this.save();
     }
-    const history = rezoned && refresh !== "history" ? this.refresh("history", true).catch(() => {}) : null;
+    if (!cached) await this.reloadIfNone();
+    const history = rezoned && refresh !== "history" ? this.refresh("history", true) : null;
     // Only with something to show: a screen with nothing yet waits for it.
-    const behind = opened && !refresh && !cached && !!this.state.live;
-    if (refresh) await this.refresh(refresh).catch(() => {});
-    else if (behind) this.opened();
+    const behind = opened && !refresh && !cached && this.sources.some((feeds) => !!feeds.state.live);
+    if (refresh) await this.refresh(refresh);
+    else if (behind) for (const feeds of this.sources) feeds.opened();
     else if (!cached) await this.refreshStale();
     if (!cached && !behind) await history;
     return this.view();
-  }
-
-  // Feeds older than their schedule refresh as ever; a live feed only a few minutes old takes an extra refresh.
-  private opened(): void {
-    void this.refreshStale();
-    const fetchedAt = this.state.live ? Date.parse(this.state.live.fetchedAt) : 0;
-    if (!this.feeds.live.inFlight && this.port.now() - fetchedAt >= OPENED_MAX_AGE_MS) this.want("opened", this.port.now());
   }
 
   // A turn just ended in a Paseo session: one on an item, started here or linked to it by its workspace or PR, may have
   // pushed, commented or opened a PR, so the live feed is refreshed once GitHub's search has caught up [FRESH-04]. Paseo's
   // lists tell, as the hook's agent has no labels; a sub-agent's turn counts for its session. A failed lookup skips it.
   async turnEnded(paseo: PluginHandlerContext["paseo"], agent: { id: string; parentAgentId: string | null }): Promise<void> {
-    const at = this.port.now() + SETTLE_MS;
+    const now = this.port.now();
     if (!this.port.backgroundRefreshes) return;
     // An extra refresh already planned for then meets it: no need to ask Paseo whose turn it was, as agents end many [GH-01].
-    if (this.extra && this.extra.at >= at) return;
+    const unmet = this.sources.map((feeds) => ({ feeds, at: now + feeds.source.settleMs })).filter(({ feeds, at }) => !feeds.extraBy(at));
+    if (unmet.length === 0) return;
     try {
       const { agents, workspaces } = await this.port.paseo.sessions(paseo);
-      if (itemOfSession(agent.parentAgentId ?? agent.id, agents, workspaces, closedBranches(this.view()))) this.want("turn", at);
+      const key = itemOfSession(agent.parentAgentId ?? agent.id, agents, workspaces, closedBranches(this.view()));
+      // Its work may be on another host than the issue that leads it.
+      const hosts = new Set(key ? this.groupKeysOf(key).map(hostOfKey) : []);
+      for (const { feeds, at } of unmet) if (hosts.has(feeds.host)) feeds.want("turn", at);
     } catch (error) {
       console.error("Couldn't tell whose turn ended:", (error as Error).message);
     }
   }
 
-  // While checks run on a PR of mine, the live feed is fetched again a few minutes after the last fetch; once none run, it
-  // stops [FRESH-01]. A failed fetch keeps the last answer, so it's tried again as often, as a failure is anyway.
-  private followChecks(): void {
-    this.wants = this.wants.filter((want) => want.why !== "checks");
-    const live = this.state.live;
-    if (live?.attention.checksRunning) this.want("checks", Math.max(Date.parse(live.fetchedAt), this.feeds.live.lastAttemptAt) + CHECKS_MS);
-    else this.planExtra();
+  // The source on a host; none when it isn't listed.
+  private at(host: string): SourceFeeds | undefined {
+    return this.sources.find((feeds) => feeds.host === host);
   }
 
-  private want(why: Want["why"], at: number): void {
-    if (!this.port.backgroundRefreshes) return;
-    this.wants.push({ why, at });
-    this.planExtra();
+  // The same for what needs one: a host that isn't listed is refused, whatever the app offered [SAFE-01].
+  private listed(host: string): SourceFeeds {
+    const feeds = this.at(host);
+    if (!feeds) throw new Error(this.known.some((source) => source.host === host) ? `${host} is switched off in config.json.` : `Attention Span doesn't work with ${host} yet.`);
+    return feeds;
   }
 
-  // The next extra refresh: when the earliest want is due, but never within EXTRA_GAP_MS of the last one, which it waits
-  // for; every want due by then is met by it [FRESH-01, GH-01]. One due now starts now, so the view answered says it runs.
-  private planExtra(): void {
-    this.extra?.cancel();
-    this.extra = null;
-    const now = this.port.now();
-    if (this.wants.length) {
-      const at = Math.max(Math.min(...this.wants.map((want) => want.at)), this.lastExtraAt + EXTRA_GAP_MS);
-      if (at <= now) return this.runExtra();
-      this.extra = { at, cancel: this.port.setTimer(() => this.runExtra(), at - now) };
-    }
-    this.changed(); // the view says when it's due
+  // The source a repository is on.
+  source(repo: string): Source {
+    return this.sourceAt(repoPlace(repo).host);
   }
 
-  private runExtra(): void {
-    this.extra = null;
-    this.lastExtraAt = this.port.now();
-    void this.refresh("live", true).catch(() => {});
+  isListed(host: string): boolean {
+    return !!this.at(host);
+  }
+
+  // The one at a host: GitHub's for setup and settings, which don't name one yet.
+  sourceAt(host = GITHUB_HOST): Source {
+    return this.listed(host).source;
   }
 
   private get timeZone(): string {
@@ -198,43 +209,46 @@ export class AttentionService {
   }
 
   async dismiss(key: string): Promise<AttentionView> {
-    const item = this.items().find((candidate) => candidate.key === key);
-    if (item) {
-      this.state.dismissed[key] = { at: item.othersActivityAt, section: item.section, ...(item.mineAt ? { mine: item.mineAt } : {}) };
-      await this.save();
-    }
+    const items = this.listedItems();
+    const card = items.find((item) => item.key === key) ?? items.find((item) => memberKeys(item).includes(key));
+    if (!card) return this.view();
+    // Led by something else since the screen showed it, only what it showed is dismissed.
+    const changes = changesOn(card).filter((change) => card.key === key || change.key === key);
+    for (const { host, state } of this.sources)
+      state.dismissed = dismissing(state.dismissed, key, card.key === key ? card : { ...changes[0], section: card.section }, changes.filter((change) => hostOfKey(change.key) === host));
+    await this.save();
     return this.view();
   }
 
   async undismiss(key: string): Promise<AttentionView> {
-    delete this.state.dismissed[key];
+    for (const state of Object.values(this.state.hosts)) state.dismissed = Object.fromEntries(Object.entries(state.dismissed).filter(([of, { card = of }]) => card !== key));
     await this.save();
     return this.view();
+  }
+
+  private get dismissed(): Dismissed {
+    return Object.assign({}, ...this.sources.map(({ state }) => state.dismissed));
   }
 
   // Keep open: Wrap up stops asking to close the issue until another PR of mine merges under it; `on: false` is its Undo.
   // Nothing changes on GitHub [ATT-24].
   async keepOpen(key: string, on: boolean): Promise<AttentionView> {
-    const ask = this.state.history?.asks.find((candidate) => candidate.key === key);
-    if (on && ask) this.state.keptOpen[key] = ask.mergedAt;
-    if (!on) delete this.state.keptOpen[key];
+    this.at(hostOfKey(key))?.keepOpen(key, on);
     await this.save();
     return this.view();
   }
 
   // Clears Changed by others notes, or brings them back for Undo; nothing changes on GitHub [HIS-07].
   async gotIt(ids: string[], on: boolean): Promise<AttentionView> {
-    const gotIt = this.state.changes.gotIt.filter((other) => !ids.includes(other));
-    const known = ids.filter((id) => this.state.changes.events.some((event) => event.id === id));
-    this.state.changes.gotIt = on ? [...gotIt, ...known] : gotIt;
+    for (const feeds of this.sources) feeds.gotIt(ownIds(feeds.host, ids), on);
     await this.save();
     return this.view();
   }
 
   // A tab's dismissed items, or all of them [ATT-08].
   async restoreDismissed(tab?: DismissTab): Promise<AttentionView> {
-    if (!tab) this.state.dismissed = {};
-    else for (const key of dismissedIn(this.items(), this.state.dismissed, tab)) delete this.state.dismissed[key];
+    if (tab) for (const { key } of dismissedIn(this.listedItems(), this.dismissed, tab).flatMap(changesOn)) delete this.at(hostOfKey(key))?.state.dismissed[key];
+    else for (const { state } of this.sources) state.dismissed = {};
     await this.save();
     return this.view();
   }
@@ -249,7 +263,7 @@ export class AttentionService {
   // Archive acknowledges exactly the events on the work at that moment, including ones a refresh added meanwhile; `upTo`
   // leaves out what came after then [HIS-07, ATT-22].
   async acknowledge(keys: string[], upTo?: string): Promise<AttentionView> {
-    this.state.changes = acknowledge(this.state.changes, keys, upTo);
+    for (const feeds of this.sources) feeds.acknowledge(keys, upTo);
     await this.save();
     return this.view();
   }
@@ -261,7 +275,7 @@ export class AttentionService {
     const view = this.view();
     const items = [...view.history, ...(view.ownClosed ?? []), ...view.doing.flatMap((section) => section.items), ...view.waiting.flatMap((group) => group.items)];
     const found = items.map(memberKeys).filter((keys) => keySet(keys).has(wanted)).flat();
-    return uniqueKeys([itemKey, ...found, ...(this.state.groups[wanted]?.keys ?? [])]);
+    return uniqueKeys([itemKey, ...found, ...(view.groups?.[wanted] ?? [])]);
   }
 
   // Archive a Wrap up row's sessions; success acknowledges the events on that work, so they go to their week as cleared, not
@@ -321,20 +335,20 @@ export class AttentionService {
   // Orgs and repos chosen in settings [SRC-02]. The lists follow right away; History catches up behind them.
   async setCoverage(orgs: string[], repos: string[]): Promise<void> {
     this.configure(await this.port.store.saveCoverage(orgs, repos));
-    void this.refresh("history").catch(() => {});
-    await this.refresh("live").catch(() => {});
+    void this.refresh("history");
+    await this.refresh("live");
   }
 
   // Where Next up looks, chosen in settings [NXT-04]. Only the live feed has Next up.
   async setNextUpSources(sources: Pick<AttentionConfig["nextUp"], "mine" | "orgs" | "repos">): Promise<void> {
     this.configure(await this.port.store.saveNextUpSources(sources));
-    await this.refresh("live").catch(() => {});
+    await this.refresh("live");
   }
 
   // Which org issue fields Next up uses, chosen in settings [NXT-04]. Only the live feed has Next up.
   async setNextUpFields(fields: Partial<Record<FieldRole, string | null>>): Promise<void> {
     this.configure(await this.port.store.saveNextUpFields(fields));
-    await this.refresh("live").catch(() => {});
+    await this.refresh("live");
   }
 
   // The single-select fields of every org Next up might pick from, merged by name, for settings [NXT-04]:
@@ -342,22 +356,23 @@ export class AttentionService {
   async issueFields(): Promise<IssueField[]> {
     await this.reloadConfig().catch(() => {});
     const { orgs, repos, nextUp } = this.config;
-    const live = this.state.live?.attention;
+    const github = this.at(GITHUB_HOST);
+    const live = github?.state.live?.attention;
     const shown = [...(live?.unclaimed ?? []), ...(live?.assigned ?? [])].map((issue) => issue.repo);
     const owners = [...orgs, ...nextUp.orgs, ...[...repos, ...nextUp.repos, ...this.state.projectRepos, ...shown].map((repo) => repo.split("/")[0])];
-    return this.port.github.issueFields(uniqueKeys(owners));
+    return github?.source.issueFields?.(uniqueKeys(owners)) ?? [];
   }
 
   // Replies on others' threads without a tag [ATT-17]. Only the live feed has them.
   async setFollowThreads(on: boolean): Promise<void> {
     this.configure(await this.port.store.saveFollowThreads(on));
-    await this.refresh("live").catch(() => {});
+    await this.refresh("live");
   }
 
   // Only questions wait [WAI-01]. Only the live feed has threads.
   async setOnlyQuestionsWait(on: boolean): Promise<void> {
     this.configure(await this.port.store.saveOnlyQuestionsWait(on));
-    await this.refresh("live").catch(() => {});
+    await this.refresh("live");
   }
 
   // Next up's filter, each answered with the view, so a refresh that read the old ticks can't undo them [NXT-03, NXT-09, FRESH-04].
@@ -405,159 +420,49 @@ export class AttentionService {
 
   // Who reviewed or was asked on my PRs in a repo, from the last fetch, and who I am [PRS-12].
   reviewers(repo: string): { recent: Reviewer[]; login: string | null } {
-    const live = this.state.live?.attention;
+    const live = this.at(repoPlace(repo).host)?.state.live?.attention;
     return { recent: live?.reviewers?.[repo] ?? [], login: live?.login ?? null };
   }
 
-  // A change on GitHub from one tap [SAFE-01], answered with the list as it is after it.
-  // GitHub's search takes seconds to show it, so its effect shows until a fetch can [FRESH-02]; no change (Undo) clears it.
-  async act(key: string, work: () => Promise<void>, change: Change): Promise<AttentionView> {
-    await work();
-    const before = this.state.pending[key];
-    const wasClosed = key in this.state.closedAsks;
-    const at = new Date(this.port.now()).toISOString();
-    if (change) this.state.pending[key] = { at, effect: change.kind === "finished" ? this.finished(key, at, change.notPlanned) : change };
-    else delete this.state.pending[key];
-    // History's search only finds closed issues assigned to me, so one Wrap up asked to close is kept here, its merged PRs
-    // under it, for its week and its sessions' row; Undo forgets it [ATT-24, HIS-01].
-    const effect = this.state.pending[key]?.effect;
-    if (effect?.kind === "done" && this.state.history?.asks.some((ask) => ask.key === key)) this.state.closedAsks[key] = effect.item;
-    else if (!change) delete this.state.closedAsks[key];
-    await this.save();
-    // Undo of a close brings back its ask once History is fetched, even after the close stopped pending [ATT-24].
-    const history = change?.kind === "finished" || before?.effect.kind === "done" || (!change && wasClosed);
-    this.followUp("live");
-    if (history) this.followUp("history");
+  // A change from one tap [SAFE-01], answered with the list as it is after it, to what `target` names, whatever card it's from.
+  // Only the source that's on, which a card led by an issue elsewhere isn't, shows it, waits for it and is refreshed for it
+  // [FRESH-02].
+  async act(key: string, work: () => Promise<void>, change: Change, target?: Pick<Target, "key" | "repo">): Promise<AttentionView> {
+    const host = target ? repoPlace(target.repo).host : hostOfKey(key);
+    await this.listed(host).act(target?.key ?? key, key, work, change);
     return this.view();
   }
 
-  // Into History if it's mine: a PR in my lists, or an issue assigned to me [HIS-01]. Else just off the lists.
-  private finished(key: string, at: string, notPlanned?: boolean): Effect {
-    const live = this.state.live?.attention;
-    const source = live?.items.find((item) => item.key === key) ?? live?.assigned.find((issue) => issue.key === key);
-    const ask = this.state.history?.asks.find((candidate) => candidate.key === key);
-    // An issue Wrap up asked to close keeps my merged PRs under it, assigned to me or not [ATT-24, HIS-01].
-    if (ask) return { kind: "done", item: { ...doneItem(source ?? this.askItem(ask), at, notPlanned), children: notPlanned ? [] : ask.prs } };
-    return source ? { kind: "done", item: doneItem(source, at, notPlanned) } : { kind: "gone" };
+  // Every source's feed, for the schedule and ⟳; a failure is in the view.
+  async refresh(id: FeedId, fresh = false): Promise<void> {
+    const work = this.sources.map((feeds) =>
+      feeds.refresh(id, fresh).then(
+        () => true,
+        () => false,
+      ),
+    );
+    await this.together(work);
   }
 
-  // An issue Wrap up asked to close, not in the live feed's lists [ATT-24].
-  private askItem(ask: CloseAsk): Item {
-    return baseItem({ key: ask.key, section: "done", kind: "issue", repo: ask.repo, number: ask.number, title: ask.title, url: ask.url });
+  private async refreshStale(): Promise<void> {
+    await this.together(this.sources.map(async (feeds) => (await feeds.refreshStale(), !!feeds.state.live)));
   }
 
-  // A PR of mine the live feed saw merged, which History doesn't list yet, perhaps merged on GitHub: History is fetched
-  // once its search has caught up, once per PR [FRESH-03]. Until then the live feed's own entry stands in (ownClosed).
-  private followMerges(): void {
-    const listed = new Set((this.state.history?.items ?? []).flatMap((item) => [item.key, ...item.children.map((child) => child.key)]).map((key) => key.toLowerCase()));
-    const merged = (this.state.live?.attention.ownClosed ?? []).filter((item) => !item.closedUnmerged).map((item) => item.key.toLowerCase());
-    // Kept only while the live feed still lists them, so the record stays as small as its recent closes.
-    this.historyAskedFor = new Set(merged.filter((key) => this.historyAskedFor.has(key)));
-    const unseen = merged.filter((key) => !listed.has(key) && !this.historyAskedFor.has(key));
-    if (unseen.length === 0) return;
-    for (const key of unseen) this.historyAskedFor.add(key);
-    this.followUp("history");
-  }
-
-  // One fetch once GitHub's search has caught up with the latest change, which ends what's pending.
-  private followUp(id: FeedId): void {
-    if (!this.port.backgroundRefreshes) return;
-    this.followUps[id]?.();
-    this.followUps[id] = this.port.setTimer(() => void this.refresh(id, true).catch(() => {}), SETTLE_MS);
-  }
-
-  // Concurrent callers share one refresh per feed. `fresh` won't share one that began before the call, which can't show a change just made.
-  refresh(id: FeedId, fresh = false): Promise<void> {
-    const feed = this.feeds[id];
-    if (fresh && feed.inFlight) {
-      feed.next ??= feed.inFlight.catch(() => {}).then(() => ((feed.next = null), this.refresh(id)));
-      return feed.next;
-    }
-    // Starting and ending change what the view says is refreshing [FRESH-04].
-    if (!feed.inFlight) this.changed();
-    feed.inFlight ??= this.fetch(id).finally(() => ((feed.inFlight = null), this.changed()));
-    return feed.inFlight;
-  }
-
-  private refreshStale(): Promise<unknown> {
-    const stale = (["live", "history"] as const).filter((id) => this.isStale(id));
-    return Promise.all(stale.map((id) => this.refresh(id).catch(() => {})));
-  }
-
-  private async fetch(id: FeedId): Promise<void> {
-    const feed = this.feeds[id];
-    feed.lastAttemptAt = this.port.now();
-    // Any live refresh begun now meets what was wanted by now, scheduled, ⟳ or extra; the rest wait on.
-    if (id === "live" && this.wants.some((want) => want.at <= feed.lastAttemptAt)) {
-      this.wants = this.wants.filter((want) => want.at > feed.lastAttemptAt);
-      this.planExtra();
-    }
-    try {
-      await this.reloadConfig();
-      const now = new Date(this.port.now());
-      const fetchedAt = now.toISOString();
-      if (id === "live") {
-        this.state.live = { fetchedAt, attention: await this.fetchLive(now) };
-        this.state.groups = rememberGroups(this.state.groups, this.state.live.attention.items, now, Math.max(this.config.mentionDays, this.config.historyWeeks * 7 + 7));
-        this.followMerges();
-      }
-      else {
-        const { open, ...history } = await this.fetchHistory(now);
-        this.state.history = { fetchedAt, ...history };
-        // Keep open, and an issue closed when asked, last as long as History's weeks: an ask missing from one fetch, while
-        // someone's PR is open or a lookup failed, may come back. A closed one History lists itself needs no keeping [ATT-24].
-        const since = historySince(now, this.config.historyWeeks, this.timeZone);
-        for (const [key, mergedAt] of Object.entries(this.state.keptOpen)) if (mergedAt < since) delete this.state.keptOpen[key];
-        const listed = new Set(this.state.history.items.map((item) => item.key));
-        // Reopened on GitHub, it's open again: only a lookup that answered says so, so a failed one keeps it.
-        for (const [key, item] of Object.entries(this.state.closedAsks)) if (listed.has(key) || open.has(key) || (item.closedAt ?? "") < since) delete this.state.closedAsks[key];
-      }
-      // Forget dismissals of items that are gone.
-      const keys = new Set(this.items().map((item) => item.key));
-      for (const key of Object.keys(this.state.dismissed)) if (!keys.has(key)) delete this.state.dismissed[key];
-      // And changes GitHub now shows for itself.
-      for (const [key, pending] of Object.entries(this.state.pending)) if (!isPending(pending, this.fetchedAt(), this.port.now())) delete this.state.pending[key];
-      feed.error = null;
-      await this.save();
-    } catch (error) {
-      feed.error = (error as Error).message;
-      this.changed();
-      console.error(`Attention Span ${id} refresh failed:`, feed.error);
-      throw error;
-    } finally {
-      if (id === "live") this.followChecks();
-    }
-  }
-
-  private async fetchLive(now: Date): Promise<Attention> {
-    const projectRepos = await this.projectRepos();
-    const login = this.config.nextUp.mine ? await this.login() : null;
-    const unclaimed = unclaimedSearches(this.config, projectRepos, login);
-    const { data, details } = await this.searchLive(now, unclaimed.searches);
-    this.state.changes = await this.port.github.changes(this.state.changes, data, now, this.config, () => this.state.changes.gotIt);
-    const own = ownClosed(data, data.viewer.login);
-    const askOff = await this.askOff();
-    return { ...classify({ data, details, config: this.config, now }), unclaimedFrom: unclaimed.from, ...(own.length ? { ownClosed: own } : {}), ...(askOff.length ? { askOff } : {}) };
-  }
-
-  // History is fetched daily, so the issues it asks about are looked up again with each live refresh: one closed since,
-  // or with anyone's PR open for it, stops asking until History says otherwise [ATT-24, GH-01]. One that can't be looked
-  // up keeps asking.
-  private async askOff(): Promise<string[]> {
-    const asks = this.state.history?.asks ?? [];
-    if (asks.length === 0) return [];
-    const found = await this.port.github.issues(asks.map((ask) => ({ repo: ask.repo, number: ask.number }))).catch(() => ({}) as Record<string, ReferencedIssue>);
-    return asks
-      .filter((ask) => {
-        const issue = Object.entries(found).find(([key]) => key.toLowerCase() === ask.key.toLowerCase())?.[1];
-        return issue && (issue.state !== "OPEN" || (issue.closedByPullRequestsReferences?.nodes ?? []).some((pr) => pr.state === "OPEN"));
-      })
-      .map((ask) => ask.key);
-  }
-
-  // The account gh is signed in as, for My repos [NXT-04]. Asked once, unless the last fetch already says.
-  private async login(): Promise<string> {
-    return this.state.live?.attention.login || (await this.port.github.login());
+  // Waits for every source's work, but no longer than LATE_MS once one's has worked, so a late one holds up no other: the
+  // view says it still refreshes, and has it once it's in.
+  private async together(work: Promise<boolean>[]): Promise<void> {
+    const all = Promise.all(work).then(() => {});
+    if (work.length < 2) return all;
+    let cancel = () => {};
+    let done = false;
+    const worked = Promise.any(work.map((each) => each.then((ok) => ok || Promise.reject())));
+    const late = worked.then(
+      () => (done ? undefined : new Promise<void>((resolve) => (cancel = this.port.setTimer(resolve, LATE_MS)))),
+      () => all,
+    );
+    await Promise.race([all, late]);
+    done = true;
+    cancel();
   }
 
   // My Paseo projects' GitHub repos, where Next up looks when no repos are chosen [NXT-08].
@@ -573,51 +478,9 @@ export class AttentionService {
     return this.state.projectRepos;
   }
 
-  // History, the issues to ask about closing, and which issues my merged PRs refer to were found open [ATT-24].
-  private async fetchHistory(now: Date): Promise<{ items: Item[]; asks: CloseAsk[]; open: Set<string> }> {
-    const data = await this.port.github.history(this.config, now, this.timeZone);
-    const open = new Set(Object.entries(data.referenced ?? {}).flatMap(([key, issue]) => (issue.state === "OPEN" ? [key] : [])));
-    return { items: classifyHistory(data), asks: classifyCloseAsks(data), open };
-  }
-
-  // Whether the gh login may read projects, asked at most hourly, or now when Settings asks [NXT-12]. On only when GitHub
-  // actually returns the viewer's projects, as a partial answer with errors isn't a yes. Any attempt counts toward the
-  // hour, so an outage doesn't add a probe to every refresh, and it's given PROBE_TIMEOUT_MS, so a stuck gh can't hold up
-  // the refresh waiting on it. Settings and a refresh asking at once share one probe [GH-01].
-  // What went wrong reading projects on the last refresh, while they're on, like boards an org's SSO hides, rides along for
-  // Settings; a later probe that works doesn't clear it, only a refresh that reads them cleanly.
+  // Whether the gh login may read projects, for Settings [NXT-12].
   async projectsAccess(force = false): Promise<ProjectsAccess> {
-    const access = await this.probeProjects(force);
-    return this.projectsWarning ? { ...access, warning: this.projectsWarning } : access;
-  }
-
-  private async probeProjects(force: boolean): Promise<ProjectsAccess> {
-    if (this.projectsProbe) return this.projectsProbe;
-    if (!force && this.port.now() - this.projects.checkedAt < PROJECTS_CHECK_MS) return this.projects.access;
-    this.projectsProbe = (async () => {
-      const answer = probeAnswer(await this.port.github.probeProjects(), this.projects.access.state);
-      if (answer.error) console.error("Couldn't read projects:", answer.error);
-      this.projects = { access: { ...answer, token: tokenSource() }, checkedAt: this.port.now() };
-      return this.projects.access;
-    })().finally(() => (this.projectsProbe = null));
-    return this.projectsProbe;
-  }
-
-  // The live searches, reading projects when they can, and what went wrong with them for Settings [NXT-12].
-  private async searchLive(now: Date, unclaimed: UnclaimedSearch[]): Promise<{ data: LiveResult; details: Details }> {
-    const on = (await this.probeProjects(false)).state === "on";
-    // What goes wrong reading projects this refresh.
-    const problems: string[] = [];
-    const failed = (failure: string) => (this.projects = { access: { ...projectsFailure(failure), token: tokenSource() }, checkedAt: this.port.now() });
-    try {
-      const found = await this.port.github.live(this.config, now, unclaimed, { on, problems, failed });
-      if (on) this.projectsWarning = projectsWarning(problems);
-      return found;
-    } catch (error) {
-      // Another search failing doesn't lose what went wrong with projects so far; it can't say they went well either.
-      if (on && problems.length) this.projectsWarning = projectsWarning(problems);
-      throw error;
-    }
+    return (await this.at(GITHUB_HOST)?.source.projectsAccess?.(force)) ?? { state: "unknown", token: "gh" };
   }
 
   private async reloadConfig(): Promise<void> {
@@ -632,6 +495,11 @@ export class AttentionService {
     if (this.timer && this.intervalMinutes !== this.config.refreshMinutes) this.schedule();
   }
 
+  // Each fetch reads config.json; with every host switched off there's none, so one switched on again is noticed here.
+  private async reloadIfNone(): Promise<void> {
+    if (!this.sources.length) await this.reloadConfig().catch(() => {}); // shown as the screen's error
+  }
+
   // A new refreshMinutes restarts the schedule; follow-ups already waiting still run.
   private schedule(): void {
     this.timer?.();
@@ -642,91 +510,68 @@ export class AttentionService {
     };
     const tick = () => {
       next();
-      void this.refresh("live").catch(() => {});
-      if (this.isStale("history")) void this.refresh("history").catch(() => {});
+      for (const feeds of this.sources) feeds.tick();
+      void this.reloadIfNone();
+      void this.look();
     };
     next();
-  }
-
-  // Older than the feed's schedule, and not failed within the last few minutes.
-  private isStale(id: FeedId): boolean {
-    const maxAgeSeconds = id === "live" ? this.config.refreshMinutes * 60 : HISTORY_MAX_AGE_SECONDS;
-    const fetchedAt = this.state[id]?.fetchedAt;
-    const now = this.port.now();
-    const old = !fetchedAt || now - new Date(fetchedAt).getTime() >= maxAgeSeconds * 1000;
-    return old && now - this.feeds[id].lastAttemptAt >= RETRY_MS;
-  }
-
-  private items(): Item[] {
-    return [...(this.state.live?.attention.items ?? []), ...(this.state.history?.items ?? [])];
   }
 
   // Feeds finish independently; saves go one at a time so an older snapshot never lands last. Every change to the state
   // saves, so it counts here.
   private save(): Promise<void> {
     this.changed();
-    this.saving = this.saving.catch(() => {}).then(() => this.port.store.saveState(this.state));
+    this.saving = this.saving.catch(() => {}).then(() => this.port.store.saveState(toSaved(this.state)));
     return this.saving;
   }
 
-  private fetchedAt(): Record<FeedId, string | null> {
-    return { live: this.state.live?.fetchedAt ?? null, history: this.state.history?.fetchedAt ?? null };
-  }
-
-  // The repositories the New issue sheet offers: the ones covered, from my projects and what's on screen [ISS-01].
+  // The repositories the New issue sheet offers, GitHub's only: the ones covered, from my projects and what's on screen [ISS-01].
   private newIssueRepos(attention: Attention | null): string[] {
-    const shown = [...(attention?.items ?? []), ...(this.state.history?.items ?? [])].map((item) => item.repo);
+    if (!this.isListed(GITHUB_HOST)) return [];
+    const shown = [...(attention?.items ?? []), ...(this.at(GITHUB_HOST)?.state.history?.items ?? [])].map((item) => item.repo);
     const issues = [...(attention?.unclaimed ?? []), ...(attention?.assigned ?? [])].map((issue) => issue.repo);
     return newIssueRepos(this.config, this.state.projectRepos, [...shown, ...issues], attention?.login ?? null);
   }
 
-  // History's asks, less those kept open since their latest merge, and an issue I just closed until History shows it [ATT-24].
-  private closeAsks(pending: Record<string, Pending>): CloseAsk[] {
-    const off = (key: string) => ["done", "gone"].includes(pending[key]?.effect.kind ?? "");
-    return (this.state.history?.asks ?? []).filter((ask) => !off(ask.key) && !((this.state.keptOpen[ask.key] ?? "") >= ask.mergedAt));
+  // Every source's lists as one.
+  private shown() {
+    const now = this.port.now();
+    const parts = this.sources.map((feeds) => ({ host: feeds.host, ledger: feeds.ledger, ...feeds.shown(now) }));
+    return { ...combineParts(parts), parts, now };
   }
 
-  // History as fetched, with the issues closed when Wrap up asked, which its search can't find, and their PRs under them
-  // rather than alone [ATT-24, HIS-01].
-  private historyItems(): Item[] {
-    const items = this.state.history?.items ?? [];
-    const listed = new Set(items.map((item) => item.key));
-    const closed = Object.values(this.state.closedAsks).filter((item) => !listed.has(item.key));
-    const under = new Set(closed.flatMap((item) => item.children.map((child) => child.key)));
-    return [...closed, ...items.filter((item) => !under.has(item.key))];
+  private listedItems(): Item[] {
+    const { attention, history } = this.shown();
+    return [...(attention?.items ?? []), ...history];
   }
 
   private view(): AttentionView {
-    const status = (id: FeedId): FeedStatus => ({
-      fetchedAt: this.state[id]?.fetchedAt ?? null,
-      refreshing: this.feeds[id].inFlight !== null,
-      error: this.feeds[id].error ?? this.configError,
-    });
+    const { parts, now, ...shown } = this.shown();
+    const status = (id: FeedId): FeedStatus => combineStatuses(this.sources.map((feeds) => ({ host: feeds.host, status: feeds.status(id, this.configError) })), this.configError);
     // When the live feed is next refreshed by itself, so the screen reads the view soon after [FRESH-01, FRESH-04].
-    const nextAt = Math.min(this.timer ? this.tickAt : Infinity, this.extra?.at ?? Infinity);
-    const now = this.port.now();
-    const pending = Object.fromEntries(Object.entries(this.state.pending).filter(([, entry]) => isPending(entry, this.fetchedAt(), now)));
-    const shown = applyPending(this.state.live?.attention ?? null, this.historyItems(), pending);
+    const nextAt = Math.min(this.timer ? this.tickAt : Infinity, ...this.sources.map((feeds) => feeds.extraAt));
+    const saved = this.sources.map((feeds) => feeds.state);
     return buildView(
       shown.attention,
       shown.history,
-      this.state.dismissed,
+      this.dismissed,
       {
-      feeds: { live: { ...status("live"), ...(Number.isFinite(nextAt) ? { nextAt: new Date(nextAt).toISOString() } : {}) }, history: status("history") },
-      scopes: this.state.scopes,
-      sources: this.state.sources,
-      projectFilter: this.state.projectFilter,
-      unclaimedByRepo: this.state.unclaimedByRepo,
-      historyFilter: this.state.historyFilter,
-      groups: Object.fromEntries(Object.entries(this.state.groups).map(([key, group]) => [key, group.keys])),
-      config: this.config,
-      pending: Object.keys(pending).length,
-      newIssue: { repos: this.newIssueRepos(shown.attention), ...this.state.newIssue },
-      kept: this.state.kept,
-      closeAsks: this.closeAsks(pending),
-      revision: this.revision,
+        feeds: { live: { ...status("live"), ...(Number.isFinite(nextAt) ? { nextAt: new Date(nextAt).toISOString() } : {}) }, history: status("history") },
+        scopes: this.state.scopes,
+        sources: this.state.sources,
+        projectFilter: this.state.projectFilter,
+        unclaimedByRepo: this.state.unclaimedByRepo,
+        historyFilter: this.state.historyFilter,
+        groups: Object.fromEntries(saved.flatMap(({ groups }) => Object.entries(groups).map(([key, group]) => [key, group.keys]))),
+        config: this.config,
+        pending: parts.reduce((sum, { pending }) => sum + pending, 0),
+        newIssue: { repos: this.newIssueRepos(parts.find(({ host }) => host === GITHUB_HOST)?.attention ?? null), ...this.state.newIssue },
+        kept: this.state.kept.filter((row) => this.at(repoPlace(row.repo).host)),
+        closeAsks: shown.closeAsks,
+        ...(shown.logins ? { logins: shown.logins } : {}),
+        revision: this.revision,
       },
-      this.state.changes,
+      shown.ledger,
       new Date(now),
       this.timeZone,
     );

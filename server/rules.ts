@@ -15,7 +15,7 @@ export function pick<S>(rules: Rules<S>, s: S): SectionId | undefined {
   return SECTION_ORDER.find((id) => rules[id]?.when(s));
 }
 
-// Reply on GitHub, or 👍 the waiting comments, which clears them too [MEN-02].
+// Reply there, or 👍 the waiting comments, which clears them too [MEN-02].
 export function replyActions(waiting: Person | undefined): ActionId[] {
   return waiting?.comments?.length ? ["reply", "acknowledge"] : ["reply"];
 }
@@ -33,13 +33,17 @@ export interface PrState {
   changes: boolean;
   approved: boolean;
   conflicts: boolean;
-  // GitHub says the repo's rules block merging it now, for whatever reason [PRS-13].
+  // The repo's rules block merging it now, for whatever reason [PRS-13].
   mergeBlocked: boolean;
+  // Something Merge depends on isn't known: its checks, conflicts, reviews, the repo's rules or how far it's
+  // behind, or the provider is still working out whether it may merge [PRS-04].
+  unknown: boolean;
   // Conflicts, or a PR above it no longer builds on its parent [UPS-01, UPS-02].
   blocked: boolean;
   autoMerge: boolean;
   autoMergeAllowed: boolean;
-  behindBy: number;
+  // Behind its base, and its provider doesn't say it may merge so [UPS-07].
+  updateFirst: boolean;
   stacked: boolean;
   stale: boolean;
   // Someone has the next move: a person or team is requested, or someone else has reviewed [PRS-12].
@@ -48,7 +52,7 @@ export interface PrState {
   replied: boolean;
 }
 
-// Approved and nothing I know of in the way, yet GitHub's rules still block it: signed commits, a required check that never
+// Approved and nothing I know of in the way, yet the repo's rules still block it: signed commits, a required check that never
 // reported, a resolved-conversations rule, and the like. Nothing for me to do here, so it waits [PRS-13].
 export const rulesBlock = (s: PrState) => !s.draft && s.mergeBlocked && s.approved && !s.ciPending && !s.ciFailing && !s.changes && !s.conflicts;
 
@@ -56,9 +60,11 @@ export const rulesBlock = (s: PrState) => !s.draft && s.mergeBlocked && s.approv
 // stack out of sync, changes to make, a reply I owe), nor while CI runs, which a reviewer may fairly wait out [ATT-11].
 export const nudgeable = (s: PrState) => !s.draft && !s.waiting && !s.answer && !s.ciFailing && !s.ciPending && !s.changes && !s.blocked;
 
-// Merge only once CI passed against the current base [PRS-04, UPS-07]. Until then, auto-merge if the repo allows it [PRS-10].
+// Merge only once CI passed against the current base, or the provider says it may merge behind it [PRS-04, UPS-07]. Until then, auto-merge if the repo allows it [PRS-10].
+// What isn't known is no reason to offer either.
 function readyActions(s: PrState): ActionId[] {
-  if (s.behindBy > 0) return [s.stacked ? "rebase" : "update"];
+  if (s.updateFirst) return [s.stacked ? "rebase" : "update"];
+  if (s.unknown) return [];
   if (s.ciPending) return s.autoMergeAllowed ? ["automerge"] : [];
   return ["merge"];
 }
@@ -82,10 +88,10 @@ export const PR_RULES: Rules<PrState> = {
   ready: { when: (s) => !s.draft && s.approved && !s.conflicts && !s.ciFailing && !s.changes && !(s.autoMerge && s.ciPending) && !rulesBlock(s), actions: readyActions },
   upstream: { when: (s) => !s.draft && s.blocked, actions: () => ["rebase"] },
   // Mine until I ask someone, even while CI runs. Merge, for repos where nobody reviews, once CI passed on the current base
-  // and GitHub's rules allow it [PRS-12, PRS-04, PRS-13].
+  // and the repo's rules allow it [PRS-12, PRS-04, PRS-13].
   needs_reviewer: {
     when: (s) => !s.draft && !s.asked,
-    actions: (s) => (!s.ciFailing && !s.ciPending && s.behindBy === 0 && !s.mergeBlocked ? ["request_review", "merge"] : ["request_review"]),
+    actions: (s) => (!s.ciFailing && !s.ciPending && !s.updateFirst && !s.mergeBlocked && !s.unknown ? ["request_review", "merge"] : ["request_review"]),
   },
   drafts: { when: (s) => s.draft, actions: draftActions },
   // Otherwise it waits on others: CI, the reviewer after my reply, or a review, however long; Waiting says when that's too

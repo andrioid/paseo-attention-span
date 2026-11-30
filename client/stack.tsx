@@ -16,7 +16,7 @@ export function StackLine({ rows, links = false, target }: { rows: SubRow[]; lin
         const mark = stackMark(row);
         const merged = mark.icon === "merge";
         return (
-          <StackRow key={row.key} url={row.url} number={row.number} link={links} target={row.key === target}>
+          <StackRow key={row.key} url={row.url} what={row.issue ? "issue" : "PR"} number={row.number} link={links} target={row.key === target}>
             <View style={{ width: 16, alignItems: "center" }}>
               <View style={{ width: 2, flex: 1, backgroundColor: index === 0 ? "transparent" : styles.c.border }} />
               <TablerIcon name={mark.icon} size={14} color={githubColor(styles, mark.color) ?? toneColor(styles, mark.tone)} />
@@ -43,7 +43,7 @@ export function StackLine({ rows, links = false, target }: { rows: SubRow[]; lin
   );
 }
 
-function StackRow({ url, number, link, target = false, children }: { url: string; number: number; link: boolean; target?: boolean; children: ReactNode }) {
+function StackRow({ url, what, number, link, target = false, children }: { url: string; what: string; number: number; link: boolean; target?: boolean; children: ReactNode }) {
   const styles = useStyles();
   const { hovered, hover } = useHover();
   const tinted = target ? { backgroundColor: tint(styles.action, 0.1), borderRadius: 6 } : null;
@@ -51,7 +51,7 @@ function StackRow({ url, number, link, target = false, children }: { url: string
   return (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={`Open PR #${number} on GitHub`}
+      accessibilityLabel={`Open ${what} #${number}${what === "PR" ? " on GitHub" : ""}`}
       onPress={() => void openExternalUrl(url)}
       {...hover}
       style={({ pressed }) => [styles.row, { alignItems: "stretch", borderRadius: 6, backgroundColor: pressed || hovered ? styles.c.surface2 : target ? tint(styles.action, 0.1) : "transparent" }]}

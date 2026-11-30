@@ -1,12 +1,11 @@
 import { isFinishedChange, isHandover, type OthersChange } from "../shared/changes";
 import { baseItem, type Item, type SectionId } from "../shared/attention";
-import type { AssignmentEvent, AssignmentSubject, ClosedIssue, EndedPullRequest, LiveResult, ReopenSubject } from "./github-types";
-import { prKey } from "./queries";
-import { keySet, sameName } from "../shared/names";
+import { type EndedChange, type EndedIssue, type Hands, type ItemRef, type LiveData, type Person, type Reopening, samePerson } from "./model";
+import { keySet } from "../shared/names";
 
 // Changed by others: what someone else did to my work, kept between refreshes so a note stays until Got it or an archive
 // acknowledges it, and so History can list work that left my hands [HIS-06, HIS-07, ATT-22]. Pure, so every rule is
-// testable; service.ts does the fetching.
+// testable; source-feeds.ts has what it needs looked up.
 
 // A PR of mine closed and waiting to be seen reopened [HIS-07].
 export interface TrackedPr {
@@ -22,49 +21,42 @@ export interface ChangeLedger {
   events: OthersChange[];
   // Events I've tapped Got it on, or an archive acknowledged.
   gotIt: string[];
-  // Issue node id -> key, from the last assigned search that worked. Null until the first, so nothing counts as gone then:
+  // Issue id -> key, from the last assigned search that worked. Null until the first, so nothing counts as gone then:
   // only issues seen assigned to me can be noticed leaving.
   assigned: Record<string, string> | null;
-  // PR node id -> its assignees when last looked up, so each change of hands costs one lookup [GH-01].
+  // PR id -> its assignees when last looked up, so each change of hands costs one lookup [GH-01].
   handed: Record<string, string>;
-  // PR node id -> what Attention Span saw closed, so a reopen by someone else is noticed [HIS-07].
+  // PR id -> what Attention Span saw closed, so a reopen by someone else is noticed [HIS-07].
   tracked: Record<string, TrackedPr>;
 }
 
 export const EMPTY_LEDGER: ChangeLedger = { events: [], gotIt: [], assigned: null, handed: {}, tracked: {} };
 
-type Data = Pick<LiveResult, "mine" | "assigned" | "ended"> & Partial<Pick<LiveResult, "closedIssues">>;
-// A lookup's answer per node id: the subject, null when it's gone or hidden, missing when the lookup failed.
-export type Lookups = Map<string, AssignmentSubject | null>;
-// Reopen lookups: the PR as it is now, null when it's gone or hidden, missing when the lookup failed.
-export type ReopenLookups = Map<string, ReopenSubject | null>;
+type Data = Pick<LiveData, "viewer" | "mine" | "assigned" | "ended" | "endedIssues">;
+// What lookups by the provider's id answered: null when it's gone or hidden, missing when the lookup failed.
+export type Lookups = Map<string, Hands | null>;
+export type ReopenLookups = Map<string, Reopening | null>;
 
-const present = <T>(nodes: (T | null | undefined)[]) => nodes.filter((node): node is T => !!node && Object.keys(node).length > 0);
-const logins = (subject: { assignees: { nodes: { login: string }[] } }) => subject.assignees.nodes.map((node) => node.login);
 // Assigned to someone, and not to me: out of my hands [PRS-08]. A PR of mine with nobody assigned is still mine.
-const handedOver = (subject: { assignees: { nodes: { login: string }[] } }, me: string) => {
-  const assignees = logins(subject);
-  return assignees.length > 0 && !assignees.some((login) => sameName(login, me));
-};
-const signature = (subject: { assignees: { nodes: { login: string }[] } }) =>
-  logins(subject)
-    .map((login) => login.toLowerCase())
+const handedOver = ({ assignees }: { assignees: Person[] }, me: Person) => assignees.length > 0 && !assignees.some((who) => samePerson(who, me));
+const signature = ({ assignees }: { assignees: Person[] }) =>
+  assignees
+    .map(({ login }) => login.toLowerCase())
     .sort()
     .join(",");
 
 // My PRs, open or closed lately, that someone else has: each looked up once per change of hands.
-function handedPrs(data: Data, me: string): { id: string; signature: string }[] {
-  const prs = [...present(data.mine.nodes), ...present(data.ended.nodes)].filter((pr) => pr.id && handedOver(pr, me));
+function handedPrs(data: Data): { id: string; signature: string }[] {
+  const prs = [...data.mine, ...data.ended].filter((pr) => handedOver(pr, data.viewer));
   return [...new Map(prs.map((pr) => [pr.id, { id: pr.id, signature: signature(pr) }])).values()];
 }
 
-const assignedNow = (data: Data): Record<string, string> =>
-  Object.fromEntries(present(data.assigned.nodes).flatMap((issue) => (issue.id ? [[issue.id, prKey(issue)]] : [])));
+const assignedNow = (data: Data): Record<string, string> => Object.fromEntries(data.assigned.flatMap((issue) => (issue.id ? [[issue.id, issue.key]] : [])));
 
 // What to look up: PRs whose hands changed since last looked, and issues no longer in my assigned search. An issue can leave
 // the search for many reasons (search lag, a coverage change, its 50 results), so each is checked before anything is said.
-export function changeCandidates(ledger: ChangeLedger, data: Data, me: string): string[] {
-  const prs = handedPrs(data, me)
+export function changeCandidates(ledger: ChangeLedger, data: Data): string[] {
+  const prs = handedPrs(data)
     .filter((pr) => ledger.handed[pr.id] !== pr.signature)
     .map((pr) => pr.id);
   const now = assignedNow(data);
@@ -75,112 +67,83 @@ export function changeCandidates(ledger: ChangeLedger, data: Data, me: string): 
 // Tracked PRs worth asking about: ones Attention Span saw closed that the closed search no longer shows, as a reopen takes
 // them out of it [HIS-07, GH-01]. One still listed is still closed, so it costs nothing; past the search's 50 results it's
 // asked about too.
-export function reopenCandidates(ledger: ChangeLedger, data?: Pick<LiveResult, "ended">): string[] {
-  const listed = new Set(present(data?.ended.nodes ?? []).flatMap((pr) => (pr.id ? [pr.id] : [])));
+export function reopenCandidates(ledger: ChangeLedger, data?: Pick<LiveData, "ended">): string[] {
+  const listed = new Set(data?.ended.map((pr) => pr.id));
   return Object.keys(ledger.tracked).filter((id) => !listed.has(id));
 }
 
-const isAssignment = (node: AssignmentEvent | Record<string, never>): node is AssignmentEvent => "__typename" in node && "createdAt" in node;
-
-// Who took it out of my hands, from GitHub's assign and unassign events [HIS-07]. Null when it's still mine, it was my own
+// Who took it out of my hands, from its assign and unassign events [HIS-07]. Null when it's still mine, it was my own
 // doing, or the events don't show it. An issue closed by now stays silent: its close has its own note and this one would
 // say the same thing twice.
 // The new owner is the latest of the current assignees to be assigned. It left my hands with whichever came last of my
 // removal and the new owner's assignment, and whoever did that is named: "phil took over" when that's the new owner, else
 // "dave handed it to carol". So a PR I unassigned myself from is still mine until someone else takes it.
-function handover(subject: AssignmentSubject, me: string): OthersChange | null {
-  const assignees = logins(subject);
-  if (assignees.some((login) => sameName(login, me))) return null;
-  if (subject.__typename === "Issue" && subject.state !== "OPEN") return null;
-  const events = present(subject.timelineItems.nodes)
-    .filter(isAssignment)
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  const removal = events.findLast((event) => event.__typename === "UnassignedEvent" && sameName(event.assignee?.login, me));
-  const given = events.findLast((event) => event.__typename === "AssignedEvent" && assignees.some((login) => sameName(login, event.assignee?.login)));
-  const to = given?.assignee?.login ?? assignees[0];
+function handover(subject: Hands, me: Person): OthersChange | null {
+  const { assignees, kind: what } = subject;
+  if (assignees.some((who) => samePerson(who, me))) return null;
+  if (what === "issue" && subject.state !== "open") return null;
+  const events = subject.events.toSorted((a, b) => a.at.localeCompare(b.at));
+  const removal = events.findLast((event) => event.kind === "unassigned" && samePerson(event.who, me));
+  const given = events.findLast((event) => event.kind === "assigned" && assignees.some((who) => samePerson(who, event.who)));
+  const to = given?.who ?? assignees[0];
   // A PR of mine with nobody on it is mine; an issue needs proof I was taken off it.
-  if (subject.__typename === "PullRequest" ? !to : !removal) return null;
-  const by = removal && given && to ? (given.createdAt > removal.createdAt ? given : removal) : (removal ?? given);
-  if (!by || sameName(by.actor?.login, me)) return null;
-  const actor = by.actor?.login;
-  const kind = !to ? "unassigned" : sameName(actor, to) ? "took_over" : "handed";
-  return change(subject, subject.__typename === "PullRequest" ? "pr" : "issue", kind, by.createdAt, actor, to);
+  if (what === "pr" ? !to : !removal) return null;
+  const last = removal && given && to ? (given.at > removal.at ? given : removal) : (removal ?? given);
+  if (!last || samePerson(last.by, me)) return null;
+  const kind = !to ? "unassigned" : samePerson(last.by, to) ? "took_over" : "handed";
+  return change(subject, what, kind, last.at, last.by, to);
 }
 
 // A PR of mine someone else merged or closed unmerged [HIS-07]. Whether it left my hands before it ended is up to nextLedger,
-// which knows when that happened.
-function ended(pr: EndedPullRequest, me: string): OthersChange | null {
-  if (pr.merged) return sameName(pr.mergedBy?.login, me) || !pr.mergedAt ? null : change(pr, "pr", "merged", pr.mergedAt, pr.mergedBy?.login);
-  const closer = pr.timelineItems.nodes.at(-1)?.actor?.login;
-  return sameName(closer, me) ? null : change(pr, "pr", "closed", pr.closedAt, closer);
+// which knows when that happened. Nobody's known to have when the provider doesn't say who did.
+function ended(pr: EndedChange, me: Person): OthersChange | null {
+  if (pr.by === undefined || samePerson(pr.by, me)) return null;
+  if (!pr.merged) return change(pr, "pr", "closed", pr.closedAt, pr.by);
+  return pr.mergedAt ? change(pr, "pr", "merged", pr.mergedAt, pr.by) : null;
 }
 
 // My PRs that ended lately, from the closed search, as finished work whose sessions Wrap up puts away [ATT-22]: those I
-// closed without merging, which no note and no week lists, and merged ones, which stand in for History's entry until its
+// closed without merging, or that closed without the provider saying by whom, which no note and no week lists, and merged ones, which stand in for History's entry until its
 // next fetch has them [FRESH-03]. A merge by someone else says who.
-export function ownClosed(data: Pick<LiveResult, "ended">, me: string): Item[] {
-  return present(data.ended.nodes)
-    .filter((pr) => pr.merged || sameName(pr.timelineItems.nodes.at(-1)?.actor?.login, me))
+export function ownClosed({ ended, viewer: me }: Pick<LiveData, "ended" | "viewer">): Item[] {
+  return ended
+    .filter((pr) => pr.merged || pr.by === undefined || samePerson(pr.by, me))
     .map((pr) => {
-      const item = baseItem({ key: prKey(pr), section: "done", kind: "pr", repo: pr.repository.nameWithOwner, number: pr.number, title: pr.title, url: pr.url }, pr.closedAt);
+      const item = baseItem({ key: pr.key, section: "done", kind: "pr", repo: pr.repo, number: pr.number, title: pr.title, url: pr.url }, pr.closedAt);
       // Its branch, so a session left on it finds its row in Wrap up [ATT-22].
-      const target = { ...item.target, ...(pr.headRefName ? { headRefName: pr.headRefName } : {}) };
+      const target = { ...item.target, ...(pr.head ? { headRefName: pr.head } : {}) };
       if (!pr.merged) return { ...item, target, closedAt: pr.closedAt, closedUnmerged: true as const };
-      const by = pr.mergedBy?.login;
-      return { ...item, target, closedAt: pr.mergedAt ?? pr.closedAt, ...(by && !sameName(by, me) ? { mergedBy: by } : {}) };
+      return { ...item, target, closedAt: pr.mergedAt ?? pr.closedAt, ...(pr.by && !samePerson(pr.by, me) ? { mergedBy: pr.by.login } : {}) };
     });
 }
 
 // An issue assigned to me someone else closed, as completed or not planned [HIS-07]. My own closes are mine.
-function closedByOther(issue: ClosedIssue, me: string): OthersChange | null {
-  const closer = issue.timelineItems.nodes.at(-1)?.actor?.login;
-  if (sameName(closer, me)) return null;
-  const reason = issue.stateReason === "NOT_PLANNED" ? "not_planned" : issue.stateReason === "COMPLETED" ? "completed" : undefined;
-  return { ...change(issue, "issue", "issue_closed", issue.closedAt, closer), ...(reason ? { reason } : {}) };
+function closedByOther(issue: EndedIssue, me: Person): OthersChange | null {
+  if (issue.by === undefined || samePerson(issue.by, me)) return null;
+  return { ...change(issue, "issue", "issue_closed", issue.closedAt, issue.by), ...(issue.reason ? { reason: issue.reason } : {}) };
 }
 
 // A PR Attention Span saw closed, now open again by someone else [HIS-07]. Only PRs already tracked count, so a first run
 // doesn't announce every old reopen, and issues don't come here: they surface in Next up.
-function reopened(tracked: TrackedPr, subject: ReopenSubject, me: string): OthersChange | null {
-  if (subject.state !== "OPEN") return null;
-  const event = subject.timelineItems.nodes.at(-1);
-  const actor = event?.actor?.login;
-  if (!actor || sameName(actor, me)) return null;
-  return {
-    id: `reopened:${subject.id}:${event?.createdAt ?? tracked.closedAt}`,
-    kind: "reopened",
-    subjectId: subject.id,
-    subject: "pr",
-    key: tracked.key,
-    repo: tracked.repo,
-    number: tracked.number,
-    title: subject.title || tracked.title,
-    url: tracked.url,
-    actor,
-    at: event?.createdAt ?? new Date().toISOString(),
-  };
+function reopened(tracked: TrackedPr, { id, title, state, reopened: event }: Reopening, me: Person): OthersChange | null {
+  if (state !== "open" || !event?.by || samePerson(event.by, me)) return null;
+  const { key, repo, number, url } = tracked;
+  return change({ id, key, repo, number, title: title || tracked.title, url }, "pr", "reopened", event.at, event.by);
 }
 
-function change(
-  subject: { id: string; number: number; title: string; url: string; repository: { nameWithOwner: string } },
-  kind: "pr" | "issue",
-  what: OthersChange["kind"],
-  at: string,
-  actor?: string,
-  to?: string,
-): OthersChange {
+function change(subject: ItemRef & { id: string }, kind: "pr" | "issue", what: OthersChange["kind"], at: string, by: Person | null, to?: Person): OthersChange {
   return {
     id: `${what}:${subject.id}:${at}`,
     kind: what,
     subjectId: subject.id,
     subject: kind,
-    key: prKey(subject),
-    repo: subject.repository.nameWithOwner,
+    key: subject.key,
+    repo: subject.repo,
     number: subject.number,
     title: subject.title,
     url: subject.url,
-    ...(actor ? { actor } : {}),
-    ...(to ? { to } : {}),
+    ...(by ? { actor: by.login } : {}),
+    ...(to ? { to: to.login } : {}),
     at,
   };
 }
@@ -191,16 +154,16 @@ function change(
 export function nextLedger(
   ledger: ChangeLedger,
   data: Data,
-  me: string,
   lookups: Lookups,
   now: Date,
   windowDays: number,
   keepDays: number,
   reopens: ReopenLookups = new Map(),
 ): ChangeLedger {
+  const me = data.viewer;
   const since = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString();
   const found: OthersChange[] = [];
-  const endedAt = new Map(present(data.ended.nodes).map((pr) => [pr.id, pr.mergedAt ?? pr.closedAt]));
+  const endedAt = new Map(data.ended.map((pr) => [pr.id, pr.mergedAt ?? pr.closedAt]));
   // Assigning a PR once it's merged or closed hands nothing over.
   const handovers = [...lookups.values()]
     .map((subject) => (subject ? handover(subject, me) : null))
@@ -208,23 +171,23 @@ export function nextLedger(
   found.push(...handovers);
   // A handover whose work came back to me no longer makes a later merge someone else's [HIS-06].
   const handedAt = (id: string) => [...ledger.events, ...handovers].filter((event) => isHandover(event) && !event.returned && event.subjectId === id).map((event) => event.at);
-  for (const pr of present(data.ended.nodes)) {
+  for (const pr of data.ended) {
     // A PR someone else has whose hands aren't looked up yet waits a refresh, so a handover isn't reported as a merge.
     if (handedOver(pr, me) && !lookups.has(pr.id) && ledger.handed[pr.id] !== signature(pr)) continue;
     const event = ended(pr, me);
     // One that left my hands before it ended was a handover, not my work merged or closed.
     if (event && !handedAt(pr.id).some((at) => at <= event.at)) found.push(event);
   }
-  for (const issue of present(data.closedIssues?.nodes ?? [])) {
+  for (const issue of data.endedIssues) {
     const event = closedByOther(issue, me);
     if (event) found.push(event);
   }
 
   // Track what Attention Span sees closed, so a later reopen by someone else is a change [HIS-07]. A merged PR can't reopen.
   const tracked: Record<string, TrackedPr> = { ...ledger.tracked };
-  for (const pr of present(data.ended.nodes)) {
-    if (pr.merged || !pr.id) continue;
-    tracked[pr.id] = { key: prKey(pr), number: pr.number, title: pr.title, url: pr.url, repo: pr.repository.nameWithOwner, closedAt: pr.closedAt };
+  for (const pr of data.ended) {
+    if (pr.merged) continue;
+    tracked[pr.id] = { key: pr.key, number: pr.number, title: pr.title, url: pr.url, repo: pr.repo, closedAt: pr.closedAt };
   }
   // A reopen takes the old close out of History's week and adds a note. A lookup that failed keeps the PR tracked.
   const reopenedIds = new Set<string>();
@@ -235,11 +198,11 @@ export function nextLedger(
       continue;
     }
     // Merged: it can't reopen any more. Still closed: keep watching it.
-    if (subject.state === "MERGED") {
+    if (subject.state === "merged") {
       delete tracked[id];
       continue;
     }
-    if (subject.state !== "OPEN") continue;
+    if (subject.state !== "open") continue;
     // Open again: the old close leaves its week whoever reopened it; only someone else's reopen is a note.
     delete tracked[id];
     reopenedIds.add(id);
@@ -248,7 +211,7 @@ export function nextLedger(
   }
 
   // Mine again: my PRs with nobody else on them, and issues assigned to me.
-  const mineNow = new Set([...present(data.mine.nodes).filter((pr) => !handedOver(pr, me)).map((pr) => pr.id), ...Object.keys(assignedNow(data))]);
+  const mineNow = new Set([...data.mine.filter((pr) => !handedOver(pr, me)).map((pr) => pr.id), ...Object.keys(assignedNow(data))]);
   const known = new Set(ledger.events.map((event) => event.id));
   const fresh = found.filter((event) => !known.has(event.id) && event.at >= since(windowDays));
   const cleared = new Set(ledger.gotIt);
@@ -271,7 +234,7 @@ export function nextLedger(
   if (ledger.assigned) for (const [id, key] of Object.entries(ledger.assigned)) if (!(id in assigned) && !lookups.has(id)) assigned[id] = key;
   // A PR's hands are settled once looked up; one that failed keeps its old signature, so it's asked again.
   const handed: Record<string, string> = {};
-  for (const pr of handedPrs(data, me)) {
+  for (const pr of handedPrs(data)) {
     const before = ledger.handed[pr.id];
     if (before !== undefined || lookups.has(pr.id)) handed[pr.id] = lookups.has(pr.id) ? pr.signature : before;
   }

@@ -2,13 +2,15 @@ import {
   type ActionId,
   baseItem,
   type Attention,
+  type CardChange,
+  changesOn,
   type Chip,
   type CloseAsk,
   type Item,
   type LastReview,
   type NextUpIssue,
   type IssueProject,
-  type Person,
+  type Person as ShownPerson,
   type ProjectInfo,
   type Reviewer,
   SECTION_ORDER,
@@ -20,19 +22,18 @@ import {
 } from "../shared/attention";
 import { type AttentionConfig, FIELD_ROLES, type MergeMethod, nextUpField } from "../shared/config";
 import { ago, daysSince } from "../shared/format";
+import { GITHUB_HOST, issueName, issueNames } from "../shared/identity";
 import { workChip, workOf } from "../shared/work";
-import type { Actor, Comment, Details, HistoryResult, IssueNode, LinkedIssue, LiveResult, MentionNode, PickableNode, ProjectItemNode, PullRequestNode, RequestedReviewer } from "./github-types";
-import { asksQuestion, excerpt, plainText, taggedIn } from "./markdown";
-import { prKey } from "./queries";
+import { excerpt, plainText } from "./markdown";
+import { type Change, type Conversation, type HistoryData, type Issue, type ItemRef, type LiveData, type Message, type Person, samePerson } from "./model";
 import { issueFor } from "./references";
 import { ISSUE_RULES, type IssueState, nudgeable, pick, PR_RULES, type PrState, replyActions, rulesBlock } from "./rules";
 import { sameName } from "../shared/names";
 
-// Turns one refresh worth of GitHub data into what needs me. Pure, so every rule is testable.
+// Turns one refresh worth of facts, in our own models, into what needs me. Pure, so every rule is testable.
 
 export interface ClassifyInput {
-  data: LiveResult;
-  details: Details;
+  data: LiveData;
   config: AttentionConfig;
   now: Date;
 }
@@ -42,7 +43,7 @@ interface Part {
   section: SectionId;
   actions: ActionId[];
   chips: Chip[];
-  person?: Person;
+  person?: ShownPerson;
   waitingOn?: WaitingOn[];
   wait?: Item["wait"];
   othersActivityAt: string;
@@ -52,34 +53,31 @@ interface Part {
 const EPOCH = "1970-01-01T00:00:00Z";
 const rank = (section: SectionId) => SECTION_ORDER.indexOf(section);
 // Section order, then newest first.
-const order = (a: Item, b: Item) => rank(a.section) - rank(b.section) || (b.closedAt ?? b.othersActivityAt).localeCompare(a.closedAt ?? a.othersActivityAt);
+export const compareItems = (a: Item, b: Item) => rank(a.section) - rank(b.section) || (b.closedAt ?? b.othersActivityAt).localeCompare(a.closedAt ?? a.othersActivityAt);
 const latest = (...dates: (string | null | undefined)[]) => dates.reduce<string>((max, date) => (date && date > max ? date : max), EPOCH);
 const chip = (text: string, tone: Chip["tone"] = "neutral"): Chip => ({ text, tone });
 // Behind is shown on rows that appear anyway, neutral and never a reason by itself; conflicts are what's flagged [UPS-07].
-const behindChip = (count: number, base: string) => chip(`${count} behind ${base}`);
-const person = (actor: Actor | null | undefined, since: string): Person | undefined =>
-  actor ? { login: actor.login, avatarUrl: actor.avatarUrl, bot: actor.__typename === "Bot", since } : undefined;
+const behindChip = (count: number | true, base: string) => chip(count === true ? `behind ${base}` : `${count} behind ${base}`);
+const person = (who: Person | null, since: string): ShownPerson | undefined =>
+  who ? { login: who.login, avatarUrl: who.avatarUrl, bot: who.kind === "bot", since } : undefined;
 
 // Who opened it, which their line says with an icon rather than a quote [ATT-19].
-const author = (actor: Actor | null | undefined, since: string): Person | undefined => {
-  const who = person(actor, since);
-  return who ? { ...who, role: "author" } : undefined;
+const author = (who: Person | null, since: string): ShownPerson | undefined => {
+  const shown = person(who, since);
+  return shown ? { ...shown, role: "author" } : undefined;
 };
-
-// Search returns empty objects for result types a fragment doesn't cover.
-const compact = <T>(nodes: (T | null | undefined)[]) => nodes.filter((node): node is T => !!node && Object.keys(node).length > 0);
 
 // Stacks, followed through base/head branch names, among my PRs and those asking for my review, whoever opened them; each
 // from its bottom PR up [ATT-04]. A fork's branch isn't the repo's, so a PR from a fork is never a parent.
-function buildStacks(prs: PullRequestNode[]) {
-  const byHead = new Map(prs.filter((pr) => !pr.isCrossRepository).map((pr) => [`${pr.repository.nameWithOwner}\0${pr.headRefName}`, pr]));
-  const parentOf = (pr: PullRequestNode) => {
-    const parent = byHead.get(`${pr.repository.nameWithOwner}\0${pr.baseRefName}`);
+function buildStacks(prs: Change[]) {
+  const byHead = new Map(prs.filter((pr) => !pr.fromFork).map((pr) => [`${pr.repo}\0${pr.head}`, pr]));
+  const parentOf = (pr: Change) => {
+    const parent = byHead.get(`${pr.repo}\0${pr.base}`);
     return parent === pr ? undefined : parent;
   };
-  const stacks: PullRequestNode[][] = [];
-  const seen = new Set<PullRequestNode>();
-  const walk = (pr: PullRequestNode, stack: PullRequestNode[]) => {
+  const stacks: Change[][] = [];
+  const seen = new Set<Change>();
+  const walk = (pr: Change, stack: Change[]) => {
     if (seen.has(pr)) return;
     seen.add(pr);
     stack.push(pr);
@@ -93,64 +91,64 @@ function buildStacks(prs: PullRequestNode[]) {
 
 // What each PR's checks, reviews and branches say, worked out once per PR.
 function prState(
-  pr: PullRequestNode,
+  pr: Change,
   {
-    details,
     config,
     now,
     isMe,
     isOther,
     parentOf,
-  }: { details: Details; config: AttentionConfig; now: Date; isMe: (actor: Actor | null | undefined) => boolean; isOther: (actor: Actor | null | undefined) => boolean; parentOf: (pr: PullRequestNode) => PullRequestNode | undefined },
+  }: { config: AttentionConfig; now: Date; isMe: (who: Person | null | undefined) => boolean; isOther: (who: Person | null | undefined) => boolean; parentOf: (pr: Change) => Change | undefined },
 ) {
-  const commit = pr.commits.nodes[0]?.commit;
-  const ci = commit?.statusCheckRollup?.state;
-  const anyFailing = ci === "FAILURE" || ci === "ERROR";
-  const anyPending = ci === "PENDING" || ci === "EXPECTED";
-  // Asked a few PRs at a time where we could; search's answer is BLOCKED for all once there are more than a few [PRS-13].
-  const mergeBlocked = (details.mergeState[prKey(pr)] ?? pr.mergeStateStatus) === "BLOCKED";
-  // Where the repo requires checks, only those count; one that hasn't reported yet shows as GitHub blocking while CI runs.
+  const anyFailing = pr.checks === "failing";
+  const anyPending = pr.checks === "pending";
+  const mergeBlocked = !!pr.mergeBlocked;
+  const behindBy = pr.behindBy ?? 0;
+  const approved = pr.decision === "approved";
+  // Where the repo requires checks, only those count; one that hasn't reported yet shows as blocking the merge while CI runs.
   // Where it requires none, every check counts [PRS-14].
-  const required = details.checks[prKey(pr)];
+  const required = pr.requiredChecks;
   const ciFailing = required?.required ? required.failing > 0 : anyFailing;
   const ciPending = !ciFailing && (required?.required ? required.pending > 0 || (anyPending && mergeBlocked) : anyPending);
-  const unresolved = pr.reviewThreads.nodes.filter((thread) => !thread.isResolved);
-  const last = (thread: (typeof unresolved)[number]) => thread.comments.nodes.at(-1);
+  const unresolved = pr.threads.filter((thread) => !thread.resolved);
+  const last = (thread: (typeof unresolved)[number]) => thread.messages.at(-1);
   const onMe = unresolved.filter((thread) => !isMe(last(thread)?.author));
-  const lastCommitAt = commit?.committedDate ?? pr.createdAt;
-  const changesRequestedAt = latest(...pr.latestReviews.nodes.filter((r) => r.state === "CHANGES_REQUESTED").map((r) => r.submittedAt));
-  const behindBy = details.behind[prKey(pr)] ?? 0;
+  const pushedAt = pr.pushedAt ?? pr.lastCommitAt ?? pr.createdAt;
+  const changesRequestedAt = latest(...pr.reviews.filter((r) => r.state === "changes_requested").map((r) => r.at));
   return {
     ciFailing,
     ciPending,
     optionalFailing: !ciFailing && anyFailing,
     optionalPending: !ciFailing && !ciPending && anyPending,
-    // Any check still to report, required or not, failing ones besides: the live feed is fetched again until none is [FRESH-01].
-    checksRunning: anyPending || (required?.pending ?? 0) > 0,
-    conflicts: pr.mergeable === "CONFLICTING",
+    // Any check still to report, required or not, failing ones besides, or whether it may merge: the live feed is fetched
+    // again until none is [FRESH-01].
+    checksRunning: pr.checking || anyPending || (required?.pending ?? 0) > 0,
+    conflicts: !!pr.conflicts,
+    unknown: pr.checking || [pr.checks, pr.conflicts, pr.mergeBlocked, pr.behindBy, pr.decision].includes(undefined),
     mergeBlocked,
-    approved: pr.reviewDecision === "APPROVED",
-    // Only what GitHub records as owed: a pending request, even one whose reviewer I can't see, or a decision. Who has
-    // reviewed doesn't count; GitHub drops a reviewer's request once they review, so a comment leaves the next move to
+    approved,
+    // Only what's recorded as owed: a pending request, even one whose reviewer I can't see, or a decision. Who has
+    // reviewed doesn't count; a reviewer's request goes once they review, so a comment leaves the next move to
     // me. The repo decides what counts as a review, not us [PRS-12].
-    asked: pr.reviewRequests.nodes.length > 0 || pr.reviewDecision === "APPROVED" || pr.reviewDecision === "CHANGES_REQUESTED",
-    autoMerge: !!pr.autoMergeRequest,
+    asked: pr.requested.length > 0 || approved || pr.decision === "changes_requested",
+    autoMerge: pr.autoMerge,
     threadsOnMe: onMe.length,
-    botThreadsOnly: onMe.length > 0 && onMe.every((thread) => (thread.opener?.nodes[0] ?? last(thread))?.author?.__typename === "Bot"),
+    botThreadsOnly: onMe.length > 0 && onMe.every((thread) => thread.openedBy?.kind === "bot"),
     // Requested changes stay mine until I push after them.
-    changes: onMe.length > 0 || (pr.reviewDecision === "CHANGES_REQUESTED" && !(lastCommitAt > changesRequestedAt)),
+    changes: onMe.length > 0 || (pr.decision === "changes_requested" && !(pushedAt > changesRequestedAt)),
     repliedAt: latest(...unresolved.filter((thread) => isMe(last(thread)?.author)).map((thread) => last(thread)?.createdAt)),
     // My last conversation comment, like a nudge: it brings a dismissed PR back, but doesn't restart its wait [ATT-08].
-    commentedAt: latest(...pr.comments.nodes.filter((c) => isMe(c.author)).map((c) => c.createdAt)),
-    lastCommitAt,
+    commentedAt: latest(...pr.comments.filter((c) => isMe(c.author)).map((c) => c.createdAt)),
+    pushedAt,
     behindBy,
+    updateFirst: !!behindBy && !pr.mergesBehind,
     // A stacked PR no longer builds on its parent's latest version [UPS-02].
-    outOfSync: !!parentOf(pr) && behindBy > 0,
+    outOfSync: !!parentOf(pr) && !!behindBy,
     stale: daysSince(pr.updatedAt, now) >= config.staleDraftDays,
     othersActivityAt: latest(
-      ...pr.comments.nodes.filter((c) => isOther(c.author)).map((c) => c.createdAt),
-      ...pr.reviewThreads.nodes.flatMap((t) => t.comments.nodes).filter((c) => isOther(c.author)).map((c) => c.createdAt),
-      ...pr.latestReviews.nodes.filter((r) => isOther(r.author)).map((r) => r.submittedAt),
+      ...pr.comments.filter((c) => isOther(c.author)).map((c) => c.createdAt),
+      ...pr.threads.flatMap((t) => t.messages).filter((c) => isOther(c.author)).map((c) => c.createdAt),
+      ...pr.reviews.filter((r) => isOther(r.by)).map((r) => r.at),
     ),
   };
 }
@@ -158,53 +156,53 @@ function prState(
 type PrFacts = ReturnType<typeof prState>;
 
 // A PR's chips in order, as [when, chip]: the item's from my stack's bottom PR, and each sub-row's [ATT-04, UPS-07].
-type ChipFacts = { pr: PullRequestNode; s: PrFacts; base: string; now: Date; section?: SectionId; rulesBlocked?: boolean; own?: boolean };
+type ChipFacts = { pr: Change; s: PrFacts; base: string; now: Date; section?: SectionId; rulesBlocked?: boolean; own?: boolean };
 type ChipRule = [when: (c: ChipFacts) => boolean, chip: Chip | ((c: ChipFacts) => Chip)];
 const CI_FAILING: ChipRule = [({ s }) => s.ciFailing, chip("CI failing", "bad")];
 const CONFLICTS: ChipRule = [({ s }) => s.conflicts, chip("conflicts", "bad")];
-const BEHIND: ChipRule = [({ s }) => s.behindBy > 0, ({ s, base }) => behindChip(s.behindBy, base)];
+const BEHIND: ChipRule = [({ s }) => !!s.behindBy, ({ s, base }) => behindChip(s.behindBy, base)];
 const PR_CHIPS: ChipRule[] = [
-  [({ pr, s }) => pr.isDraft && s.stale, ({ pr, now }) => chip(`untouched ${ago(pr.updatedAt, now)}`, "warn")],
-  [({ pr, s }) => s.approved && !pr.isDraft, chip("approved", "good")],
+  [({ pr, s }) => pr.draft && s.stale, ({ pr, now }) => chip(`untouched ${ago(pr.updatedAt, now)}`, "warn")],
+  [({ pr, s }) => s.approved && !pr.draft, chip("approved", "good")],
   [({ rulesBlocked }) => !!rulesBlocked, chip("blocked by repo rules", "warn")],
   [({ s }) => s.autoMerge, chip("auto-merge on", "good")],
-  [({ pr }) => pr.reviewDecision === "CHANGES_REQUESTED", chip("changes requested", "warn")],
+  [({ pr }) => pr.decision === "changes_requested", chip("changes requested", "warn")],
   [({ s }) => s.threadsOnMe > 0, ({ s }) => chip(`${s.threadsOnMe} unresolved`, "warn")],
+  // Why it has no Merge, where nothing else says [PRS-04].
+  [({ s, section }) => (section === "ready" || section === "needs_reviewer") && s.unknown, ({ pr }) => chip(pr.checking ? "checking if it can merge" : "can't tell if it can merge")],
   // One CI chip at most: failing, running, optional checks failing, or passed once ready on the current base [PRS-14].
   CI_FAILING,
   [({ s }) => s.ciPending, chip("CI running", "warn")],
   [({ s }) => s.optionalFailing && !s.ciPending, chip("optional checks failing", "warn")],
-  [({ s, section }) => section === "ready" && s.behindBy === 0 && !s.ciFailing && !s.ciPending && !s.optionalFailing, ({ s }) => chip(s.optionalPending ? "required checks passed" : "CI passed", "good")],
+  [({ s, section }) => section === "ready" && !s.unknown && s.behindBy === 0 && !s.ciFailing && !s.ciPending && !s.optionalFailing, ({ s }) => chip(s.optionalPending ? "required checks passed" : "CI passed", "good")],
   CONFLICTS,
   BEHIND,
 ];
 const SUB_CHIPS: ChipRule[] = [
   [({ s }) => s.approved, chip("approved", "good")],
   // Only mine are mine to ask someone on [PRS-12].
-  [({ pr, s, own }) => !!own && !pr.isDraft && !s.asked, chip("no reviewer", "warn")],
+  [({ pr, s, own }) => !!own && !pr.draft && !s.asked, chip("no reviewer", "warn")],
   CI_FAILING,
   CONFLICTS,
   BEHIND,
 ];
 const chipsFor = (rules: ChipRule[], facts: ChipFacts) => rules.filter(([when]) => when(facts)).map(([, made]) => (typeof made === "function" ? made(facts) : made));
 
-export function classify({ data, details, config, now }: ClassifyInput): Attention {
-  const me = data.viewer.login.toLowerCase();
-  const isMe = (actor: { login: string } | null | undefined) => actor?.login.toLowerCase() === me;
-  const isOther = (actor: { login: string } | null | undefined) => !!actor && !isMe(actor);
+export function classify({ data, config, now }: ClassifyInput): Attention {
+  const isMe = (who: Person | null | undefined) => samePerson(who, data.viewer);
+  const isOther = (who: Person | null | undefined) => !!who && !isMe(who);
 
-  const mentions = new Map<string, Person>();
-  for (const node of compact(data.mentions.nodes)) {
-    const waiting = waitingMention(node, me);
-    if (waiting) mentions.set(prKey(node), waiting);
+  const mentions = new Map<string, ShownPerson>();
+  for (const node of data.mentions) {
+    const waiting = waitingMention(node, data.viewer);
+    if (waiting) mentions.set(node.key, waiting);
   }
 
-  // What each thread I'm in is waiting for: an answer, or me [ATT-16]. Several searches can find one; it's the same thread.
-  const threads = new Map<string, IssueNode>();
-  for (const node of [...compact(data.involved.nodes), ...compact(data.asked.nodes), ...compact(data.opened.nodes)]) threads.set(prKey(node), node);
+  // What each thread I'm in is waiting for: an answer, or me [ATT-16]. It may be listed more than once; it's the same thread.
+  const threads = new Map(data.involved.map((node) => [node.key, node]));
   const answers = new Map<string, NonNullable<ReturnType<typeof threadState>>>();
   for (const [key, node] of threads) {
-    const found = threadState(node, me, now, config);
+    const found = threadState(node, data.viewer, now, config);
     if (found) answers.set(key, found);
   }
   // Who answered, when the rule says that's on me [ATT-16, ATT-17].
@@ -214,35 +212,35 @@ export function classify({ data, details, config, now }: ClassifyInput): Attenti
   };
 
   // My PRs, minus those handed over to someone else [PRS-08].
-  const mine = compact(data.mine.nodes).filter((pr) => pr.assignees.nodes.length === 0 || pr.assignees.nodes.some(isMe));
+  const mine = data.mine.filter((pr) => pr.assignees.length === 0 || pr.assignees.some(isMe));
 
   // Others' PRs asking for my review [REV-01]. A PR of mine is mine, even if it asks me too.
-  const ownKeys = new Set(mine.map(prKey));
-  const requests = compact(data.reviews.nodes).filter((pr) => !ownKeys.has(prKey(pr)));
-  const isOwn = (pr: PullRequestNode) => ownKeys.has(prKey(pr));
+  const ownKeys = new Set(mine.map((pr) => pr.key));
+  const requests = data.reviews.filter((pr) => !ownKeys.has(pr.key));
+  const isOwn = (pr: Change) => ownKeys.has(pr.key);
 
   const prs = [...mine, ...requests];
   const { stacks, parentOf } = buildStacks(prs);
 
-  const states = new Map(prs.map((pr) => [pr, prState(pr, { details, config, now, isMe, isOther, parentOf })]));
-  const state = (pr: PullRequestNode) => states.get(pr)!;
+  const states = new Map(prs.map((pr) => [pr, prState(pr, { config, now, isMe, isOther, parentOf })]));
+  const state = (pr: Change) => states.get(pr)!;
 
   const items: Item[] = [];
   const listed = new Set<string>();
 
   // My PRs in a stack, decided by their bottom PR [ATT-04].
-  const ownPart = (stack: PullRequestNode[]): Part => {
+  const ownPart = (stack: Change[]): Part => {
     const bottom = stack[0];
     const s = state(bottom);
     const outOfSync = stack.slice(1).some((pr) => state(pr).outOfSync || state(pr).conflicts);
-    const waiting = stack.map((pr) => mentions.get(prKey(pr))).find(Boolean);
+    const waiting = stack.map((pr) => mentions.get(pr.key)).find(Boolean);
     // A conversation comment after mine on any PR in the stack [ATT-16].
-    const answer = stack.map((pr) => answerOn(prKey(pr))).find(Boolean);
-    const base = bottom.baseRefName;
-    const waitingSince = latest(s.lastCommitAt, s.repliedAt);
-    const replied = s.repliedAt > EPOCH || bottom.reviewDecision === "CHANGES_REQUESTED";
+    const answer = stack.map((pr) => answerOn(pr.key)).find(Boolean);
+    const base = bottom.base;
+    const waitingSince = latest(s.pushedAt, s.repliedAt);
+    const replied = s.repliedAt > EPOCH || bottom.decision === "changes_requested";
     const flags: PrState = {
-      draft: bottom.isDraft,
+      draft: bottom.draft,
       waiting,
       answer,
       ciFailing: s.ciFailing,
@@ -251,10 +249,11 @@ export function classify({ data, details, config, now }: ClassifyInput): Attenti
       approved: s.approved,
       conflicts: s.conflicts,
       mergeBlocked: s.mergeBlocked,
+      unknown: s.unknown,
       blocked: s.conflicts || outOfSync,
       autoMerge: s.autoMerge,
-      autoMergeAllowed: !!bottom.repository.autoMergeAllowed,
-      behindBy: s.behindBy,
+      autoMergeAllowed: bottom.autoMergeAllowed,
+      updateFirst: s.updateFirst,
       stacked: stack.length > 1,
       stale: s.stale,
       asked: s.asked,
@@ -265,17 +264,16 @@ export function classify({ data, details, config, now }: ClassifyInput): Attenti
     const actions = PR_RULES[section]?.actions?.(flags) ?? [];
     const tooLong = daysSince(waitingSince, now) >= config.waitingTooLongDays;
     const rulesBlocked = rulesBlock(flags);
-    // Who it waits on, only from what GitHub records: who I asked, and while it waits for the reviewer after my reply, who
+    // Who it waits on, only from what's recorded: who I asked, and while it waits for the reviewer after my reply, who
     // asked for changes; while CI runs, only who I asked. Someone who reviewed and wasn't asked again owes nothing. A rule,
     // not a person, holds up a PR the rules block [WAI-02, PRS-13].
     const waits = !rulesBlocked && SECTIONS[section].tab === "waiting";
-    const changers = replied && !flags.ciPending ? bottom.latestReviews.nodes.filter((review) => review.state === "CHANGES_REQUESTED").map((review) => review.author) : [];
-    const asked = bottom.reviewRequests.nodes.map((request) => requested(request.requestedReviewer));
+    const changers = replied && !flags.ciPending ? bottom.reviews.filter((review) => review.state === "changes_requested").map((review) => review.by) : [];
     // In Doing, approved or not, whoever I asked that hasn't reviewed yet: people and teams, not bots. An approved PR stays
     // mine to merge, but I see who meant to read it still hasn't, and it waits on them in Waiting too, for a nudge. A PR the
     // repo's rules block waits on nobody [PRS-15, PRS-13].
-    const outstanding = SECTIONS[section].tab === "doing" && !rulesBlocked ? reviewers(asked.filter(isOther), waitingSince).filter((who) => !who.bot) : [];
-    const waitingOn = waits ? reviewers([...changers, ...asked].filter(isOther), waitingSince) : outstanding;
+    const outstanding = SECTIONS[section].tab === "doing" && !rulesBlocked ? reviewers(bottom.requested.filter(isOther), waitingSince).filter((who) => !who.bot) : [];
+    const waitingOn = waits ? reviewers([...changers, ...bottom.requested].filter(isOther), waitingSince) : outstanding;
     // Why it waits, where the chips don't already say: approved ones say so, so do the rules that block them, and so does CI
     // running when nobody's on it [WAI-01].
     const reason =
@@ -298,32 +296,39 @@ export function classify({ data, details, config, now }: ClassifyInput): Attenti
       person:
         waiting ??
         (section === "answered" ? answer : undefined) ??
-        (section === "changes" && s.botThreadsOnly ? { login: "review bot", bot: true, since: s.lastCommitAt, role: "changes" as const } : undefined),
+        (section === "changes" && s.botThreadsOnly ? { login: "review bot", bot: true, since: s.pushedAt, role: "changes" as const } : undefined),
       waitingOn: waitingOn.length > 0 ? waitingOn : undefined,
       othersActivityAt: latest(...stack.map((pr) => state(pr).othersActivityAt), waiting?.since, answer?.since),
       mineAt: latest(waitingSince, ...stack.map((pr) => state(pr).commentedAt)),
     };
   };
 
-  // My last review of a PR asking for it again. GitHub drops my request once I review, so a request alongside a review of
-  // mine is a re-request; a push since then without one doesn't list it at all [REV-02].
-  const lastReview = (pr: PullRequestNode): LastReview | undefined => {
-    const review = pr.latestReviews.nodes.find((r) => isMe(r.author));
+  // My last review of a PR asking for it again; a push since then that doesn't ask doesn't list it at all [REV-02].
+  const lastReview = (pr: Change): LastReview | undefined => {
+    const review = pr.askedAgain && pr.reviews.find((r) => isMe(r.by));
     if (!review) return undefined;
-    return { at: review.submittedAt ?? EPOCH, ...(review.commit?.oid ? { oid: review.commit.oid } : {}) };
+    return { at: review.at ?? EPOCH, ...(review.commit ? { oid: review.commit } : {}) };
   };
 
   // Others' PRs in a stack that ask for my review: one Review for them all [REV-01, ATT-04], marked when it's asked again [REV-02].
-  const reviewPart = (stack: PullRequestNode[]): Part => {
-    const waiting = stack.map((pr) => mentions.get(prKey(pr))).find(Boolean);
-    const lastCommitAt = latest(...stack.map((pr) => state(pr).lastCommitAt));
+  const reviewPart = (stack: Change[]): Part => {
+    const waiting = stack.map((pr) => mentions.get(pr.key)).find(Boolean);
+    const pushedAt = latest(...stack.map((pr) => state(pr).pushedAt));
     return {
       section: waiting ? "reply" : "review",
       actions: waiting ? [...replyActions(waiting), "review"] : ["review"],
-      chips: [...(stack.some(lastReview) ? [chip("review again")] : []), ...(stack.some((pr) => state(pr).ciFailing) ? [chip("CI failing", "bad")] : [])],
-      person: waiting ?? author(stack[0].author, lastCommitAt),
-      othersActivityAt: latest(...stack.map((pr) => state(pr).othersActivityAt), lastCommitAt, waiting?.since),
+      chips: [...(stack.some((pr) => pr.askedAgain) ? [chip("review again")] : []), ...(stack.some((pr) => state(pr).ciFailing) ? [chip("CI failing", "bad")] : [])],
+      person: waiting ?? author(stack[0].author, pushedAt),
+      othersActivityAt: latest(...stack.map((pr) => state(pr).othersActivityAt), ...stack.map((pr) => pr.askedAgain?.since), pushedAt, waiting?.since),
     };
+  };
+
+  // What a PR says for itself, with its unit's section where that's decided by it [ATT-08].
+  const changeOf = (pr: Change, bottom: Change, section?: SectionId): CardChange => {
+    const { othersActivityAt, pushedAt, repliedAt, commentedAt } = state(pr);
+    const others = latest(othersActivityAt, mentions.get(pr.key)?.since, ...(isOwn(pr) ? [answerOn(pr.key)?.since] : [pr.askedAgain?.since, pushedAt]));
+    const mine = pr === bottom ? { mineAt: latest(pushedAt, repliedAt, commentedAt) } : { mineAt: commentedAt, mineAbove: latest(pushedAt, repliedAt) };
+    return { key: pr.key, section, othersActivityAt: others, ...(isOwn(pr) ? mine : {}) };
   };
 
   // One unit per stack (or single PR), whoever opened it. Where it has both, its section is the more urgent of my PRs' and
@@ -344,96 +349,93 @@ export function classify({ data, details, config, now }: ClassifyInput): Attenti
       chips: [...lead.chips, ...(stack.length > 1 ? [chip(`stack of ${stack.length}`)] : [])],
       othersActivityAt: latest(lead.othersActivityAt, other?.othersActivityAt),
       mineAt: latest(lead.mineAt, other?.mineAt),
+      changes: stack.map((pr) => changeOf(pr, own[0], pr === (lead.mineAt ? own : asking)[0] ? lead.section : undefined)),
     };
   });
   type Unit = (typeof units)[number];
 
-  const subRow = (pr: PullRequestNode, index: number, stack: PullRequestNode[]): SubRow => {
+  const subRow = (pr: Change, index: number, stack: Change[]): SubRow => {
     const s = state(pr);
     const parent = parentOf(pr);
-    const facts = { pr, s, base: parent ? `#${parent.number}` : pr.baseRefName, now, own: isOwn(pr) };
+    const facts = { pr, s, base: parent ? `#${parent.number}` : pr.base, now, own: isOwn(pr) };
     const chips = [...(stack.length > 1 ? [chip(`${index + 1}/${stack.length}`)] : []), ...chipsFor(SUB_CHIPS, facts)];
-    return { key: prKey(pr), number: pr.number, title: pr.title, url: pr.url, draft: pr.isDraft, state: pr.isDraft ? "DRAFT" : "OPEN", chips, attention: s.outOfSync || s.conflicts || s.ciFailing };
+    return { key: pr.key, number: pr.number, title: pr.title, url: pr.url, draft: pr.draft, state: pr.draft ? "DRAFT" : "OPEN", chips, attention: s.outOfSync || s.conflicts || s.ciFailing };
   };
 
-  const target = (pr: PullRequestNode, stack: PullRequestNode[]): Target => ({
+  const target = (pr: Change, stack: Change[]): Target => ({
     kind: "pr",
-    repo: pr.repository.nameWithOwner,
+    key: pr.key,
+    repo: pr.repo,
     number: pr.number,
     title: pr.title,
     url: pr.url,
     id: pr.id,
-    headRefName: pr.headRefName,
-    baseRefName: pr.baseRefName,
-    headRefOid: pr.headRefOid,
-    defaultBranch: pr.repository.defaultBranchRef?.name,
+    headRefName: pr.head,
+    baseRefName: pr.base,
+    headRefOid: pr.headCommit,
+    defaultBranch: pr.defaultBranch,
     mergeMethod: mergeMethodFor(pr, config),
     stack: stack.map((p) => {
       const reviewed = isOwn(p) ? undefined : lastReview(p);
-      return { number: p.number, head: p.headRefName, base: p.baseRefName, ...(isOwn(p) ? {} : { review: true as const }), ...(reviewed ? { reviewed } : {}) };
+      return { number: p.number, head: p.head, base: p.base, ...(isOwn(p) ? {} : { review: true as const }), ...(reviewed ? { reviewed } : {}) };
     }),
   });
 
   // One item per issue: my PRs grouped under the issue they work on [ATT-03]. Otherwise one per unit, led by its bottom PR.
-  const issues = new Map(Object.entries(details.issues));
-  for (const pr of mine) for (const issue of pr.closingIssuesReferences.nodes) issues.set(prKey(issue), issue);
-  const groups = new Map<string, { lead?: LinkedIssue; units: Unit[] }>();
+  const issues = new Map(Object.entries(data.issues));
+  for (const pr of mine) for (const issue of pr.linkedIssues) issues.set(issue.key, issue);
+  const groups = new Map<string, { lead?: ItemRef; units: Unit[] }>();
   for (const unit of units) {
-    const prs = unit.stack.map((pr) => ({ repo: pr.repository.nameWithOwner, body: pr.body, linked: pr.closingIssuesReferences.nodes.map(prKey) }));
+    const prs = unit.stack.map((pr) => ({ linked: pr.linkedIssues.map((issue) => issue.key), closing: pr.closing }));
     // Only my work goes under an issue; a stack only asking for my review stays a pull request [REV-01].
     const issue = unit.own.length > 0 ? issueFor(prs, (key) => issues.has(key)) : undefined;
-    const key = issue ?? prKey(unit.stack[0]);
+    const key = issue ?? unit.stack[0].key;
     groups.set(key, { lead: issue ? issues.get(issue) : undefined, units: [...(groups.get(key)?.units ?? []), unit] });
   }
+  // A unit as a card, led by its bottom PR. Issues its PRs of mine name may lead it from elsewhere (group.ts): what they're
+  // called, and the bottom PR as it's listed beneath them.
+  const unitCard = ({ stack, own, ...unit }: Unit): Item => {
+    const [bottom] = stack;
+    const names = [...new Set([...own.map((pr) => pr.head), ...own.map((pr) => pr.title)].flatMap(issueNames))];
+    return {
+      ...led(bottom, "pr", unit.section, bottom.draft),
+      chips: unit.chips,
+      person: unit.person,
+      waitingOn: unit.waitingOn,
+      wait: unit.wait,
+      actions: unit.actions,
+      children: stack.slice(1).map((pr, i) => subRow(pr, i + 1, stack)),
+      // Actions on GitHub act on my PRs, from my bottom one; Review checks out the top of the stack [ATT-04].
+      target: target(own[0] ?? bottom, stack),
+      othersActivityAt: unit.othersActivityAt,
+      mineAt: unit.mineAt,
+      ...(stack.length > 1 ? { changes: unit.changes } : {}),
+      ...(names.length ? { named: { names, row: subRow(bottom, 0, stack) } } : {}),
+    };
+  };
   for (const [key, { lead, units: grouped }] of groups) {
-    for (const unit of grouped) for (const pr of unit.stack) listed.add(prKey(pr));
+    for (const unit of grouped) for (const pr of unit.stack) listed.add(pr.key);
     listed.add(key);
     // From the issue itself only what's on me counts: a mention, or an answer to my question. Its PRs say how the work goes [ATT-16].
-    const issueWaiting = lead ? (mentions.get(key) ?? answerOn(key)) : undefined;
-    const sections = grouped.map((unit) => unit.section);
-    if (issueWaiting) sections.push(mentions.has(key) ? "reply" : "answered");
-    const section = sections.sort((a, b) => rank(a) - rank(b))[0];
-    const unit = grouped.find((candidate) => candidate.section === section) ?? grouped[0];
-    const bottom = unit.stack[0];
-    items.push({
-      key,
-      section,
-      kind: lead ? "issue" : "pr",
-      draft: !lead && bottom.isDraft,
-      repo: lead?.repository.nameWithOwner ?? bottom.repository.nameWithOwner,
-      number: lead?.number ?? bottom.number,
-      title: lead?.title ?? bottom.title,
-      url: lead?.url ?? bottom.url,
-      chips: [...(lead ? [chip(`PR #${bottom.number}`)] : []), ...unit.chips],
-      person: issueWaiting ?? unit.person,
-      // A reply on the issue is mine first, but its PRs still wait on whom I asked, in Waiting too; not too long while I owe
-      // that reply [PRS-15, ATT-11].
-      waitingOn: unit.waitingOn,
-      wait: issueWaiting && unit.wait ? { reason: unit.wait.reason, since: unit.wait.since } : unit.wait,
-      actions: issueWaiting ? replyActions(issueWaiting) : unit.actions,
-      children: lead ? grouped.flatMap((u) => u.stack.map((pr, i) => subRow(pr, i, u.stack))) : unit.stack.slice(1).map((pr, i) => subRow(pr, i + 1, unit.stack)),
-      // Actions on GitHub act on my PRs, from my bottom one; Review checks out the top of the stack [ATT-04].
-      target: target(unit.own[0] ?? bottom, unit.stack),
-      othersActivityAt: latest(...grouped.map((u) => u.othersActivityAt), issueWaiting?.since),
-      mineAt: latest(...grouped.map((u) => u.mineAt)),
-    });
+    const waiting = lead ? (mentions.get(key) ?? answerOn(key)) : undefined;
+    const own = waiting && { section: mentions.has(key) ? ("reply" as const) : ("answered" as const), person: waiting, actions: replyActions(waiting), othersActivityAt: waiting.since };
+    items.push(lead ? underIssue(lead, grouped.map((unit) => ({ card: unitCard(unit), rows: unit.stack.map((pr, i) => subRow(pr, i, unit.stack)) })), own) : unitCard(grouped[0]));
   }
 
   // Remaining mentions, including other people's drafts [MEN-03].
-  for (const node of compact(data.mentions.nodes)) {
-    const key = prKey(node);
+  for (const node of data.mentions) {
+    const key = node.key;
     const waiting = mentions.get(key);
     if (!waiting || listed.has(key)) continue;
     listed.add(key);
-    items.push({ ...plain(node, node.__typename === "PullRequest" ? "pr" : "issue", "reply"), person: waiting, actions: replyActions(waiting), othersActivityAt: waiting.since });
+    items.push({ ...plain(node, node.kind, "reply"), person: waiting, actions: replyActions(waiting), othersActivityAt: waiting.since });
   }
 
   // Issues and others' PRs I'm in: answered, or waiting on others, too long after waitingTooLongDays [WAI-01, ATT-11, ATT-16].
   // My own PRs are listed above, or handed over and left out [PRS-08].
   for (const [key, issue] of threads) {
     const found = answers.get(key);
-    const kind = issue.__typename === "PullRequest" ? "pr" : "issue";
-    if (listed.has(key) || !found || (kind === "pr" && found.flags.authored)) continue;
+    if (listed.has(key) || !found || (issue.kind === "pr" && found.flags.authored)) continue;
     const { flags, person, mine, tagged } = found;
     const section = pick(ISSUE_RULES, flags);
     if (!section) continue;
@@ -441,7 +443,7 @@ export function classify({ data, details, config, now }: ClassifyInput): Attenti
     const since = person?.since ?? mine;
     const tooLong = daysSince(since, now) >= config.waitingTooLongDays;
     items.push({
-      ...plain(issue, kind, section),
+      ...plain(issue, issue.kind, section),
       person,
       waitingOn: section !== "answered" && tagged.length > 0 ? tagged : undefined,
       wait: section === "answered" ? undefined : { reason: flags.question ? "question" : "tagged", since, ...(tooLong ? { tooLong } : {}) },
@@ -452,82 +454,114 @@ export function classify({ data, details, config, now }: ClassifyInput): Attenti
     });
   }
 
-  items.sort(order);
+  items.sort(compareItems);
+  const assigned = rankIssues(data.assigned.filter((issue) => !listed.has(issue.key)), config);
+  const unclaimed = rankIssues(data.unclaimed, config);
+  // Issues a change elsewhere may name that no list has (group.ts).
+  const called = [...Object.values(data.issues), ...[...data.mentions, ...data.involved].filter(({ kind }) => kind === "issue")].filter(({ key }) => issueName(key) && !listed.has(key));
+  const named = new Map(called.map(({ key, repo, number, title, url }) => [key, { key, repo, number, title, url }]));
+  const effortRanks = Object.fromEntries([...assigned, ...unclaimed].flatMap(({ key, effortRank }) => (Number.isFinite(effortRank) ? [[key, effortRank]] : [])));
+  const shown = (issues: ReturnType<typeof rankIssues>): NextUpIssue[] => issues.map(({ effortRank: _, ...issue }) => issue);
   return {
     login: data.viewer.login,
     items,
     reviewers: recentReviewers(mine, isOther),
     // Assigned issues not already in progress come before unclaimed ones [NXT-06].
-    assigned: rankIssues(compact(data.assigned.nodes).filter((issue) => !listed.has(prKey(issue))), details, config),
-    unclaimed: rankIssues(compact(data.unclaimed.nodes), details, config),
-    projects: issueProjects([...compact(data.assigned.nodes), ...compact(data.unclaimed.nodes)], details),
+    assigned: shown(assigned),
+    unclaimed: shown(unclaimed),
+    ...(Object.keys(effortRanks).length ? { effortRanks } : {}),
+    projects: issueProjects([...data.assigned, ...data.unclaimed], data.boardStatuses),
+    ...(named.size ? { issues: [...named.values()] } : {}),
     ...(mine.some((pr) => state(pr).checksRunning) ? { checksRunning: true } : {}),
   };
 }
 
+const led = ({ key, repo, number, title, url }: ItemRef, kind: Item["kind"], section: SectionId, draft = false) => ({ key, section, kind, draft, repo, number, title, url });
+
+// Cards as one, led by the issue they're for: the most urgent section wins, with its actions and chips, and all their changes
+// are listed beneath [ATT-03]. `own` is what the issue itself has on me, which it leads with. `rows` are each card's changes.
+export function underIssue(lead: ItemRef, cards: { card: Item; rows: SubRow[] }[], own?: Pick<Item, "section" | "person" | "actions" | "othersActivityAt"> & Partial<Pick<Item, "chips">>): Item {
+  const section = [...cards.map(({ card }) => card.section), ...(own ? [own.section] : [])].sort((a, b) => rank(a) - rank(b))[0];
+  const { card: work } = cards.find(({ card }) => card.section === section) ?? cards[0];
+  const names = [...new Set(cards.flatMap(({ card }) => card.named?.names ?? []))];
+  const changes = [...cards.flatMap(({ card }) => changesOn(card)), ...(own ? [{ key: lead.key, section: own.section, othersActivityAt: own.othersActivityAt }] : [])];
+  return {
+    ...led(lead, "issue", section),
+    chips: [...(work.kind === "pr" ? [chip(`PR #${work.number}`)] : []), ...work.chips, ...(own?.chips ?? [])],
+    person: own?.person ?? work.person,
+    waitingOn: work.waitingOn,
+    // A reply on the issue is mine first, but its PRs still wait on whom I asked, in Waiting too; not too long while I owe
+    // that reply [PRS-15, ATT-11].
+    wait: own && work.wait ? { reason: work.wait.reason, since: work.wait.since } : work.wait,
+    actions: own?.actions ?? work.actions,
+    children: cards.flatMap(({ rows }) => rows),
+    target: work.target,
+    othersActivityAt: latest(...cards.map(({ card }) => card.othersActivityAt), own?.othersActivityAt),
+    mineAt: latest(...cards.map(({ card }) => card.mineAt)),
+    ...(names.length ? { named: { names } } : {}),
+    ...(changes.length > 1 ? { changes } : {}),
+  };
+}
+
+// Whoever merged or closed it, when it wasn't me and I know who I am [HIS-05, HIS-07].
+const notMe = (who: Person | null, viewer: Person | undefined) => (who && viewer && !samePerson(who, viewer) ? who.login : undefined);
+
 // My merged PRs under the closed issues they worked on, closed issues, and reviews [HIS-01, HIS-02, ATT-03].
-export function classifyHistory(data: HistoryResult): Item[] {
+export function classifyHistory(data: HistoryData): Item[] {
   const items: Item[] = [];
-  const me = data.viewer?.login.toLowerCase();
   const closed = new Map<string, Item>();
   // What kind of work it was, on the card and its copied line [HIS-04].
-  const kinded = (item: Item, node: { title: string; labels?: { nodes: { name: string }[] }; issueType?: { name: string } | null }): Item => {
-    const work = workOf({ type: node.issueType?.name, labels: node.labels?.nodes.map((label) => label.name), title: node.title });
+  const kinded = (item: Item, { type, labels, title }: { type?: string; labels: string[]; title: string }): Item => {
+    const work = workOf({ type, labels, title });
     return work ? { ...item, work, chips: [workChip(work), ...item.chips] } : item;
   };
   // Who merged a PR, when it wasn't me, alone or under its issue [HIS-05].
-  const mergedBy = (pr: { mergedBy?: { login: string } | null }) => {
-    const by = pr.mergedBy?.login;
-    return by && me && by.toLowerCase() !== me ? { mergedBy: by } : {};
+  const mergedBy = (pr: { mergedBy: Person | null }) => {
+    const by = notMe(pr.mergedBy, data.viewer);
+    return by ? { mergedBy: by } : {};
   };
-  for (const issue of compact(data.closed.nodes)) {
-    const notPlanned = issue.stateReason === "NOT_PLANNED";
-    // Who closed it, when it wasn't me [HIS-07].
-    const closer = issue.timelineItems?.nodes.at(-1)?.actor?.login;
-    const closedBy = closer && me && closer.toLowerCase() !== me ? { closedBy: closer } : {};
-    const item = kinded({ ...plain(issue, "issue", "done"), closedAt: issue.closedAt, chips: [], ...closedBy, ...(notPlanned ? { notPlanned: true as const } : {}) }, issue);
+  for (const issue of data.closed) {
+    const closer = notMe(issue.closedBy, data.viewer);
+    const item = kinded({ ...plain(issue, "issue", "done"), closedAt: issue.closedAt, chips: [], ...(closer ? { closedBy: closer } : {}), ...(issue.notPlanned ? { notPlanned: true as const } : {}) }, issue);
     // Not planned issues get no PRs under them: the PRs were still done, so they're listed on their own [HIS-03].
-    if (!notPlanned) closed.set(prKey(issue), item);
+    if (!issue.notPlanned) closed.set(issue.key, item);
     items.push(item);
   }
-  for (const pr of compact(data.merged.nodes)) {
+  for (const pr of data.merged) {
     // Each merged PR on its own: its branches are gone, so it can't be put back in its stack [ATT-03].
-    const linked = { repo: pr.repository.nameWithOwner, body: pr.body, linked: pr.closingIssuesReferences.nodes.map(prKey) };
-    const issue = closed.get(issueFor([linked], (key) => closed.has(key)) ?? "");
-    const head = pr.headRefName ? { headRefName: pr.headRefName } : {};
-    if (issue) issue.children.push({ key: prKey(pr), number: pr.number, title: pr.title, url: pr.url, draft: false, state: "MERGED", chips: [], attention: false, ...mergedBy(pr), ...head, mergedAt: pr.mergedAt });
+    const issue = closed.get(issueFor([pr], (key) => closed.has(key)) ?? "");
+    const head = pr.head ? { headRefName: pr.head } : {};
+    if (issue) issue.children.push({ key: pr.key, number: pr.number, title: pr.title, url: pr.url, draft: false, state: "MERGED", chips: [], attention: false, ...mergedBy(pr), ...head, mergedAt: pr.mergedAt });
     else {
       const item = plain(pr, "pr", "done");
       items.push(kinded({ ...item, target: { ...item.target, ...head }, closedAt: pr.mergedAt, ...mergedBy(pr) }, pr));
     }
   }
-  for (const pr of compact(data.reviewed.nodes)) {
+  for (const pr of data.reviewed) {
     items.push(kinded({ ...plain(pr, "pr", "reviewed"), closedAt: pr.mergedAt, person: author(pr.author, pr.mergedAt), ...mergedBy(pr) }, pr));
   }
-  return items.sort(order);
+  return items.sort(compareItems);
 }
 
 // Open issues my merged PRs worked on, picked as History picks a closed one, where no PR for it is still open, mine or
-// anyone's that GitHub links: Wrap up offers to close each [ATT-24, ATT-03]. My open PRs grouped under one are in the live
+// anyone's linked to it: Wrap up offers to close each [ATT-24, ATT-03]. My open PRs grouped under one are in the live
 // feed, so the view leaves those out.
-export function classifyCloseAsks(data: HistoryResult): CloseAsk[] {
-  const referenced = new Map(Object.entries(data.referenced ?? {}));
+export function classifyCloseAsks(data: HistoryData): CloseAsk[] {
+  const referenced = new Map(Object.entries(data.referenced));
   // Closed issues count as issues too, so a PR that closed one isn't put under another it also closes.
-  const closed = new Set(compact(data.closed.nodes).map(prKey));
-  const me = data.viewer?.login.toLowerCase();
+  const closed = new Set(data.closed.map((issue) => issue.key));
   const asks = new Map<string, CloseAsk>();
-  for (const pr of compact(data.merged.nodes)) {
-    const linked = { repo: pr.repository.nameWithOwner, body: pr.body, linked: pr.closingIssuesReferences.nodes.map(prKey) };
-    const key = issueFor([linked], (ref) => closed.has(ref) || referenced.has(ref));
+  for (const pr of data.merged) {
+    const key = issueFor([pr], (ref) => closed.has(ref) || referenced.has(ref));
     const issue = key ? referenced.get(key) : undefined;
-    if (!key || !issue || issue.state !== "OPEN" || (issue.closedByPullRequestsReferences?.nodes ?? []).some((other) => other.state === "OPEN")) continue;
-    const ask = asks.get(key) ?? { key, repo: issue.repository.nameWithOwner, number: issue.number, title: issue.title, url: issue.url, prs: [], mergedAt: pr.mergedAt };
+    if (!key || !issue || !issue.open || issue.openChange) continue;
+    const ask = asks.get(key) ?? { key, repo: issue.repo, number: issue.number, title: issue.title, url: issue.url, prs: [], mergedAt: pr.mergedAt };
     // Its branch, so a session on it still finds its row once the issue is closed; who merged it, as History says [ATT-22, HIS-05].
-    const by = pr.mergedBy?.login;
+    const by = notMe(pr.mergedBy, data.viewer);
     ask.prs.push({
-      key: prKey(pr), number: pr.number, title: pr.title, url: pr.url, draft: false, state: "MERGED", chips: [], attention: false, mergedAt: pr.mergedAt,
-      ...(pr.headRefName ? { headRefName: pr.headRefName } : {}),
-      ...(by && me && by.toLowerCase() !== me ? { mergedBy: by } : {}),
+      key: pr.key, number: pr.number, title: pr.title, url: pr.url, draft: false, state: "MERGED", chips: [], attention: false, mergedAt: pr.mergedAt,
+      ...(pr.head ? { headRefName: pr.head } : {}),
+      ...(by ? { mergedBy: by } : {}),
     });
     if (pr.mergedAt > ask.mergedAt) ask.mergedAt = pr.mergedAt;
     asks.set(key, ask);
@@ -540,31 +574,31 @@ export function classifyCloseAsks(data: HistoryResult): CloseAsk[] {
 // last spoke, and its tags and questions count as a comment's do. Bots don't count [MEN-05, WAI-01]. Only the last comments
 // are fetched: on someone else's thread, once mine is out of them the conversation has moved on.
 export function threadState(
-  thread: IssueNode,
-  me: string,
+  thread: Conversation,
+  viewer: Person,
   now: Date,
   config: Pick<AttentionConfig, "mentionDays" | "followThreads" | "onlyQuestionsWait">,
-): { flags: IssueState; person?: Person; mine: string; tagged: WaitingOn[] } | null {
-  const authored = thread.author?.login.toLowerCase() === me;
-  const all = thread.comments.totalCount === undefined || thread.comments.totalCount <= thread.comments.nodes.length;
-  const opening: Comment[] = authored && all ? [{ author: thread.author, bodyHTML: thread.bodyHTML, createdAt: thread.createdAt }] : [];
-  const people = [...opening, ...thread.comments.nodes.filter((c) => c.author && c.author.__typename !== "Bot")];
-  const index = people.findLastIndex((c) => c.author?.login.toLowerCase() === me);
+): { flags: IssueState; person?: ShownPerson; mine: string; tagged: WaitingOn[] } | null {
+  const isMe = (who: Person | null | undefined) => samePerson(who, viewer);
+  const authored = isMe(thread.opening.author);
+  const opening = authored && thread.complete ? [thread.opening] : [];
+  const people = [...opening, ...thread.comments.filter((c) => c.author && c.author.kind !== "bot")];
+  const index = people.findLastIndex((c) => isMe(c.author));
   if (index < 0 && !authored) return null;
-  const mine = index < 0 ? thread.createdAt : people[index].createdAt;
+  const mine = index < 0 ? thread.opening.createdAt : people[index].createdAt;
   const after = people.slice(index + 1);
   const recent = (at: string) => daysSince(at, now) < config.mentionDays;
-  const unread = after.filter((c) => recent(c.createdAt) && !c.reactionGroups?.some((group) => group.viewerHasReacted));
+  const unread = after.filter((c) => recent(c.createdAt) && !c.reacted);
   // My words since someone else last spoke; bots don't end the run.
   let first = index;
-  while (first > 0 && people[first - 1].author?.login.toLowerCase() === me) first -= 1;
+  while (first > 0 && isMe(people[first - 1].author)) first -= 1;
   const run = index >= 0 ? people.slice(first, index + 1) : [];
-  const tagged = index >= 0 && after.length === 0 ? taggedSince(run, me, thread.url) : [];
+  const tagged = index >= 0 && after.length === 0 ? taggedSince(run, viewer) : [];
   const flags: IssueState = {
     authored,
     follow: config.followThreads,
     mineLast: index >= 0 && after.length === 0,
-    question: run.some((comment) => asksQuestion(comment.bodyHTML)),
+    question: run.some((comment) => comment.asks),
     tags: tagged.length > 0,
     onlyQuestions: config.onlyQuestionsWait,
     answered: unread.length > 0,
@@ -577,6 +611,7 @@ export function threadState(
     mine,
     tagged,
     person: {
+      key: thread.key,
       login: last.author.login,
       avatarUrl: last.author.avatarUrl,
       bot: false,
@@ -588,50 +623,39 @@ export function threadState(
   };
 }
 
+// Someone's account: a login, and its host where it isn't github.com.
+const account = ({ host, login }: Person): Pick<WaitingOn, "login" | "host"> => ({ login, ...(host === GITHUB_HOST ? {} : { host }) });
+
 // Who my words since someone else last spoke tag, each from the first that tags them; only the fetched comments
-// count. A tag gives just a name, so a person's picture is GitHub's for that name [WAI-02].
-function taggedSince(run: Comment[], me: string, url: string): WaitingOn[] {
-  const origin = new URL(url).origin;
-  const tagged: WaitingOn[] = [];
-  for (const comment of run) {
-    for (const { login, team } of taggedIn(comment.bodyHTML)) {
-      const seen = (other: { login: string }) => sameName(other.login, login);
-      if (login.toLowerCase() === me || tagged.some(seen)) continue;
-      tagged.push({ login, team, avatarUrl: team ? undefined : `${origin}/${login}.png?size=64`, since: comment.createdAt });
-    }
+// count [WAI-02].
+function taggedSince(run: Message[], viewer: Person): WaitingOn[] {
+  const tagged: { who: Person; since: string }[] = [];
+  for (const { tags = [], createdAt } of run) {
+    for (const who of tags) if (!samePerson(who, viewer) && !tagged.some((other) => samePerson(other.who, who))) tagged.push({ who, since: createdAt });
   }
-  return tagged;
+  return tagged.map(({ who, since }) => ({ ...account(who), team: who.kind === "team", avatarUrl: who.avatarUrl, since }));
 }
 
 // Reviewers once each, in order: people and teams by their own picture.
-function reviewers(actors: (Actor | null | undefined)[], since: string): WaitingOn[] {
-  const list: WaitingOn[] = [];
-  for (const actor of actors) {
-    if (!actor || list.some((other) => sameName(other.login, actor.login))) continue;
-    list.push({ login: actor.login, avatarUrl: actor.avatarUrl, team: actor.__typename === "Team", ...(actor.__typename === "Bot" ? { bot: true } : {}), since });
-  }
-  return list;
-}
-
-// A requested person, or a team by its "org/slug".
-function requested(reviewer: RequestedReviewer | null | undefined): Actor | undefined {
-  const login = reviewer?.login ?? reviewer?.combinedSlug;
-  return login ? { __typename: reviewer!.__typename, login, avatarUrl: reviewer!.avatarUrl } : undefined;
+function reviewers(people: (Person | null)[], since: string): WaitingOn[] {
+  const list: Person[] = [];
+  for (const who of people) if (who && !list.some((other) => samePerson(other, who))) list.push(who);
+  return list.map((who) => ({ ...account(who), avatarUrl: who.avatarUrl, team: who.kind === "team", ...(who.kind === "bot" ? { bot: true } : {}), since }));
 }
 
 // Who reviewed or was asked on my PRs, per repo, latest review first, for the reviewer picker [PRS-12]. Bots aren't offered.
-function recentReviewers(mine: PullRequestNode[], isOther: (actor: Actor | null | undefined) => boolean): Record<string, Reviewer[]> {
+function recentReviewers(mine: Change[], isOther: (who: Person | null | undefined) => boolean): Record<string, Reviewer[]> {
   const byRepo: Record<string, (Reviewer & { at: string })[]> = {};
   for (const pr of mine) {
-    const list = (byRepo[pr.repository.nameWithOwner] ??= []);
-    const add = (actor: Actor | undefined, at: string) => {
-      if (!actor || !isOther(actor) || actor.__typename === "Bot") return;
-      const seen = list.find((reviewer) => reviewer.login === actor.login);
+    const list = (byRepo[pr.repo] ??= []);
+    const add = (who: Person | null, at: string) => {
+      if (!who || !isOther(who) || who.kind === "bot") return;
+      const seen = list.find((reviewer) => reviewer.login === who.login);
       if (seen) seen.at = seen.at > at ? seen.at : at;
-      else list.push({ login: actor.login, avatarUrl: actor.avatarUrl, team: actor.__typename === "Team", at });
+      else list.push({ login: who.login, avatarUrl: who.avatarUrl, team: who.kind === "team", at });
     };
-    for (const review of pr.latestReviews.nodes) add(review.author ?? undefined, review.submittedAt ?? EPOCH);
-    for (const request of pr.reviewRequests.nodes) add(requested(request.requestedReviewer), EPOCH);
+    for (const review of pr.reviews) add(review.by, review.at ?? EPOCH);
+    for (const who of pr.requested) add(who, EPOCH);
   }
   return Object.fromEntries(
     Object.entries(byRepo)
@@ -641,109 +665,79 @@ function recentReviewers(mine: PullRequestNode[], isOther: (actor: Actor | null 
 }
 
 // An item with nothing to act on: waiting, history.
-function plain(node: { repository: { nameWithOwner: string }; number: number; title: string; url: string }, kind: "pr" | "issue", section: SectionId): Item {
-  return baseItem({ key: prKey(node), section, kind, repo: node.repository.nameWithOwner, number: node.number, title: node.title, url: node.url });
+function plain({ key, repo, number, title, url }: ItemRef, kind: "pr" | "issue", section: SectionId): Item {
+  return baseItem({ key, section, kind, repo, number, title, url });
 }
 
-export function mergeMethodFor(pr: PullRequestNode, config: AttentionConfig): MergeMethod {
+export function mergeMethodFor(pr: Change, config: AttentionConfig): MergeMethod | undefined {
   // The configured method, else the first the repository allows of squash, merge, rebase [PRS-04].
-  return config.mergeMethods[pr.repository.nameWithOwner] ?? (pr.repository.squashMergeAllowed !== false ? "squash" : pr.repository.mergeCommitAllowed ? "merge" : "rebase");
+  if (pr.mergeMethods.length === 0) return undefined;
+  return config.mergeMethods[pr.repo] ?? (["squash", "merge", "rebase"] as const).find((method) => pr.mergeMethods.includes(method));
 }
 
 // ---- Next up: issues by priority, effort, then age [NXT-02] ----
 
-function rankIssues(nodes: PickableNode[], details: Details, config: AttentionConfig): NextUpIssue[] {
+// Nothing ranked goes last.
+export function compareIssues(a: Pick<NextUpIssue, "priorityRank" | "createdAt"> & { effortRank?: number }, b: typeof a): number {
+  const by = (x = Infinity, y = Infinity) => (x === y ? 0 : x - y);
+  return by(a.priorityRank, b.priorityRank) || by(a.effortRank, b.effortRank) || a.createdAt.localeCompare(b.createdAt);
+}
+
+function rankIssues(nodes: Issue[], config: AttentionConfig): (NextUpIssue & { effortRank: number })[] {
   const [priority, effort, scope] = FIELD_ROLES.map((role) => nextUpField(config, role));
-  const valueOf = (node: PickableNode, field: string | undefined) => node.issueFieldValues.nodes.find((value) => sameName(value.field?.name, field))?.name;
-  // A field of the issue's own org: its options' order, or the colors it gave them. Two orgs may both have a Priority field,
-  // ordered and colored differently [NXT-02, NXT-10].
-  const ofOrg = <T,>(byOrg: Record<string, Record<string, T>> | undefined, node: PickableNode, field: string) =>
-    Object.entries(byOrg?.[node.repository.nameWithOwner.split("/")[0].toLowerCase()] ?? {}).find(([name]) => sameName(name, field))?.[1];
-  // Position in the configured order (matched by name), else in the issue's org's own options; missing goes last.
-  const position = (node: PickableNode, ranked: { field: string; order?: string[] } | undefined) => {
-    const value = valueOf(node, ranked?.field);
+  const fieldOf = (node: Issue, field: string | undefined) => node.fields.find((value) => sameName(value.name, field));
+  const valueOf = (node: Issue, field: string | undefined) => fieldOf(node, field)?.value;
+  // Position in the configured order (matched by name), else among the field's own options; missing goes last.
+  const position = (node: Issue, ranked: { field: string; order?: string[] } | undefined) => {
+    const found = fieldOf(node, ranked?.field);
+    const value = found?.value;
     if (!value || !ranked) return Infinity;
-    const order = ranked.order ?? ofOrg(details.fieldOptions, node, ranked.field) ?? [];
+    const order = ranked.order ?? found.options ?? [];
     const index = order.findIndex((name) => value.toLowerCase().includes(name.toLowerCase()));
     return index < 0 ? Infinity : index;
-  };
-  // The color the issue's own org gave its priority, where that org colored any of them; otherwise the card ranks it by
-  // color itself [NXT-10].
-  const colorsOf = (node: PickableNode) => {
-    const colors = priority ? ofOrg(details.fieldColors, node, priority.field) : undefined;
-    return colors && Object.values(colors).some((color) => color !== "GRAY") ? colors : undefined;
   };
   return nodes
     .map((node) => {
       const rank = position(node, priority);
-      const priorityValue = valueOf(node, priority?.field);
-      const priorityColor = priorityValue ? colorsOf(node)?.[priorityValue] : undefined;
-      const projects = issueBoards(node);
-      const work = workOf({ type: node.issueType?.name, labels: node.labels?.nodes.map((label) => label.name), title: node.title });
+      const priorityField = fieldOf(node, priority?.field);
+      // The color its owner gave its priority, where they colored any; otherwise the card ranks it by color itself [NXT-10].
+      const priorityColor = priorityField?.value ? priorityField.colors?.[priorityField.value] : undefined;
+      const { boards } = node;
+      const work = workOf({ type: node.type, labels: node.labels, title: node.title });
       return {
         // Kept out of the issue, for sorting only.
         effortRank: position(node, effort),
-        key: prKey(node),
-        repo: node.repository.nameWithOwner,
+        key: node.key,
+        repo: node.repo,
         number: node.number,
         title: node.title,
         url: node.url,
         createdAt: node.createdAt,
         ...(work ? { work } : {}),
-        priority: valueOf(node, priority?.field),
+        priority: priorityField?.value,
         effort: valueOf(node, effort?.field),
         scope: valueOf(node, scope?.field),
-        defaultBranch: node.repository.defaultBranchRef?.name,
-        sources: node.sources ?? [],
+        defaultBranch: node.defaultBranch,
+        sources: node.sources,
         priorityRank: Number.isFinite(rank) ? rank : undefined,
         ...(priorityColor ? { priorityColor } : {}),
-        ...(projects ? { projects } : {}),
-        openPrs: (node.closedByPullRequestsReferences?.nodes ?? [])
-          .filter((pr) => pr?.state === "OPEN")
-          .map((pr) => ({ number: pr.number, url: pr.url, author: pr.author?.login ?? null })),
+        ...(boards ? { projects: boards } : {}),
+        openPrs: node.openChanges.map(({ number, url, author }) => ({ number, url, author: author?.login ?? null })),
       };
     })
-    .sort((a, b) => (a.priorityRank ?? Infinity) - (b.priorityRank ?? Infinity) || a.effortRank - b.effortRank || a.createdAt.localeCompare(b.createdAt))
-    .map(({ effortRank: _, ...issue }) => issue);
-}
-
-// The items of an issue on open projects; a closed project's board is done with [NXT-12].
-function openItems(node: PickableNode): { project: NonNullable<ProjectItemNode["project"]>; status: ProjectItemNode["status"] }[] {
-  return (node.projectItems?.nodes ?? []).flatMap((item) => (item?.project && !item.project.closed ? [{ project: item.project, status: item.status }] : []));
-}
-
-// The open boards an issue is on, with its Status on each [NXT-12]. Undefined when projects weren't read, or when GitHub cut
-// the list short with none open in what came: then which boards it's on is unknown, rather than none.
-function issueBoards(node: PickableNode): IssueProject[] | undefined {
-  if (!node.projectItems) return undefined;
-  const open = openItems(node);
-  if (open.length === 0 && node.projectItems.pageInfo?.hasNextPage) return undefined;
-  return open.map(({ project, status }) => ({ id: project.id, title: project.title, ...(status?.name ? { status: status.name, color: status.color } : {}) }));
-}
-
-// The ids of the open boards Next up's issues are on, for projectStatusesQuery [NXT-03].
-export function issueBoardIds(nodes: (PickableNode | null)[]): string[] {
-  return [...new Set(nodes.flatMap((node) => (node ? openItems(node).map(({ project }) => project.id) : [])))];
+    .sort(compareIssues);
 }
 
 // Every open project Next up's issues are on, once, with its Status options in the board's order, for the filter [NXT-03].
-function issueProjects(nodes: PickableNode[], details: Details): ProjectInfo[] {
+function issueProjects(nodes: Issue[], statuses: LiveData["boardStatuses"]): ProjectInfo[] {
   const byId = new Map<string, ProjectInfo>();
-  for (const { project } of nodes.flatMap(openItems)) {
-    if (!byId.has(project.id)) byId.set(project.id, { id: project.id, title: project.title, statuses: details.projectStatuses?.[project.id] ?? [] });
+  for (const board of nodes.flatMap((node) => node.boards ?? [])) {
+    if (!byId.has(board.id)) byId.set(board.id, { id: board.id, title: board.title, statuses: statuses[board.id] ?? [] });
   }
   return [...byId.values()].sort((a, b) => a.title.localeCompare(b.title));
 }
 
 // ---- Mentions still waiting on me [MEN-01..06] ----
-
-function mentionsMe(body: string | undefined, me: string): number {
-  if (!body) return -1;
-  // Ignore quoted replies; a team mention (@org/team) never matches a login [MEN-04].
-  const text = body.replace(/^\s*>.*$/gm, "");
-  const match = new RegExp(`(^|[^\\w/@-])@${me.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w/-])`, "i").exec(text);
-  return match ? match.index + match[1].length : -1;
-}
 
 function snippetAround(body: string, index: number): string {
   const flat = body.replace(/\s+/g, " ");
@@ -753,40 +747,35 @@ function snippetAround(body: string, index: number): string {
   return `${start > 0 ? "…" : ""}${flat.slice(start, end).trim()}${end < flat.length ? "…" : ""}`;
 }
 
-export function waitingMention(node: MentionNode, me: string): Person | null {
-  const isMe = (actor: Actor | null) => actor?.login.toLowerCase() === me;
-  const threads = node.reviewThreads?.nodes ?? [];
-  const opened: Comment = { id: node.id, author: node.author, body: node.body, createdAt: node.createdAt, url: node.url, reactionGroups: node.reactionGroups };
-  const everything = [opened, ...node.comments.nodes, ...threads.flatMap((thread) => thread.comments.nodes)];
+export function waitingMention(node: Conversation, viewer: Person): ShownPerson | null {
+  const isMe = (who: Person | null) => samePerson(who, viewer);
+  const everything = [node.opening, ...node.comments, ...node.threads.flatMap((thread) => thread.messages)];
   // Replying clears it, and so does any review I submit afterwards [MEN-02].
-  const myLastAt = latest(
-    ...everything.filter((c) => isMe(c.author)).map((c) => c.createdAt),
-    ...(node.reviews?.nodes ?? []).filter((r) => isMe(r.author)).map((r) => r.submittedAt),
-  );
+  const myLastAt = latest(...everything.filter((c) => isMe(c.author)).map((c) => c.createdAt), ...node.reviews.filter((r) => isMe(r.by)).map((r) => r.at));
   // A bot counts only when it opened a thread I need to resolve [MEN-05].
-  const botOpeners = new Set(threads.filter((thread) => !thread.isResolved).map((thread) => thread.comments.nodes[0]));
+  const botOpeners = new Set(node.threads.filter((thread) => !thread.resolved).map((thread) => thread.messages[0]));
 
   const waiting = everything
     .filter(
       (c) =>
         c.author &&
         !isMe(c.author) &&
-        (c.author.__typename !== "Bot" || botOpeners.has(c)) &&
-        mentionsMe(c.body, me) >= 0 &&
-        !c.reactionGroups?.some((group) => group.viewerHasReacted) && // so does reacting [MEN-02]
+        (c.author.kind !== "bot" || botOpeners.has(c)) &&
+        c.mention &&
+        !c.reacted && // so does reacting [MEN-02]
         c.createdAt > myLastAt,
     )
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const last = waiting.at(-1);
-  if (!last?.author) return null;
-  // The quote is cut around the mention, so it's plain text; the 👍 picker renders whole comments as Markdown.
-  const plain = plainText(last.body ?? "");
+  if (!last?.author || !last.mention) return null;
   return {
+    key: node.key,
     login: last.author.login,
     avatarUrl: last.author.avatarUrl,
-    bot: waiting.every((c) => c.author?.__typename === "Bot"),
+    bot: waiting.every((c) => c.author?.kind === "bot"),
     since: waiting[0].createdAt,
-    snippet: snippetAround(plain, Math.max(0, mentionsMe(plain, me))),
+    // Cut around the mention, so it's plain text; the 👍 picker renders whole comments as Markdown.
+    snippet: snippetAround(last.mention.text, last.mention.at),
     url: last.url ?? node.url,
     comments: waiting
       .filter((c) => c.id)

@@ -1,9 +1,8 @@
 import type { GithubColor } from "../shared/attention";
 import { type AttentionConfig, nextUpField } from "../shared/config";
 import type { IssueField } from "../shared/setup";
-import { type ChangeLedger, changeCandidates, nextLedger, reopenCandidates, withGotIt } from "./changes";
-import { issueBoardIds } from "./classify";
 import type { graphql, graphqlResult } from "./gh";
+import { issueBoardIds } from "./github-adapter";
 import type { AssignmentSubject, Details, HistoryResult, LinkedIssue, LiveResult, MergeStateStatus, PullRequestNode, ReferencedIssue, ReopenSubject } from "./github-types";
 import { searchWithProjects } from "./projects";
 import {
@@ -54,8 +53,10 @@ export interface GitHub {
   // Whether the gh login may read projects [NXT-12].
   probeProjects(): Promise<ProbeResult>;
   live(config: AttentionConfig, now: Date, unclaimed: UnclaimedSearch[], projects: ProjectsReport): Promise<{ data: LiveResult; details: Details }>;
-  // The ledger after what others did to my work since the last refresh [HIS-07]. `gotIt` is read once the lookups are back.
-  changes(ledger: ChangeLedger, data: LiveResult, now: Date, config: AttentionConfig, gotIt: () => string[]): Promise<ChangeLedger>;
+  // Who has these PRs and issues, and which of these PRs reopened, by node id [HIS-07]: null when it's gone or hidden, left
+  // out when the lookup failed. A batch per request [GH-01].
+  hands(ids: string[]): Promise<Map<string, AssignmentSubject | null>>;
+  reopenings(ids: string[]): Promise<Map<string, ReopenSubject | null>>;
   // From the oldest week's Monday in the device's `timeZone` [HIS-01].
   history(config: AttentionConfig, now: Date, timeZone: string): Promise<HistoryResult>;
   // The issues Wrap up asks to close, looked up again on the live refresh: closed since, or a PR opened for them [ATT-24].
@@ -78,7 +79,10 @@ export function gitHub(gh: Gh): GitHub {
     // Given PROBE_TIMEOUT_MS, so a stuck gh can't hold up the refresh waiting on it.
     probeProjects: () => gh.graphqlResult<{ viewer: { projectsV2: unknown } | null }>(PROJECTS_PROBE, {}, { timeoutMs: PROBE_TIMEOUT_MS }).catch((error: Error) => error),
     live: (config, now, unclaimed, projects) => searchLive(gh, config, now, unclaimed, projects),
-    changes: (ledger, data, now, config, gotIt) => trackChanges(gh, ledger, data, now, config, gotIt),
+    hands: (ids) =>
+      lookupBatches(gh, ids, "a", assignmentsQuery, { size: ASSIGNMENT_BATCH, problem: (message) => console.error("Couldn't look up who changed my work:", message) }),
+    reopenings: (ids) =>
+      lookupBatches(gh, ids, "a", reopenQuery, { size: ASSIGNMENT_BATCH, problem: (message) => console.error("Couldn't check whether a closed PR reopened:", message) }),
     history: (config, now, timeZone) => searchHistory(gh, config, now, timeZone),
     issueFields: (owners) => issueFields(gh, owners),
     issues: (refs) => lookUpIssues(gh, refs),
@@ -242,29 +246,6 @@ export async function lookupBatches<T, N>(
   const found: [T, N | null][] = [];
   for (let at = 0; at < batches.length; at += atOnce) for (const answer of await Promise.all(batches.slice(at, at + atOnce).map(read))) found.push(...answer);
   return new Map(found);
-}
-
-// What others did to my work since the last refresh [HIS-07]. Only PRs whose hands changed and issues that left my assigned
-// search are looked up, a batch per request; a failed batch is asked again next time [GH-01]. Kept long enough for History.
-export async function trackChanges(gh: Gh, ledger: ChangeLedger, data: LiveResult, now: Date, config: AttentionConfig, gotIt: () => string[]): Promise<ChangeLedger> {
-  const me = data.viewer.login;
-  // The two don't depend on each other, so they run together, each with its own batches.
-  const [lookups, reopens] = await Promise.all([
-    lookupBatches<string, AssignmentSubject>(gh, changeCandidates(ledger, data, me), "a", assignmentsQuery, {
-      size: ASSIGNMENT_BATCH,
-      problem: (message) => console.error("Couldn't look up who changed my work:", message),
-    }),
-    // PRs Attention Span saw closed, so a reopen by someone else is noticed.
-    lookupBatches<string, ReopenSubject>(gh, reopenCandidates(ledger, data), "a", reopenQuery, {
-      size: ASSIGNMENT_BATCH,
-      problem: (message) => console.error("Couldn't check whether a closed PR reopened:", message),
-    }),
-  ]);
-  const keepDays = Math.max(config.mentionDays, config.historyWeeks * 7 + 7);
-  // A Got it tapped, or an archive acknowledging, while this refresh ran still counts.
-  // Got its tapped while the lookups ran decide too, so a handover cleared meanwhile survives its work coming back.
-  const current = { ...ledger, gotIt: gotIt() };
-  return withGotIt(nextLedger(current, data, me, lookups, now, config.mentionDays, keepDays, reopens), gotIt());
 }
 
 // The fields settings offers for Next up, merged by name across orgs [NXT-04]. No orgs, no request.

@@ -67,6 +67,41 @@ describe("the sessions on items", () => {
     expect(keys(sessionsFrom([...labelled, agent("a", "w1")], [worktree("w1", "fix-1")], branches))).toEqual(["s:acme/shop#3", "a:acme/shop#3"]);
   });
 
+  it("SES-08: a branch used again, in a fork's path or on another host, finds its own repository's latest PR", () => {
+    const nested = "git.example.com/group/sub/app";
+    const branches = closedBranches({
+      history: [
+        merged("acme/shop#5", "fix", "2026-11-01"),
+        merged("acme/shop#9", "fix", "2026-11-03"),
+        { ...merged("gitlab.com/acme/shop#5", "fix", "2026-11-04"), key: "gitlab.com/acme/shop!5" },
+        { ...merged(`${nested}#2`, "fix", "2026-11-02"), key: `${nested}!2` },
+        { ...merged(`${nested}#3`, "fix", "2026-11-05"), key: `${nested}!3` },
+      ],
+    });
+    const at = (id: string, remoteUrl: string) => worktree(id, "fix", { gitRuntime: { currentBranch: "fix", remoteUrl } });
+    const spaces = [
+      at("w1", "git@github.com:Acme/Shop.git"),
+      at("w2", "git@gitlab.com:acme/shop.git"),
+      at("w3", "ssh://git@git.example.com:2222/group/sub/app.git"),
+      at("w4", "https://git.example.com:8443/group/sub/app"),
+      at("w5", "git@git.example.com:group/sub.git"),
+    ];
+    const all = spaces.map((space, i) => agent(`a${i + 1}`, space.id));
+    expect(keys(sessionsFrom(all, spaces, branches))).toEqual(["a1:acme/shop#9", "a2:gitlab.com/acme/shop!5", `a3:${nested}!3`, `a4:${nested}!3`]);
+  });
+
+  it("ATT-22, SES-08: an issue's merged PR is found in its own repository, a stack's in the item's", () => {
+    const child = (key: string, headRefName: string) => ({ key, number: 1, title: "", url: "", draft: false, chips: [], attention: false, headRefName, mergedAt: "2026-11-02" });
+    const branches = closedBranches({
+      history: [
+        item("acme/issues#1", "done", { kind: "issue", closedAt: "2026-11-02", children: [child("acme/shop#1", "elsewhere")] }),
+        item("acme/shop#8", "done", { closedAt: "2026-11-02", children: [child("acme/shop#9", "upper")] }),
+      ],
+    });
+    const spaces = [worktree("w1", "elsewhere"), worktree("w2", "upper")];
+    expect(keys(sessionsFrom([agent("a", "w1"), agent("b", "w2")], spaces, branches))).toEqual(["a:acme/shop#1", "b:acme/shop#9"]);
+  });
+
   it("ATT-22, SES-08: a branch an open PR of mine is on maps to nothing, and neither does a worktree two items share", () => {
     const open = item("acme/shop#20", "changes");
     const view = {

@@ -1,7 +1,6 @@
 // A card on Doing, Waiting and History, and its sheet, with the people and stack lines both show [ATT-05, ATT-06].
 
 import { openExternalUrl } from "@getpaseo/plugin/client";
-import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { Text, View } from "react-native";
 import { type ActionId, type AgentSummary, type Chip, type FailingChecks, type Item, itemSessions, type PersonRole, type WaitingGroup, type WaitingOn } from "../shared/attention";
@@ -9,16 +8,17 @@ import type { SessionKind } from "../shared/config";
 import { failingList, groupLabel, rerunHistory, summarizeRerun } from "../shared/checks";
 import { ago } from "../shared/format";
 import { noteBusy } from "../shared/got-it";
-import { actionLabel, alsoWaitingOn, cardStack, cardWhen, copiesLink, rerunState, sessionSignal, type SheetStep, sheetPlan, soleStep, stackMetaChips, targetUrl, waitChips, waitedSince } from "../shared/item-view";
+import { actionLabel, alsoWaitingOn, byMethod, cardStack, cardWhen, copiesLink, rerunState, sessionSignal, type SheetStep, sheetPlan, soleStep, stackMetaChips, targetUrl, waitChips, waitedSince } from "../shared/item-view";
 import { CardList, CardRow } from "./card";
 import { PlaceText } from "./entity";
 import type { IconName } from "./icons";
-import { type Actions, itemDetailsQuery } from "./item-actions";
+import { itemDetailsQueries, useDetails } from "./details";
+import type { Actions } from "./item-actions";
 import { stateMark } from "./mark";
 import { StackLine } from "./stack";
 import { AcknowledgeSheet, ReviewerSheet } from "./pickers";
 import { sessionEntry, startAnotherEntry } from "./session-menu";
-import { ActionSheet, DETAILS_STALE_MS, DetailLines, FadeIn, githubEntry, type SheetEntry, useArrived, usePrefetchOnRest } from "./sheet";
+import { ActionSheet, DetailLines, FadeIn, githubEntry, type SheetEntry, useArrived, usePrefetchOnRest } from "./sheet";
 import { Avatar, Hint, LINE_HEIGHT, Meta, mix, TablerIcon, useCopy, useStrongText, useStyles } from "./ui";
 
 // The agent icon marks every action that starts an agent session; the rest act on GitHub right away [ATT-13].
@@ -135,7 +135,7 @@ export function ItemRow({ item, first, actions, group }: { item: Item; first: bo
   const chips = sessions[0] ? [...shown, sessionSignal(sessions[0])] : shown;
   // The sheet opens at once; what it fetches fills in [ATT-06].
   const open = () => setSheet("item");
-  const prefetch = usePrefetchOnRest(itemDetailsQuery(item, actions.fetchDetails));
+  const prefetch = usePrefetchOnRest(itemDetailsQueries(item, actions.fetchDetails));
   const copy = useCopy();
 
   function perform(action: ActionId) {
@@ -159,7 +159,7 @@ export function ItemRow({ item, first, actions, group }: { item: Item; first: bo
       mark={stateMark(item)}
       title={item.title}
       meta={{
-        place: { repo: item.repo, number: item.number, login: actions.login },
+        place: { repo: item.repo, number: item.number, viewer: actions.viewer },
         when: cardWhen(item),
         signals: chips,
       }}
@@ -190,7 +190,7 @@ export function ItemRow({ item, first, actions, group }: { item: Item; first: bo
       confirm={
         confirm === "merge"
           ? {
-              text: `Merge PR ${item.target.number} into ${item.target.baseRefName} (${item.target.mergeMethod})?`,
+              text: `Merge PR ${item.target.number} into ${item.target.baseRefName}${byMethod(item.target)}?`,
               choices: [{ label: "Merge", icon: "merge", solid: true, onConfirm: confirmed("merge") }],
               onCancel: () => setConfirm(null),
             }
@@ -228,8 +228,8 @@ interface SheetHandlers {
 
 // What the card already knows on top, then every action, then what's fetched when it opens, so nothing jumps as it loads [ATT-06, GH-01].
 function ItemSheet({ item, waitChips, sessions, actions, ...handlers }: { item: Item; waitChips: Chip[]; sessions: AgentSummary[]; actions: Actions } & SheetHandlers) {
-  const details = useQuery({ ...itemDetailsQuery(item, actions.fetchDetails), staleTime: DETAILS_STALE_MS });
-  const arrived = useArrived(details.isLoading);
+  const details = useDetails(itemDetailsQueries(item, actions.fetchDetails));
+  const arrived = useArrived(details.target.isLoading);
   const elsewhere = !!targetUrl(item);
   // The row of the PR its actions apply to, where it's in the stack line: marked there instead of named on top.
   const targetRow = elsewhere ? item.children.find((child) => child.url === item.target.url) : undefined;
@@ -246,13 +246,13 @@ function ItemSheet({ item, waitChips, sessions, actions, ...handlers }: { item: 
       top={
         <>
           {/* Number first, as on the card; the sheet always names the owner, even of my own repos [ATT-20]. */}
-          <Meta lead={<PlaceText place={{ repo: item.repo, number: item.number, login: null }} />} facts={meta} chips={[...waitChips, ...stackMetaChips(item, targetRow)]} />
+          <Meta lead={<PlaceText place={{ repo: item.repo, number: item.number, viewer: null }} />} facts={meta} chips={[...waitChips, ...stackMetaChips(item, targetRow)]} />
           {item.person ? <PersonQuote person={item.person} expanded /> : null}
           {item.waitingOn ? <WaitingOnLine people={item.waitingOn} reason={item.wait?.reason} expanded /> : null}
-          {item.children.length > 0 ? <StackLine rows={item.children} links target={targetRow?.key} /> : null}
+          {item.children.length > 0 ? <StackLine rows={[...item.children, ...(item.related ?? [])]} links target={targetRow?.key} /> : null}
         </>
       }
-      entries={sheetEntries(item, sessions, actions, handlers, { data: details.data, isLoading: details.isLoading, arrived })}
+      entries={sheetEntries(item, sessions, actions, handlers, { ...details.target, arrived })}
       // The PR its actions apply to has a size line, named where it isn't the item; an issue's PRs are in its stack line
       // already, so few more come [ATT-06].
       bottom={

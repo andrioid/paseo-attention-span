@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { closingRefs, issueFor, mergedToLookUp, toLookUp } from "./references";
+import { closingRefs, issueFor, mergedToLookUp, refKey, toLookUp } from "./references";
 
 const REPO = "acme/shop";
 const keys = (refs: { repo: string; number: number }[]) => refs.map((ref) => `${ref.repo}#${ref.number}`);
@@ -19,7 +19,7 @@ describe("references", () => {
 
   it("ATT-03: prefers what GitHub links, then a closing keyword anywhere in the stack", () => {
     const open = (key: string) => ["acme/shop#1", "acme/shop#2", "acme/shop#3", "acme/shop#4"].includes(key);
-    const pr = (body: string, linked: string[] = []) => ({ repo: REPO, body, linked });
+    const pr = (body: string, linked: string[] = []) => ({ linked, closing: closingRefs(body, REPO).map(refKey) });
     expect(issueFor([pr("for #1"), pr("Closes #2", ["acme/shop#3"])], open)).toBe("acme/shop#3");
     expect(issueFor([pr("for #1"), pr("Closes #2")], open)).toBe("acme/shop#2");
     // A PR or closed issue doesn't count, so the open issue it closes does.
@@ -28,7 +28,7 @@ describe("references", () => {
 
   it("ATT-03: a plain mention isn't the issue a PR works on", () => {
     const open = (key: string) => key === "acme/shop#1";
-    const pr = (body: string) => ({ repo: REPO, body, linked: [] });
+    const pr = (body: string) => ({ linked: [], closing: closingRefs(body, REPO).map(refKey) });
     for (const body of ["Part 1 of #1", "Follow-up to #1", "See #1 for context", "Unrelated to #1"]) expect(issueFor([pr(body), pr("")], open)).toBeUndefined();
   });
 

@@ -1,4 +1,5 @@
 import type { GithubColor, UnclaimedSource } from "../shared/attention";
+import { itemKey } from "../shared/identity";
 import type { AttentionConfig } from "../shared/config";
 import type { PickableNode, PullRequestNode, RequiredChecks } from "./github-types";
 import type { IssueRef } from "./references";
@@ -278,7 +279,7 @@ export function referencedIssuesQuery(refs: IssueRef[]): string {
 }
 
 export function prKey(node: { repository: { nameWithOwner: string }; number: number }): string {
-  return `${node.repository.nameWithOwner}#${node.number}`;
+  return itemKey(node.repository.nameWithOwner, node.number);
 }
 
 const repository = (repo: string) => {

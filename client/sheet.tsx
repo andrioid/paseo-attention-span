@@ -3,8 +3,9 @@ import { Modal } from "@getpaseo/plugin/client/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef } from "react";
 import { Animated, Platform, Pressable, Text, View } from "react-native";
-import { type Chip, type ItemDetails, ownStack, type Target } from "../shared/attention";
+import type { Chip, ItemDetails } from "../shared/attention";
 import type { FilterGroup, FilterOption } from "../shared/next-up-filter";
+import { type ItemQueries, prefetchDetails } from "./details";
 import { githubColor } from "./entity";
 import type { IconName } from "./icons";
 import { Button, CheckRow, Hint, HintArea, KeepStyles, LINE_HEIGHT, REST_MS, Signal, Skeleton, TablerIcon, toneColor, useCopy, useHover, useStyles } from "./ui";
@@ -282,32 +283,16 @@ function Badge(chip: Chip) {
   );
 }
 
-// What a sheet fetches when it opens; the card and its sheet share it, so what the card fetched the sheet reuses.
-export interface DetailsQuery {
-  queryKey: readonly unknown[];
-  queryFn: () => Promise<ItemDetails>;
-}
-
-// Details keyed by everything the fetch reads: the item, the PR its actions apply to, and with `checks` the PRs of my stack,
-// so the same issue in Doing (acting on its PR) and in Next up (no PR) don't share what each fetched [ATT-06].
-export function detailsKey(subject: { kind: "pr" | "issue"; repo: string; number: number }, target: Target | undefined, checks: boolean): readonly unknown[] {
-  const pr = target?.kind === "pr" ? `${target.repo}#${target.number}` : null;
-  return ["attention-span", "details", subject.kind, `${subject.repo}#${subject.number}`, pr, checks, checks && target ? ownStack(target).map((p) => p.number) : []];
-}
-
-// Fetched details stay fresh this long, so a sheet opened again, or after its card was pointed at, is complete at once.
-export const DETAILS_STALE_MS = 60_000;
-
 // Resting the pointer on a card fetches its sheet's details ahead, best effort, so on desktop most sheets open complete.
 // Tapping opens the sheet at once either way; what isn't in yet fills in [ATT-06, GH-01].
-export function usePrefetchOnRest(query: DetailsQuery) {
+export function usePrefetchOnRest(queries: ItemQueries) {
   const client = useQueryClient();
   const rest = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(rest.current), []);
   return {
     onHoverIn: () => {
       clearTimeout(rest.current);
-      rest.current = setTimeout(() => void client.prefetchQuery({ ...query, staleTime: DETAILS_STALE_MS }), REST_MS);
+      rest.current = setTimeout(() => prefetchDetails(client, queries), REST_MS);
     },
     onHoverOut: () => clearTimeout(rest.current),
   };

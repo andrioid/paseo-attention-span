@@ -18,19 +18,23 @@ export interface ConfigStatus {
   onlyQuestionsWait: boolean;
 }
 
+// A host's CLI.
+export interface CliStatus {
+  found: boolean;
+  // The account it's signed in as; null when it isn't, with its reason in `error`.
+  login: string | null;
+  error: string | null;
+}
+
 export interface SetupStatus {
-  gh: {
-    found: boolean;
-    // The account gh is signed in as; null when it isn't, with gh's reason in `error`.
-    login: string | null;
-    error: string | null;
-  };
+  // Null while GitHub is switched off, so it isn't asked for.
+  gh: CliStatus | null;
   config: ConfigStatus;
 }
 
 // Nothing loads until these are fixed, so the checklist takes the tabs' place.
 export function blocks(status: SetupStatus): boolean {
-  return !status.gh.found || !status.gh.login || !!status.config.error;
+  return (!!status.gh && (!status.gh.found || !status.gh.login)) || !!status.config.error;
 }
 
 // An org or repo checked on GitHub before it's saved: its exact name, or why it can't be added.

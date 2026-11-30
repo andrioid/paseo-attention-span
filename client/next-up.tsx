@@ -1,5 +1,4 @@
 import { openExternalUrl } from "@getpaseo/plugin/client";
-import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Text, View } from "react-native";
 import { ago } from "../shared/format";
@@ -11,16 +10,17 @@ import {
   type NextUpIssue,
   type ProjectInfo,
   type UnclaimedSource,
+  type Viewer,
 } from "../shared/attention";
 import type { NextUpSource } from "../shared/config";
 import { sessionSignal } from "../shared/item-view";
 import { CLEAR_FILTER, type FilterChange, nextUpFilter, repoGroups } from "../shared/next-up-filter";
 import type { WorkKind } from "../shared/work";
 import type { IconName } from "./icons";
-import type { FetchDetails } from "./item-actions";
+import { type FetchDetails, issueDetailsQueries, useDetails } from "./details";
 import { CardList, CardRow, type Tone } from "./card";
 import { sessionEntry, startAnotherEntry } from "./session-menu";
-import { ActionSheet, DETAILS_STALE_MS, DetailLines, type DetailsQuery, detailsKey, FilterSheet, githubEntry, type SheetEntry, usePrefetchOnRest } from "./sheet";
+import { ActionSheet, DetailLines, FilterSheet, githubEntry, type SheetEntry, usePrefetchOnRest } from "./sheet";
 import { IssuePills, PlaceText, RepoText } from "./entity";
 import { Still } from "./still";
 import { Button, FilterButton, Meta, SectionHeader, TablerIcon, useStyles } from "./ui";
@@ -49,7 +49,7 @@ interface Props {
   onByRepo: (on: boolean) => void;
   agents: AgentSummary[];
   // Mine, so my repos show without the owner.
-  login: string | null;
+  viewer: Viewer | null;
   busy: ReadonlySet<string>;
   fetchDetails: FetchDetails;
   onStart: (issue: NextUpIssue, claim: boolean) => void;
@@ -138,7 +138,7 @@ export function NextUpList({ calm, openSettings, assigned, unclaimed, unclaimedF
           <View style={{ gap: 8 }}>
             {repos.map((group, index) => (
               <View key={group.repo} style={{ gap: 8, marginTop: index ? 10 : 0 }}>
-                <RepoHeading repo={group.repo} count={group.issues.length} login={rowProps.login} />
+                <RepoHeading repo={group.repo} count={group.issues.length} viewer={rowProps.viewer} />
                 <IssueList issues={group.issues} claim {...rowProps} />
               </View>
             ))}
@@ -153,13 +153,13 @@ export function NextUpList({ calm, openSettings, assigned, unclaimed, unclaimedF
 
 // A repository's name over its issues, standing out more than History's sub-groups, since it's what the list is sorted by
 // [NXT-14]. Cards keep their repo too, for when this has scrolled away [NXT-10].
-function RepoHeading({ repo, count, login }: { repo: string; count: number; login: string | null }) {
+function RepoHeading({ repo, count, viewer }: { repo: string; count: number; viewer: Viewer | null }) {
   const styles = useStyles();
   return (
     <View style={[styles.row, { gap: 6, paddingVertical: 2 }]} accessibilityRole="header">
       <TablerIcon name="folder" size={14} color={styles.c.foregroundMuted} />
       <Text style={[styles.muted, { fontSize: 13 }]}>
-        <RepoText repo={repo} login={login} bold />
+        <RepoText repo={repo} viewer={viewer} bold />
         {` · ${count}`}
       </Text>
     </View>
@@ -185,23 +185,17 @@ function prSignal(issue: NextUpIssue): Chip[] {
   return [{ text: `PR by ${first.author ?? "someone"}${more.length ? ` +${more.length}` : ""}`, tone: "warn" }];
 }
 
-// What an issue's sheet fetches when it opens; resting the pointer on its card fetches the same ahead [ATT-06].
-export function issueDetailsQuery(issue: Pick<NextUpIssue, "repo" | "number">, fetchDetails: FetchDetails): DetailsQuery {
-  const subject = { kind: "issue" as const, repo: issue.repo, number: issue.number };
-  return { queryKey: detailsKey(subject, undefined, false), queryFn: () => fetchDetails({ subject, checks: false }) };
-}
-
 // The kind as the card's mark: red bugs, green features and epics, amber debt, the rest quiet [NXT-15].
 const KIND_TONES: Partial<Record<WorkKind, Tone>> = { bug: "bad", feature: "good", epic: "good", debt: "warn" };
 // Its age, then its kind by name, as History's cards end with theirs [NXT-15, HIS-04].
 const issueFacts = (issue: NextUpIssue) => [`${ago(issue.createdAt)} old`, ...(issue.work ? [issue.work.name] : [])];
 
 // Its main action and ›; tapping it opens the sheet with the description, Claim or Unclaim [ATT-06, NXT-07].
-export function IssueRow({ issue, claim, first, agents, login, busy, fetchDetails, onStart, onOptions, onClaim, onCloseIssue, onOpenAgent }: RowProps & { issue: NextUpIssue; claim: boolean; first: boolean }) {
+export function IssueRow({ issue, claim, first, agents, viewer, busy, fetchDetails, onStart, onOptions, onClaim, onCloseIssue, onOpenAgent }: RowProps & { issue: NextUpIssue; claim: boolean; first: boolean }) {
   const [sheet, setSheet] = useState(false);
   // The sheet opens at once; what it fetches fills in [ATT-06].
   const open = () => setSheet(true);
-  const prefetch = usePrefetchOnRest(issueDetailsQuery(issue, fetchDetails));
+  const prefetch = usePrefetchOnRest(issueDetailsQueries(issue, fetchDetails));
   // Closing asks first, with the reason and an optional comment [NXT-11, SAFE-01].
   const [closing, setClosing] = useState(false);
   // An open session leads; without one, Start does [SES-03].
@@ -215,7 +209,7 @@ export function IssueRow({ issue, claim, first, agents, login, busy, fetchDetail
       mark={{ icon: kind ? KIND_ICONS[kind] : "issue", tone: (kind && KIND_TONES[kind]) ?? "neutral" }}
       title={issue.title}
       accessibilityLabel={`${issue.work ? `${issue.work.name}: ` : ""}${issue.title}, more`}
-      meta={{ place: { repo: issue.repo, number: issue.number, login }, when: issueFacts(issue).join(" · "), signals: sessions[0] ? [...prSignal(issue), sessionSignal(sessions[0])] : prSignal(issue) }}
+      meta={{ place: { repo: issue.repo, number: issue.number, viewer }, when: issueFacts(issue).join(" · "), signals: sessions[0] ? [...prSignal(issue), sessionSignal(sessions[0])] : prSignal(issue) }}
       extra={<IssuePills issue={issue} />}
       onOpen={open}
       hover={prefetch}
@@ -276,7 +270,7 @@ function IssueSheet({
   onCloseIssue: () => void;
   onClose: () => void;
 }) {
-  const details = useQuery({ ...issueDetailsQuery(issue, fetchDetails), staleTime: DETAILS_STALE_MS });
+  const details = useDetails(issueDetailsQueries(issue, fetchDetails));
   const close = (then: () => void) => () => (onClose(), then());
   const startLabel = claim ? "Claim & start" : "Start";
   const withOptions = close(() => onOptions(issue, claim, startLabel));
@@ -309,7 +303,7 @@ function IssueSheet({
       top={
         <>
           {/* The sheet always names the owner, even of my own repos. */}
-          <Meta lead={<PlaceText place={{ repo: issue.repo, number: issue.number, login: null }} />} facts={issueFacts(issue)} chips={prSignal(issue)} />
+          <Meta lead={<PlaceText place={{ repo: issue.repo, number: issue.number, viewer: null }} />} facts={issueFacts(issue)} chips={prSignal(issue)} />
           <IssuePills issue={issue} full />
         </>
       }

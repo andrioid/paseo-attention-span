@@ -4,6 +4,7 @@ import { keySet, uniqueKeys } from "./names";
 import type { KeptRow } from "./archive";
 import type { NewIssueInfo } from "./new-issue";
 import type { AttentionConfig, MergeMethod, SessionKind } from "./config";
+import { GITHUB_HOST, repoPlace } from "./identity";
 import type { Work } from "./work";
 
 // Tabs tell the story of my work: what I finished, what needs me, what waits on others, what's next.
@@ -93,6 +94,8 @@ export interface Person {
   since: string;
   snippet?: string;
   url?: string;
+  // What they said it on; on a card that's older, what leads it.
+  key?: string;
   // Mentions only: every comment still waiting on me, for 👍 [MEN-02].
   comments?: WaitingComment[];
 }
@@ -100,6 +103,8 @@ export interface Person {
 // Someone my waiting work waits on: a reviewer I asked, one who asked for changes, or someone I tagged. Never a guess [WAI-02].
 export interface WaitingOn {
   login: string;
+  // The host the account is on, where it isn't github.com: the same login there is someone else.
+  host?: string;
   avatarUrl?: string;
   team: boolean;
   // A requested bot reviewer: nobody to send a list to [WAI-03].
@@ -119,6 +124,9 @@ export interface Wait {
   // changes to make or a reply I owe, nor while CI runs [ATT-11].
   tooLong?: boolean;
 }
+
+// The same person or team, whatever the login's case [WAI-01].
+export const waitingKey = ({ login, host = GITHUB_HOST, team }: Pick<WaitingOn, "login" | "host" | "team">): string => `${host}:${team ? "team" : "user"}:${login.toLowerCase()}`;
 
 // Waiting's work under someone it waits on, longest wait first; the last group, without anyone, is work no person holds up.
 // Work waiting on several people is under each [WAI-01, WAI-03].
@@ -161,6 +169,8 @@ export type IssueCloseReason = z.infer<typeof IssueCloseReason>;
 // What a session or GitHub action works on.
 export interface Target {
   kind: "pr" | "issue";
+  // Where that isn't the card's own.
+  key?: string;
   repo: string;
   number: number;
   title: string;
@@ -171,6 +181,7 @@ export interface Target {
   baseRefName?: string;
   headRefOid?: string;
   defaultBranch?: string;
+  // Missing where there's none to choose [PRS-04].
   mergeMethod?: MergeMethod;
   // Every PR in the stack, bottom first: mine, and others' that ask for my review [ATT-04].
   stack?: StackPr[];
@@ -218,6 +229,8 @@ export type PrState = "OPEN" | "DRAFT" | "CLOSED" | "MERGED";
 
 export interface SubRow {
   key: string;
+  // An issue; everything else is a change.
+  issue?: true;
   number: number;
   title: string;
   url: string;
@@ -273,6 +286,22 @@ export interface Item {
   change?: OthersChange;
   // Doing's Wrap up only: its open sessions and what finishing looked like [ATT-22].
   wrap?: WrapInfo;
+  // Only on the server, on a card with several changes, or a change and a reason of the issue's own: what each says, the issue
+  // among them, so a dismissal of one is told from one of the rest [ATT-08].
+  changes?: CardChange[];
+  // Only on the server: what the issues its changes of mine name are called, branches' first, where they name any, and its own
+  // row for beneath one that leads it from another source [ATT-03].
+  named?: { names: string[]; row?: SubRow };
+  // Issues its changes name besides the one that leads it.
+  related?: SubRow[];
+}
+
+// What a dismissal of a change is compared with [ATT-08].
+export interface CardChange extends Pick<Item, "key" | "othersActivityAt" | "mineAt"> {
+  // Its stack's, on the PR that says why; the others' don't matter there.
+  section?: SectionId;
+  // My push or review reply on a PR above my bottom one: it brings nothing back there, so a dismissal has it too.
+  mineAbove?: string;
 }
 
 // An item with nothing on it yet: no chips, actions or sub-rows, and no one else's activity unless given. Callers add the rest.
@@ -316,6 +345,15 @@ export type WrapItem = Item & { section: "wrap"; wrap: WrapInfo };
 // spells them, since Paseo's labels match exactly. Compare them with keySet [ATT-03, ATT-04, HIS-07].
 export function memberKeys(item: Pick<Item, "key" | "children"> & { change?: Pick<OthersChange, "key"> }): string[] {
   return uniqueKeys([item.key, ...(item.change ? [item.change.key] : []), ...item.children.map((child) => child.key)]);
+}
+
+// The changes on a card, so without the issue leading it. None on an issue's own card [ATT-03, ATT-04].
+export const changeKeys = (item: Pick<Item, "key" | "kind" | "children">): string[] => [...(item.kind === "pr" ? [item.key] : []), ...item.children.map((child) => child.key)];
+
+// What each change on a card says; an issue's own card says what it does itself [ATT-08].
+export function changesOn({ key, section, othersActivityAt, mineAt, ...card }: Item): CardChange[] {
+  const keys = changeKeys({ key, ...card });
+  return card.changes ?? (keys.length ? keys : [key]).map((of) => ({ key: of, section, othersActivityAt, mineAt }));
 }
 
 // Each open stack's and issue group's member keys, lower case, under every member, and when it was last seen open; so a
@@ -409,16 +447,20 @@ export interface Attention {
   assigned: NextUpIssue[];
   unclaimed: NextUpIssue[];
   unclaimedFrom?: UnclaimedSource;
+  // Key -> its effort's place in the field's order, where known, to order Next up across sources [NXT-02].
+  effortRanks?: Record<string, number>;
   // The projects Next up's issues are on, for its filter [NXT-03, NXT-12].
   projects?: ProjectInfo[];
   // Repo -> who reviewed or was asked on my PRs there, latest first, for the reviewer picker [PRS-12].
   reviewers?: Record<string, Reviewer[]>;
+  // Open issues changes elsewhere may name ("OPS-87") that the lists don't have, like those only looked up [ATT-03].
+  issues?: Pick<NextUpIssue, "key" | "repo" | "number" | "title" | "url">[];
   // My PRs that ended lately, closed by me unmerged or merged: finished work for Wrap up, never shown in History; a merged
   // one stands in until History has it [ATT-22, FRESH-03].
   ownClosed?: Item[];
   // Issues Wrap up asks to close that the live refresh found closed since, or with a PR open for them [ATT-24].
   askOff?: string[];
-  // Checks still running on an open PR of mine: the live feed is fetched again every few minutes until none are [FRESH-01].
+  // Checks still running on an open PR of mine, or its provider still working out whether it may merge: the live feed is fetched again every few minutes until none are [FRESH-01].
   checksRunning?: boolean;
 }
 
@@ -530,7 +572,9 @@ export type DismissTab = "doing" | "waiting";
 // What the client renders: dismissed items removed, grouped per tab.
 export interface AttentionView {
   feeds: Record<FeedId, FeedStatus>;
+  // My account on GitHub, and by host on any others.
   login: string | null;
+  logins?: Record<string, string>;
   // Items in Doing that need me; the sidebar shows it, adding Wrap up's rows client-side [ATT-09, ATT-22].
   count: number;
   doing: Section[];
@@ -575,6 +619,13 @@ export interface AttentionView {
   // The server's count of its own changes when it answered: a view answered before a change has a lower one, so it can't
   // undo the change's own answer, however late it arrives [FRESH-04].
   revision: number;
+}
+
+// Who I am, where a repository is.
+export type Viewer = Pick<AttentionView, "login" | "logins">;
+export function loginAt({ login, logins }: Viewer, repo: string): string | null {
+  const { host } = repoPlace(repo);
+  return host === GITHUB_HOST ? login : (logins?.[host] ?? null);
 }
 
 // The view to keep when one arrives: never one the server answered before the one held [FRESH-04].

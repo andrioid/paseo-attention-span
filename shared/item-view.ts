@@ -1,10 +1,9 @@
 // What an item's card and sheet say and offer, as plain data: client/attention-screen.tsx draws it and wires the presses
 // [ATT-05, ATT-06].
-import { type ActionId, type AgentSummary, type AttentionView, type Chip, type FailingChecks, isWorking, type Item, looseSessions, ownStack, reviewAgain, SECTIONS, type SubRow, type TabId, type WaitingOn, type WrapItem } from "./attention";
+import { type ActionId, type AgentSummary, type AttentionView, type Chip, type FailingChecks, isWorking, type Item, looseSessions, ownStack, reviewAgain, SECTIONS, type SubRow, type TabId, waitingKey, type WaitingOn, type WrapItem } from "./attention";
 import { summarizeRerun } from "./checks";
 import { nextUpSources, type SessionKind } from "./config";
 import { ago } from "./format";
-import { sameName } from "./names";
 import { nextUpFilter } from "./next-up-filter";
 import { ACTION_SESSION } from "./prompts";
 import { doingCount, finishText } from "./wrap-up";
@@ -46,6 +45,9 @@ export function actionLabel(action: ActionId, item: Item): string {
   }[action];
 }
 
+// How it'd be merged, where that's chosen per merge [PRS-04].
+export const byMethod = ({ mergeMethod }: Item["target"]) => (mergeMethod ? ` (${mergeMethod})` : "");
+
 // What an action will do, in the sheet, so pressing it makes sense [ATT-06]. Rerun's comes from the fetched checks.
 export function actionDetail(action: Exclude<ActionId, "rerun">, item: Item): string {
   const { target } = item;
@@ -70,8 +72,8 @@ export function actionDetail(action: Exclude<ActionId, "rerun">, item: Item): st
     refresh: `An agent rebases the draft onto ${base} and says what it still needs`,
     ready: `Takes ${pr} out of draft, then asks who should review it`,
     request_review: `Pick people or teams to review ${pr}`,
-    automerge: `GitHub merges ${pr} into ${base} (${target.mergeMethod}) once checks pass`,
-    merge: `Merges ${pr} into ${base} (${target.mergeMethod}) now`,
+    automerge: `GitHub merges ${pr} into ${base}${byMethod(target)} once checks pass`,
+    merge: `Merges ${pr} into ${base}${byMethod(target)} now`,
     close: `Closes ${pr}. A comment is posted only if you write one`,
     start: "An agent reads the issue and proposes a plan",
     got_it: "Clears this note. Nothing changes on GitHub",
@@ -182,7 +184,7 @@ export function nudgeLead(item: Item, now = new Date()): string | undefined {
 // In a Waiting group, the card names whom else it waits on; the group names one [WAI-02].
 export function alsoWaitingOn(item: Item, groupWho: WaitingOn | undefined): string[] {
   if (!groupWho) return [];
-  return (item.waitingOn ?? []).filter((who) => !(who.team === groupWho.team && sameName(who.login, groupWho.login))).map((who) => who.login);
+  return (item.waitingOn ?? []).filter((who) => waitingKey(who) !== waitingKey(groupWho)).map((who) => who.login);
 }
 
 // The card's "when": a note's change, or how it finished, in the words Wrap up uses [HIS-05, HIS-07].

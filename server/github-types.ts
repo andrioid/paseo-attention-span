@@ -161,7 +161,7 @@ export interface ReopenSubject {
   url: string;
   state: "OPEN" | "CLOSED" | "MERGED";
   repository: Repo;
-  timelineItems: Nodes<{ createdAt?: string; actor?: { login: string } | null }>;
+  timelineItems: Nodes<{ createdAt: string; actor?: { login: string } | null }>;
 }
 
 export interface EndedPullRequest {

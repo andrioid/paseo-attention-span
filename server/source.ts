@@ -1,0 +1,74 @@
+import type { IssueCloseReason, ItemDetails, ProjectsAccess, Reviewer, ReviewerChoices, Target, UnclaimedSource } from "../shared/attention";
+import type { AttentionConfig, SessionKind } from "../shared/config";
+import type { CliStatus, CoverageCheck, CoverageKind, IssueField } from "../shared/setup";
+import type { Subject } from "./details";
+import type { Hands, HistoryData, LiveData, ReferencedIssue, Reopening } from "./model";
+import type { IssueRef } from "./references";
+
+// The adapter for one host Attention Span works with: what it reads there, answered in its own models (model.ts), and what it
+// does there. GitHub's is github-source.ts; the port lists them, and the service finds one by host. Each has its own feeds,
+// pending changes, notes and schedule (source-feeds.ts), so one that fails or answers late affects no other.
+
+// What a live refresh asks with.
+export interface LiveAsk {
+  config: AttentionConfig;
+  now: Date;
+  // My Paseo projects' repositories on this host, where Next up looks when none are chosen [NXT-08].
+  projectRepos: string[];
+  // The account the last answer was from; null when there's been none.
+  login: string | null;
+}
+
+export interface LiveFound {
+  data: LiveData;
+  // Where unclaimed issues came from [NXT-08].
+  unclaimedFrom?: UnclaimedSource;
+}
+
+// The changes I tap [SAFE-01], each done once it resolves, and what's fetched on demand [GH-01]. Merge, Update branch and
+// turning auto-merge on only go ahead on the head I saw (`target.headRefOid`), which the server makes sure is there [PRS-04].
+export interface Actions {
+  updateBranch(target: Target): Promise<void>;
+  merge(target: Target): Promise<void>;
+  close(target: Target, comment?: string): Promise<void>;
+  claim(target: Target): Promise<void>;
+  unclaim(target: Target): Promise<void>;
+  closeIssue(target: Target, reason: IssueCloseReason, comment?: string): Promise<void>;
+  reopenIssue(target: Target): Promise<void>;
+  setReady(target: Target, ready: boolean): Promise<void>;
+  setAutoMerge(target: Target, on: boolean): Promise<void>;
+  react(subjectIds: string[], on: boolean): Promise<void>;
+  requestReviewers(target: Target, reviewers: string[], on: boolean): Promise<void>;
+  rerunFailed(repo: string, runIds: number[]): Promise<void>;
+
+  reviewerChoices(target: Target, recent: Reviewer[], login: string | null): Promise<ReviewerChoices>;
+  itemDetails(subject: Subject, target: Target | undefined, checks: boolean): Promise<ItemDetails>;
+  defaultBranch(repo: string): Promise<string | null>;
+  sessionContext(kind: SessionKind, target: Target): Promise<string>;
+
+  // For setup and settings: is the host's CLI there and who's signed in [SET-01], my orgs [NXT-04], and whether an org or
+  // repo exists there, under the exact name it has [SRC-02].
+  cliStatus(): Promise<CliStatus>;
+  myOrgs(): Promise<string[]>;
+  checkCoverage(kind: CoverageKind, input: string): Promise<CoverageCheck>;
+}
+
+export interface Source extends Actions {
+  // As shared/identity.ts spells it, so an item's repository says whose it is.
+  readonly host: string;
+  // How long a change takes to show: a fetch begun this long after one shows it [FRESH-02].
+  readonly settleMs: number;
+  live(ask: LiveAsk): Promise<LiveFound>;
+  // Who has these now and who changed hands, and which closed changes are open again, by the provider's own ids, for what
+  // others did to my work [HIS-07]. Null when it's gone or hidden; what couldn't be looked up is left out, to be asked again.
+  hands(ids: string[]): Promise<Map<string, Hands | null>>;
+  reopenings(ids: string[]): Promise<Map<string, Reopening | null>>;
+  // From the oldest week's Monday in the device's `timeZone` [HIS-01].
+  history(config: AttentionConfig, now: Date, timeZone: string): Promise<HistoryData>;
+  // The issues Wrap up asks to close, by key; what couldn't be looked up is left out [ATT-24].
+  issues(refs: IssueRef[]): Promise<Record<string, ReferencedIssue>>;
+  // Settings' Next up fields, GitHub's only: whether the login may read projects [NXT-12], and the single-select fields of
+  // these orgs, merged by name [NXT-04].
+  projectsAccess?(force: boolean): Promise<ProjectsAccess>;
+  issueFields?(owners: string[]): Promise<IssueField[]>;
+}

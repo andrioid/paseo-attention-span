@@ -41,7 +41,7 @@ export function SetupChecklist({
   const { gh, config } = status;
 
   const lines: Line[] = [];
-  lines.push(
+  if (gh) lines.push(
     gh.found
       ? { key: "gh", state: "done", title: "GitHub CLI installed" }
       : {
@@ -52,7 +52,7 @@ export function SetupChecklist({
           action: { label: "cli.github.com ↗", onPress: () => void openExternalUrl("https://cli.github.com") },
         },
   );
-  if (gh.found)
+  if (gh?.found)
     lines.push(
       gh.login
         ? { key: "login", state: "done", title: `Signed in to GitHub as ${gh.login}` }

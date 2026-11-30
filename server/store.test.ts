@@ -2,7 +2,10 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { createStore, State, type Store } from "./store";
+import { SECTIONS } from "../shared/attention";
+import { CACHE_VERSION, createStore, State, type Store } from "./store";
+import { builders, fixture } from "./fixture";
+import { deferred, fixtureSource, harness, never, notes, now, settle, START, stateBefore } from "./test-harness";
 
 let home: string;
 let store: Store;
@@ -54,6 +57,65 @@ describe("local files", () => {
   });
 });
 
+describe("a state saved by another version", () => {
+  const load = async (saved: unknown) => {
+    await mkdir(newDir(), { recursive: true });
+    await writeFile(join(newDir(), "state.json"), JSON.stringify(saved));
+    return store.loadState();
+  };
+
+  it("PRIV-01: one from before versions keeps everything, its feeds too", async () => {
+    const loaded = await load(stateBefore);
+    expect(loaded).toEqual({ ...stateBefore, cacheVersion: CACHE_VERSION, hosts: {} });
+  });
+
+  // The version from before hosts reads GitHub's part at the top, strictly: feeds as they are here, the rest as it was.
+  it("PRIV-01: one from before hosts can read what's saved now", async () => {
+    const { service, start, saved, github } = harness({}, undefined, { state: stateBefore, others: [fixtureSource("git.example.com", 5_000)] });
+    // carol has it still.
+    github.live.mockImplementation(async (_config, at) => {
+      const { data, details } = fixture(at);
+      const theirs = builders(at).pr(1, { id: "PR_1", assignees: { nodes: [{ login: "carol" }] } });
+      return { data: { ...data, mine: { nodes: [...data.mine.nodes, theirs] } }, details };
+    });
+    await start();
+    await service.get("live");
+    await service.get("history");
+    const { live, history, groups, ...rest } = JSON.parse(JSON.stringify(saved.at(-1))) as typeof stateBefore;
+    const { live: _live, history: _history, groups: _groups, ...before } = stateBefore;
+    expect(rest).toMatchObject(before);
+    expect(JSON.stringify([live, history, groups, { ...rest, hosts: {} }])).not.toContain("git.example.com");
+    expect(groups["acme/shop#103"]).toEqual({ keys: expect.arrayContaining(["acme/shop#90"]), at: expect.any(String) });
+    expect(live).toMatchObject({ fetchedAt: expect.any(String), attention: { login: "me", items: expect.any(Array), assigned: expect.any(Array) } });
+    expect(live.attention.items.length * live.attention.unclaimed.length).toBeGreaterThan(0);
+    for (const issue of live.attention.unclaimed) expect(issue).toMatchObject({ sources: expect.any(Array), openPrs: expect.any(Array) });
+    expect(history).toMatchObject({ fetchedAt: expect.any(String), items: expect.any(Array), asks: [{ key: "acme/shop#152", prs: expect.any(Array) }] });
+    expect([...live.attention.items, ...history.items].every((item) => Object.hasOwn(SECTIONS, item.section))).toBe(true);
+  });
+
+  it.each([CACHE_VERSION + 1, 0, "new"])("PRIV-01: feeds of version %j are fetched again, and nothing else is lost", async (cacheVersion) => {
+    // What shows as someone's first fetch runs, and once it's in.
+    const shown = async (login: string) => {
+      const { service, github, start } = harness({}, never, { state: await load({ ...stateBefore, cacheVersion }) });
+      const held = deferred<ReturnType<typeof fixture>>();
+      github.live.mockImplementation(() => held.promise);
+      await start();
+      const first = await now(service);
+      const { data, details } = fixture(new Date(START));
+      held.resolve({ data: { ...data, viewer: { ...data.viewer, login } }, details });
+      await settle();
+      return [first, await now(service)];
+    };
+    const [first, fetched] = await shown("me");
+    expect(first).toMatchObject({ doing: [], assigned: [], scopes: stateBefore.scopes, kept: stateBefore.kept });
+    expect(first.history.map((item) => item.key)).toContain("acme/shop#153"); // closed when asked, noted, not cached
+    expect(notes(first)).not.toEqual([]);
+    expect(fetched.dismissed.doing).toBe(1);
+    // It's still known whose that was.
+    expect(notes((await shown("someone"))[1])).toEqual([]);
+  });
+});
+
 describe("settings", () => {
   it("SRC-02: saving orgs and repos keeps the rest of config.json", async () => {
     await mkdir(newDir(), { recursive: true });
@@ -61,6 +123,13 @@ describe("settings", () => {
     const config = await store.saveCoverage(["acme"], ["me/tool"]);
     expect([config.orgs, config.repos]).toEqual([["acme"], ["me/tool"]]);
     expect(JSON.parse(await readFile(join(newDir(), "config.json"), "utf8"))).toEqual({ orgs: ["acme"], repos: ["me/tool"], nextUp: { repos: ["acme/shop"] }, extra: 1 });
+  });
+
+  it("SRC-01: hosts switched off stay so when anything else is saved", async () => {
+    await mkdir(newDir(), { recursive: true });
+    await writeFile(join(newDir(), "config.json"), JSON.stringify({ hostsOff: ["git.example.com"] }));
+    for (const save of [() => store.saveCoverage(["acme"], []), () => store.saveFollowThreads(true), () => store.saveNextUpFields({ scope: null })])
+      expect((await save()).hostsOff).toEqual(["git.example.com"]);
   });
 
   it("NXT-04: choosing fields keeps a field's hand-written order, and None is saved as null", async () => {

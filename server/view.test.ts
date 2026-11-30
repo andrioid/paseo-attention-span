@@ -39,7 +39,7 @@ describe("dismiss", () => {
     ];
     const dismissed = Object.fromEntries(items.map((i) => [i.key, { at, section: i.section }]));
     expect(buildView(attention(items), [], dismissed, meta).dismissed).toEqual({ doing: 2, waiting: 2 });
-    expect(dismissedIn(items, dismissed, "waiting").sort()).toEqual(["both", "w"]);
+    expect(dismissedIn(items, dismissed, "waiting").map((i) => i.key).sort()).toEqual(["both", "w"]);
   });
 
   it("ATT-09: counts what is visible in Doing; other tabs get their own lists", () => {

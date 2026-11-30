@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type AgentSummary, itemSessions, looseSessions } from "./attention";
 import { agent as summary } from "./test-builders";
-import { linkedSessions, type PaseoAgentEntry, type PaseoWorkspaceEntry, pullRequestKey } from "./linked-sessions";
+import { linkedSessions, type PaseoAgentEntry, type PaseoWorkspaceEntry } from "./linked-sessions";
 
 const labelled = (id: string, itemKey: string, workspaceId: string) => summary(id, itemKey, { kind: "start", workspaceId, lastActivityAt: "2026-11-01" });
 const agent = (id: string, workspaceId: string, extra: Partial<PaseoAgentEntry> = {}): PaseoAgentEntry => ({
@@ -14,18 +14,6 @@ const agent = (id: string, workspaceId: string, extra: Partial<PaseoAgentEntry> 
 const workspace = (id: string, extra: Partial<PaseoWorkspaceEntry> = {}): PaseoWorkspaceEntry => ({ id, workspaceKind: "worktree", ...extra });
 const linkedTo = (number: number) => ({ githubRuntime: { pullRequest: { url: `https://github.com/acme/shop/pull/${number}`, number } } });
 const keys = (agents: AgentSummary[]) => agents.map((a) => `${a.id}:${a.itemKey}`);
-
-describe("pullRequestKey", () => {
-  it("SES-08: reads the repo and number from a pull request URL", () => {
-    expect(pullRequestKey("https://github.com/acme/shop/pull/103")).toBe("acme/shop#103");
-    expect(pullRequestKey("https://github.com/acme/shop/pull/103/files")).toBe("acme/shop#103");
-  });
-
-  it("SES-08: ignores issues and other hosts", () => {
-    expect(pullRequestKey("https://github.com/acme/shop/issues/90")).toBeNull();
-    expect(pullRequestKey("https://gitlab.com/acme/shop/pull/1")).toBeNull();
-  });
-});
 
 describe("linkedSessions", () => {
   it("SES-08: puts an agent on the PR Paseo linked its workspace to, with no kind", () => {

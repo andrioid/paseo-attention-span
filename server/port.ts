@@ -1,20 +1,27 @@
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import type { ArchiveResult } from "../shared/archive";
-import { githubRepoOf } from "../shared/config";
+import { githubRepoOf } from "../shared/identity";
 import type { SessionWorkspaceEntry } from "../shared/item-sessions";
 import type { PaseoAgentEntry } from "../shared/linked-sessions";
 import { everyPage } from "../shared/paging";
 import { archiveSessions } from "./archive";
-import { type GitHub, gitHub } from "./fetch";
+import type { ChangeLedger } from "./changes";
+import { gitHub } from "./fetch";
 import { graphql, graphqlResult } from "./gh";
+import { gitHubActions, gitHubSource } from "./github-source";
+import type { Source } from "./source";
 import type { Store } from "./store";
 
 type Paseo = PluginHandlerContext["paseo"];
 
-// Everything the service reaches outside itself: GitHub, Paseo, its files and the clock. Real here; made up for previews
+// Everything the service reaches outside itself: its sources, Paseo, its files and the clock. Real here; made up for previews
 // in fixture.ts, and for tests.
 export interface Port {
-  github: GitHub;
+  // The hosts always listed, one source each: GitHub's, signed in or not, so setup can say what's missing.
+  sources: Source[];
+  // Every other kind of adapter, none so far: its sources on the hosts its CLI is signed in to now, each time it's asked. It
+  // fails when it can't tell, which changes nothing, and gives up on a CLI that doesn't answer.
+  adapters?: (() => Promise<Source[]>)[];
   paseo: {
     // My Paseo projects' GitHub repos [NXT-08].
     projectRepos(paseo: Paseo): Promise<string[]>;
@@ -28,6 +35,8 @@ export interface Port {
   // my sessions' turns, while my CI runs and when the screen opens [FRESH-01]. Previews turn them off: their made-up GitHub
   // starts over on every live fetch, bringing back what a scenario dismissed, and its checks never finish.
   backgroundRefreshes: boolean;
+  // A refresh's ledger, for previews to put their notes in [HIS-07].
+  ledger?(ledger: ChangeLedger, now: Date): ChangeLedger;
   now(): number;
   // Runs `run` once after `ms`; calling the answer cancels it.
   setTimer(run: () => void, ms: number): () => void;
@@ -40,7 +49,7 @@ export function setTimer(run: () => void, ms: number): () => void {
 
 export function realPort(store: Store): Port {
   return {
-    github: gitHub({ graphql, graphqlResult }),
+    sources: [gitHubSource(gitHub({ graphql, graphqlResult }), gitHubActions, Date.now)],
     paseo: {
       projectRepos: async (paseo) => {
         const { projects } = await paseo.projects.list();

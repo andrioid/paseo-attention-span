@@ -5,11 +5,14 @@ import type { ArchiveResult, KeptRow } from "../shared/archive";
 import { fixtureEntries } from "../shared/fixture-sessions";
 import { subAgentsOf } from "../shared/linked-sessions";
 import type { OthersChange } from "../shared/changes";
-import type { CoverageCheck, CoverageKind, IssueField, SetupStatus } from "../shared/setup";
+import type { CliStatus, CoverageCheck, CoverageKind, IssueField } from "../shared/setup";
 import { sameName } from "../shared/names";
 import type { Actor, Comment, Details, IssueNode, MentionNode, PickableNode, PullRequestNode, SearchResult } from "./github-types";
+import { gitHubSource } from "./github-source";
 import type { Port } from "./port";
 import { setTimer } from "./port";
+import { checkCoverage } from "./setup";
+import type { Actions } from "./source";
 import { State, type Store } from "./store";
 
 // Made-up GitHub data for tests and for previews without GitHub (PASEO_ATTENTION_SPAN_FIXTURE=1).
@@ -19,7 +22,7 @@ export const REPO = "acme/shop";
 export const ISSUES_REPO = "acme/issues";
 // What the settings screen can add in previews [SRC-02]; anything else isn't found.
 const FIXTURE_ORGS = ["acme"];
-const FIXTURE_REPOS = [REPO, ISSUES_REPO, "acme/web", "me/tool"];
+export const FIXTURE_REPOS = [REPO, ISSUES_REPO, "acme/web", "me/tool"];
 // The orgs Next up's org picker offers in previews [NXT-04].
 const FIXTURE_MY_ORGS = ["acme", "globex"];
 // The org issue fields settings offers for Next up [NXT-04].
@@ -323,9 +326,6 @@ export function fixture(now: Date): { data: SearchResult; details: Details } {
       closed(176, "Dark mode for the admin", 10, "NOT_PLANNED", undefined, "enhancement"),
     ],
     // The live close search sees the same issue, so its close is a note too [HIS-07].
-    closedIssues: [
-      { id: "I_188", number: 188, title: "Export fails on empty months", url: `https://github.com/${REPO}/issues/188`, closedAt: daysAgo(6 / 24), stateReason: "COMPLETED", repository, timelineItems: { nodes: [{ actor: { login: "alice" } }] } },
-    ],
   });
   // The open issue #194 and #195 refer to, looked up after History's search [ATT-24].
   const statements = { number: 152, title: "Customer statements as PDF", url: `https://github.com/${REPO}/issues/152`, state: "OPEN", repository, closedByPullRequestsReferences: { nodes: [] } };
@@ -427,13 +427,6 @@ export function fixtureDetails(subject: { kind: "pr" | "issue"; repo: string; nu
   };
 }
 
-// The fixture as GitHub has it once every check on my PRs has reported, none still running [FRESH-01].
-export function checksDone({ data, details }: ReturnType<typeof fixture>): ReturnType<typeof fixture> {
-  const done = (pr: SearchResult["mine"]["nodes"][number]) =>
-    pr && "commits" in pr ? { ...pr, commits: { nodes: pr.commits.nodes.map(({ commit }) => ({ commit: { ...commit, statusCheckRollup: { state: "SUCCESS" } } })) } } : pr;
-  return { data: { ...data, mine: { nodes: data.mine.nodes.map(done) } }, details };
-}
-
 // What the service sees in previews: this made-up GitHub, no Paseo projects or sessions to archive, and state kept in
 // memory. config.json is still the file in `dir`, as the shooter edits it.
 export function fixturePort(store: Store, dir: string): Port {
@@ -441,18 +434,24 @@ export function fixturePort(store: Store, dir: string): Port {
   // On while this file exists in the plugin's folder; the shooter creates it last.
   const quiet = () => existsSync(join(dir, "fixture-quiet"));
   return {
-    github: {
-      login: async () => "me",
-      // Previews can always read projects [NXT-12].
-      probeProjects: async () => ({ data: { viewer: { projectsV2: { nodes: [] } } }, errors: [], failures: [] }),
-      live: async (_config, now) => (dismissedKept.clear(), fixtureNow(now, quiet())),
-      // Previews start each layout with a refresh, which brings the notes back: Got it would otherwise outlive a layout.
-      changes: async (ledger, _data, now) => ({ ...ledger, events: quiet() ? [] : fixtureChanges(now), gotIt: fixtureGotIt(now) }),
-      history: async (_config, now) => fixtureNow(now, quiet()).data,
-      issueFields: async () => FIXTURE_ISSUE_FIELDS,
-      // Asked issues are as History found them [ATT-24].
-      issues: async () => (quiet() ? {} : (fixture(new Date()).data.referenced ?? {})),
-    },
+    sources: [
+      gitHubSource(
+        {
+          login: async () => "me",
+          // Previews can always read projects [NXT-12].
+          probeProjects: async () => ({ data: { viewer: { projectsV2: { nodes: [] } } }, errors: [], failures: [] }),
+          live: async (_config, now) => (dismissedKept.clear(), fixtureNow(now, quiet())),
+          hands: async () => new Map(),
+          reopenings: async () => new Map(),
+          history: async (_config, now) => fixtureNow(now, quiet()).data,
+          issueFields: async () => FIXTURE_ISSUE_FIELDS,
+          // Asked issues are as History found them [ATT-24].
+          issues: async () => (quiet() ? {} : (fixture(new Date()).data.referenced ?? {})),
+        },
+        fixtureActions,
+        Date.now,
+      ),
+    ],
     // Previews have no Paseo agents, but archiving still acknowledges, so their screenshots can show the cleanup; their
     // sessions are the made-up ones the client shows (shared/fixture-sessions.ts).
     paseo: {
@@ -464,6 +463,8 @@ export function fixturePort(store: Store, dir: string): Port {
     // Each live fetch makes the made-up GitHub anew, bringing back what a scenario dismissed, so only the schedule and ⟳
     // fetch it [FRESH-01, FRESH-02].
     backgroundRefreshes: false,
+    // Previews start each layout with a refresh, which brings the notes back: Got it would otherwise outlive a layout.
+    ledger: (ledger, now) => ({ ...ledger, events: quiet() ? [] : fixtureChanges(now), gotIt: fixtureGotIt(now) }),
     now: Date.now,
     setTimer,
   };
@@ -512,16 +513,36 @@ export const fixtureView =
     kept: [...(view.kept ?? []), ...FIXTURE_KEPT.filter((row) => !dismissedKept.has(row.workspaceId))],
   });
 
-// The sheet's, picker's, session's and setup's asks, answered from made-up data; gh counts as signed in.
+// Setup's and settings' asks, answered from made-up data; gh counts as signed in.
 export const fixtureAnswers = {
-  ghStatus: async (): Promise<SetupStatus["gh"]> => ({ found: true, login: "me", error: null }),
+  ghStatus: async (): Promise<CliStatus> => ({ found: true, login: "me", error: null }),
   myOrgs: async () => FIXTURE_MY_ORGS,
   coverageOnGitHub: async (kind: CoverageKind, name: string): Promise<CoverageCheck> => {
     const known = (kind === "org" ? FIXTURE_ORGS : FIXTURE_REPOS).find((candidate) => sameName(candidate, name));
     return known ? { name: known, error: null } : { name: null, error: `${name} wasn't found on GitHub` };
   },
-  reviewerChoices: async (_target: Target, recent: Reviewer[]) => fixtureReviewerChoices(recent),
-  itemDetails: async (subject: { kind: "pr" | "issue"; repo: string; number: number }, target: Target | undefined, checks: boolean) => fixtureDetails(subject, target, checks),
+};
+
+// A preview's changes do nothing and succeed, and what's fetched on demand is made up. Nothing here runs a CLI.
+const did = async () => {};
+export const fixtureActions: Actions = {
+  updateBranch: did,
+  merge: did,
+  close: did,
+  claim: did,
+  unclaim: did,
+  closeIssue: did,
+  reopenIssue: did,
+  setReady: did,
+  setAutoMerge: did,
+  react: did,
+  requestReviewers: did,
+  rerunFailed: did,
+  reviewerChoices: async (_target, recent) => fixtureReviewerChoices(recent),
+  itemDetails: async (subject, target, checks) => fixtureDetails(subject, target, checks),
   defaultBranch: async () => "main",
   sessionContext: async () => FIXTURE_CONTEXT,
+  cliStatus: fixtureAnswers.ghStatus,
+  myOrgs: fixtureAnswers.myOrgs,
+  checkCoverage: (kind, input) => checkCoverage(kind, input, fixtureAnswers.coverageOnGitHub),
 };

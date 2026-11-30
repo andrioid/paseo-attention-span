@@ -1,17 +1,17 @@
 import { FIELD_ROLES } from "../shared/config";
-import type { ConfigStatus, CoverageCheck, CoverageKind, SetupStatus } from "../shared/setup";
+import type { CliStatus, ConfigStatus, CoverageCheck, CoverageKind, SetupStatus } from "../shared/setup";
 import { graphql, runGh } from "./gh";
 import type { Store } from "./store";
 
-// What GitHub says, which previews answer from made-up data instead (fixtureAnswers in fixture.ts).
+// What the setup checklist and settings ask; GitHub's answers are its adapter's (github-source.ts), made up in previews (fixture.ts).
 
 // What the setup checklist needs [SET-01]. Asked only when Attention Span can't load.
-export async function setupStatus(store: Pick<Store, "loadConfig">, gh: () => Promise<SetupStatus["gh"]>): Promise<SetupStatus> {
-  return { gh: await gh(), config: await configStatus(store) };
+export async function setupStatus(store: Pick<Store, "loadConfig">, gh?: () => Promise<CliStatus>): Promise<SetupStatus> {
+  return { gh: gh ? await gh() : null, config: await configStatus(store) };
 }
 
 // `gh api user` answers both questions at once: is gh there, and who is it signed in as.
-export async function ghStatus(): Promise<SetupStatus["gh"]> {
+export async function ghStatus(): Promise<CliStatus> {
   try {
     const { code, stdout, stderr } = await runGh(["api", "user", "--jq", ".login"]);
     const login = stdout.trim();

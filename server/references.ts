@@ -1,5 +1,7 @@
 // Which issue a PR or stack works on, from what GitHub links and what its descriptions say [ATT-03, HIS-01].
 
+import { itemKey } from "../shared/identity";
+
 export interface IssueRef {
   repo: string;
   number: number;
@@ -30,16 +32,15 @@ export function closingRefs(body: string | undefined, repo: string): IssueRef[] 
   return [...found.values()];
 }
 
-export const refKey = (ref: IssueRef) => `${ref.repo}#${ref.number}`;
+export const refKey = (ref: IssueRef) => itemKey(ref.repo, ref.number);
 
+// What says which issues a PR closes, as "owner/name#number": a link its provider keeps, and its description's keywords.
 export interface LinkedPr {
-  repo: string;
-  body?: string;
-  // Issues GitHub links it to with a closing keyword, as "owner/name#number".
   linked: string[];
+  closing: string[];
 }
 
-// The issue for PRs listed bottom first, strongest evidence first: what GitHub links, then a closing keyword in a
+// The issue for PRs listed bottom first, strongest evidence first: what its provider links, then a closing keyword in a
 // description. GitHub links only PRs into the default branch, so a stack's upper PRs need their descriptions read. A plain
 // mention ("follow-up to #12", "see #12") says nothing about resolving it, so it doesn't count. `isIssue` says whether a
 // reference is an issue that counts, which rules out PRs and closed issues.
@@ -49,7 +50,7 @@ export function issueFor(prs: LinkedPr[], isIssue: (key: string) => boolean): st
     if (linked) return linked;
   }
   for (const pr of prs) {
-    const closing = closingRefs(pr.body, pr.repo).map(refKey).find(isIssue);
+    const closing = pr.closing.find(isIssue);
     if (closing) return closing;
   }
   return undefined;
@@ -57,7 +58,7 @@ export function issueFor(prs: LinkedPr[], isIssue: (key: string) => boolean): st
 
 // The issues my PRs' descriptions close to look up, at most `max`: my PRs themselves and what GitHub links are known.
 type Node = { number: number; repository: { nameWithOwner: string } };
-const nodeKey = (node: Node) => `${node.repository.nameWithOwner}#${node.number}`;
+const nodeKey = (node: Node) => itemKey(node.repository.nameWithOwner, node.number);
 
 export function toLookUp(prs: (Node & { body?: string; closingIssuesReferences: { nodes: Node[] } })[], max = 100): IssueRef[] {
   const known = new Set(prs.flatMap((pr) => [pr, ...pr.closingIssuesReferences.nodes].map(nodeKey)));

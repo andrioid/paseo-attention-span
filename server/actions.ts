@@ -1,11 +1,12 @@
 import type { IssueCloseReason, Reviewer, ReviewerChoices, Target } from "../shared/attention";
+import { itemKey } from "../shared/identity";
 import { graphql, runGh } from "./gh";
 import { sameName } from "../shared/names";
 
 // Each action runs only from an explicit tap in Attention Span [SAFE-01].
 
 function pullRequestId(target: Target): string {
-  if (target.kind !== "pr" || !target.id) throw new Error(`${target.repo}#${target.number} is not a pull request.`);
+  if (target.kind !== "pr" || !target.id) throw new Error(`${itemKey(target.repo, target.number)} is not a pull request.`);
   return target.id;
 }
 
@@ -15,22 +16,22 @@ export async function updateBranch(target: Target): Promise<void> {
     `mutation($id: ID!, $oid: GitObjectID) {
       updatePullRequestBranch(input: { pullRequestId: $id, expectedHeadOid: $oid, updateMethod: REBASE }) { clientMutationId }
     }`,
-    { id: pullRequestId(target), oid: target.headRefOid ?? null },
+    { id: pullRequestId(target), oid: target.headRefOid },
   );
 }
 
 // The expected head guards against merging commits Attention Span hasn't seen [PRS-04].
-export async function mergePullRequest(target: Target): Promise<void> {
+export async function merge(target: Target): Promise<void> {
   await graphql(
     `mutation($id: ID!, $method: PullRequestMergeMethod!, $oid: GitObjectID) {
       mergePullRequest(input: { pullRequestId: $id, mergeMethod: $method, expectedHeadOid: $oid }) { clientMutationId }
     }`,
-    { id: pullRequestId(target), method: (target.mergeMethod ?? "squash").toUpperCase(), oid: target.headRefOid ?? null },
+    { id: pullRequestId(target), method: (target.mergeMethod ?? "squash").toUpperCase(), oid: target.headRefOid },
   );
 }
 
 // Close a stale draft; comment only when I wrote one [PRS-07].
-export async function closePullRequest(target: Target, comment?: string): Promise<void> {
+export async function close(target: Target, comment?: string): Promise<void> {
   const id = pullRequestId(target);
   if (comment?.trim()) {
     await graphql(`mutation($id: ID!, $body: String!) { addComment(input: { subjectId: $id, body: $body }) { clientMutationId } }`, {
@@ -42,7 +43,7 @@ export async function closePullRequest(target: Target, comment?: string): Promis
 }
 
 // Assign me, so teammates see the issue is taken [NXT-05].
-export async function claimIssue(target: Target): Promise<void> {
+export async function claim(target: Target): Promise<void> {
   const { code, stderr } = await runGh(["issue", "edit", String(target.number), "--repo", target.repo, "--add-assignee", "@me"]);
   if (code !== 0) throw new Error(stderr.trim() || "Claiming the issue failed");
 }
@@ -62,7 +63,7 @@ export async function reopenIssue(target: Target): Promise<void> {
 }
 
 // Hand an assigned issue back; also undoes a claim [NXT-07].
-export async function unclaimIssue(target: Target): Promise<void> {
+export async function unclaim(target: Target): Promise<void> {
   const { code, stderr } = await runGh(["issue", "edit", String(target.number), "--repo", target.repo, "--remove-assignee", "@me"]);
   if (code !== 0) throw new Error(stderr.trim() || "Unclaiming the issue failed");
 }
@@ -83,7 +84,7 @@ export async function setAutoMerge(target: Target, on: boolean): Promise<void> {
     `mutation($id: ID!, $method: PullRequestMergeMethod!, $oid: GitObjectID) {
       enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: $method, expectedHeadOid: $oid }) { clientMutationId }
     }`,
-    { id: pullRequestId(target), method: (target.mergeMethod ?? "squash").toUpperCase(), oid: target.headRefOid ?? null },
+    { id: pullRequestId(target), method: (target.mergeMethod ?? "squash").toUpperCase(), oid: target.headRefOid },
   );
 }
 

@@ -3,9 +3,10 @@ import { type Item, itemSessions, projectFilterIds, SECTIONS } from "../shared/a
 import { closedBranches, linkedSessions } from "../shared/linked-sessions";
 import { AttentionConfig, nextUpSources } from "../shared/config";
 import { changeItems, EMPTY_LEDGER } from "./changes";
-import { classify, classifyCloseAsks, classifyHistory } from "./classify";
+import * as classifier from "./classify";
 import { alice, bob, bot, builders, fixture, fixtureChanges, fixtureGotIt, me, REPO } from "./fixture";
-import type { Details } from "./github-types";
+import { historyData, liveData } from "./github-adapter";
+import type { Details, HistoryResult } from "./github-types";
 import { item } from "../shared/test-builders";
 import {
   detailsQuery,
@@ -26,8 +27,11 @@ const sections = (items: Item[]) => items.map((item) => [item.number, item.secti
 
 function run(parts: Parameters<typeof search>[0], { config: given, behind = {}, ...details }: { config?: AttentionConfig; behind?: Details["behind"] } & Partial<Omit<Details, "behind">> = {}) {
   const all = { behind, fieldOptions: {}, fieldColors: {}, projectStatuses: {}, issues: {}, checks: {}, mergeState: {}, ...details };
-  return classify({ data: search(parts), details: all, config: given ?? config, now: NOW });
+  return classifier.classify({ data: liveData(search(parts), all), config: given ?? config, now: NOW });
 }
+// GitHub's payloads through its adapter, as the service takes them.
+const classifyHistory = (data: HistoryResult) => classifier.classifyHistory(historyData(data));
+const classifyCloseAsks = (data: HistoryResult) => classifier.classifyCloseAsks(historyData(data));
 const asked = { nodes: [{ requestedReviewer: bob }] };
 const follow = AttentionConfig.parse({ orgs: ["acme"], followThreads: true });
 const onlyQuestions = AttentionConfig.parse({ orgs: ["acme"], onlyQuestionsWait: true });
@@ -1209,7 +1213,7 @@ describe("GitHub requests", () => {
 
   it("covers every section with the preview fixture", () => {
     const { data, details } = fixture(NOW);
-    const attention = classify({ data, details, config, now: NOW });
+    const attention = classifier.classify({ data: liveData(data, details), config, now: NOW });
     // Changed by others comes from the ledger, not the searches [HIS-06, HIS-07].
     const changes = changeItems({ ...EMPTY_LEDGER, events: fixtureChanges(NOW), gotIt: fixtureGotIt(NOW) }, NOW, 30, "2000-01-01T00:00:00Z");
     // Every section but Wrap up, which the screen builds from its sessions [ATT-22].

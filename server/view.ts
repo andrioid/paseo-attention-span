@@ -1,4 +1,4 @@
-import { type Attention, type AttentionView, baseItem, type Chip, type CloseAsk, type DismissTab, type FeedId, type FeedStatus, type HistoryFilter, type Item, type NextUpIssue, type Section, SECTION_ORDER, SECTIONS, type TabId, type WaitingGroup } from "../shared/attention";
+import { type Attention, type AttentionView, baseItem, type CardChange, changesOn, type Chip, type CloseAsk, type DismissTab, type FeedId, type FeedStatus, type HistoryFilter, type Item, memberKeys, type NextUpIssue, type Section, SECTION_ORDER, SECTIONS, type TabId, type WaitingGroup, waitingKey } from "../shared/attention";
 import type { AttentionConfig } from "../shared/config";
 import type { KeptRow } from "../shared/archive";
 import type { NewIssueInfo } from "../shared/new-issue";
@@ -6,7 +6,7 @@ import { keySet } from "../shared/names";
 import { workChip, workOf } from "../shared/work";
 import { type ChangeLedger, changeItems, EMPTY_LEDGER, handedKeys } from "./changes";
 import { historySince } from "./queries";
-import type { State } from "./store";
+import type { Dismissal, Dismissed } from "./store";
 
 export interface ViewMeta {
   feeds: Record<FeedId, FeedStatus>;
@@ -22,6 +22,7 @@ export interface ViewMeta {
   kept?: KeptRow[];
   // History's asks, less those kept open or just closed [ATT-24].
   closeAsks?: CloseAsk[];
+  logins?: Record<string, string>;
   revision: number;
 }
 
@@ -38,6 +39,8 @@ export type Effect =
 export interface Pending {
   at: string;
   effect: Effect;
+  // The card it was done from.
+  card?: string;
 }
 
 // GitHub's search shows a change within seconds (3s, measured), so a fetch begun this long after it shows it.
@@ -45,12 +48,12 @@ export const SETTLE_MS = 30_000;
 // While fetches keep failing, a change stops being shown after this.
 const GIVE_UP_MS = 10 * 60_000;
 
-// Shown until every feed it touches has been fetched from after GitHub caught up.
-export function isPending({ at, effect }: Pending, fetchedAt: Record<FeedId, string | null>, now: number): boolean {
+// Shown until every feed it touches has been fetched from after its source caught up.
+export function isPending({ at, effect }: Pending, fetchedAt: Record<FeedId, string | null>, now: number, settleMs = SETTLE_MS): boolean {
   const time = new Date(at).getTime();
   if (now - time >= GIVE_UP_MS) return false;
   const feeds: FeedId[] = effect.kind === "done" ? ["live", "history"] : ["live"];
-  return feeds.some((id) => !fetchedAt[id] || new Date(fetchedAt[id]).getTime() < time + SETTLE_MS);
+  return feeds.some((id) => !fetchedAt[id] || new Date(fetchedAt[id]).getTime() < time + settleMs);
 }
 
 // The History entry a merge or close will be, as classifyHistory makes it [HIS-01].
@@ -75,19 +78,34 @@ export function doneItem(source: Item | NextUpIssue, closedAt: string, notPlanne
   };
 }
 
+// What's pending off the lists: each change or issue merged or closed, and the card that was done from.
+export function takenOff(pending: Record<string, Pending>): Set<string> {
+  return new Set(Object.entries(pending).flatMap(([key, { effect, card = key }]) => (effect.kind === "gone" || effect.kind === "done" ? [key, card] : [])));
+}
+
+// What's pending on a change or issue, on the card that has it now, whatever leads it, else the one it was done from. Merged or
+// closed, the card it was done from goes as a whole, as does one with nothing else on it; another keeps the rest.
+function onItsCard(items: Item[], key: string, { effect, card: from = key }: Pending): Item[] {
+  const card = items.find((item) => memberKeys(item).includes(key)) ?? items.find((item) => item.key === from);
+  if (!card) return items;
+  const put = (now: Item[]) => items.flatMap((item) => (item === card ? now : [item]));
+  if (effect.kind === "chip") return card.chips.some(({ text }) => text === effect.chip.text) ? items : put([{ ...card, chips: [...card.chips, effect.chip] }]);
+  if (effect.kind !== "gone" && effect.kind !== "done") return items;
+  const children = card.children.filter((child) => child.key !== key);
+  const changes = changesOn(card).filter((change) => change.key !== key);
+  if (card.key === from || card.key === key || !changes.length) return put([]);
+  // What can be done next is only known once it's fetched, where the actions were this change's.
+  return put([{ ...card, children, changes, ...(card.target.key === key ? { actions: [] } : {}) }]);
+}
+
 // The fetched lists with what's pending applied on top.
 export function applyPending(attention: Attention | null, history: Item[], pending: Record<string, Pending>): { attention: Attention | null; history: Item[] } {
   if (!attention || Object.keys(pending).length === 0) return { attention, history };
   const effect = (key: string) => pending[key]?.effect.kind;
-  const off = (key: string) => effect(key) === "gone" || effect(key) === "done";
-  const items = attention.items
-    .filter((item) => !off(item.key))
-    .map((item) => {
-      const now = pending[item.key]?.effect;
-      return now?.kind === "chip" && !item.chips.some((chip) => chip.text === now.chip.text) ? { ...item, chips: [...item.chips, now.chip] } : item;
-    });
-  const assigned = [...attention.assigned.filter((issue) => !off(issue.key) && effect(issue.key) !== "unclaimed"), ...attention.unclaimed.filter((issue) => effect(issue.key) === "claimed")];
-  const unclaimed = [...attention.unclaimed.filter((issue) => !off(issue.key) && effect(issue.key) !== "claimed"), ...attention.assigned.filter((issue) => effect(issue.key) === "unclaimed")];
+  const off = takenOff(pending);
+  const items = Object.entries(pending).reduce((list, [key, change]) => onItsCard(list, key, change), attention.items);
+  const assigned = [...attention.assigned.filter((issue) => !off.has(issue.key) && effect(issue.key) !== "unclaimed"), ...attention.unclaimed.filter((issue) => effect(issue.key) === "claimed")];
+  const unclaimed = [...attention.unclaimed.filter((issue) => !off.has(issue.key) && effect(issue.key) !== "claimed"), ...attention.assigned.filter((issue) => effect(issue.key) === "unclaimed")];
   // PRs listed under their issue count as known too, so a merge doesn't show twice [HIS-01].
   const known = new Set(history.flatMap((item) => [item.key, ...item.children.map((child) => child.key)]));
   const done = Object.values(pending).flatMap(({ effect }) => (effect.kind === "done" && !known.has(effect.item.key) ? [effect.item] : []));
@@ -95,21 +113,51 @@ export function applyPending(attention: Attention | null, history: Item[], pendi
   return { attention: { ...attention, items, assigned, unclaimed }, history: [...done, ...history] };
 }
 
-// A dismissed item stays hidden until someone else does something on it, its reason changes, or I add words or push to it
-// [ATT-08].
-export function isDismissed(item: Item, dismissed: State["dismissed"]): boolean {
-  const entry = dismissed[item.key];
-  return !!entry && entry.section === item.section && item.othersActivityAt <= entry.at && !(entry.mine && item.mineAt && item.mineAt > entry.mine);
+// No one else did something since, and I added no words or push.
+export function nothingNew(entry: Dismissal, { othersActivityAt, mineAt }: Pick<Item, "othersActivityAt" | "mineAt">): boolean {
+  return othersActivityAt <= entry.at && !(entry.mine && mineAt && mineAt > entry.mine);
 }
 
-// The keys of a tab's dismissed items: Doing's, or Waiting's, where my Doing PRs that wait on others are too [ATT-08, PRS-15].
-export function dismissedIn(items: Item[], dismissed: State["dismissed"], tab: DismissTab): string[] {
+// A card stays hidden while every change on it was dismissed, whatever led it then, with nothing new since and the same reason:
+// the card's, on the card it was dismissed from, else its own [ATT-08].
+export function isDismissed(item: Item, dismissed: Dismissed): boolean {
+  return changesOn(item).every(({ key, section, ...change }) => {
+    const entry = dismissed[key];
+    if (!entry || !nothingNew(entry, change)) return false;
+    return !section || (item.key === (entry.card ?? key) ? item.section === entry.section : section === (entry.own ?? entry.section));
+  });
+}
+
+// Dismisses changes of a card. Those it had before and hasn't now are dismissed by themselves from then on, so that Undo takes
+// back only this one.
+export function dismissing(dismissed: Dismissed, key: string, card: Pick<Item, "section" | "othersActivityAt" | "mineAt">, changes: CardChange[]): Dismissed {
+  const made = changes.map(({ key: of, mineAbove = "", section: own }) => {
+    const mine = [card.mineAt ?? "", mineAbove].sort()[1];
+    return [of, { at: card.othersActivityAt, section: card.section, card: key, ...(mine ? { mine } : {}), ...(own === card.section ? {} : { own }) }] as const;
+  });
+  return Object.fromEntries([...Object.entries(dismissed).map(([of, entry]) => [of, entry.card === key ? { ...entry, card: of } : entry] as const), ...made]);
+}
+
+// Dismissals with those an earlier version saved, of a card's key alone, on every change the card has instead.
+export function onEveryChange(dismissed: Dismissed, items: Item[]): Dismissed {
+  const all = { ...dismissed };
+  for (const item of items) {
+    const entry = all[item.key];
+    if (!entry || entry.card) continue;
+    delete all[item.key];
+    for (const { key } of changesOn(item)) if (!all[key]?.card) all[key] = { ...entry, card: item.key };
+  }
+  return all;
+}
+
+// A tab's dismissed items: Doing's, or Waiting's, where my Doing PRs that wait on others are too [ATT-08, PRS-15].
+export function dismissedIn(items: Item[], dismissed: Dismissed, tab: DismissTab): Item[] {
   const inTab = tab === "doing" ? (item: Item) => SECTIONS[item.section].tab === "doing" : inWaiting;
-  return items.filter((item) => inTab(item) && isDismissed(item, dismissed)).map((item) => item.key);
+  return items.filter((item) => inTab(item) && isDismissed(item, dismissed));
 }
 
 // Waiting by who it waits on, so I know whom to nudge: whoever blocks the most first, ties by the longest wait, then bots, who
-// can't be nudged, and last the work no person holds up. Each one's work oldest first; the screen lifts work with an active
+// can't be nudged, and last the work no person holds up. The same login on two hosts is two people. Each one's work oldest first; the screen lifts work with an active
 // session. My PRs in Doing that wait on whom I asked are here too, so nudging them is one list [WAI-01, WAI-03, PRS-15].
 function waitingGroups(items: Item[]): WaitingGroup[] {
   const oldest = (list: Item[]) => list.map((item) => item.wait?.since ?? "").sort()[0] ?? "";
@@ -118,7 +166,7 @@ function waitingGroups(items: Item[]): WaitingGroup[] {
   for (const item of items) {
     if (!item.waitingOn?.length) nobody.push(item);
     for (const who of item.waitingOn ?? []) {
-      const key = `${who.team ? "team" : "user"}:${who.login.toLowerCase()}`;
+      const key = waitingKey(who);
       const group = people.get(key) ?? { who: { ...who }, items: [] };
       // A requested bot is a bot wherever else its name turns up, like a tag [WAI-03].
       if (who.bot) group.who!.bot = true;
@@ -141,7 +189,7 @@ function waitingGroups(items: Item[]): WaitingGroup[] {
 // Waiting's work: its own sections, and my PRs in Doing while they wait on someone I asked [WAI-01, PRS-15].
 const inWaiting = (item: Item) => SECTIONS[item.section].tab === "waiting" || (SECTIONS[item.section].tab === "doing" && !!item.wait && !!item.waitingOn?.length);
 
-export function buildView(attention: Attention | null, fetched: Item[], dismissed: State["dismissed"], meta: ViewMeta, ledger: ChangeLedger = EMPTY_LEDGER, now = new Date(), timeZone = "UTC"): AttentionView {
+export function buildView(attention: Attention | null, fetched: Item[], dismissed: Dismissed, meta: ViewMeta, ledger: ChangeLedger = EMPTY_LEDGER, now = new Date(), timeZone = "UTC"): AttentionView {
   // History's weeks in the device's time zone; what a fetch from before a new week began has that's older is left out [HIS-01].
   const since = historySince(now, meta.config.historyWeeks, timeZone);
   const history = fetched.filter((item) => !item.closedAt || Date.parse(item.closedAt) >= Date.parse(since));
@@ -150,6 +198,7 @@ export function buildView(attention: Attention | null, fetched: Item[], dismisse
   const handed = handedKeys(ledger);
   const visible = items
     .filter((item) => !isDismissed(item, dismissed) && !(item.section === "done" && handed.has(item.key)))
+    .map(({ changes: _, named: __, ...item }) => item)
     .map((item) => (item.section === "done" && item.children.some((child) => handed.has(child.key)) ? { ...item, children: item.children.filter((child) => !handed.has(child.key)) } : item));
   // Notes on what others did, what was cleared into a week, and finished work a live refresh saw first; never dismissed,
   // only cleared with Got it or an archive [HIS-06, HIS-07, ATT-22].
@@ -180,7 +229,7 @@ export function buildView(attention: Attention | null, fetched: Item[], dismisse
   const marked = (issues: NextUpIssue[]) => issues.map((issue) => (asked.has(issue.key.toLowerCase()) ? { ...issue, prsMerged: true as const } : issue));
   return {
     ...meta,
-    login: attention?.login ?? null,
+    login: attention?.login || null,
     // What needs me; Wrap up's cleanup rows are added client-side, where the sessions are [ATT-09, ATT-22].
     count: doing.reduce((sum, section) => sum + section.items.length, 0),
     doing,

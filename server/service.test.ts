@@ -1,104 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 import { type AttentionView, newerView } from "../shared/attention";
-import { AttentionConfig } from "../shared/config";
 import { historyWeeks } from "../shared/history-report";
-import { type Gh, type GitHub, gitHub, type ProbeResult } from "./fetch";
+import { type Gh, type GitHub, gitHub } from "./fetch";
 import type { HistoryResult } from "./github-types";
 import { PARENT_AGENT_LABEL } from "../shared/linked-sessions";
 import { paseoAgent, paseoWorkspace, startedAgent } from "../shared/test-builders";
-import { checksDone, fixture, REPO } from "./fixture";
+import { builders, fixture, REPO } from "./fixture";
 import type { Port } from "./port";
-import { AttentionService } from "./service";
+import type { AttentionService } from "./service";
 import { SETTLE_MS } from "./view";
-import { State, type Store } from "./store";
+import { at, checksDone, deferred, finished, fixtureSource, harness, MINUTE, never, notedOn, notes, now, settle, START, stateBefore } from "./test-harness";
 
-const START = Date.parse("2026-11-14T12:00:00Z");
-const MINUTE = 60_000;
 const KEY = `${REPO}#101`; // a PR of mine in Doing
-
-// Lets a test hold a request open, and say when it answers.
-function deferred<T = void>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: Error) => void;
-  const promise = new Promise<T>((yes, no) => ((resolve = yes), (reject = no)));
-  return { promise, resolve, reject };
-}
-
-// Lets every promise that can settle, settle.
-const settle = async () => {
-  for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
-};
-
-// The service on a made-up GitHub (server/fixture.ts), with a clock that moves only when told and saves kept in order.
-function harness(config: Record<string, unknown> = {}, history?: GitHub["history"]) {
-  let now = START;
-  let timers: { at: number; run: () => void }[] = [];
-  const saved: State[] = [];
-  const probe = (): ProbeResult => ({ data: { viewer: { projectsV2: { nodes: [] } } }, errors: [], failures: [] });
-  const github = {
-    login: vi.fn<GitHub["login"]>(async () => "me"),
-    probeProjects: vi.fn<GitHub["probeProjects"]>(async () => probe()),
-    live: vi.fn<GitHub["live"]>(async (_config, at) => fixture(at)),
-    changes: vi.fn<GitHub["changes"]>(async (ledger) => ledger),
-    history: vi.fn<GitHub["history"]>(history ?? (async (_config, at) => fixture(at).data)),
-    issueFields: vi.fn<GitHub["issueFields"]>(async () => []),
-    issues: vi.fn<GitHub["issues"]>(async () => ({})),
-  } satisfies GitHub;
-  const store = {
-    moveOldFiles: async () => {},
-    loadConfig: async () => AttentionConfig.parse(config),
-    loadState: async () => State.parse({}),
-    saveState: vi.fn(async (state: State) => void saved.push(structuredClone(state))),
-  } as Partial<Store> as Store;
-  const port: Port = {
-    github,
-    paseo: {
-      projectRepos: async () => [],
-      archive: async () => ({ ok: true, kept: [], archivedAgents: [], archivedWorkspaces: [] }),
-      sessions: vi.fn<Port["paseo"]["sessions"]>(async () => ({ agents: [], workspaces: [] })),
-    },
-    store,
-    backgroundRefreshes: true,
-    now: () => now,
-    setTimer: (run, ms) => {
-      const timer = { at: now + ms, run };
-      timers.push(timer);
-      return () => void (timers = timers.filter((other) => other !== timer));
-    },
-  };
-  const service = new AttentionService(port);
-  return {
-    service,
-    github,
-    // Paseo as the service reaches it, for a test to say what archiving answers.
-    paseo: port.paseo,
-    // The server started again on the same port, as after a restart.
-    restarted: () => new AttentionService(port),
-    store,
-    saved,
-    // Moves the clock on, running the timers due on the way.
-    async advance(ms: number) {
-      const until = now + ms;
-      for (;;) {
-        const next = timers.filter((timer) => timer.at <= until).sort((a, b) => a.at - b.at)[0];
-        if (!next) break;
-        timers = timers.filter((timer) => timer !== next);
-        now = next.at;
-        next.run();
-        await settle();
-      }
-      now = until;
-    },
-    // Moves the clock on without running any timer, as if the app asked between them.
-    jump(ms: number) {
-      now += ms;
-    },
-    async start() {
-      await service.start();
-      await settle();
-    },
-  };
-}
 
 const chipsOf = (view: AttentionView, key: string) =>
   view.doing
@@ -708,5 +621,132 @@ describe("asking to close an issue", () => {
     await start();
     const closed = await service.act(`${REPO}#152`, async () => {}, { kind: "finished" });
     expect(closed.history.find((item) => item.key === `${REPO}#152`)?.children.map((child) => child.number)).toEqual([901]);
+  });
+});
+
+describe("after an upgrade", () => {
+  it("PRIV-01, ATT-08, FRESH-02, HIS-07: what an earlier version saved shows before any fetch works", async () => {
+    const { service, github, start } = harness({}, () => new Promise(() => {}), { state: stateBefore });
+    github.live.mockImplementation(() => new Promise(() => {}));
+    await start();
+    const view = await service.get(undefined, true);
+    expect(view.doing.flatMap((section) => section.items).map((item) => item.key)).toEqual(["acme/shop#122"]);
+    expect(view.dismissed.doing).toBe(1);
+    const keys = view.history.map((item) => item.key);
+    // Merged a moment ago, closed when asked, fetched; #179's handover is cleared, so it's in its week.
+    for (const key of ["acme/shop#109", "acme/shop#153", "acme/shop#183"]) expect(keys).toContain(key);
+    expect(view.history.filter((item) => item.change).map((item) => item.section)).toContain("handed_off");
+    expect(view.closeAsks?.map((ask) => ask.key)).toEqual(["acme/shop#154"]);
+    expect(view.assigned.map((issue) => issue.key)).toEqual(["acme/shop#201"]);
+    expect(view.unclaimed.map((issue) => issue.key)).toEqual(["acme/shop#202"]);
+    expect(view.kept?.map((row) => row.name)).toEqual(["tax-tables"]);
+    expect(view).toMatchObject({ scopes: ["Mobile app"], sources: ["repo:acme/shop"], historyFilter: ["reviewed"], unclaimedByRepo: true, newIssue: { repo: "acme/shop", profileId: "profile" } });
+    expect(service.groupKeysOf("acme/shop#103")).toContain("acme/shop#90");
+  });
+
+  it("PRIV-01: another account than the saved list's is shown nothing of the last one's; with none known nothing is lost", async () => {
+    const upgraded = async (state: unknown) => {
+      const h = harness({ refreshMinutes: 60 }, undefined, { state });
+      h.github.live.mockImplementation(async (_config, when) => {
+        const { data, details } = fixture(when);
+        return { data: { ...data, viewer: { ...data.viewer, login: "someone" } }, details };
+      });
+      h.github.history.mockRejectedValue(new Error("down"));
+      await h.start();
+      return h.service.get("live");
+    };
+    const changed = await upgraded(stateBefore);
+    expect(changed).toMatchObject({ login: "someone", pending: 0, history: [] });
+    expect(changed.kept).toHaveLength(1);
+    const unknown = await upgraded({ ...stateBefore, live: null });
+    expect(finished(unknown)).toContain("acme/shop#183");
+    expect(notedOn(unknown)).not.toEqual([]);
+  });
+});
+
+describe("what GitHub answers", () => {
+  it("NXT-04: My repos are the new account's from the first refresh", async () => {
+    const { service, github, start } = harness({ nextUp: { mine: true } }, never);
+    let login = "me";
+    // GitHub, finding an issue in whoever's repos are asked about.
+    github.live.mockImplementation(async (_config, when, [search]) => {
+      const { data, details } = fixture(when);
+      const repo = `${search.query.match(/user:(\S+)/)![1]}/tool`;
+      return { data: { ...data, viewer: { ...data.viewer, login }, unclaimed: { nodes: [builders(when).pickable(1, {}, 1, "Bug", "t", repo)] } }, details };
+    });
+    await start();
+    const repos = (view: AttentionView) => view.unclaimed.map((issue) => issue.repo);
+    expect(repos(await now(service))).toEqual(["me/tool"]);
+    login = "someone";
+    expect(repos(await service.get("live"))).toEqual(["someone/tool"]);
+  });
+
+  it("HIS-07: GitHub's lookups say the same: one left out failed, a null one is gone", async () => {
+    const { service, github, start } = harness();
+    const ended = { id: "PR_77", number: 77, title: "T", url: "u", merged: true, mergedAt: at(0), closedAt: at(0), repository: { nameWithOwner: REPO }, mergedBy: { login: "carol" }, assignees: { nodes: [{ login: "carol" }] }, timelineItems: { nodes: [] } };
+    github.live.mockImplementation(async (_config, when) => {
+      const { data, details } = fixture(when);
+      return { data: { ...data, ended: { nodes: [ended] } }, details };
+    });
+    await start();
+    expect(notes(await now(service))).toEqual([]);
+    github.hands.mockImplementation(async (ids) => new Map(ids.map((id) => [id, null])));
+    expect(notedOn(await service.get("live"))).toEqual([`${REPO}#77`]);
+  });
+
+  it("PRS-02: its commit date is the push, so a head that changed alone doesn't answer requested changes", async () => {
+    const { service, github, start, jump } = harness();
+    const { pr, commit } = builders(new Date(START));
+    const latestReviews = { nodes: [{ author: { login: "bob" }, state: "CHANGES_REQUESTED", submittedAt: at(0) }] };
+    let headRefOid = "a";
+    github.live.mockImplementation(async (_config, when) => {
+      const { data, details } = fixture(when);
+      return { data: { ...data, mine: { nodes: [pr(77, { headRefOid, reviewDecision: "CHANGES_REQUESTED", latestReviews, commits: commit("SUCCESS", 1) })] } }, details };
+    });
+    await start();
+    headRefOid = "b";
+    jump(MINUTE);
+    const view = await service.get("live");
+    expect(view.doing.find(({ id }) => id === "changes")?.items.map((item) => item.number)).toEqual([77]);
+  });
+});
+
+describe("load on GitHub", () => {
+  // An hour with an action, a running check and ⟳, on GitHub answering every search and lookup from the fixture: how often the
+  // live feed was refreshed, and how many requests that and all the rest took.
+  async function anHour(beside: Parameters<typeof harness>[2] = {}) {
+    let requests = 0;
+    const answer = (query: string, variables: Record<string, unknown> = {}) => {
+      requests += 1;
+      const { data } = fixture(new Date(START));
+      const [asked] = Object.values(data.referenced!); // what Wrap up asks to close, if it's looked up
+      return { ...(/\bi0:/.test(query) ? { i0: { issueOrPullRequest: asked } } : {}), viewer: { login: "me", id: "U_me", projectsV2: { nodes: [] } }, ...Object.fromEntries(Object.keys(variables).map((name) => [name, data[name as keyof typeof data]])) };
+    };
+    const real = gitHub({
+      graphql: async (query: string, variables?: Record<string, unknown>) => answer(query, variables),
+      graphqlResult: async (query: string, variables?: Record<string, unknown>) => ({ data: answer(query, variables), errors: [], failures: [] }),
+    } as unknown as Gh);
+    const { service, github, start, advance } = harness({}, real.history, beside);
+    for (const name of ["live", "hands", "reopenings", "issues", "probeProjects"] as const) github[name].mockImplementation(real[name] as never);
+    await start();
+    await service.act(`${REPO}#1`, async () => {}, { kind: "gone" });
+    await service.get("live");
+    await advance(60 * MINUTE);
+    return { refreshes: github.live.mock.calls.length, requests };
+  }
+
+  it("GH-01: refreshes at most every 5 minutes besides the start, ⟳ and the action's follow-up, each of at most 9 searches and 9 lookups, with at most 10 for History and projects", async () => {
+    const { refreshes, requests } = await anHour();
+    expect(refreshes).toBeLessThanOrEqual(60 / 5 + 3);
+    expect(requests).toBeLessThanOrEqual(refreshes * (9 + 9) + 10);
+  });
+
+  const other = fixtureSource("git.example.com", 5_000);
+  it.each([
+    ["always listed", { others: [other] }],
+    ["found by its adapter", { adapters: [async () => [other]] }],
+    ["of an adapter signed in nowhere", { adapters: [async () => []] }],
+  ])("GH-01: another source, %s, costs GitHub nothing more", async (_how, beside) => {
+    expect((await anHour(beside)).requests).toBeLessThanOrEqual((await anHour()).requests);
   });
 });
