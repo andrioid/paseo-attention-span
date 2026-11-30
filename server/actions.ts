@@ -1,11 +1,12 @@
 import type { IssueCloseReason, Reviewer, ReviewerChoices, Target } from "../shared/attention";
+import { itemKey } from "../shared/identity";
 import { graphql, runGh } from "./gh";
 import { sameName } from "../shared/names";
 
 // Each action runs only from an explicit tap in Attention Span [SAFE-01].
 
 function pullRequestId(target: Target): string {
-  if (target.kind !== "pr" || !target.id) throw new Error(`${target.repo}#${target.number} is not a pull request.`);
+  if (target.kind !== "pr" || !target.id) throw new Error(`${itemKey(target.repo, target.number)} is not a pull request.`);
   return target.id;
 }
 

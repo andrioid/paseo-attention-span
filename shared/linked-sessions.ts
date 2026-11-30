@@ -1,5 +1,6 @@
 // Sessions started outside Attention Span, on the item their workspace belongs to [SES-08].
 import type { AgentSummary, AttentionView } from "./attention";
+import { changeKeyOfUrl, parseKey, repoOfRemote } from "./identity";
 
 // The parts of a Paseo agent entry this needs.
 export interface PaseoAgentEntry {
@@ -41,17 +42,6 @@ export function subAgentsOf<A extends Pick<PaseoAgentEntry, "id" | "labels" | "a
   return found.filter((agent) => !agent.archivedAt);
 }
 
-// "owner/name#number" for a GitHub pull request URL.
-export function pullRequestKey(url: string): string | null {
-  const match = /^https?:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/i.exec(url);
-  return match ? `${match[1]}#${match[2]}` : null;
-}
-
-// "owner/name" of a GitHub remote, https or ssh.
-function repoOfRemote(url: string | null | undefined): string | null {
-  return /github\.com[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/i.exec(url ?? "")?.[1] ?? null;
-}
-
 const branchKey = (repo: string, branch: string) => `${repo.toLowerCase()}\0${branch}`;
 
 // My merged and closed PRs by repo and branch, the latest close winning when a branch was used twice: where a session on
@@ -63,7 +53,7 @@ export function closedBranches(view: Partial<Pick<AttentionView, "history" | "ow
     if (item.section !== "done" || !item.closedAt) continue;
     if (item.kind === "pr" && item.target.headRefName) found.push({ key: item.key, repo: item.repo, branch: item.target.headRefName, at: item.closedAt });
     for (const child of item.children) {
-      if (child.headRefName) found.push({ key: child.key, repo: child.key.split("#")[0], branch: child.headRefName, at: child.mergedAt ?? item.closedAt });
+      if (child.headRefName) found.push({ key: child.key, repo: parseKey(child.key)?.repo ?? item.repo, branch: child.headRefName, at: child.mergedAt ?? item.closedAt });
     }
   }
   const open = new Set(
@@ -93,7 +83,7 @@ export function linkedSessions(labelled: AgentSummary[], agents: PaseoAgentEntry
   for (const workspace of workspaces) {
     if (workspace.archivingAt) continue;
     const pr = workspace.githubRuntime?.pullRequest;
-    const linked = pr ? pullRequestKey(pr.url) : null;
+    const linked = pr ? changeKeyOfUrl(pr.url) : null;
     const worktree = workspace.workspaceKind === "worktree";
     const shared = worktree ? items.get(workspace.id) : undefined;
     const repo = repoOfRemote(workspace.gitRuntime?.remoteUrl);

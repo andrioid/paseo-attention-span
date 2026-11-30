@@ -1,0 +1,59 @@
+import { describe, expect, it } from "vitest";
+import { changeKeyOfUrl, githubRepoOf, itemKey, parseKey, repoOf, repoOfProject, repoOfRemote, repoPlace } from "./identity";
+
+describe("identity", () => {
+  it.each([
+    ["acme/shop#12", { host: "github.com", path: "acme/shop" }, "#", 12],
+    ["gitlab.com/group/app!12", { host: "gitlab.com", path: "group/app" }, "!", 12],
+    ["gitlab.com/group/app#12", { host: "gitlab.com", path: "group/app" }, "#", 12],
+    ["git.example.com/group/sub/deep/app!7", { host: "git.example.com", path: "group/sub/deep/app" }, "!", 7],
+  ] as const)("%s says the host, path and number it was made from", (key, place, sigil, number) => {
+    expect(itemKey(repoOf(place), number, sigil)).toBe(key);
+    const parsed = parseKey(key)!;
+    expect(parsed).toEqual({ repo: repoOf(place), sigil, number });
+    expect(repoPlace(parsed.repo)).toEqual(place);
+  });
+
+  it.each(["", "12", "acme#12", "acme/shop", "acme/shop#", "acme/shop#12x", "see acme/shop#12"])("%j isn't a key", (key) => {
+    expect(parseKey(key)).toBeNull();
+  });
+
+  it("keeps hosts apart that have the same path and number", () => {
+    const keys = ["github.com", "gitlab.com", "git.example.com"].map((host) => itemKey(repoOf({ host, path: "acme/shop" }), 1));
+    expect(new Set(keys).size).toBe(3);
+  });
+
+  it.each([
+    ["git@github.com:acme/shop.git", "acme/shop"],
+    ["https://github.com/acme/shop", "acme/shop"],
+    ["https://github.com/acme/shop.git/", "acme/shop"],
+    ["https://me:token@github.com/acme/shop.git", "acme/shop"],
+    ["ssh://git@github.com/acme/shop.git", "acme/shop"],
+    ["https://GitHub.com/Acme/Shop", "Acme/Shop"],
+    ["git@gitlab.com:group/sub/app.git", "gitlab.com/group/sub/app"],
+    ["ssh://git@git.example.com:2222/group/app.git", "git.example.com/group/app"],
+    ["https://git.example.com:8443/group/app.git", "git.example.com/group/app"],
+  ])("SES-08: the remote %s is %s", (remote, repo) => {
+    expect(repoOfRemote(remote)).toBe(repo);
+  });
+
+  it.each([null, undefined, "", "/srv/git/shop.git", "shop", "https://github.com/acme"])("the remote %j is no repository", (remote) => {
+    expect(repoOfRemote(remote)).toBeNull();
+  });
+
+  it("SES-05: tells a Paseo project's repository, and whether it's on GitHub", () => {
+    expect(repoOfProject("remote:github.com/acme/shop")).toBe("acme/shop");
+    expect(repoOfProject("remote:gitlab.com/group/app")).toBe("gitlab.com/group/app");
+    expect(repoOfProject("path:/home/me/shop")).toBeNull();
+    expect(githubRepoOf("remote:github.com/acme/shop")).toBe("acme/shop");
+    expect(githubRepoOf("remote:gitlab.com/group/app")).toBeNull();
+    expect(githubRepoOf(null)).toBeNull();
+  });
+
+  it("SES-08: tells a pull request from its URL", () => {
+    expect(changeKeyOfUrl("https://github.com/acme/shop/pull/12/files")).toBe("acme/shop#12");
+    expect(changeKeyOfUrl("https://github.com/acme/shop/pull/12")).toBe("acme/shop#12");
+    expect(changeKeyOfUrl("https://github.com/acme/shop/issues/12")).toBeNull();
+    expect(changeKeyOfUrl("https://gitlab.com/acme/shop/pull/1")).toBeNull();
+  });
+});

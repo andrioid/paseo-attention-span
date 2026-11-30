@@ -18,7 +18,13 @@ export const OLD_DIR = CHOSEN_DIR ? undefined : join(homedir(), ".config", "pase
 
 const knownSections = (items: unknown): boolean => Array.isArray(items) && items.every((item) => Object.hasOwn(SECTIONS, (item as Item)?.section));
 
+// The shape of the cached feeds below, raised whenever a field the screen needs is added or changes meaning. A state saved
+// without one is from before versions, in the shape of 1. Feeds of any other version are dropped and fetched again; what I
+// chose or did isn't cached, so it's kept whatever the version, as its keys are spelled the same (shared/identity.ts).
+export const CACHE_VERSION = 1;
+
 export const State = z.object({
+  cacheVersion: z.number().default(CACHE_VERSION).catch(0),
   // Item key -> others' activity, section, and my latest words or push, when dismissed [ATT-08].
   dismissed: z.record(z.string(), z.object({ at: z.string(), section: z.custom<SectionId>(), mine: z.string().optional() })).default({}),
   // Item key -> what I just changed on GitHub, until a fetch shows it [FRESH-02].
@@ -190,7 +196,9 @@ export function createStore(dir: string, oldDir?: string) {
   async function loadState(): Promise<State> {
     const parsed = State.safeParse(await readJson(state).catch(() => ({})));
     // A cache that no longer parses (e.g. after an update) is simply dropped.
-    return parsed.success ? parsed.data : State.parse({});
+    if (!parsed.success) return State.parse({});
+    if (parsed.data.cacheVersion === CACHE_VERSION) return parsed.data;
+    return { ...parsed.data, cacheVersion: CACHE_VERSION, live: null, history: null };
   }
 
   async function saveState(saved: State): Promise<void> {

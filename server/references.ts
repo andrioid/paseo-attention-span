@@ -1,5 +1,7 @@
 // Which issue a PR or stack works on, from what GitHub links and what its descriptions say [ATT-03, HIS-01].
 
+import { itemKey } from "../shared/identity";
+
 export interface IssueRef {
   repo: string;
   number: number;
@@ -30,7 +32,7 @@ export function closingRefs(body: string | undefined, repo: string): IssueRef[] 
   return [...found.values()];
 }
 
-export const refKey = (ref: IssueRef) => `${ref.repo}#${ref.number}`;
+export const refKey = (ref: IssueRef) => itemKey(ref.repo, ref.number);
 
 export interface LinkedPr {
   repo: string;
@@ -57,7 +59,7 @@ export function issueFor(prs: LinkedPr[], isIssue: (key: string) => boolean): st
 
 // The issues my PRs' descriptions close to look up, at most `max`: my PRs themselves and what GitHub links are known.
 type Node = { number: number; repository: { nameWithOwner: string } };
-const nodeKey = (node: Node) => `${node.repository.nameWithOwner}#${node.number}`;
+const nodeKey = (node: Node) => itemKey(node.repository.nameWithOwner, node.number);
 
 export function toLookUp(prs: (Node & { body?: string; closingIssuesReferences: { nodes: Node[] } })[], max = 100): IssueRef[] {
   const known = new Set(prs.flatMap((pr) => [pr, ...pr.closingIssuesReferences.nodes].map(nodeKey)));

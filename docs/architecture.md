@@ -44,6 +44,8 @@ flowchart LR
     - `nextUp`: where unclaimed issues come from (`mine`, `orgs`, `repos`, set in Settings) and the org issue fields for priority, effort and scope [NXT-04]
   - `state.json`: dismissals [ATT-08], what others did to my work, with which notes I've cleared or an archive acknowledged [HIS-06, HIS-07, ATT-22], Reviewed and Changed by others shown in History's weeks [HIS-07], the scopes, sources and project statuses ticked in Next up's filter [NXT-03, NXT-09], the repository and profile the New issue sheet last started with [ISS-01], my Paseo projects' GitHub repos [NXT-08], the device's time zone for History's weeks [HIS-01], the update put off with Not now [UPD-01] and the last fetch of each feed, so the screen shows instantly after a restart [PRIV-01].
 
+- **Identity** (`shared/identity.ts`): an item's key is its repository and number, `owner/name#12` on github.com and `host/path#12` or `host/path!12` elsewhere, so keys saved before other hosts stay as they were. It's what `state.json` and Paseo's session labels hold. History's ledger uses GitHub's node ids besides, which a transfer keeps [HIS-07]. Cached feeds carry a version (`CACHE_VERSION` in `server/store.ts`); another version's are fetched again.
+
 ## Tabs
 
 The tabs tell the story of my work, left to right: what I finished, what needs me, what waits on others, what's next. The screen opens on **Doing**, and the sidebar entry "Attention" shows Doing's count [ATT-09]. On phones only the active tab shows its label. Each tab's count sits in a soft badge, and only the open tab's icon is green.

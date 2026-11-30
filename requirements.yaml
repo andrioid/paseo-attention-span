@@ -154,6 +154,11 @@ non_functional:
     FRESH-04: shows what an action changed, everywhere it shows, as soon as the action finishes, never undone by anything fetched before, and what changed in Paseo outside Attention Span within seconds; so that I never refresh to see where things stand.
 
 deferred:
+  sources:
+    "[deferred] SRC-03": cover my Gitea repositories; so that their work is in the same lists.
+    "[deferred] SRC-04": cover my Tangled repositories; so that their work is in the same lists.
+    "[deferred] SRC-05": cover GitHub Enterprise hosts; so that work there is in the same lists.
+    "[deferred] SRC-06": cover Bitbucket pull requests and Jira issues; so that their work is in the same lists.
   feedback:
     "[deferred] FB-02": see replies to discussions I started, the way I see replies on my own issues; so that an answer in a discussion doesn't get lost.
 

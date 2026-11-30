@@ -1,5 +1,6 @@
 import { type AgentSummary, type AttentionView, type Item, itemSessions, matchSessions, memberKeys, type NextUpIssue, type WrapItem } from "./attention";
 import type { WrapView } from "./wrap-up";
+import { parseKey } from "./identity";
 import { keySet } from "./names";
 
 // In progress: my drafts, and the issues I started a session on that no card shows yet [PRS-05, SES-11]. Pure, so the rules
@@ -23,12 +24,6 @@ export interface StartedIssue {
 }
 
 type ProjectionView = WrapView & Pick<AttentionView, "count" | "assigned" | "unclaimed">;
-
-// "owner/name#12" -> its parts.
-function parseKey(key: string): { repo: string; number: number } | null {
-  const match = /^([^/\s]+\/[^#\s]+)#(\d+)$/.exec(key);
-  return match ? { repo: match[1], number: Number(match[2]) } : null;
-}
 
 // Every key a card already shows, open or finished: a started issue that has one belongs there, not here. That covers an
 // issue whose PRs are listed under it, a reply on it, a close it waits for, and it closing [ATT-03, ATT-22, ATT-24]. A card
@@ -63,12 +58,13 @@ export function startedIssues(view: ProjectionView, agents: AgentSummary[], wrap
   const started: StartedIssue[] = [];
   for (const [key, itemKey] of byKey) {
     const match = known.get(key);
-    const parts = match ? { repo: match.issue.repo, number: match.issue.number } : parseKey(itemKey);
+    const parts = match?.issue ?? parseKey(itemKey);
     if (!parts) continue;
     const sessions = matchSessions(agents, [itemKey]);
     started.push({
       key: match?.issue.key ?? itemKey,
-      ...parts,
+      repo: parts.repo,
+      number: parts.number,
       ...(match ? { issue: match.issue } : {}),
       assigned: match?.assigned ?? false,
       sessions,

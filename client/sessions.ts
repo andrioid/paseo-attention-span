@@ -5,7 +5,8 @@ import { type AttentionView, checkoutPr, sessionTitle, type Target } from "../sh
 import { closedBranches } from "../shared/linked-sessions";
 import { ITEM_LABEL, KIND_LABEL, LABEL } from "../shared/item-sessions";
 import { chooseAgent, type ReadyProvider } from "../shared/providers";
-import { type AttentionConfig, codeRepoFor, githubRepoOf, SessionKind } from "../shared/config";
+import { type AttentionConfig, codeRepoFor, SessionKind } from "../shared/config";
+import { githubRepoOf } from "../shared/identity";
 import * as rpc from "../shared/rpc";
 import type { SessionWorkspaceEntry } from "../shared/item-sessions";
 import type { PaseoAgentEntry } from "../shared/linked-sessions";

@@ -87,11 +87,6 @@ export function nextUpField({ nextUp }: Pick<AttentionConfig, "nextUp">, role: F
   return chosen === undefined ? { field: DEFAULT_FIELD[role] } : (chosen ?? undefined);
 }
 
-// "owner/name" of a Paseo project with a GitHub remote, from its project key.
-export function githubRepoOf(projectKey: string | null | undefined): string | null {
-  return /^remote:github\.com\/(.+)$/i.exec(projectKey ?? "")?.[1] ?? null;
-}
-
 // The repository whose checkout a session on an issue from `repo` works in [SES-07].
 export function codeRepoFor(config: Pick<AttentionConfig, "codeRepos">, repo: string): string {
   const mapped = Object.entries(config.codeRepos).find(([issues]) => sameName(issues, repo));

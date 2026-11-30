@@ -2,7 +2,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { createStore, State, type Store } from "./store";
+import stateBefore from "./golden/state-before.json";
+import { CACHE_VERSION, createStore, State, type Store } from "./store";
 
 let home: string;
 let store: Store;
@@ -51,6 +52,24 @@ describe("local files", () => {
     expect([state.live, state.history]).toEqual([null, null]);
     const fine = { ...live, attention: { ...live.attention, items: [{ ...old, section: "wait_review" }] } };
     expect(State.parse({ live: fine }).live).toEqual(fine);
+  });
+});
+
+describe("a state saved by another version", () => {
+  const load = async (saved: unknown) => {
+    await mkdir(newDir(), { recursive: true });
+    await writeFile(join(newDir(), "state.json"), JSON.stringify(saved));
+    return store.loadState();
+  };
+
+  it("PRIV-01: one from before versions keeps everything, its feeds too", async () => {
+    const loaded = await load(stateBefore);
+    expect(loaded).toEqual({ ...stateBefore, cacheVersion: CACHE_VERSION });
+  });
+
+  it.each([CACHE_VERSION + 1, 0, "new"])("PRIV-01: feeds of version %j are fetched again, and nothing else is lost", async (cacheVersion) => {
+    const loaded = await load({ ...stateBefore, cacheVersion });
+    expect(loaded).toEqual({ ...stateBefore, cacheVersion: CACHE_VERSION, live: null, history: null });
   });
 });
 
