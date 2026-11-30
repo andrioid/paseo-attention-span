@@ -1,4 +1,5 @@
 import { vi } from "vitest";
+import { change, issue, item } from "../shared/test-builders";
 import { AttentionConfig } from "../shared/config";
 import type { GitHub, ProbeResult } from "./fetch";
 import { fixture } from "./fixture";
@@ -95,3 +96,40 @@ export function harness(config: Record<string, unknown> = {}, history?: GitHub["
     },
   };
 }
+
+// A state.json as saved before there were sources, with one of everything it keeps. Written out rather than made by State,
+// so a change to what's saved can't change it too.
+const MERGED = item("acme/shop#109", "done", { closedAt: "2026-11-14T12:00:00.000Z" });
+export const stateBefore = {
+  dismissed: { "acme/shop#121": { at: "2026-11-14T07:12:00.000Z", section: "reply", mine: "2026-11-01T00:00:00Z" } },
+  pending: { [MERGED.key]: { at: "2026-11-14T12:00:00.000Z", effect: { kind: "done", item: MERGED } } },
+  scopes: ["Mobile app"],
+  sources: ["repo:acme/shop"],
+  projectFilter: ["noproject"],
+  unclaimedByRepo: true,
+  historyFilter: ["reviewed"],
+  timeZone: "Europe/Copenhagen",
+  skippedUpdate: "1.2.3",
+  changes: {
+    events: [change("merged", "acme/shop#183"), change("handed", "acme/shop#179")],
+    gotIt: ["handed:acme/shop#179"],
+    assigned: { I_1: "acme/shop#160" },
+    handed: { PR_1: "carol" },
+    tracked: { PR_169: { key: "acme/shop#169", number: 169, title: "Cache exchange rates", url: "u", repo: "acme/shop", closedAt: "2026-11-13T10:00:00.000Z" } },
+  },
+  groups: { "acme/shop#103": { keys: ["acme/shop#90", "acme/shop#103"], at: "2026-11-14T12:00:00.000Z" } },
+  keptOpen: { "acme/shop#152": "2026-11-14T09:00:00.000Z" },
+  closedAsks: { "acme/shop#153": item("acme/shop#153", "done", { kind: "issue", closedAt: "2026-11-13T09:00:00.000Z" }) },
+  kept: [{ workspaceId: "WS_1", name: "tax-tables", reason: "terminal", detail: "dev server", itemKey: "acme/shop#178", title: "Tax tables", repo: "acme/shop", number: 178, kind: "pr", at: "2026-11-13T10:00:00.000Z" }],
+  newIssue: { repo: "acme/shop", profileId: "profile" },
+  projectRepos: ["acme/shop"],
+  live: {
+    fetchedAt: "2026-11-14T12:00:00.000Z",
+    attention: { login: "me", items: [item("acme/shop#121", "reply"), item("acme/shop#122", "ci")], assigned: [issue("acme/shop#201")], unclaimed: [issue("acme/shop#202")], projects: [] },
+  },
+  history: {
+    fetchedAt: "2026-11-14T12:00:00.000Z",
+    items: [item("acme/shop#183", "done", { closedAt: "2026-11-14T10:00:00.000Z" })],
+    asks: [{ key: "acme/shop#154", repo: "acme/shop", number: 154, title: "Statements", url: "u", prs: [], mergedAt: "2026-11-14T09:00:00.000Z" }],
+  },
+};

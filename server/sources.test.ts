@@ -5,8 +5,7 @@ import { item, paseoAgent, startedAgent } from "../shared/test-builders";
 import type { AttentionService } from "./service";
 import { checksDone, fixture, fixtureChanges, fixtureGotIt, fixtureSource, onHost, REPO } from "./fixture";
 import { liveData } from "./github-adapter";
-import stateBefore from "./golden/state-before.json";
-import { deferred, harness, MINUTE, settle, START } from "./test-harness";
+import { deferred, harness, MINUTE, settle, START, stateBefore } from "./test-harness";
 import type { LiveFound, Source } from "./source";
 import { SETTLE_MS } from "./view";
 

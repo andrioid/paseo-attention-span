@@ -2,8 +2,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import stateBefore from "./golden/state-before.json";
 import { CACHE_VERSION, createStore, State, type Store } from "./store";
+import { stateBefore } from "./test-harness";
 
 let home: string;
 let store: Store;

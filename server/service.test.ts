@@ -5,11 +5,11 @@ import { type Gh, type GitHub, gitHub } from "./fetch";
 import type { HistoryResult } from "./github-types";
 import { PARENT_AGENT_LABEL } from "../shared/linked-sessions";
 import { paseoAgent, paseoWorkspace, startedAgent } from "../shared/test-builders";
-import { checksDone, fixture, REPO } from "./fixture";
+import { checksDone, fixture, fixtureSource, REPO } from "./fixture";
 import type { Port } from "./port";
 import type { AttentionService } from "./service";
 import { SETTLE_MS } from "./view";
-import { deferred, harness, MINUTE, settle, START } from "./test-harness";
+import { deferred, harness, MINUTE, settle, START, stateBefore } from "./test-harness";
 
 const KEY = `${REPO}#101`; // a PR of mine in Doing
 
@@ -644,5 +644,57 @@ describe("asking to close an issue", () => {
     await start();
     const closed = await service.act(`${REPO}#152`, async () => {}, { kind: "finished" });
     expect(closed.history.find((item) => item.key === `${REPO}#152`)?.children.map((child) => child.number)).toEqual([901]);
+  });
+});
+
+describe("after an upgrade", () => {
+  it("PRIV-01, ATT-08, FRESH-02, HIS-07: what an earlier version saved shows before any fetch works", async () => {
+    const { service, github, start } = harness({}, () => new Promise(() => {}), { state: stateBefore });
+    github.live.mockImplementation(() => new Promise(() => {}));
+    await start();
+    const view = await service.get(undefined, true);
+    expect(view.doing.flatMap((section) => section.items).map((item) => item.key)).toEqual(["acme/shop#122"]);
+    expect(view.dismissed.doing).toBe(1);
+    const keys = view.history.map((item) => item.key);
+    // Merged a moment ago, closed when asked, fetched; #179's handover is cleared, so it's in its week.
+    for (const key of ["acme/shop#109", "acme/shop#153", "acme/shop#183"]) expect(keys).toContain(key);
+    expect(view.history.filter((item) => item.change).map((item) => item.section)).toContain("handed_off");
+    expect(view.closeAsks?.map((ask) => ask.key)).toEqual(["acme/shop#154"]);
+    expect([view.assigned.length, view.unclaimed.length, view.kept?.length]).toEqual([1, 1, 1]);
+    expect([view.scopes, view.sources, view.historyFilter, view.unclaimedByRepo]).toEqual([["Mobile app"], ["repo:acme/shop"], ["reviewed"], true]);
+    expect(view.newIssue).toMatchObject({ repo: "acme/shop", profileId: "profile" });
+    expect(service.groupKeysOf("acme/shop#103")).toContain("acme/shop#90");
+  });
+});
+
+describe("load on GitHub", () => {
+  it.each([
+    ["alone", []],
+    ["with another source beside it", [fixtureSource("git.example.com", 5_000)]],
+  ])("GH-01: an hour with an action and a running check, %s, asks this much", async (_with, others) => {
+    // Each request by the searches it makes, answered from the fixture so every lookup that follows is made too.
+    const calls: Record<string, number> = {};
+    const answer = (query: string, variables: Record<string, unknown> = {}) => {
+      const names = Object.keys(variables);
+      const name = names.join("+") || (/projectsV2/.test(query) ? "projects" : /mergeStateStatus/.test(query) ? "mergeState" : "lookup");
+      calls[name] = (calls[name] ?? 0) + 1;
+      const data = fixture(new Date(START)).data as unknown as Record<string, unknown>;
+      return { viewer: { login: "me", id: "U_me", projectsV2: { nodes: [] } }, ...Object.fromEntries(names.map((key) => [key, data[key]])) };
+    };
+    const real = gitHub({
+      graphql: async (query: string, variables?: Record<string, unknown>) => answer(query, variables),
+      graphqlResult: async (query: string, variables?: Record<string, unknown>) => ({ data: answer(query, variables), errors: [], failures: [] }),
+    } as unknown as Gh);
+    const { service, github, start, advance } = harness({}, real.history, { others });
+    github.live.mockImplementation(real.live);
+    github.changes.mockImplementation(real.changes);
+    github.issues.mockImplementation(real.issues);
+    github.probeProjects.mockImplementation(real.probeProjects);
+    await start();
+    await service.act(`${REPO}#1`, async () => {}, { kind: "gone" });
+    await advance(60 * MINUTE);
+    const refreshes = 14;
+    const perRefresh = ["mine", "reviews", "mentions", "involved", "asked", "opened", "assigned", "ended", "closedIssues"];
+    expect(calls).toEqual({ ...Object.fromEntries(perRefresh.map((name) => [name, refreshes])), mergeState: 84, lookup: 29, projects: 2, "merged+reviewed+closed": 1 });
   });
 });
