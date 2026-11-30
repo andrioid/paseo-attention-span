@@ -249,7 +249,7 @@ function ItemSheet({ item, waitChips, sessions, actions, ...handlers }: { item: 
           <Meta lead={<PlaceText place={{ repo: item.repo, number: item.number, viewer: null }} />} facts={meta} chips={[...waitChips, ...stackMetaChips(item, targetRow)]} />
           {item.person ? <PersonQuote person={item.person} expanded /> : null}
           {item.waitingOn ? <WaitingOnLine people={item.waitingOn} reason={item.wait?.reason} expanded /> : null}
-          {item.children.length > 0 ? <StackLine rows={item.children} links target={targetRow?.key} /> : null}
+          {item.children.length > 0 ? <StackLine rows={[...item.children, ...(item.related ?? [])]} links target={targetRow?.key} /> : null}
         </>
       }
       entries={sheetEntries(item, sessions, actions, handlers, { data: details.data, isLoading: details.isLoading, arrived })}

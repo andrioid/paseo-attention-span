@@ -2,6 +2,7 @@ import type { Attention, CloseAsk, FeedStatus, Item, NextUpIssue } from "../shar
 import { GITHUB_HOST } from "../shared/identity";
 import { type ChangeLedger, EMPTY_LEDGER } from "./changes";
 import { compareIssues, compareItems } from "./classify";
+import { groupAcross } from "./group";
 
 // Every source's lists as one, in the order one source's are in. Pure. One source alone comes through as it is.
 
@@ -56,7 +57,7 @@ function combineAttention(parts: Part[]): Attention | null {
   const byRank = (a: NextUpIssue, b: NextUpIssue) => compareIssues({ ...a, effortRank: effort(a) }, { ...b, effortRank: effort(b) });
   // A source that doesn't look for unclaimed issues doesn't say.
   const from = all.flatMap(({ unclaimedFrom }) => unclaimedFrom ?? []);
-  return {
+  const combined: Attention = {
     login: parts.find(({ host }) => host === GITHUB_HOST)?.attention?.login ?? "",
     items: interleave(all.map(({ items }) => items), compareItems),
     assigned: interleave(all.map(({ assigned }) => assigned), byRank),
@@ -67,6 +68,7 @@ function combineAttention(parts: Part[]): Attention | null {
     ownClosed: all.flatMap(({ ownClosed }) => ownClosed ?? []),
     askOff: all.flatMap(({ askOff }) => askOff ?? []),
   };
+  return parts.length < 2 ? combined : groupAcross(combined, parts.flatMap(({ host, attention }) => (attention ? [{ host, attention }] : [])));
 }
 
 // Each source's notes, newest first, under ids no other source's have [HIS-07].

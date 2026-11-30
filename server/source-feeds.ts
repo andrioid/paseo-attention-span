@@ -1,6 +1,6 @@
 import { type Attention, baseItem, type CloseAsk, type FeedId, type FeedStatus, type Item, memberKeys } from "../shared/attention";
 import type { AttentionConfig } from "../shared/config";
-import { parseKey } from "../shared/identity";
+import { hostOfKey, parseKey } from "../shared/identity";
 import { rememberGroups } from "../shared/wrap-up";
 import { sameName } from "../shared/names";
 import { acknowledge, changeCandidates, type ChangeLedger, EMPTY_LEDGER, nextLedger, ownClosed, reopenCandidates, withGotIt } from "./changes";
@@ -50,6 +50,8 @@ export interface Service {
   changed(): void;
   // Saves the state, which counts as a change.
   save(): Promise<void>;
+  // Every source's cards, as they're grouped across them.
+  grouped(): Item[];
   // A fetch failed, maybe because I'm signed out there.
   failed(): void;
 }
@@ -240,7 +242,10 @@ export class SourceFeeds {
     };
     this.fetched({ live: { fetchedAt: now.toISOString(), attention } });
     const { mentionDays, historyWeeks } = this.service.config();
-    this.state.groups = rememberGroups(this.state.groups, attention.items, now, Math.max(mentionDays, historyWeeks * 7 + 7));
+    // With the issues leading them from elsewhere, each member where it's from.
+    const across = this.service.grouped().filter((item) => memberKeys(item).some((key) => hostOfKey(key) === this.host) && memberKeys(item).some((key) => hostOfKey(key) !== this.host));
+    const groups = rememberGroups(this.state.groups, [...attention.items, ...across], now, Math.max(mentionDays, historyWeeks * 7 + 7));
+    this.state.groups = across.length ? Object.fromEntries(Object.entries(groups).filter(([key]) => hostOfKey(key) === this.host)) : groups;
     this.followMerges();
   }
 
@@ -386,8 +391,9 @@ export class SourceFeeds {
   }
 
   // A change from one tap [SAFE-01]. GitHub's search, say, takes seconds to show it, so its effect shows until a fetch can
-  // [FRESH-02]; no change (Undo) clears it. `on` is the change it's on, where that isn't the card itself.
-  async act(key: string, work: () => Promise<void>, change: Change, on = key): Promise<void> {
+  // [FRESH-02]; no change (Undo) clears it. `on` is the change it's on, where that isn't the card itself, and `card` the
+  // card it was done from, where that's led from another source.
+  async act(key: string, work: () => Promise<void>, change: Change, on = key, card = key): Promise<void> {
     const { accounts } = this;
     await work();
     // Another account's state by now, or the host is gone: only a fetch may show or clear anything [PRIV-01].
@@ -399,8 +405,8 @@ export class SourceFeeds {
     const before = this.state.pending[key];
     const wasClosed = key in this.state.closedAsks;
     const at = new Date(this.now()).toISOString();
-    if (change) this.state.pending[key] = { at, effect: change.kind === "finished" ? this.finished(key, on, at, change.notPlanned) : change, ...(on === key ? {} : { on }) };
-    else delete this.state.pending[key];
+    if (change) this.state.pending[key] = { at, effect: change.kind === "finished" ? this.finished(key, on, at, change.notPlanned) : change, ...(on === key ? {} : { on }), ...(card === key ? {} : { card }) };
+    else for (const [of, entry] of Object.entries(this.state.pending)) if (of === key || entry.card === card) delete this.state.pending[of];
     // History's search only finds closed issues assigned to me, so one Wrap up asked to close is kept here, its merged PRs
     // under it, for its week and its sessions' row; Undo forgets it [ATT-24, HIS-01].
     const effect = this.state.pending[key]?.effect;

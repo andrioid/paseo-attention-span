@@ -1,4 +1,4 @@
-import { type Attention, type AttentionView, type DismissTab, type FeedId, type FeedStatus, type HistoryFilter, changeKeys, memberKeys, type ProjectsAccess, type Reviewer, type Target } from "../shared/attention";
+import { type Attention, type AttentionView, type DismissTab, type FeedId, type FeedStatus, changeKeys, type HistoryFilter, type Item, memberKeys, type ProjectsAccess, type Reviewer, type Target } from "../shared/attention";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { AttentionConfig, type FieldRole } from "../shared/config";
 import { newIssueRepos } from "../shared/new-issue";
@@ -72,6 +72,7 @@ export class AttentionService {
           projectRepos: async (host) => (await this.projectRepos()).filter((repo) => repoPlace(repo).host === host),
           changed: () => this.changed(),
           save: () => this.save(),
+          grouped: () => this.shown().attention?.items ?? [],
           failed: () => void (this.port.sources.includes(source) || this.look()),
         }),
     );
@@ -169,7 +170,9 @@ export class AttentionService {
     try {
       const { agents, workspaces } = await this.port.paseo.sessions(paseo);
       const key = itemOfSession(agent.parentAgentId ?? agent.id, agents, workspaces, closedBranches(this.view()));
-      for (const { feeds, at } of unmet) if (key && hostOfKey(key) === feeds.host) feeds.want("turn", at);
+      // Its work may be on another host than the issue that leads it.
+      const hosts = new Set(key ? this.groupKeysOf(key).map(hostOfKey) : []);
+      for (const { feeds, at } of unmet) if (hosts.has(feeds.host)) feeds.want("turn", at);
     } catch (error) {
       console.error("Couldn't tell whose turn ended:", (error as Error).message);
     }
@@ -206,8 +209,7 @@ export class AttentionService {
   }
 
   async dismiss(key: string): Promise<AttentionView> {
-    const { attention, history } = this.shown();
-    const items = [...(attention?.items ?? []), ...history];
+    const items = this.listedItems();
     const card = items.find((item) => item.key === key);
     // Led by something else since the screen showed it, only what it showed is dismissed.
     const now = card ?? items.find((item) => memberKeys(item).includes(key));
@@ -248,8 +250,7 @@ export class AttentionService {
 
   // A tab's dismissed items, or all of them [ATT-08].
   async restoreDismissed(tab?: DismissTab): Promise<AttentionView> {
-    const { attention, history } = this.shown();
-    const items = [...(attention?.items ?? []), ...history];
+    const items = this.listedItems();
     const dismissed = this.dismissed;
     const hidden = new Set(tab && dismissedIn(items, dismissed, tab));
     if (tab) this.takeBack(items.filter((item) => hidden.has(item.key)).flatMap((item) => memberKeys(item).map((key) => dismissed[key]?.card ?? key)), false);
@@ -280,7 +281,7 @@ export class AttentionService {
     const view = this.view();
     const items = [...view.history, ...(view.ownClosed ?? []), ...view.doing.flatMap((section) => section.items), ...view.waiting.flatMap((group) => group.items)];
     const found = items.map(memberKeys).filter((keys) => keySet(keys).has(wanted)).flat();
-    return uniqueKeys([itemKey, ...found, ...(this.at(hostOfKey(wanted))?.state.groups[wanted]?.keys ?? [])]);
+    return uniqueKeys([itemKey, ...found, ...(view.groups?.[wanted] ?? [])]);
   }
 
   // Archive a Wrap up row's sessions; success acknowledges the events on that work, so they go to their week as cleared, not
@@ -431,19 +432,27 @@ export class AttentionService {
 
   // A change from one tap [SAFE-01], answered with the list as it is after it. Only the source it's on shows it, waits for it
   // and is refreshed for it [FRESH-02].
-  async act(key: string, work: () => Promise<void>, change: Change, target?: Partial<Target>): Promise<AttentionView> {
-    await this.listed(hostOfKey(key)).act(key, work, change, target?.kind === "pr" ? this.changeKey(target as Target) : key);
+  // That's the source `target` is on, which a card led by an issue elsewhere isn't: there, it's done to the change itself.
+  async act(key: string, work: () => Promise<void>, change: Change, target?: { repo: string; kind?: Target["kind"]; number?: number }): Promise<AttentionView> {
+    const host = target ? repoPlace(target.repo).host : hostOfKey(key);
+    const on = target?.kind === "pr" && target.number ? this.changeKey(target.repo, target.number) : this.keyAt(host, key);
+    await this.listed(host).act(hostOfKey(key) === host ? key : on, work, change, on, key);
     return this.view();
   }
 
   // The change at a place, as its card has it.
-  private changeKey({ repo, number }: Pick<Target, "repo" | "number">): string {
-    const { attention, history } = this.shown();
+  private changeKey(repo: string, number: number): string {
     const is = (key: string) => {
       const at = parseKey(key);
       return sameName(at?.repo, repo) && at?.number === number;
     };
-    return [...(attention?.items ?? []), ...history].flatMap(changeKeys).find(is) ?? itemKey(repo, number);
+    return this.listedItems().flatMap(changeKeys).find(is) ?? itemKey(repo, number);
+  }
+
+  // A card by the key it has on this host: its own, or where it's led from elsewhere, that of the change its actions are on.
+  private keyAt(host: string, key: string): string {
+    const { kind, repo, number } = this.listedItems().find((item) => item.key === key)?.target ?? {};
+    return kind === "pr" && hostOfKey(key) !== host && repoPlace(repo!).host === host ? this.changeKey(repo!, number!) : key;
   }
 
   // Every source's feed, for the schedule and ⟳; a failure is in the view.
@@ -551,6 +560,11 @@ export class AttentionService {
     const now = this.port.now();
     const parts = this.sources.map((feeds) => ({ host: feeds.host, ledger: feeds.ledger, ...feeds.shown(now) }));
     return { ...combineParts(parts), parts, now };
+  }
+
+  private listedItems(): Item[] {
+    const { attention, history } = this.shown();
+    return [...(attention?.items ?? []), ...history];
   }
 
   private view(): AttentionView {
