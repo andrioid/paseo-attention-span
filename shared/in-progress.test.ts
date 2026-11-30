@@ -38,6 +38,11 @@ describe("In progress", () => {
     expect(shown.started.map((s) => [s.repo, s.number, s.issue])).toEqual([["other/repo", 9, undefined]]);
   });
 
+  it("SRC-07: an issue I started on a host switched off doesn't show or count", () => {
+    const off = { ...view(), config: { ...viewMeta().config, hostsOff: [" GitHub.com"] } };
+    expect(project(off, [started("a", "acme/shop#5", { requiresAttention: true })])).toMatchObject({ started: [], count: 0 });
+  });
+
   it("SES-11: only sessions started on an issue count, not review or linked ones", () => {
     const shown = project(view({ unclaimed: [issue("acme/shop#5")] }), [agent("r", "acme/shop#5", { kind: "review" }), agent("l", "acme/shop#5")]);
     expect(shown.started).toEqual([]);

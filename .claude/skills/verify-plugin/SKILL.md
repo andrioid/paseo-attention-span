@@ -88,7 +88,6 @@ Never connect a browser, SDK client or script to the Paseo daemon that runs you 
    | `<layout>-settings-off.png` | github.com switched off [SRC-07]: "Off. Nothing from here is shown or fetched", its groups folded away; the shooter has checked config.json saved `hostsOff` and kept `orgs` |
    | `<layout>-setup-off.png` | The checklist then: "Every host is switched off", github.com's line with a grey ○ and Switch on, nothing red. The shooter presses it, and the tabs are back |
    | `<layout>-settings-signed-out.png` | Signed out of GitHub (the `fixture-signed-out` file): why, with Copy command below it, no switch; `acme` can be removed, each Add is off |
-   | `<layout>-settings-several.png` | A made-up second host (the `fixture-second-host` file): both rows folded, github.com's with a chevron, git.example.com's without as it has nothing to choose |
 | `<layout>-setup.png` | The setup checklist, from a `config.json` that doesn't parse. The shooter restores it and presses Check again |
    | `<layout>-doing-wrap-archived.png` | Right after Archive session on the clean "Retry failed webhooks" (#183) row, never ⟳: the row is gone from Wrap up and Archive all clean counts one less [ATT-22, FRESH-04] |
    | `<layout>-doing-review-started.png` | Right after Review again on "Group order emails by customer" (#199), never ⟳: its card offers Open session in place of Review again [SES-10, FRESH-04] |

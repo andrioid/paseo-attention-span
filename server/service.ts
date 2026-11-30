@@ -1,6 +1,6 @@
 import { type Attention, type AttentionView, type DismissTab, type FeedId, changesOn, type FeedStatus, type HistoryFilter, type Item, memberKeys, type ProjectsAccess, type Reviewer, type Target } from "../shared/attention";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
-import { AttentionConfig, type FieldRole } from "../shared/config";
+import { AttentionConfig, type FieldRole, offHosts } from "../shared/config";
 import { newIssueRepos } from "../shared/new-issue";
 import type { HostStatus, HostSwitched, IssueField } from "../shared/setup";
 import type { ArchiveOutcome, ArchiveTarget, KeptRow, KeptWorktree } from "../shared/archive";
@@ -60,7 +60,7 @@ export class AttentionService {
   // one that's new, or back, shows what was saved of it and, once the schedule runs, is fetched.
   private list(): void {
     const before = this.sources;
-    const off = keySet((this.config.hostsOff ?? []).map((host) => host.trim()));
+    const off = offHosts(this.config);
     this.sources = this.known.filter(({ host }) => !off.has(host)).map(
       (source) =>
         before.find(({ host }) => host === source.host) ??

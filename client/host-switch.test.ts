@@ -7,13 +7,8 @@ import { viewMeta } from "../shared/test-builders";
 import { SETUP_QUERY_KEY, SWITCH_HOST_KEY, switchHostMutation } from "./host-switch";
 import { VIEW_QUERY_KEY } from "./view-query";
 
-const github = (on: boolean): HostStatus => ({
-  host: "github.com",
-  off: !on,
-  cli: { name: "gh", title: "", site: "", signIn: "", install: "" },
-  status: on ? { found: true, login: "me", error: null } : null,
-  covers: true,
-});
+const cli = { name: "gh", title: "", site: "", signIn: "", install: "" };
+const github = (on: boolean): HostStatus => ({ host: "github.com", off: !on, cli, status: on ? { found: true, login: "me", error: null } : null, covers: true });
 const setup = (on: boolean) => ({ hosts: [github(on)], config: {} }) as SetupStatus;
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 

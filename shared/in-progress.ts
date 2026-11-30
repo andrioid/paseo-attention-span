@@ -1,6 +1,7 @@
 import { type AgentSummary, type AttentionView, type Item, itemSessions, matchSessions, memberKeys, type NextUpIssue, type WrapItem } from "./attention";
+import { offHosts } from "./config";
 import type { WrapView } from "./wrap-up";
-import { parseKey } from "./identity";
+import { hostOfKey, parseKey } from "./identity";
 import { keySet } from "./names";
 
 // In progress: my drafts, and the issues I started a session on that no card shows yet [PRS-05, SES-11]. Pure, so the rules
@@ -23,7 +24,7 @@ export interface StartedIssue {
   at: string;
 }
 
-type ProjectionView = WrapView & Pick<AttentionView, "count" | "assigned" | "unclaimed">;
+type ProjectionView = WrapView & Pick<AttentionView, "count" | "assigned" | "unclaimed" | "config">;
 
 // Every key a card already shows, open or finished: a started issue that has one belongs there, not here. That covers an
 // issue whose PRs are listed under it, a reply on it, a close it waits for, and it closing [ATT-03, ATT-22, ATT-24]. A card
@@ -45,15 +46,17 @@ function shownKeys(view: ProjectionView, wrap: WrapItem[]): Set<string> {
 
 // The issues with an open session started on them as an issue ("start") that no card shows, latest activity first. Sessions
 // Paseo links by workspace, or started on a pull request, never make one, but once there is one they're its sessions too.
+// Nor does one on a host switched off [SRC-07].
 export function startedIssues(view: ProjectionView, agents: AgentSummary[], wrap: WrapItem[]): StartedIssue[] {
   const shown = shownKeys(view, wrap);
+  const off = offHosts(view.config);
   const known = new Map<string, { issue: NextUpIssue; assigned: boolean }>();
   for (const issue of view.unclaimed) known.set(issue.key.toLowerCase(), { issue, assigned: false });
   for (const issue of view.assigned) known.set(issue.key.toLowerCase(), { issue, assigned: true });
   const byKey = new Map<string, string>();
   for (const agent of agents) {
     const key = agent.itemKey.toLowerCase();
-    if (agent.kind === "start" && !shown.has(key) && !byKey.has(key)) byKey.set(key, agent.itemKey);
+    if (agent.kind === "start" && !off.has(hostOfKey(key)) && !shown.has(key) && !byKey.has(key)) byKey.set(key, agent.itemKey);
   }
   const started: StartedIssue[] = [];
   for (const [key, itemKey] of byKey) {

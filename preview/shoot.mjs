@@ -29,9 +29,8 @@ const originalConfig = await readFile(configPath, "utf8");
 const quietPath = `${process.env.HOME}/.config/paseo-attention-span/fixture-quiet`;
 // While this exists, the sessions started on issues are gone, as if archived, so Doing can clear [SES-11].
 const noStartedPath = `${process.env.HOME}/.config/paseo-attention-span/fixture-no-started`;
-// While these exist, gh is signed out, or a second host is signed in to [SRC-07].
+// While this exists, gh is signed out [SRC-07].
 const signedOutPath = `${process.env.HOME}/.config/paseo-attention-span/fixture-signed-out`;
-const secondHostPath = `${process.env.HOME}/.config/paseo-attention-span/fixture-second-host`;
 const seconds = (since) => `${((Date.now() - since) / 1000).toFixed(1)}s`;
 
 const browser = await chromium.launch({ executablePath: "/usr/bin/chromium", args: ["--no-sandbox"] });
@@ -135,7 +134,7 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
   const start = async () => {
     await writeFile(configPath, originalConfig);
     await rm(quietPath, { force: true });
-    for (const path of [noStartedPath, signedOutPath, secondHostPath]) await rm(path, { force: true });
+    for (const path of [noStartedPath, signedOutPath]) await rm(path, { force: true });
     // The container's daemon serves the web app and is the only host it knows.
     await page.goto("http://127.0.0.1:6767/", { waitUntil: "domcontentloaded" });
     await openAttention();
@@ -614,32 +613,27 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
         await top("settings");
         const withRepo = await config();
         if (withRepo.repos?.[0] !== "acme/web" || withRepo.orgs?.[0] !== "acme" || !withRepo.nextUp) throw new Error(`config.json after adding: ${JSON.stringify(withRepo)}`);
+        // The viewport is tall, so clip a band from the group down rather than scroll to it.
+        const from = (group, height) => async () => ({ ...fold(), y: Math.max(0, (await page.getByText(group, { exact: true }).last().boundingBox()).y - 24), height });
         // Next up's own sources, below: a repo added there lands in nextUp, beside its fields [NXT-04].
         const addNextUpRepo = page.getByLabel("Add a repository").last();
         await addNextUpRepo.fill("me/tool");
         await addNextUpRepo.press("Enter");
         await page.getByText("me/tool", { exact: true }).waitFor({ timeout: 10000 });
-        await page.getByText("My repos", { exact: true }).scrollIntoViewIfNeeded();
         await settled();
-        await capture("settings-next-up", fold());
+        await capture("settings-next-up", from("Next up", 560));
         // Only orgs I belong to, minus those already added [NXT-04].
         await page.getByText("Choose…", { exact: true }).click();
         await page.getByText("globex", { exact: true }).waitFor({ timeout: 10000 });
         await settled();
-        await capture("settings-org-picker", fold());
+        await capture("settings-org-picker", from("Next up", 560));
         await page.keyboard.press("Escape");
         const withSource = await config();
         if (withSource.nextUp?.repos?.[0] !== "me/tool" || !withSource.nextUp.mine || !withSource.nextUp.effort) throw new Error(`config.json after adding to Next up: ${JSON.stringify(withSource)}`);
         // Next up's fields: Priority and Scope found by their names, Effort as config.json has it [NXT-04].
-        const fieldsHeading = page.getByText("Next up fields", { exact: true });
         await page.getByText(/Picked by its name/).first().waitFor({ timeout: 10000 });
         await settled();
-        // The viewport is tall, so clip a band from the section down rather than scroll to it.
-        const fieldsBand = async () => {
-          const box = await fieldsHeading.boundingBox();
-          return { ...fold(), y: Math.max(0, box.y - 24), height: 500 };
-        };
-        await capture("settings-fields", fieldsBand);
+        await capture("settings-fields", from("Next up fields", 500));
         // Scope set to another field is saved; Priority, never picked, is left to its name, and Effort keeps its order.
         await page.getByText("Scope", { exact: true }).last().click();
         await page.getByText("Team", { exact: true }).last().click();
@@ -649,7 +643,7 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
         const withFields = await config();
         if (withFields.nextUp?.scope?.field !== "Team" || "priority" in withFields.nextUp || withFields.nextUp.effort?.order?.length !== 4)
           throw new Error(`config.json after picking a field: ${JSON.stringify(withFields)}`);
-        await capture("settings-fields-picked", fieldsBand);
+        await capture("settings-fields-picked", from("Next up fields", 500));
         // Only questions wait: off by default, saved on its own when switched, then switched back [WAI-01].
         const onlyQuestions = page.getByRole("switch", { name: "Only questions wait" });
         await onlyQuestions.click();
@@ -664,8 +658,7 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
         await start();
       }
     },
-    // Hosts in Settings [SRC-07]: switched off, which leaves the checklist with a button to switch it on, signed out, and
-    // folded beside a second one.
+    // Hosts in Settings [SRC-07]: switched off, which leaves the checklist with a button to switch it on, and signed out.
     "settings-hosts": async () => {
       const openSettings = async (text) => {
         await tab("Doing");
@@ -692,14 +685,6 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
         await openSettings(/Sign in to GitHub/);
         for (const add of await page.getByLabel(/^Add a/).and(page.getByRole("textbox")).all()) if (await add.isEditable()) throw new Error("something can be added while signed out");
         await top("settings-signed-out");
-        await start();
-        await writeFile(secondHostPath, "");
-        await openSettings("git.example.com");
-        await top("settings-several");
-        // Opened once more, so the server notices the second is gone.
-        await start();
-        await openSettings(/Signed in as me with gh/);
-        await page.getByText("git.example.com").waitFor({ state: "detached", timeout: 10000 });
       } finally {
         await start();
       }

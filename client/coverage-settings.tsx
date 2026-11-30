@@ -99,11 +99,7 @@ function Coverage() {
     <>
       <Group
         title="Covers"
-        caption={
-          orgs.length || repos.length
-            ? "Attention Span only shows pull requests and issues from the organizations and repositories above."
-            : "With none chosen, Attention Span shows everything on GitHub that involves you."
-        }
+        caption={orgs.length || repos.length ? "Attention Span only shows pull requests and issues from the organizations and repositories above." : "With none chosen, Attention Span shows everything on GitHub that involves you."}
       >
         {orgs.map((org) => (
           <SettingsAction key={`org:${org}`} label={org} actionLabel="Remove" disabled={saving} onPress={() => void persist({ orgs: orgs.filter((other) => other !== org), repos })} />
@@ -119,13 +115,7 @@ function Coverage() {
         disabled={saving}
         canAdd={canAdd}
         onChange={persistNextUp}
-        caption={
-          chosen
-            ? "Next up suggests unclaimed issues from these."
-            : orgs.length || repos.length
-              ? "None chosen: using the orgs and repos above."
-              : "None chosen: using your Paseo projects."
-        }
+        caption={chosen ? "Next up suggests unclaimed issues from these." : orgs.length || repos.length ? "None chosen: using the orgs and repos above." : "None chosen: using your Paseo projects."}
       />
       <NextUpFields value={fields} disabled={saving} onChange={(role, field) => writeGitHub({ fields: { ...fields, [role]: field } }, () => saveFields({ [role]: field }))} />
     </>
@@ -138,22 +128,14 @@ function Coverage() {
           <SettingsCard>
             <SettingsSwitch
               label="Follow threads I've commented on"
-              hint={
-                followThreads
-                  ? "Recent replies after your comment on other people's threads show under Answered"
-                  : "Only tags bring other people's threads back. Your own issues and PRs show any recent reply"
-              }
+              hint={followThreads ? "Recent replies after your comment on other people's threads show under Answered" : "Only tags bring other people's threads back. Your own issues and PRs show any recent reply"}
               value={followThreads}
               disabled={saving}
               onValueChange={(on) => void write(null, { followThreads: on }, () => saveFollow({ on }))}
             />
             <SettingsSwitch
               label="Only questions wait"
-              hint={
-                onlyQuestionsWait
-                  ? "Your issues and comments wait on someone only when they ask a question. A tag alone waits on nobody"
-                  : "Your issues and comments wait on whoever they tag, and on an answer to any question"
-              }
+              hint={onlyQuestionsWait ? "Your issues and comments wait on someone only when they ask a question. A tag alone waits on nobody" : "Your issues and comments wait on whoever they tag, and on an answer to any question"}
               value={onlyQuestionsWait}
               disabled={saving}
               onValueChange={(on) => void write(null, { onlyQuestionsWait: on }, () => saveOnlyQuestions({ on }))}
