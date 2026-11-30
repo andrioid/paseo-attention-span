@@ -41,6 +41,8 @@ export interface ClassifyInput {
 // My PRs in a stack, or others' asking for my review: what each says about the stack's item [ATT-04].
 interface Part {
   section: SectionId;
+  // The PR it's decided by.
+  says: Change;
   actions: ActionId[];
   chips: Chip[];
   person?: ShownPerson;
@@ -289,6 +291,7 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
 
     return {
       section,
+      says: bottom,
       actions,
       chips,
       // In Waiting, and from Doing while it waits on whom I asked; too long once nudging them is fair [WAI-01, PRS-15, ATT-11].
@@ -316,6 +319,7 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
     const pushedAt = latest(...stack.map((pr) => state(pr).pushedAt));
     return {
       section: waiting ? "reply" : "review",
+      says: stack[0],
       actions: waiting ? [...replyActions(waiting), "review"] : ["review"],
       chips: [...(stack.some((pr) => pr.askedAgain) ? [chip("review again")] : []), ...(stack.some((pr) => state(pr).ciFailing) ? [chip("CI failing", "bad")] : [])],
       person: waiting ?? author(stack[0].author, pushedAt),
@@ -345,15 +349,15 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
   });
   type Unit = (typeof units)[number];
 
-  // What each PR of a unit says by itself [ATT-08].
-  const unitChanges = ({ section, stack, own }: Unit): CardChange[] =>
+  // What each PR of a unit says for itself [ATT-08].
+  const unitChanges = ({ section, stack, own, says }: Unit): CardChange[] =>
     stack.map((pr) => {
       const { othersActivityAt, pushedAt, repliedAt, commentedAt } = state(pr);
       const answer = isOwn(pr) ? answerOn(pr.key) : undefined;
       const asked = isOwn(pr) ? [] : [pr.askedAgain?.since, pushedAt];
       return {
         key: pr.key,
-        section,
+        ...(pr === says ? { section } : {}),
         othersActivityAt: latest(othersActivityAt, mentions.get(pr.key)?.since, answer?.since, ...asked),
         ...(isOwn(pr) ? { mineAt: latest(commentedAt, ...(pr === own[0] ? [pushedAt, repliedAt] : [])) } : {}),
         ...(isOwn(pr) && pr !== own[0] ? { mineAbove: latest(pushedAt, repliedAt) } : {}),

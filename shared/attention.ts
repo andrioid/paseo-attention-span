@@ -296,8 +296,10 @@ export interface Item {
   related?: SubRow[];
 }
 
-// What a dismissal of a change is compared with; the section is its stack's [ATT-08].
-export interface CardChange extends Pick<Item, "key" | "section" | "othersActivityAt" | "mineAt"> {
+// What a dismissal of a change is compared with [ATT-08].
+export interface CardChange extends Pick<Item, "key" | "othersActivityAt" | "mineAt"> {
+  // Its stack's, on the PR that says why; the others' don't matter there.
+  section?: SectionId;
   // My push or review reply on a PR above my bottom one: it brings nothing back there, so a dismissal has it too.
   mineAbove?: string;
 }

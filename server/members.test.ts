@@ -55,9 +55,9 @@ describe("a dismissed change", () => {
   });
 
   it("ATT-08: news on one, dismissed apart from the other, brings back their stack, though the other was dismissed later than it", async () => {
-    const h = await onGitHub({ mine: [pr(A, commented(0.1)), pr(B, commented(1))] });
+    const h = await onGitHub({ mine: [pr(A, commented(0.1)), failing(B, commented(1))] });
     for (const number of [A, B]) await h.service.dismiss(key(number));
-    const stacked = (days: number) => [pr(A, commented(0.1)), pr(B, { baseRefName: `branch-${A}`, ...commented(days) })];
+    const stacked = (days: number) => [pr(A, commented(0.1)), failing(B, { baseRefName: `branch-${A}`, ...commented(days) })];
     expect(shown(await h.refresh({ mine: stacked(1) }))).toEqual([]);
     expect(shown(await h.refresh({ mine: stacked(0.5) }))).toEqual([A]);
   });
@@ -155,7 +155,7 @@ describe("a dismissed change", () => {
 
   it.each([
     ["an issue leads", [pr(A), pr(B)], [A, B], [pr(A, closes(I)), pr(B, closes(I))]],
-    ["are a stack", [pr(A, commented(1)), pr(B, commented(0.5))], [A, B], [pr(A, commented(1)), pr(B, { baseRefName: `branch-${A}`, ...commented(0.5) })]],
+    ["are a stack", [pr(A, commented(1)), failing(B, commented(0.5))], [A, B], [pr(A, commented(1)), failing(B, { baseRefName: `branch-${A}`, ...commented(0.5) })]],
   ])("ATT-08: those %s since stay dismissed in an earlier version, and here after it, unless taken back before", async (_what, apart, dismissed, together) => {
     // It knows each card by its leader, and reads and saves these of an entry only.
     const leader = together[0].closingIssuesReferences?.nodes.length ? I : A;

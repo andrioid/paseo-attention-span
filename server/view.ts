@@ -114,28 +114,27 @@ export function applyPending(attention: Attention | null, history: Item[], pendi
   return { attention: { ...attention, items, assigned, unclaimed }, history: [...done, ...history] };
 }
 
-// Nothing new since it was dismissed: no one else did something on it, I added no words or push, and its reason is the same.
-export function hides(entry: Dismissal | undefined, { section, othersActivityAt, mineAt }: Omit<CardChange, "key">): boolean {
-  return !!entry && section === entry.section && othersActivityAt <= entry.at && !(entry.mine && mineAt && mineAt > entry.mine);
+// No one else did something since, and I added no words or push.
+export function nothingNew(entry: Dismissal, { othersActivityAt, mineAt }: Pick<Item, "othersActivityAt" | "mineAt">): boolean {
+  return othersActivityAt <= entry.at && !(entry.mine && mineAt && mineAt > entry.mine);
 }
 
-// A card stays hidden while every change on it was dismissed, whatever led it then, and has nothing new since, its reason being
-// its own then, or its card's as long as that has the same [ATT-08].
+// A card stays hidden while every change on it was dismissed, whatever led it then, with nothing new since and the same reason:
+// the card's, on the card it was dismissed from, else its own [ATT-08].
 export function isDismissed(item: Item, dismissed: Dismissed): boolean {
-  return changesOn(item).every((change) => {
-    const entry = dismissed[change.key];
-    if (!entry) return false;
-    const { card = change.key, own = entry.section } = entry;
-    return hides({ ...entry, section: own }, change) || (item.key === card && hides(entry, { ...change, section: item.section }));
+  return changesOn(item).every(({ key, section, ...change }) => {
+    const entry = dismissed[key];
+    if (!entry || !nothingNew(entry, change)) return false;
+    return !section || (item.key === (entry.card ?? key) ? item.section === entry.section : section === (entry.own ?? entry.section));
   });
 }
 
 // Dismisses changes of a card. Those it had before and hasn't now are dismissed by themselves from then on, so that Undo takes
 // back only this one.
-export function dismissing(dismissed: Dismissed, key: string, card: Omit<CardChange, "key">, changes: CardChange[]): Dismissed {
+export function dismissing(dismissed: Dismissed, key: string, card: Pick<Item, "section" | "othersActivityAt" | "mineAt">, changes: CardChange[]): Dismissed {
   const made = changes.map((change) => {
     const mine = [card.mineAt, change.mineAbove].flatMap((date) => date ?? []).sort().at(-1);
-    return [change.key, { at: card.othersActivityAt, section: card.section, ...(mine ? { mine } : {}), card: key, ...(change.section === card.section ? {} : { own: change.section }) }] as const;
+    return [change.key, { at: card.othersActivityAt, section: card.section, ...(mine ? { mine } : {}), card: key, ...(change.section && change.section !== card.section ? { own: change.section } : {}) }] as const;
   });
   return Object.fromEntries([...Object.entries(dismissed).map(([of, entry]) => [of, entry.card === key ? { ...entry, card: of } : entry] as const), ...made]);
 }

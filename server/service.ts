@@ -210,11 +210,12 @@ export class AttentionService {
 
   async dismiss(key: string): Promise<AttentionView> {
     const items = this.listedItems();
-    const card = items.find((item) => item.key === key);
+    const card = items.find((item) => item.key === key) ?? items.find((item) => memberKeys(item).includes(key));
+    if (!card) return this.view();
     // Led by something else since the screen showed it, only what it showed is dismissed.
-    const changes = card ? changesOn(card) : items.flatMap(changesOn).filter((change) => change.key === key);
-    if (!changes.length) return this.view();
-    for (const { host, state } of this.sources) state.dismissed = dismissing(state.dismissed, key, card ?? changes[0], changes.filter((change) => hostOfKey(change.key) === host));
+    const changes = changesOn(card).filter((change) => card.key === key || change.key === key);
+    const facts = card.key === key ? card : { ...changes[0], section: card.section };
+    for (const { host, state } of this.sources) state.dismissed = dismissing(state.dismissed, key, facts, changes.filter((change) => hostOfKey(change.key) === host));
     await this.save();
     return this.view();
   }

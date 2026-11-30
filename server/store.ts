@@ -8,7 +8,7 @@ import type { KeptRow } from "../shared/archive";
 import { GITHUB_HOST, parseKey } from "../shared/identity";
 import type { OthersChange } from "../shared/changes";
 import { type ChangeLedger, EMPTY_LEDGER } from "./changes";
-import { hides, isDismissed, onEveryChange, type Pending } from "./view";
+import { isDismissed, nothingNew, onEveryChange, type Pending } from "./view";
 import { sameName } from "../shared/names";
 
 // Local files in ~/.config/paseo-attention-span/ [PRIV-01], or a folder chosen by environment variable.
@@ -43,7 +43,8 @@ export type Dismissed = Record<string, Dismissal>;
 
 // With an entry for each hidden card whose own one wouldn't hide all of it in an earlier version.
 function forEarlier(dismissed: Dismissed, items: Item[]): z.infer<typeof sourceFields.dismissed> {
-  const hidden = items.filter((item) => isDismissed(item, dismissed) && !hides(dismissed[item.key], item));
+  const enough = (item: Item, entry?: Dismissal) => entry?.section === item.section && nothingNew(entry, item);
+  const hidden = items.filter((item) => isDismissed(item, dismissed) && !enough(item, dismissed[item.key]));
   const made = hidden.map(({ key, othersActivityAt: at, section, mineAt: mine }) => [key, { at, section, ...(mine ? { mine } : {}), instead: dismissed[key] ?? null }]);
   return { ...dismissed, ...Object.fromEntries(made) };
 }
