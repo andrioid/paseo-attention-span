@@ -2,6 +2,7 @@ import { vi } from "vitest";
 import { change, issue, item } from "../shared/test-builders";
 import { AttentionConfig } from "../shared/config";
 import { GITHUB_HOST } from "../shared/identity";
+import { type ChangeLedger, EMPTY_LEDGER } from "./changes";
 import type { GitHub, ProbeResult } from "./fetch";
 import type { SearchResult } from "./github-types";
 import { fixture, FIXTURE_REPOS, fixtureActions, fixtureChanges } from "./fixture";
@@ -49,13 +50,17 @@ export function fixtureSource(host: string, settleMs: number): Source {
     settleMs,
     live: async ({ now }) => {
       const { data, details } = fixture(now);
-      return { data: onHost(host, liveData(data, details)), ownClosed: [] };
+      return { data: onHost(host, liveData(data, details)) };
     },
-    changes: async (ledger, _found, now, _config, gotIt) => ({ ...ledger, events: onHost(host, fixtureChanges(now)), gotIt: gotIt() }),
+    hands: async () => new Map(),
+    reopenings: async () => new Map(),
     history: async (_config, now) => onHost(host, historyData(fixture(now).data)),
     issues: async () => ({}),
   };
 }
+
+// What others did, as an earlier refresh saved it [HIS-07].
+export const noted: ChangeLedger = { ...EMPTY_LEDGER, events: fixtureChanges(new Date(START)) };
 
 // The service on a made-up GitHub (server/fixture.ts) and the `others`, from a saved `state`, with a clock that
 // moves only when told and saves kept in order.
@@ -68,7 +73,8 @@ export function harness(config: Record<string, unknown> = {}, history?: GitHub["
     login: vi.fn<GitHub["login"]>(async () => "me"),
     probeProjects: vi.fn<GitHub["probeProjects"]>(async () => probe()),
     live: vi.fn<GitHub["live"]>(async (_config, at) => fixture(at)),
-    changes: vi.fn<GitHub["changes"]>(async (ledger) => ledger),
+    hands: vi.fn<GitHub["hands"]>(async () => new Map()),
+    reopenings: vi.fn<GitHub["reopenings"]>(async () => new Map()),
     history: vi.fn<GitHub["history"]>(history ?? (async (_config, at) => fixture(at).data)),
     issueFields: vi.fn<GitHub["issueFields"]>(async () => []),
     issues: vi.fn<GitHub["issues"]>(async () => ({})),

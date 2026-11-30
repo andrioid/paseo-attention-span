@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { Attention, Item } from "../shared/attention";
 import { changeText, type OthersChange } from "../shared/changes";
 import { change, feed, item, viewMeta } from "../shared/test-builders";
-import { acknowledge, type ChangeLedger, changeCandidates, changeItems, EMPTY_LEDGER, type Lookups, nextLedger, ownClosed, reopenCandidates, type ReopenLookups, withGotIt } from "./changes";
-import type { AssignmentEvent, AssignmentSubject, ClosedIssue, EndedPullRequest, LiveResult, PickableNode, PullRequestNode, ReopenSubject } from "./github-types";
+import { acknowledge, type ChangeLedger, changeCandidates, changeItems, EMPTY_LEDGER, nextLedger, ownClosed, reopenCandidates, withGotIt } from "./changes";
+import { builders } from "./fixture";
+import { hands, liveData, reopening } from "./github-adapter";
+import type { AssignmentEvent, AssignmentSubject, ClosedIssue, EndedPullRequest, PickableNode, PullRequestNode, ReopenSubject } from "./github-types";
 import { buildView } from "./view";
 
 const NOW = new Date("2026-11-13T12:00:00Z");
@@ -40,11 +42,15 @@ function endedPr(id: string, fields: Partial<EndedPullRequest>): EndedPullReques
   };
 }
 
-const openPr = (id: string, ...assignees: string[]) => ({ id, number: 3, repository, assignees: users(...assignees) }) as unknown as PullRequestNode;
-const issue = (id: string, number = 5) => ({ id, number, repository }) as unknown as PickableNode;
-function data(parts: { mine?: PullRequestNode[]; assigned?: PickableNode[]; ended?: EndedPullRequest[]; closedIssues?: ClosedIssue[] }): Pick<LiveResult, "mine" | "assigned" | "ended"> & Pick<LiveResult, "closedIssues"> {
-  return { mine: { nodes: parts.mine ?? [] }, assigned: { nodes: parts.assigned ?? [] }, ended: { nodes: parts.ended ?? [] }, closedIssues: { nodes: parts.closedIssues ?? [] } };
-}
+const { pr, pickable, search } = builders(NOW);
+const openPr = (id: string, ...assignees: string[]) => pr(3, { id, repository, assignees: users(...assignees) });
+const issue = (id: string, number = 5): PickableNode => ({ ...pickable(number, {}), id, repository });
+// What a live refresh finds, as the adapter makes it of GitHub's payloads.
+const data = (parts: { mine?: PullRequestNode[]; assigned?: PickableNode[]; ended?: EndedPullRequest[]; closedIssues?: ClosedIssue[] }) =>
+  liveData(search(parts), { behind: {}, fieldOptions: {}, fieldColors: {}, projectStatuses: {}, issues: {}, checks: {}, mergeState: {} });
+type Lookups = Map<string, AssignmentSubject | null>;
+type ReopenLookups = Map<string, ReopenSubject | null>;
+const each = <A, B>(found: Map<string, A | null> = new Map(), make: (node: A) => B) => new Map([...found].map(([id, node]) => [id, node && make(node)]));
 
 function closedIssue(fields: Partial<ClosedIssue> = {}): ClosedIssue {
   return {
@@ -75,7 +81,7 @@ function reopenSubject(fields: Partial<ReopenSubject> = {}): ReopenSubject {
 
 // One refresh of the ledger, as the service runs it: what the searches found and what the lookups said.
 function refresh(ledger: ChangeLedger, parts: Parameters<typeof data>[0] = {}, opts: { lookups?: Lookups; at?: Date; reopens?: ReopenLookups } = {}): ChangeLedger {
-  return nextLedger(ledger, data(parts), "me", opts.lookups ?? new Map(), opts.at ?? NOW, 30, 35, opts.reopens);
+  return nextLedger(ledger, data(parts), each(opts.lookups, hands), opts.at ?? NOW, 30, 35, each(opts.reopens, reopening));
 }
 // The note a refresh adds once a PR or issue's assignments are looked up, if any.
 const handedNote = (subject: AssignmentSubject) => refresh(EMPTY_LEDGER, {}, { lookups: new Map([[subject.id, subject]]) }).events[0] ?? null;
@@ -186,19 +192,19 @@ describe("the ledger between refreshes", () => {
 
   it("HIS-07: on a first run, issues aren't missed but none count as gone; PRs others have are looked up once", () => {
     const now = { mine: [openPr("P1", "carol")], assigned: [issue("I1")] };
-    expect(changeCandidates(EMPTY_LEDGER, data(now), "me")).toEqual(["P1"]);
+    expect(changeCandidates(EMPTY_LEDGER, data(now))).toEqual(["P1"]);
     const ledger = refresh(EMPTY_LEDGER, now, { lookups: lookups(["P1", { ...subject("PullRequest", ["carol"], [assigned("carol", "dave", 2)]), id: "P1" }]) });
     expect(ledger.assigned).toEqual({ I1: "acme/shop#5" });
     expect(ledger.handed).toEqual({ P1: "carol" });
     expect(ledger.events.map((event) => event.kind)).toEqual(["handed"]);
     // Asked once: the same hands aren't looked up again.
-    expect(changeCandidates(ledger, data(now), "me")).toEqual([]);
+    expect(changeCandidates(ledger, data(now))).toEqual([]);
   });
 
   it("HIS-07: an issue that leaves my assigned search is checked, and kept to check again when the lookup fails", () => {
     const before: ChangeLedger = { ...EMPTY_LEDGER, assigned: { I1: "acme/shop#5" } };
     const after = {};
-    expect(changeCandidates(before, data(after), "me")).toEqual(["I1"]);
+    expect(changeCandidates(before, data(after))).toEqual(["I1"]);
     const failed = refresh(before, after);
     expect(failed.assigned).toEqual({ I1: "acme/shop#5" });
     const still = refresh(before, after, { lookups: lookups(["I1", { ...subject("Issue", ["me"], []), id: "I1" }]) });
@@ -329,13 +335,13 @@ describe("issues closed and PRs reopened by others", () => {
     const theirs = endedPr("P2", { number: 10, merged: false, mergedAt: null, mergedBy: null, timelineItems: { nodes: [{ actor: { login: "alice" } }] } });
     const merged = endedPr("P3", { number: 11, url: "https://github.com/acme/shop/pull/11" });
     const byMe = endedPr("P4", { number: 12, url: "https://github.com/acme/shop/pull/12", mergedBy: { login: "ME" } });
-    expect(ownClosed(data({ ended: [mine, theirs, merged, byMe] }), "me").map((item) => [item.key, item.closedUnmerged, item.mergedBy])).toEqual([
+    expect(ownClosed(data({ ended: [mine, theirs, merged, byMe] })).map((item) => [item.key, item.closedUnmerged, item.mergedBy])).toEqual([
       ["acme/shop#9", true, undefined],
       ["acme/shop#11", undefined, "dave"],
       ["acme/shop#12", undefined, undefined],
     ]);
     // Its branch comes along, for a session left on it [ATT-22].
-    expect(ownClosed(data({ ended: [{ ...mine, headRefName: "spike" }] }), "me")[0].target.headRefName).toBe("spike");
+    expect(ownClosed(data({ ended: [{ ...mine, headRefName: "spike" }] }))[0].target.headRefName).toBe("spike");
   });
 
   it("ATT-22: an archive acknowledges exactly the events on its work at that moment", () => {

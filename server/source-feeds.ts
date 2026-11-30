@@ -2,9 +2,9 @@ import { type Attention, baseItem, type CloseAsk, type DismissTab, type FeedId, 
 import type { AttentionConfig } from "../shared/config";
 import { rememberGroups } from "../shared/wrap-up";
 import { sameName } from "../shared/names";
-import { acknowledge, type ChangeLedger, EMPTY_LEDGER } from "./changes";
+import { acknowledge, changeCandidates, type ChangeLedger, EMPTY_LEDGER, nextLedger, ownClosed, reopenCandidates, withGotIt } from "./changes";
 import { classify, classifyCloseAsks, classifyHistory } from "./classify";
-import type { ReferencedIssue } from "./model";
+import type { LiveData, ReferencedIssue } from "./model";
 import type { Port } from "./port";
 import { historySince } from "./queries";
 import type { Source } from "./source";
@@ -217,21 +217,36 @@ export class SourceFeeds {
     const found = await this.source.live({ config: this.service.config(), now, projectRepos, login: this.state.account ?? null });
     const { login } = found.data.viewer;
     if (!this.from(login, "live", accounts)) return;
-    const changes = await this.source.changes(this.state.changes, found, now, this.service.config(), () => this.state.changes.gotIt);
+    const changes = await this.nextChanges(found.data, now);
     if (!this.from(login, "live", accounts)) return;
     this.state.changes = changes;
     const askOff = await this.askOff();
     if (!this.from(login, "live", accounts)) return;
+    const finished = ownClosed(found.data);
     const attention: Attention = {
       ...classify({ data: found.data, config: this.service.config(), now }),
       ...(found.unclaimedFrom ? { unclaimedFrom: found.unclaimedFrom } : {}),
-      ...(found.ownClosed.length ? { ownClosed: found.ownClosed } : {}),
+      ...(finished.length ? { ownClosed: finished } : {}),
       ...(askOff.length ? { askOff } : {}),
     };
     this.fetched({ live: { fetchedAt: now.toISOString(), attention } });
     const { mentionDays, historyWeeks } = this.service.config();
     this.state.groups = rememberGroups(this.state.groups, attention.items, now, Math.max(mentionDays, historyWeeks * 7 + 7));
     this.followMerges();
+  }
+
+  // The ledger after what others did to my work since the last refresh [HIS-07]. Only PRs whose hands changed, issues that
+  // left my assigned list and closed PRs that left theirs are looked up, as an item missing from a list proves nothing; the
+  // two lookups run together [GH-01]. Kept long enough for History.
+  private async nextChanges(data: LiveData, now: Date): Promise<ChangeLedger> {
+    const ledger = this.state.changes;
+    const { mentionDays, historyWeeks } = this.service.config();
+    const [lookups, reopens] = await Promise.all([this.source.hands(changeCandidates(ledger, data)), this.source.reopenings(reopenCandidates(ledger, data))]);
+    // A Got it tapped, or an archive acknowledging, while the lookups ran still counts, and decides too, so a handover
+    // cleared meanwhile survives its work coming back.
+    const { gotIt } = this.state.changes;
+    const next = withGotIt(nextLedger({ ...ledger, gotIt }, data, lookups, now, mentionDays, Math.max(mentionDays, historyWeeks * 7 + 7), reopens), gotIt);
+    return this.service.port.ledger?.(next, now) ?? next;
   }
 
   // History, the issues to ask about closing, and which issues my merged PRs refer to were found open [ATT-24].

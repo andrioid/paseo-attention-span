@@ -664,7 +664,8 @@ describe("load on GitHub", () => {
     } as unknown as Gh);
     const { service, github, start, advance } = harness({}, real.history, { others });
     github.live.mockImplementation(real.live);
-    github.changes.mockImplementation(real.changes);
+    github.hands.mockImplementation(real.hands);
+    github.reopenings.mockImplementation(real.reopenings);
     github.issues.mockImplementation(real.issues);
     github.probeProjects.mockImplementation(real.probeProjects);
     await start();

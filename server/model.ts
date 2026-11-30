@@ -121,6 +121,8 @@ export interface Conversation extends ItemRef {
 
 // An open issue to pick up.
 export interface Issue extends ItemRef {
+  // The provider's own id, which a transfer keeps; without one it isn't noticed leaving my hands [HIS-07].
+  id?: string;
   createdAt: string;
   type?: string;
   labels: string[];
@@ -136,7 +138,44 @@ export interface Issue extends ItemRef {
   boards?: IssueProject[];
 }
 
-// One refresh of everything open.
+// A change of mine that ended lately, merged or closed unmerged.
+export interface EndedChange extends ItemRef {
+  id: string;
+  head?: string;
+  merged: boolean;
+  mergedAt: string | null;
+  closedAt: string;
+  // Who merged it, or closed it unmerged; null where the provider doesn't say.
+  by: Person | null;
+  assignees: Person[];
+}
+
+// An issue assigned to me closed lately, with who closed it.
+export interface EndedIssue extends ItemRef {
+  id: string;
+  closedAt: string;
+  by: Person | null;
+  reason?: "completed" | "not_planned";
+}
+
+// Who has a change or issue of mine, looked up by its provider's id, and who gave it to or took it from whom lately.
+export interface Hands extends ItemRef {
+  id: string;
+  kind: "pr" | "issue";
+  state: "open" | "closed" | "merged";
+  assignees: Person[];
+  events: { kind: "assigned" | "unassigned"; at: string; by: Person | null; who: Person | null }[];
+}
+
+// A change that was closed, looked up by its provider's id, with its latest reopening.
+export interface Reopening {
+  id: string;
+  title: string;
+  state: "open" | "closed" | "merged";
+  reopened: { by: Person | null; at: string } | null;
+}
+
+// One refresh of everything open, and of what ended lately.
 export interface LiveData {
   viewer: Person;
   // Changes I opened, and those asking for my review.
@@ -147,6 +186,8 @@ export interface LiveData {
   involved: Conversation[];
   assigned: Issue[];
   unclaimed: Issue[];
+  ended: EndedChange[];
+  endedIssues: EndedIssue[];
   // The open issues changes' descriptions name, by key.
   issues: Record<string, ItemRef>;
   // Board id -> its statuses in the board's order [NXT-03].

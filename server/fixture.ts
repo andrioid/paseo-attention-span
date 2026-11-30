@@ -325,9 +325,6 @@ export function fixture(now: Date): { data: SearchResult; details: Details } {
       closed(176, "Dark mode for the admin", 10, "NOT_PLANNED", undefined, "enhancement"),
     ],
     // The live close search sees the same issue, so its close is a note too [HIS-07].
-    closedIssues: [
-      { id: "I_188", number: 188, title: "Export fails on empty months", url: `https://github.com/${REPO}/issues/188`, closedAt: daysAgo(6 / 24), stateReason: "COMPLETED", repository, timelineItems: { nodes: [{ actor: { login: "alice" } }] } },
-    ],
   });
   // The open issue #194 and #195 refer to, looked up after History's search [ATT-24].
   const statements = { number: 152, title: "Customer statements as PDF", url: `https://github.com/${REPO}/issues/152`, state: "OPEN", repository, closedByPullRequestsReferences: { nodes: [] } };
@@ -443,8 +440,8 @@ export function fixturePort(store: Store, dir: string): Port {
           // Previews can always read projects [NXT-12].
           probeProjects: async () => ({ data: { viewer: { projectsV2: { nodes: [] } } }, errors: [], failures: [] }),
           live: async (_config, now) => (dismissedKept.clear(), fixtureNow(now, quiet())),
-          // Previews start each layout with a refresh, which brings the notes back: Got it would otherwise outlive a layout.
-          changes: async (ledger, _data, now) => ({ ...ledger, events: quiet() ? [] : fixtureChanges(now), gotIt: fixtureGotIt(now) }),
+          hands: async () => new Map(),
+          reopenings: async () => new Map(),
           history: async (_config, now) => fixtureNow(now, quiet()).data,
           issueFields: async () => FIXTURE_ISSUE_FIELDS,
           // Asked issues are as History found them [ATT-24].
@@ -465,6 +462,8 @@ export function fixturePort(store: Store, dir: string): Port {
     // Each live fetch makes the made-up GitHub anew, bringing back what a scenario dismissed, so only the schedule and ⟳
     // fetch it [FRESH-01, FRESH-02].
     backgroundRefreshes: false,
+    // Previews start each layout with a refresh, which brings the notes back: Got it would otherwise outlive a layout.
+    ledger: (ledger, now) => ({ ...ledger, events: quiet() ? [] : fixtureChanges(now), gotIt: fixtureGotIt(now) }),
     now: Date.now,
     setTimer,
   };

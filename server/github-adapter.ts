@@ -3,8 +3,12 @@ import { GITHUB_HOST } from "../shared/identity";
 import { sameName } from "../shared/names";
 import type {
   Actor,
+  AssignmentEvent,
+  AssignmentSubject,
+  ClosedIssue,
   Comment,
   Details,
+  EndedPullRequest,
   HistoryResult,
   IssueNode,
   LiveResult,
@@ -13,11 +17,12 @@ import type {
   ProjectItemNode,
   PullRequestNode,
   ReferencedIssue as GitHubIssue,
+  ReopenSubject,
   RequestedReviewer,
   ReviewThread,
 } from "./github-types";
 import { asksQuestion, plainText, taggedIn } from "./markdown";
-import type { Change, Conversation, HistoryData, Issue, ItemRef, LiveData, Message, Person, ReferencedIssue, Review, Thread } from "./model";
+import type { Change, Conversation, EndedChange, EndedIssue, Hands, HistoryData, Issue, ItemRef, LiveData, Message, Person, ReferencedIssue, Reopening, Review, Thread } from "./model";
 import { prKey } from "./queries";
 import { closingRefs, refKey } from "./references";
 
@@ -36,6 +41,8 @@ const kindOf = (typename: string | undefined): Person["kind"] => (typename ? (KI
 
 const person = (actor: Actor | null | undefined): Person | null =>
   actor ? { host: GITHUB_HOST, login: actor.login, kind: kindOf(actor.__typename), avatarUrl: actor.avatarUrl } : null;
+
+const people = ({ nodes }: { nodes: Actor[] }): Person[] => nodes.map((node) => person(node)!);
 
 // A requested person, or a team by its "org/slug".
 function requested(reviewer: RequestedReviewer | null | undefined): Person | null {
@@ -118,7 +125,7 @@ function change(pr: PullRequestNode, details: Details, me: string): Change {
     createdAt: pr.createdAt,
     updatedAt: pr.updatedAt,
     author: person(pr.author),
-    assignees: pr.assignees.nodes.map((assignee) => person(assignee)!),
+    assignees: people(pr.assignees),
     head: pr.headRefName,
     headCommit: pr.headRefOid,
     base: pr.baseRefName,
@@ -180,6 +187,7 @@ function issue(node: PickableNode, details: Details): Issue {
   const ofOrg = <T,>(byOrg: Record<string, Record<string, T>> | undefined, field: string) => Object.entries(byOrg?.[org] ?? {}).find(([name]) => sameName(name, field))?.[1];
   return {
     ...ref(node),
+    id: node.id,
     createdAt: node.createdAt,
     type: node.issueType?.name,
     labels: node.labels?.nodes.map((label) => label.name) ?? [],
@@ -216,6 +224,53 @@ export function issueBoardIds(nodes: (PickableNode | null)[]): string[] {
   return [...new Set(nodes.flatMap((node) => (node ? openItems(node).map(({ project }) => project.id) : [])))];
 }
 
+// ---- Changed by others ----
+
+// Who closed it is its last close event's actor.
+const ended = (pr: EndedPullRequest): EndedChange => ({
+  ...ref(pr),
+  id: pr.id,
+  head: pr.headRefName || undefined,
+  merged: pr.merged,
+  mergedAt: pr.mergedAt,
+  closedAt: pr.closedAt,
+  by: person(pr.merged ? pr.mergedBy : pr.timelineItems.nodes.at(-1)?.actor),
+  assignees: people(pr.assignees),
+});
+
+const REASONS: Record<string, EndedIssue["reason"]> = { COMPLETED: "completed", NOT_PLANNED: "not_planned" };
+const endedIssue = (node: ClosedIssue): EndedIssue => ({
+  ...ref(node),
+  id: node.id,
+  closedAt: node.closedAt,
+  by: person(node.timelineItems.nodes.at(-1)?.actor),
+  reason: REASONS[node.stateReason ?? ""],
+});
+
+const STATES = { OPEN: "open", CLOSED: "closed", MERGED: "merged" } as const;
+const isAssignment = (node: AssignmentEvent | Record<string, never>): node is AssignmentEvent => "__typename" in node && "createdAt" in node;
+
+export const hands = (subject: AssignmentSubject): Hands => ({
+  ...ref(subject),
+  id: subject.id,
+  kind: subject.__typename === "PullRequest" ? "pr" : "issue",
+  state: STATES[subject.state],
+  assignees: people(subject.assignees),
+  events: compact(subject.timelineItems.nodes)
+    .filter(isAssignment)
+    .map(({ __typename, createdAt, actor, assignee }) => ({
+      kind: __typename === "AssignedEvent" ? "assigned" : "unassigned",
+      at: createdAt,
+      by: person(actor),
+      who: assignee?.login ? person({ login: assignee.login }) : null,
+    })),
+});
+
+export function reopening({ id, title, state, timelineItems }: ReopenSubject): Reopening {
+  const event = timelineItems?.nodes.at(-1);
+  return { id, title, state: STATES[state], reopened: event ? { by: person(event.actor), at: event.createdAt } : null };
+}
+
 // ---- One refresh ----
 
 export function liveData(data: LiveResult, details: Details): LiveData {
@@ -231,6 +286,8 @@ export function liveData(data: LiveResult, details: Details): LiveData {
     involved: [data.involved, data.asked, data.opened].flatMap(({ nodes }) => compact(nodes).map((node) => conversation(node, me))),
     assigned: issues(data.assigned.nodes),
     unclaimed: issues(data.unclaimed.nodes),
+    ended: compact(data.ended.nodes).map(ended),
+    endedIssues: compact(data.closedIssues.nodes).map(endedIssue),
     issues: Object.fromEntries(Object.entries(details.issues).map(([key, node]) => [key, ref(node)])),
     boardStatuses: details.projectStatuses ?? {},
   };

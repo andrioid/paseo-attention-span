@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { type AttentionView, loginAt } from "../shared/attention";
 import { isClear, waitingClear } from "../shared/still";
-import { item, paseoAgent, startedAgent } from "../shared/test-builders";
+import { endedModel, issueModel, paseoAgent, personAt, startedAgent } from "../shared/test-builders";
+import { EMPTY_LEDGER } from "./changes";
 import type { AttentionService } from "./service";
-import { fixture, fixtureChanges, fixtureGotIt, REPO } from "./fixture";
+import { fixture, fixtureChanges, REPO } from "./fixture";
 import { liveData } from "./github-adapter";
-import { checksDone, deferred, fixtureSource, harness, MINUTE, onHost, settle, START, stateBefore } from "./test-harness";
+import { checksDone, deferred, fixtureSource, harness, MINUTE, noted, onHost, settle, START, stateBefore } from "./test-harness";
+import type { Hands, Person, Reopening } from "./model";
 import type { LiveFound, Source } from "./source";
 import { SETTLE_MS } from "./view";
 
@@ -28,17 +30,18 @@ function other(): Source & { live: ReturnType<typeof vi.fn<Source["live"]>>; his
 function found(now: Date, change: (data: LiveFound["data"]) => Partial<LiveFound["data"]> = () => ({})): LiveFound {
   const { data, details } = fixture(now);
   const live = onHost(HOST, liveData(data, details));
-  return { data: { ...live, ...change(live) }, ownClosed: [] };
+  return { data: { ...live, ...change(live) } };
 }
 
-// Both sources, on an hourly schedule with no checks running, so only what a test does refreshes them.
-async function both({ config = {}, state, start = true }: { config?: Record<string, unknown>; state?: unknown; start?: boolean } = {}) {
+// Both sources, on an hourly schedule with no checks running, so only what a test does refreshes them. Others did things on
+// the other host before.
+async function both({ config = {}, state = { hosts: { [HOST]: { changes: onHost(HOST, noted) } } }, start = true }: { config?: Record<string, unknown>; state?: unknown; start?: boolean } = {}) {
   const source = other();
   const h = harness({ refreshMinutes: 60, ...config }, undefined, { others: [source], state });
   h.github.live.mockImplementation(async (_config, now) => checksDone(fixture(now)));
   source.live.mockImplementation(async ({ now }) => {
     const { data, details } = checksDone(fixture(now));
-    return { data: onHost(HOST, liveData(data, details)), ownClosed: [] };
+    return { data: onHost(HOST, liveData(data, details)) };
   });
   if (start) await h.start();
   return { ...h, source };
@@ -296,16 +299,12 @@ describe("an action on one", () => {
 });
 
 describe("what others did", () => {
-  async function noted() {
-    const h = await both({ start: false });
-    h.github.changes.mockImplementation(async (ledger, _data, when, _config, gotIt) => ({ ...ledger, events: fixtureChanges(when), gotIt: gotIt() }));
-    await h.start();
-    return h;
-  }
+  const bothNoted = () =>
+    both({ state: { changes: noted, hosts: { [HOST]: { changes: onHost(HOST, noted) } } } });
   const notes = (view: AttentionView) => view.history.filter((item) => item.section === "changed").map((item) => item.change!.id);
 
   it("HIS-07: Got it on either one's note leaves the other's, though their providers' ids are the same; GitHub's are saved bare", async () => {
-    const { service, saved } = await noted();
+    const { service, saved } = await bothNoted();
     const all = notes(await now(service));
     const [mine, theirs] = [all.filter((id) => !id.startsWith(`${HOST}/`)), all.filter((id) => id.startsWith(`${HOST}/`))];
     expect(theirs).toEqual(mine.map((id) => `${HOST}/${id}`));
@@ -322,7 +321,7 @@ describe("what others did", () => {
   });
 
   it("ATT-22, HIS-07: archiving acknowledges only what happened on that source's work", async () => {
-    const { service, saved } = await noted();
+    const { service, saved } = await bothNoted();
     const key = `${REPO}#183`;
     await service.acknowledge([ours(key)]);
     expect([saved.at(-1)!.changes.gotIt, saved.at(-1)!.hosts[HOST].changes.gotIt.length]).toEqual([[], 1]);
@@ -331,13 +330,11 @@ describe("what others did", () => {
   });
 
   it("HIS-06: work out of my hands on one is still my finished work on the other", async () => {
-    const { service, github, source } = await both({ start: false });
     const handed = fixtureChanges(new Date(START)).filter((event) => event.kind === "took_over");
     const key = handed[0].key;
-    github.changes.mockImplementation(async (ledger) => ({ ...ledger, events: handed }));
+    const { service, github, source } = await both({ state: { changes: { ...EMPTY_LEDGER, events: handed } }, start: false });
     const merged = { number: handed[0].number, title: "Split", url: "u", mergedAt: at(-MINUTE), repository: { nameWithOwner: REPO }, closingIssuesReferences: { nodes: [] } };
     github.history.mockImplementation(async () => ({ viewer: { login: "me", id: "U" }, merged: { nodes: [merged] }, reviewed: { nodes: [] }, closed: { nodes: [] } }));
-    source.changes = async (ledger) => ledger;
     source.history.mockImplementation(async () => ({
       merged: [{ key: ours(key), repo: ours(REPO), number: handed[0].number, title: "Split", url: "u", mergedAt: at(-MINUTE), mergedBy: null, labels: [], linked: [], closing: [] }],
       reviewed: [], closed: [], referenced: {},
@@ -346,6 +343,106 @@ describe("what others did", () => {
     await settle();
     const done = (await now(service)).history.filter((item) => item.section === "done").map((item) => item.key);
     expect([done.includes(key), done.includes(ours(key))]).toEqual([false, true]);
+  });
+});
+
+describe("the ledger from what a source reports", () => {
+  const P = ours(`${REPO}#77`);
+  const I = ours(`${REPO}#78`);
+  const [mine, carol, bob] = ["me", "carol", "bob"].map((login) => personAt(login, HOST));
+  const gave = (who: Person, by: Person, when: number) => ({ kind: "assigned" as const, at: at(when), by, who });
+  const took = (who: Person, by: Person, when: number) => ({ ...gave(who, by, when), kind: "unassigned" as const });
+  const hands = (key: string, fields: Partial<Hands>): Hands => ({ ...endedModel(key, null), kind: "pr", state: "open", events: [], ...fields, id: fields.id ?? key });
+  // Refreshes of the other host, each finding `facts`, its lookups answering `known` by id, or all failing.
+  async function refreshes() {
+    const h = await both({ state: {} });
+    const asked = { hands: vi.spyOn(h.source, "hands"), reopenings: vi.spyOn(h.source, "reopenings") };
+    return {
+      ...h,
+      asked,
+      async refresh(facts: Partial<LiveFound["data"]>, known: { hands?: Record<string, Hands | null>; reopenings?: Record<string, Reopening | null> } = {}) {
+        h.source.live.mockImplementationOnce(async ({ now: when }) => found(when, () => facts));
+        asked.hands.mockImplementationOnce(async () => new Map(Object.entries(known.hands ?? {})));
+        asked.reopenings.mockImplementationOnce(async () => new Map(Object.entries(known.reopenings ?? {})));
+        h.jump(MINUTE);
+        const view = await h.service.get("live");
+        const { changes } = h.saved.at(-1)!.hosts[HOST];
+        return { view, changes, events: changes.events.map(({ id, actor, to }) => [id, actor, to]), hands: asked.hands.mock.lastCall![0], reopenings: asked.reopenings.mock.lastCall![0] };
+      },
+    };
+  }
+
+  it("HIS-07, GH-01: a merge of what someone else has waits for its lookup, is their handover if that came first, and is looked up once", async () => {
+    const { refresh } = await refreshes();
+    const merged = { ended: [endedModel(P, carol, { assignees: [carol], mergedAt: at(0) })] };
+    expect(await refresh(merged)).toMatchObject({ hands: [P], events: [] });
+    const known = { hands: { [P]: hands(P, { state: "merged", assignees: [carol], events: [gave(carol, carol, -MINUTE)] }) } };
+    expect(await refresh(merged, known)).toMatchObject({ hands: [P], events: [[`took_over:${P}:${at(-MINUTE)}`, "carol", "carol"]] });
+    expect(await refresh(merged)).toMatchObject({ hands: [], events: [[`took_over:${P}:${at(-MINUTE)}`, "carol", "carol"]] });
+  });
+
+  it.each([
+    ["given away only after it merged", { [P]: hands(P, { state: "merged", assignees: [carol], events: [gave(carol, carol, MINUTE)] }) }],
+    ["gone or hidden by now", { [P]: null }],
+  ])("HIS-07: one %s was still mine, merged by someone else", async (_name, known) => {
+    const { refresh } = await refreshes();
+    const merged = { ended: [endedModel(P, carol, { assignees: [carol], mergedAt: at(0) })] };
+    expect(await refresh(merged, { hands: known })).toMatchObject({ events: [[`merged:${P}:${at(0)}`, "carol", undefined]] });
+    expect((await refresh(merged)).hands).toEqual([]);
+  });
+
+  it("HIS-07: an issue that left my list is only said to be taken from me once looked up, however often that fails", async () => {
+    const { refresh } = await refreshes();
+    expect((await refresh({ assigned: [issueModel(I, { id: "I" })] })).changes.assigned).toEqual({ I });
+    expect(await refresh({ assigned: [] })).toMatchObject({ hands: ["I"], events: [] });
+    const known = { I: hands(I, { id: "I", kind: "issue", events: [took(mine, bob, 0)] }) };
+    expect(await refresh({ assigned: [] }, { hands: known })).toMatchObject({ hands: ["I"], events: [[`unassigned:I:${at(0)}`, "bob", undefined]] });
+    expect((await refresh({ assigned: [] })).hands).toEqual([]);
+  });
+
+  it("HIS-07, GH-01: a close by someone else gives way to its reopening, asked about once it's off the list until a lookup answers", async () => {
+    const { refresh } = await refreshes();
+    const closed = { ended: [endedModel(P, bob, { merged: false, mergedAt: null, closedAt: at(0) })] };
+    expect(await refresh(closed)).toMatchObject({ reopenings: [], events: [[`closed:${P}:${at(0)}`, "bob", undefined]] });
+    expect(await refresh({})).toMatchObject({ reopenings: [P], events: [[`closed:${P}:${at(0)}`, "bob", undefined]] });
+    const again: Reopening = { id: P, title: "Again", state: "open", reopened: { by: carol, at: at(MINUTE) } };
+    const { events, view } = await refresh({}, { reopenings: { [P]: again } });
+    expect(events).toEqual([[`reopened:${P}:${at(MINUTE)}`, "carol", undefined]]);
+    expect(view.history.find((item) => item.change?.kind === "reopened")).toMatchObject({ key: expect.stringContaining(HOST), title: "Again" });
+    expect((await refresh({})).reopenings).toEqual([]);
+  });
+
+  it("HIS-07: a closed change that's gone isn't asked about again, and leaves its close in its week", async () => {
+    const { refresh } = await refreshes();
+    await refresh({ ended: [endedModel(P, bob, { merged: false, mergedAt: null, closedAt: at(0) })] });
+    expect(await refresh({}, { reopenings: { [P]: null } })).toMatchObject({ events: [[`closed:${P}:${at(0)}`, "bob", undefined]] });
+    expect((await refresh({})).reopenings).toEqual([]);
+  });
+
+  it("HIS-07, GH-01: both lookups run at once, and a Got it tapped meanwhile counts", async () => {
+    const { refresh, service, source, saved, asked } = await refreshes();
+    const { changes } = await refresh({ ended: [endedModel(P, bob, { mergedAt: at(0) })] });
+    const held = deferred<Map<string, Hands | null>>();
+    source.live.mockImplementationOnce(async ({ now: when }) => found(when));
+    asked.hands.mockImplementationOnce(() => held.promise);
+    const before = asked.reopenings.mock.calls.length;
+    const refreshing = service.get("live");
+    await settle();
+    expect(asked.reopenings.mock.calls.length).toBe(before + 1);
+    await service.gotIt([`${HOST}/${changes.events[0].id}`], true);
+    held.resolve(new Map());
+    await refreshing;
+    expect(saved.at(-1)!.hosts[HOST].changes.gotIt).toEqual([changes.events[0].id]);
+  });
+
+  it("ATT-22, FRESH-03: what ended is finished work, as a card, with its branch and whoever merged it", async () => {
+    const { refresh } = await refreshes();
+    const own = endedModel(ours(`${REPO}#79`), mine, { merged: false, mergedAt: null });
+    const { view } = await refresh({ ended: [endedModel(P, bob, { head: "fix-77" }), own, endedModel(ours(`${REPO}#80`), bob, { merged: false, mergedAt: null })] });
+    expect(view.ownClosed).toMatchObject([
+      { key: P, mergedBy: "bob", target: { headRefName: "fix-77" } },
+      { key: own.key, closedUnmerged: true },
+    ]);
   });
 });
 
@@ -404,8 +501,7 @@ describe("extra refreshes", () => {
   it("FRESH-03: a merge seen live on the other has only its History fetched", async () => {
     const h = await both();
     h.source.live.mockImplementation(async ({ now: when }) => ({
-      ...found(when),
-      ownClosed: [item(ours(`${REPO}#77`), "done", { closedAt: at(0) })],
+      ...found(when, () => ({ ended: [endedModel(ours(`${REPO}#77`), personAt("me", HOST), { closedAt: at(0), mergedAt: at(0) })] })),
     }));
     await h.service.get("live");
     await h.advance(SETTLES);
@@ -428,11 +524,10 @@ describe("another account on a host", () => {
     const listing = source.live.getMockImplementation()!;
     source.live.mockImplementation(as("someone"));
     source.history.mockImplementation(historyAs("someone"));
-    source.changes = async (ledger) => ledger;
     const view = await service.get("live");
     await settle();
     const after = saved.at(-1)!;
-    expect(after.hosts[HOST]).toMatchObject({ account: "someone", pending: {}, changes: { events: [], assigned: null }, dismissed: before.hosts[HOST].dismissed, groups: before.hosts[HOST].groups });
+    expect(after.hosts[HOST]).toMatchObject({ account: "someone", pending: {}, changes: { events: [], assigned: {} }, dismissed: before.hosts[HOST].dismissed, groups: before.hosts[HOST].groups });
     expect(after.hosts[HOST].history!.items).toEqual([]);
     expect([view.logins, view.pending]).toEqual([{ [HOST]: "someone" }, 1]);
     expect([after.pending, after.dismissed, after.account, after.history]).toEqual([before.pending, before.dismissed, "me", before.history]);

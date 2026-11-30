@@ -1,9 +1,8 @@
-import type { IssueCloseReason, Item, ItemDetails, ProjectsAccess, Reviewer, ReviewerChoices, Target, UnclaimedSource } from "../shared/attention";
+import type { IssueCloseReason, ItemDetails, ProjectsAccess, Reviewer, ReviewerChoices, Target, UnclaimedSource } from "../shared/attention";
 import type { AttentionConfig, SessionKind } from "../shared/config";
 import type { IssueField } from "../shared/setup";
-import type { ChangeLedger } from "./changes";
 import type { Subject } from "./details";
-import type { HistoryData, LiveData, ReferencedIssue } from "./model";
+import type { Hands, HistoryData, LiveData, ReferencedIssue, Reopening } from "./model";
 import type { IssueRef } from "./references";
 
 // The adapter for one host Attention Span works with: what it reads there, answered in its own models (model.ts), and what it
@@ -24,8 +23,6 @@ export interface LiveFound {
   data: LiveData;
   // Where unclaimed issues came from [NXT-08].
   unclaimedFrom?: UnclaimedSource;
-  // My changes that ended lately, for Wrap up [ATT-22, FRESH-03].
-  ownClosed: Item[];
 }
 
 // The changes I tap [SAFE-01], each done once it resolves, and what's fetched on demand [GH-01]. Merge, Update branch and
@@ -50,16 +47,16 @@ export interface Actions {
   sessionContext(kind: SessionKind, target: Target): Promise<string>;
 }
 
-// `Found` is what its live refresh found, with whatever else its `changes` reads.
-export interface Source<Found extends LiveFound = LiveFound> extends Actions {
+export interface Source extends Actions {
   // As shared/identity.ts spells it, so an item's repository says whose it is.
   readonly host: string;
   // How long a change takes to show: a fetch begun this long after one shows it [FRESH-02].
   readonly settleMs: number;
-  live(ask: LiveAsk): Promise<Found>;
-  // The ledger after what others did to my work since the last refresh [HIS-07]. An item missing from a list proves nothing:
-  // it's looked up before anything is said. `gotIt` is read once the lookups are back.
-  changes(ledger: ChangeLedger, found: Found, now: Date, config: AttentionConfig, gotIt: () => string[]): Promise<ChangeLedger>;
+  live(ask: LiveAsk): Promise<LiveFound>;
+  // Who has these now and who changed hands, and which closed changes are open again, by the provider's own ids, for what
+  // others did to my work [HIS-07]. Null when it's gone or hidden; what couldn't be looked up is left out, to be asked again.
+  hands(ids: string[]): Promise<Map<string, Hands | null>>;
+  reopenings(ids: string[]): Promise<Map<string, Reopening | null>>;
   // From the oldest week's Monday in the device's `timeZone` [HIS-01].
   history(config: AttentionConfig, now: Date, timeZone: string): Promise<HistoryData>;
   // The issues Wrap up asks to close, by key; what couldn't be looked up is left out [ATT-24].

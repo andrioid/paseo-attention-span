@@ -5,7 +5,7 @@ import type { OthersChange } from "./changes";
 import { AttentionConfig } from "./config";
 import { ITEM_LABEL, KIND_LABEL, LABEL, type SessionWorkspaceEntry } from "./item-sessions";
 import type { PaseoAgentEntry } from "./linked-sessions";
-import type { Change, Conversation, LiveData, Message, Person } from "../server/model";
+import type { Change, Conversation, EndedChange, Issue, LiveData, Message, Person } from "../server/model";
 
 // Times relative to a test's fixed `now`.
 export function clock(now: Date) {
@@ -116,9 +116,21 @@ export function conversationModel(key: string, author: Person, comments: Message
   return { key, repo, number, title, url, kind: "issue", opening: { author, createdAt: "2026-10-20T00:00:00Z" }, comments, complete: true, threads: [], reviews: [], ...fields };
 }
 
+// An issue to pick up, with nothing known of it unless `fields` says otherwise.
+export function issueModel(key: string, fields: Partial<Issue> = {}): Issue {
+  const { repo, number, title, url } = item(key, "reply");
+  return { key, repo, number, title, url, createdAt: "2026-10-20T00:00:00Z", labels: [], fields: [], sources: [], openChanges: [], ...fields };
+}
+
+// A change of mine merged by `by`, unless `fields` says otherwise.
+export function endedModel(key: string, by: Person | null, fields: Partial<EndedChange> = {}): EndedChange {
+  const { repo, number, title, url } = item(key, "done");
+  return { key, repo, number, title, url, id: key, by, merged: true, mergedAt: "2026-11-13T10:00:00Z", closedAt: "2026-11-13T10:00:00Z", assignees: [], ...fields };
+}
+
 // A refresh that found nothing but what `fields` says.
 export function liveModel(viewer: Person, fields: Partial<LiveData> = {}): LiveData {
-  return { viewer, mine: [], reviews: [], mentions: [], involved: [], assigned: [], unclaimed: [], issues: {}, boardStatuses: {}, ...fields };
+  return { viewer, mine: [], reviews: [], mentions: [], involved: [], assigned: [], unclaimed: [], ended: [], endedIssues: [], issues: {}, boardStatuses: {}, ...fields };
 }
 
 // What buildView needs besides the lists.

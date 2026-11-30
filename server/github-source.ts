@@ -2,15 +2,14 @@ import type { ProjectsAccess } from "../shared/attention";
 import { GITHUB_HOST } from "../shared/identity";
 import { sameName } from "../shared/names";
 import * as actions from "./actions";
-import { ownClosed } from "./changes";
 import { defaultBranch, sessionContext } from "./context";
 import { itemDetails } from "./details";
 import type { GitHub } from "./fetch";
-import { historyData, liveData, referencedIssues } from "./github-adapter";
+import { hands, historyData, liveData, referencedIssues, reopening } from "./github-adapter";
 import type { Details, LiveResult } from "./github-types";
 import { probeAnswer, projectsFailure, projectsWarning } from "./projects";
 import { unclaimedSearches, type UnclaimedSearch } from "./queries";
-import type { Actions, LiveAsk, LiveFound, Source } from "./source";
+import type { Actions, LiveAsk, Source } from "./source";
 import { SETTLE_MS } from "./view";
 
 // Whether projects can be read is asked again at most this often, unless Settings asks [NXT-12].
@@ -19,16 +18,13 @@ const PROJECTS_CHECK_MS = 60 * 60_000;
 // Where gh's token comes from: an environment variable, which gh reads before its own login, or that login [NXT-12].
 const tokenSource = (): ProjectsAccess["token"] => (process.env.GH_TOKEN ? "GH_TOKEN" : process.env.GITHUB_TOKEN ? "GITHUB_TOKEN" : "gh");
 
-interface GitHubFound extends LiveFound {
-  // GitHub's own answer, whose node ids and events the ledger reads [HIS-07].
-  result: LiveResult;
-}
+const each = <A, B>(found: Map<string, A | null>, make: (node: A) => B) => new Map([...found].map(([id, node]) => [id, node && make(node)]));
 
 export const gitHubActions: Actions = { ...actions, itemDetails, defaultBranch, sessionContext };
 
 // GitHub as a source: its requests (fetch.ts) made into models (github-adapter.ts). Projects and the unclaimed searches are
 // GitHub's alone, so they're here.
-export function gitHubSource(github: GitHub, actions: Actions, now: () => number): Source<GitHubFound> {
+export function gitHubSource(github: GitHub, actions: Actions, now: () => number): Source {
   let projects: { access: ProjectsAccess; checkedAt: number } = { access: { state: "unknown", token: tokenSource() }, checkedAt: 0 };
   let probing: Promise<ProjectsAccess> | null = null;
   let warning: string | undefined;
@@ -78,9 +74,10 @@ export function gitHubSource(github: GitHub, actions: Actions, now: () => number
       // Signed in as someone else since: My repos are theirs now.
       const me = data.viewer.login;
       if (login && !sameName(login, me)) ({ data, details } = await search(ask, unclaimedSearches(ask.config, ask.projectRepos, me).searches));
-      return { result: data, data: liveData(data, details), unclaimedFrom: unclaimed.from, ownClosed: ownClosed(data, data.viewer.login) };
+      return { data: liveData(data, details), unclaimedFrom: unclaimed.from };
     },
-    changes: (ledger, { result }, at, config, gotIt) => github.changes(ledger, result, at, config, gotIt),
+    hands: async (ids) => each(await github.hands(ids), hands),
+    reopenings: async (ids) => each(await github.reopenings(ids), reopening),
     history: async (config, at, timeZone) => historyData(await github.history(config, at, timeZone)),
     issues: async (refs) => referencedIssues(await github.issues(refs)),
     issueFields: (owners) => github.issueFields(owners),
