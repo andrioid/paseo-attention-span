@@ -42,10 +42,11 @@ flowchart LR
     - optional merge method per repo [PRS-04]
     - `codeRepos`: where an issue repo's code lives, for issues kept in their own repo [SES-07]
     - `nextUp`: where unclaimed issues come from (`mine`, `orgs`, `repos`, set in Settings) and the org issue fields for priority, effort and scope [NXT-04]
-  - `state.json`: dismissals [ATT-08], what others did to my work, with which notes I've cleared or an archive acknowledged [HIS-06, HIS-07, ATT-22], Reviewed and Changed by others shown in History's weeks [HIS-07], the scopes, sources and project statuses ticked in Next up's filter [NXT-03, NXT-09], the repository and profile the New issue sheet last started with [ISS-01], my Paseo projects' GitHub repos [NXT-08], the device's time zone for History's weeks [HIS-01], the update put off with Not now [UPD-01] and the last fetch of each feed, so the screen shows instantly after a restart [PRIV-01].
+  - `state.json`: dismissals [ATT-08], what others did to my work, with which notes I've cleared or an archive acknowledged [HIS-06, HIS-07, ATT-22], Reviewed and Changed by others shown in History's weeks [HIS-07], the scopes, sources and project statuses ticked in Next up's filter [NXT-03, NXT-09], the repository and profile the New issue sheet last started with [ISS-01], my Paseo projects' GitHub repos [NXT-08], the device's time zone for History's weeks [HIS-01], the update put off with Not now [UPD-01] and the last fetch of each feed, so the screen shows instantly after a restart [PRIV-01]. What belongs to a source (its account, dismissals, pending changes, notes, groups, Keep open and feeds) is at the top level for GitHub, where it was before there were other sources, so an older version still reads it, and under `hosts` by host for any other; an older version drops that part. In memory they're alike, by host (`toMemory` and `toSaved` in `server/store.ts`). A host no longer listed stays saved and isn't shown.
 
 - **Identity** (`shared/identity.ts`): an item's key is its repository and number, `owner/name#12` on github.com and `host/path#12` or `host/path!12` elsewhere, so keys saved before other hosts stay as they were. It's what `state.json` and Paseo's session labels hold. History's ledger uses GitHub's node ids besides, which a transfer keeps [HIS-07]. Cached feeds carry a version (`CACHE_VERSION` in `server/store.ts`); another version's are fetched again.
 - **Facts** (`server/model.ts`): the classifier (`server/classify.ts`, with `server/rules.ts`) decides from Attention Span's own models of changes, issues, conversations and people, not from GitHub's answers. `server/github-adapter.ts` makes them of GitHub's payloads: its rendered comments become tags and questions, its account types people, bots and teams, its closing keywords issue keys. A login belongs to a host, so the same one elsewhere is someone else. A fact the adapter can't know is left out, which means unknown, and unknown never offers Merge [PRS-04]. What GitHub's silence means is the adapter's to say: an unknown merge state or mergeability lets it merge, and a missing behind count is 0.
+- **Sources** (`server/source.ts`): what Attention Span reads of one host, live and History, the lookups behind Changed by others and Wrap up's questions, and how long a change takes to show there (`settleMs`). GitHub's is `server/github-source.ts`, which also keeps what only GitHub has: the projects probe, Next up's unclaimed searches and the org issue fields Settings offers. The port lists them; only GitHub is listed so far. `server/source-feeds.ts` holds one source's state and `server/combine.ts` makes one list of all; see [Sources](#sources).
 - **Providers** (`server/provider.ts`): one interface for the changes I tap and for what's fetched on demand (reviewer choices, a sheet's details, a repository's default branch, a session's context). GitHub's is `server/actions.ts`, `details.ts` and `context.ts`. `index.server.ts` picks it from the target's repository (`providerOf` in `shared/identity.ts`), in one place, and a host with none is refused there, whatever the app offered [SAFE-01]. A change answers that it's done or only accepted, to finish later; GitHub's are always done. An accepted one keeps its card, with an "under way" chip until the next fetch shows what it is, and never goes to History or undoes a close by itself. Previews have made-up providers, so no request runs a CLI.
 
 ## Tabs
@@ -207,14 +208,27 @@ What an action changed shows everywhere it shows as soon as the action finishes,
 
 ## GitHub requests
 
-Light on GitHub's API [GH-01], and quick when I press ⟳. Attention Span has two feeds, each with its own cache, schedule and error:
+Light on GitHub's API [GH-01], and quick when I press ⟳. Attention Span has two feeds per source, each with its own cache, schedule and error:
 
 - **Live** feeds Doing, Waiting and Next up.
 - **History** feeds History.
 
+### Sources
+
+Each source has feeds of its own (`server/source-feeds.ts`), so one that fails or answers late affects no other:
+
+- **Feeds.** Per source and feed: the last answer, when it was fetched and last tried, its error, and the fetch under way or queued. A failing source keeps its last items while the others update.
+- **What I just did** belongs to the source its key's host names. Only that source's own later fetch ends it, after its `settleMs` (30 s for GitHub's search); after 10 minutes it stops showing anyway [FRESH-02].
+- **Refreshing.** The follow-up after an action, after a turn in a session, after a merge seen live, and while checks run refreshes only the source concerned. Each has its own budget for extra refreshes. The schedule, ⟳ and the screen opening refresh all. ⟳ waits for every source, but not over 10 s for a late one once another has answered; the view says that one still refreshes.
+- **Pruning.** A source's successful fetch forgets only its own: a dismissal once an item it listed isn't listed any more, Keep open and closed issues past History's weeks, and groups past their age. An item missing from a list is never reported as having left: it's looked up first (`server/changes.ts`).
+- **Notes** have a ledger per source. GitHub's ids are shown and saved bare, another's shown with its host in front, so the same id from two providers is two notes [HIS-07].
+- **Accounts.** An answer says whose account it is. Another account's first answer, ignoring case, drops that source's feeds, pending changes, notes and the closed issues History stands in for, and fetches its other feed again. Dismissals, Keep open and groups stay, and an answer asked for before the change is dropped. A failed fetch, or no account known yet, is no change.
+
+The view is one list. Each tab keeps its order across sources: Doing and History by section and time, Next up by priority, effort and age, Waiting by who blocks the most, where the same login on two hosts is two people [WAI-01, NXT-02]. A feed's status is as old as its oldest source and failed while any is, so a calm scene waits for them all [ATT-18], and an error names its host once there are several. `login` is my account on GitHub and `logins` mine on any other, so an owner is left out only where it's me on that host [ATT-20]. With GitHub alone, all of it is as GitHub has it.
+
 ### Live
 
-One GraphQL request per search, sent in parallel (`server/fetch.ts`; the service reaches GitHub, Paseo, its files and the clock only through `server/port.ts`, and previews pass a fixture port). GitHub runs the searches in one request one after another, so a combined request took about 5 seconds where parallel ones take about 2.
+One GraphQL request per search, sent in parallel (`server/fetch.ts`; the service reaches its sources, Paseo, its files and the clock only through `server/port.ts`, and previews pass a fixture port). GitHub runs the searches in one request one after another, so a combined request took about 5 seconds where parallel ones take about 2.
 
 - `is:pr is:open author:@me` (also asks for the viewer's login, and whether auto-merge is on and allowed)
 - `is:pr is:open user-review-requested:@me` (personal requests only)
@@ -248,7 +262,7 @@ It's a digest, not a live view. Opening the screen shows the cache at once. ⟳ 
 | Live | Every `refreshMinutes` (default 15, at least 5) in the background [FRESH-01], after my own actions, on ⟳, and in the extra refreshes below |
 | History | Once a day in the background, after a merge from Attention Span, and on ⟳ in History. Things I finish outside Attention Span show up by the next day. |
 
-**Extra live refreshes** (`server/service.ts`) share one budget: at most one every 5 minutes. One due sooner waits for it, and the ones waiting then go as one. The schedule, ⟳ and my own actions' follow-ups are outside the budget, and any live refresh begun after an extra one was due meets it. The view says when the next is due (`feeds.live.nextAt`).
+**Extra live refreshes** (`server/source-feeds.ts`) share one budget per source: at most one every 5 minutes. One due sooner waits for it, and the ones waiting then go as one. The schedule, ⟳ and my own actions' follow-ups are outside the budget, and any live refresh begun after an extra one was due meets it. The view says when the next is due (`feeds.live.nextAt`).
 
 | Extra refresh | When |
 |---|---|
