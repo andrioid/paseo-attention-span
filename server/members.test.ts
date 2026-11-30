@@ -148,7 +148,7 @@ describe("taking a dismissal back", () => {
 });
 
 describe("what I just did", () => {
-  const target = (number: number) => ({ kind: "pr" as const, repo: REPO, number });
+  const target = (number: number) => ({ key: key(number), repo: REPO });
   const did = (h: OnGitHub, card: number, on: number, change: Change) => h.service.act(key(card), async () => {}, change, target(on));
   const updating: Change = { kind: "chip", chip: { text: "updating", tone: "neutral" } };
 
@@ -182,6 +182,36 @@ describe("what I just did", () => {
     const h = await onGitHub({ mine: [pr(A, closes(I)), pr(B, closes(I))] });
     expect(shown(await did(h, I, A, { kind: "finished" }))).toEqual([]);
     expect(shown(await h.refresh({ mine: [pr(A, closes(J)), pr(B, closes(I))] }))).toEqual([I]);
+  });
+
+  it("FRESH-02: one done to the other of a card that's split since leaves what was done to the first", async () => {
+    const h = await onGitHub({ mine: [pr(A, closes(I)), pr(B, closes(I))] });
+    await did(h, I, A, { kind: "finished" });
+    await h.refresh({ mine: [pr(A, closes(J)), pr(B, closes(I))] });
+    for (const view of [await did(h, I, B, updating), await h.again()]) expect([shown(view), chips(view, I)?.includes("updating"), view.pending]).toEqual([[I], true, 2]);
+  });
+
+  it("FRESH-02, ATT-14: taken back from its new leader's card, it's off there", async () => {
+    const h = await onGitHub({ mine: [pr(A, closes(I)), pr(B, closes(I))] });
+    await did(h, I, A, updating);
+    expect(chips(await h.refresh({ mine: [pr(A, closes(J)), pr(B, closes(I))] }), J)).toContain("updating");
+    const view = await did(h, J, A, null);
+    expect([chips(view, J)?.includes("updating"), view.pending]).toEqual([false, 0]);
+  });
+
+  it.each([
+    ["by its card", (entry: object) => ({ [key(I)]: entry })],
+    ["by its card, with the change", (entry: object) => ({ [key(I)]: { ...entry, on: key(A) } })],
+  ])("FRESH-02: an earlier version's, kept %s, shows, moves with its change and can be taken back", async (_what, pending) => {
+    const first = await onGitHub({ mine: [pr(A, closes(I)), pr(B, closes(I))] });
+    await did(first, I, A, updating);
+    const saved = JSON.parse(JSON.stringify(first.saved.at(-1)));
+    for (const { target: of } of saved.live.attention.items) delete of.key;
+    const { at, effect } = saved.pending[key(A)];
+    const h = await onGitHub({ mine: [pr(A, closes(I)), pr(B, closes(I))] }, { state: { ...saved, pending: pending({ at, effect }) } });
+    expect(chips(await now(h.service), I)).toContain("updating");
+    expect(chips(await h.refresh({ mine: [pr(A, closes(J)), pr(B, closes(I))] }), J)).toContain("updating");
+    expect((await did(h, J, A, null)).pending).toBe(0);
   });
 
   it("FRESH-02, HIS-01: merged from a screen that shows its old leader, only it is finished", async () => {

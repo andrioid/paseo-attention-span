@@ -70,8 +70,8 @@ const requests = (target: Target): [string, object][] => [
   ["pr.ready", { key, target, ready: true }],
   ["pr.auto-merge", { key, target, on: true }],
   ["pr.request-reviewers", { key, target, reviewers: ["bob"], on: true }],
-  ["comment.react", { key, repo: target.repo, subjectIds: ["IC_1"], on: true }],
-  ["checks.rerun", { key, repo: target.repo, runIds: [1] }],
+  ["comment.react", { key, target, subjectIds: ["IC_1"], on: true }],
+  ["checks.rerun", { key, target, runIds: [1] }],
   ["pr.reviewer-choices", { target }],
   ["item.details", { subject: { kind: "pr", repo: target.repo, number: 7 }, target, checks: true }],
   ["repo.default-branch", { repo: target.repo }],
@@ -149,6 +149,13 @@ describe("a target's source", () => {
     expect([...gh.runGh.mock.calls, ...gh.graphql.mock.calls].filter((call) => /gitlab|PR_7|IC_1/.test(JSON.stringify(call)))).toEqual([]);
     // Nor does its card say anything was done.
     expect(await ask("attention.get", { cached: true })).toMatchObject({ pending: 0 });
+  });
+
+  it("SAFE-01, PRS-09: a rerun goes nowhere but to its target's repository, whatever else it names", async () => {
+    const ask = await plugin(false);
+    await expect(ask("checks.rerun", { key, repo: "acme/shop", target: { ...pr, repo: "gitlab.com/acme/shop" }, runIds: [1] })).rejects.toThrow("gitlab.com");
+    await expect(ask("checks.rerun", { key, repo: "acme/shop", runIds: [1] })).rejects.toThrow(); // an older app's, which didn't send the target
+    expect(gh.runGh.mock.calls.filter((call) => JSON.stringify(call).includes("rerun"))).toEqual([]);
   });
 
   it("SAFE-01: a preview answers every request and runs no CLI, and refuses other hosts too", async () => {

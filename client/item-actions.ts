@@ -7,6 +7,7 @@ import type { AttentionConfig, SessionKind } from "../shared/config";
 import { summarizeRerun } from "../shared/checks";
 import { ALL_NOTES, ALL_WRAP } from "../shared/got-it";
 import { type ArchiveOutcome, archiveTarget, type KeptRow } from "../shared/archive";
+import { parseKey } from "../shared/identity";
 import type { FilterChange } from "../shared/next-up-filter";
 import { ACTION_SESSION, renderPrompt } from "../shared/prompts";
 import * as rpc from "../shared/rpc";
@@ -308,7 +309,7 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
           async () => {
             const runIds = known ?? summarizeRerun((await fetchTarget(queryClient, itemDetailsQueries(item, fetchDetails))).failing).runIds;
             if (runIds.length === 0) throw new Error("no failed GitHub Actions jobs to rerun");
-            return rerunFailed({ key: item.key, repo: item.target.repo, runIds, target: item.target });
+            return rerunFailed({ key: item.key, target: item.target, runIds });
           },
           `Rerunning the failed jobs of PR ${item.target.number}`,
         );
@@ -322,10 +323,11 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
         );
       },
       // [MEN-07]
-      acknowledge: (item, ids) =>
-        change(item.key, "Acknowledge", () => react({ key: item.key, repo: item.person?.repo ?? item.repo, subjectIds: ids, on: true }), `Acknowledged ${ids.length === 1 ? "a comment" : `${ids.length} comments`} on #${item.number}`, () =>
-          react({ key: item.key, repo: item.person?.repo ?? item.repo, subjectIds: ids, on: false }),
-        ),
+      acknowledge: (item, ids) => {
+        const key = item.person?.key ?? item.key;
+        const set = (on: boolean) => react({ key: item.key, target: { key, repo: parseKey(key)?.repo ?? item.repo }, subjectIds: ids, on });
+        change(item.key, "Acknowledge", () => set(true), `Acknowledged ${ids.length === 1 ? "a comment" : `${ids.length} comments`} on #${item.number}`, () => set(false));
+      },
       confirm: (item, action, comment) =>
         action === "merge"
           ? change(item.key, "Merge", () => merge({ key: item.key, target: item.target }), `PR ${item.target.number} merged`)

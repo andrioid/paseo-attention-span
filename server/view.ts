@@ -39,9 +39,7 @@ export type Effect =
 export interface Pending {
   at: string;
   effect: Effect;
-  // The change it's on, where that isn't what its card was led by then.
-  on?: string;
-  // The card it was done from, where an issue of another source led it.
+  // The card it was done from.
   card?: string;
 }
 
@@ -80,33 +78,35 @@ export function doneItem(source: Item | NextUpIssue, closedAt: string, notPlanne
   };
 }
 
-// What's pending on the card it's on now: the one with the change it's on, whatever leads it, else the one it was done from.
-// The card it was done from goes as a whole, as does one with nothing else on it; another keeps the rest.
-function onItsCard(items: Item[], key: string, { effect, on = key }: Pending, ends: boolean): Item[] {
-  const has = (wanted: string) => items.find((item) => memberKeys(item).includes(wanted));
-  const card = has(on) ?? has(key);
+// What's pending off the lists: each change or issue merged or closed, and the card that was done from.
+export function takenOff(pending: Record<string, Pending>): Set<string> {
+  return new Set(Object.entries(pending).flatMap(([key, { effect, card = key }]) => (effect.kind === "gone" || effect.kind === "done" ? [key, card] : [])));
+}
+
+// What's pending on a change or issue, on the card that has it now, whatever leads it, else the one it was done from. Merged or
+// closed, the card it was done from goes as a whole, as does one with nothing else on it; another keeps the rest.
+function onItsCard(items: Item[], key: string, { effect, card: from = key }: Pending): Item[] {
+  const card = items.find((item) => memberKeys(item).includes(key)) ?? items.find((item) => item.key === from);
   if (!card) return items;
   const put = (now: Item[]) => items.flatMap((item) => (item === card ? now : [item]));
   if (effect.kind === "chip") return card.chips.some(({ text }) => text === effect.chip.text) ? items : put([{ ...card, chips: [...card.chips, effect.chip] }]);
-  if (!ends) return items;
-  const children = card.children.filter((child) => child.key !== on);
-  if (card.key === key || card.key === on || !changeKeys({ ...card, children }).length) return put([]);
+  if (effect.kind !== "gone" && effect.kind !== "done") return items;
+  const children = card.children.filter((child) => child.key !== key);
+  if (card.key === from || card.key === key || !changeKeys({ ...card, children }).length) return put([]);
+  const parts = card.parts?.map((part) => ({ ...part, keys: part.keys.filter((member) => member !== key) })).filter(({ keys }) => keys.length);
   // What can be done next is only known once it's fetched, where the actions were this change's.
-  const acted = card.target.kind === "pr" && card.children.some((child) => child.key === on && child.url === card.target.url);
-  const parts = card.parts?.map((part) => ({ ...part, keys: part.keys.filter((member) => member !== on) })).filter(({ keys }) => keys.length);
-  return put([{ ...card, children, ...(parts ? { parts } : {}), ...(acted ? { actions: [] } : {}) }]);
+  return put([{ ...card, children, ...(parts ? { parts } : {}), ...(card.target.key === key ? { actions: [] } : {}) }]);
 }
 
 // The fetched lists with what's pending applied on top.
 export function applyPending(attention: Attention | null, history: Item[], pending: Record<string, Pending>): { attention: Attention | null; history: Item[] } {
   if (!attention || Object.keys(pending).length === 0) return { attention, history };
   const effect = (key: string) => pending[key]?.effect.kind;
-  const ends = ({ kind }: Effect) => kind === "gone" || kind === "done";
-  const off = (key: string) => !!pending[key] && ends(pending[key].effect);
+  const off = takenOff(pending);
   let items = attention.items;
-  for (const [key, change] of Object.entries(pending)) items = onItsCard(items, key, change, ends(change.effect));
-  const assigned = [...attention.assigned.filter((issue) => !off(issue.key) && effect(issue.key) !== "unclaimed"), ...attention.unclaimed.filter((issue) => effect(issue.key) === "claimed")];
-  const unclaimed = [...attention.unclaimed.filter((issue) => !off(issue.key) && effect(issue.key) !== "claimed"), ...attention.assigned.filter((issue) => effect(issue.key) === "unclaimed")];
+  for (const [key, change] of Object.entries(pending)) items = onItsCard(items, key, change);
+  const assigned = [...attention.assigned.filter((issue) => !off.has(issue.key) && effect(issue.key) !== "unclaimed"), ...attention.unclaimed.filter((issue) => effect(issue.key) === "claimed")];
+  const unclaimed = [...attention.unclaimed.filter((issue) => !off.has(issue.key) && effect(issue.key) !== "claimed"), ...attention.assigned.filter((issue) => effect(issue.key) === "unclaimed")];
   // PRs listed under their issue count as known too, so a merge doesn't show twice [HIS-01].
   const known = new Set(history.flatMap((item) => [item.key, ...item.children.map((child) => child.key)]));
   const done = Object.values(pending).flatMap(({ effect }) => (effect.kind === "done" && !known.has(effect.item.key) ? [effect.item] : []));

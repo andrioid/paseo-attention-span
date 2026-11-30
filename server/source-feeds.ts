@@ -10,7 +10,7 @@ import type { Port } from "./port";
 import { historySince } from "./queries";
 import type { Source } from "./source";
 import { SourceState } from "./store";
-import { applyPending, dismissing, doneItem, type Effect, isPending, onEveryChange, type Pending } from "./view";
+import { applyPending, dismissing, doneItem, type Effect, isPending, onEveryChange, type Pending, takenOff } from "./view";
 
 // History changes only when I finish something, so it's fetched daily, on ⟳ in its tab and after a merge.
 const HISTORY_MAX_AGE_SECONDS = 24 * 60 * 60;
@@ -390,10 +390,9 @@ export class SourceFeeds {
     this.state.changes = acknowledge(this.state.changes, keys, upTo);
   }
 
-  // A change from one tap [SAFE-01]. GitHub's search, say, takes seconds to show it, so its effect shows until a fetch can
-  // [FRESH-02]; no change (Undo) clears it. `on` is the change it's on, where that isn't the card itself, and `card` the
-  // card it was done from, where that's led from another source.
-  async act(key: string, work: () => Promise<void>, change: Change, on = key, card = key): Promise<void> {
+  // A change from one tap [SAFE-01], to what `key` names, from the card `card`. GitHub's search, say, takes seconds to show it,
+  // so its effect shows until a fetch can [FRESH-02]; no change (Undo) clears it.
+  async act(key: string, card: string, work: () => Promise<void>, change: Change): Promise<void> {
     const { accounts } = this;
     await work();
     // Another account's state by now, or the host is gone: only a fetch may show or clear anything [PRIV-01].
@@ -405,12 +404,12 @@ export class SourceFeeds {
     const before = this.state.pending[key];
     const wasClosed = key in this.state.closedAsks;
     const at = new Date(this.now()).toISOString();
-    if (change) this.state.pending[key] = { at, effect: change.kind === "finished" ? this.finished(key, on, at, change.notPlanned) : change, ...(on === key ? {} : { on }), ...(card === key ? {} : { card }) };
-    else for (const [of, entry] of Object.entries(this.state.pending)) if (of === key || entry.card === card) delete this.state.pending[of];
+    if (change) this.state.pending[key] = { at, card, effect: change.kind === "finished" ? this.finished(key, card, at, change.notPlanned) : change };
+    else delete this.state.pending[key];
     // History's search only finds closed issues assigned to me, so one Wrap up asked to close is kept here, its merged PRs
     // under it, for its week and its sessions' row; Undo forgets it [ATT-24, HIS-01].
     const effect = this.state.pending[key]?.effect;
-    if (effect?.kind === "done" && this.state.history?.asks.some((ask) => ask.key === key)) this.state.closedAsks[key] = effect.item;
+    if (effect?.kind === "done" && this.state.history?.asks.some((ask) => ask.key === effect.item.key)) this.state.closedAsks[effect.item.key] = effect.item;
     else if (!change) delete this.state.closedAsks[key];
     await this.service.save();
     // Undo of a close brings back its ask once History is fetched, even after the close stopped pending [ATT-24].
@@ -420,11 +419,12 @@ export class SourceFeeds {
   }
 
   // Into History if it's mine: a PR in my lists, or an issue assigned to me [HIS-01]. Else just off the lists.
-  // Where its card got another leader since the screen showed it, only what it's on is finished.
-  private finished(key: string, on: string, at: string, notPlanned?: boolean): Effect {
+  // Where its card got another leader since the screen showed it, only what it was done to is finished.
+  private finished(key: string, card: string, at: string, notPlanned?: boolean): Effect {
     const live = this.state.live?.attention;
-    const source = live?.items.find((item) => item.key === key) ?? this.changeOn(on) ?? live?.assigned.find((issue) => issue.key === key);
-    const ask = this.state.history?.asks.find((candidate) => candidate.key === key);
+    const onCard = live?.items.find((item) => item.key === card && memberKeys(item).includes(key));
+    const source = onCard ?? live?.items.find((item) => item.key === key) ?? this.changeOn(key) ?? live?.assigned.find((issue) => issue.key === key);
+    const ask = this.state.history?.asks.find((candidate) => candidate.key === (source?.key ?? key));
     // An issue Wrap up asked to close keeps my merged PRs under it, assigned to me or not [ATT-24, HIS-01].
     if (ask) return { kind: "done", item: { ...doneItem(source ?? this.askItem(ask), at, notPlanned), children: notPlanned ? [] : ask.prs } };
     return source ? { kind: "done", item: doneItem(source, at, notPlanned) } : { kind: "gone" };
@@ -472,8 +472,8 @@ export class SourceFeeds {
 
   // History's asks, less those kept open since their latest merge, and an issue I just closed until History shows it [ATT-24].
   private closeAsks(pending: Record<string, Pending>): CloseAsk[] {
-    const off = (key: string) => ["done", "gone"].includes(pending[key]?.effect.kind ?? "");
-    return (this.state.history?.asks ?? []).filter((ask) => !off(ask.key) && !((this.state.keptOpen[ask.key] ?? "") >= ask.mergedAt));
+    const off = takenOff(pending);
+    return (this.state.history?.asks ?? []).filter((ask) => !off.has(ask.key) && !((this.state.keptOpen[ask.key] ?? "") >= ask.mergedAt));
   }
 
   // History as fetched, with the issues closed when Wrap up asked, which its search can't find, and their PRs under them

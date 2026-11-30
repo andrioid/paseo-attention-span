@@ -109,8 +109,8 @@ export default function contribute(server: PluginServerContext) {
       return attention.source(target.repo).reviewerChoices(target, recent, login);
     }),
   );
-  server.handle(rpc.react, ({ key, repo, subjectIds, on }) => act(key, { repo }, (at) => at.react(subjectIds, on), on ? chip("acknowledged", "neutral", "thumbUp") : null));
-  server.handle(rpc.rerunFailed, ({ key, repo, runIds, target }) => act(key, target ?? { repo }, (at) => at.rerunFailed(repo, runIds), chip("rerunning")));
+  server.handle(rpc.react, ({ key, target, subjectIds, on }) => act(key, target, (at) => at.react(subjectIds, on), on ? chip("acknowledged", "neutral", "thumbUp") : null));
+  server.handle(rpc.rerunFailed, ({ key, target, runIds }) => act(key, target, (at) => at.rerunFailed(target.repo, runIds), chip("rerunning")));
   server.handle(rpc.itemDetails, ({ subject, target, checks }) =>
     ready(async () => {
       const at = attention.source(subject.repo);

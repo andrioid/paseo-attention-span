@@ -1,4 +1,4 @@
-import { type Attention, type AttentionView, type DismissTab, type FeedId, type FeedStatus, changeKeys, type HistoryFilter, type Item, memberKeys, type ProjectsAccess, type Reviewer, type Target } from "../shared/attention";
+import { type Attention, type AttentionView, type DismissTab, type FeedId, type FeedStatus, type HistoryFilter, type Item, memberKeys, type ProjectsAccess, type Reviewer, type Target } from "../shared/attention";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { AttentionConfig, type FieldRole } from "../shared/config";
 import { newIssueRepos } from "../shared/new-issue";
@@ -11,8 +11,8 @@ import type { Source } from "./source";
 import { type Change, SourceFeeds } from "./source-feeds";
 import { type Dismissed, type Memory, SourceState, State, toMemory, toSaved } from "./store";
 import { buildView, dismissedIn, takenBack } from "./view";
-import { GITHUB_HOST, hostOfKey, itemKey, parseKey, repoPlace } from "../shared/identity";
-import { keySet, sameName, uniqueKeys } from "../shared/names";
+import { GITHUB_HOST, hostOfKey, repoPlace } from "../shared/identity";
+import { keySet, uniqueKeys } from "../shared/names";
 import { itemOfSession } from "../shared/item-sessions";
 import { closedBranches } from "../shared/linked-sessions";
 
@@ -432,27 +432,12 @@ export class AttentionService {
 
   // A change from one tap [SAFE-01], answered with the list as it is after it. Only the source it's on shows it, waits for it
   // and is refreshed for it [FRESH-02].
-  // That's the source `target` is on, which a card led by an issue elsewhere isn't: there, it's done to the change itself.
-  async act(key: string, work: () => Promise<void>, change: Change, target?: { repo: string; kind?: Target["kind"]; number?: number }): Promise<AttentionView> {
+  // That's the source `target` is on, which a card led by an issue elsewhere isn't, and it's done to what `target` names,
+  // whatever card it's from.
+  async act(key: string, work: () => Promise<void>, change: Change, target?: Pick<Target, "key" | "repo">): Promise<AttentionView> {
     const host = target ? repoPlace(target.repo).host : hostOfKey(key);
-    const on = target?.kind === "pr" && target.number ? this.changeKey(target.repo, target.number) : this.keyAt(host, key);
-    await this.listed(host).act(hostOfKey(key) === host ? key : on, work, change, on, key);
+    await this.listed(host).act(target?.key ?? key, key, work, change);
     return this.view();
-  }
-
-  // The change at a place, as its card has it.
-  private changeKey(repo: string, number: number): string {
-    const is = (key: string) => {
-      const at = parseKey(key);
-      return sameName(at?.repo, repo) && at?.number === number;
-    };
-    return this.listedItems().flatMap(changeKeys).find(is) ?? itemKey(repo, number);
-  }
-
-  // A card by the key it has on this host: its own, or where it's led from elsewhere, that of the change its actions are on.
-  private keyAt(host: string, key: string): string {
-    const { kind, repo, number } = this.listedItems().find((item) => item.key === key)?.target ?? {};
-    return kind === "pr" && hostOfKey(key) !== host && repoPlace(repo!).host === host ? this.changeKey(repo!, number!) : key;
   }
 
   // Every source's feed, for the schedule and ⟳; a failure is in the view.

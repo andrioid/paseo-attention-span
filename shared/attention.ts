@@ -94,8 +94,8 @@ export interface Person {
   since: string;
   snippet?: string;
   url?: string;
-  // Where they said it, when that's on another host than the issue leading the card.
-  repo?: string;
+  // What they said it on; on a card that's older, what leads it.
+  key?: string;
   // Mentions only: every comment still waiting on me, for 👍 [MEN-02].
   comments?: WaitingComment[];
 }
@@ -169,6 +169,8 @@ export type IssueCloseReason = z.infer<typeof IssueCloseReason>;
 // What a session or GitHub action works on.
 export interface Target {
   kind: "pr" | "issue";
+  // Where that isn't the card's own.
+  key?: string;
   repo: string;
   number: number;
   title: string;

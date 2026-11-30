@@ -20,7 +20,7 @@ import {
 } from "../shared/attention";
 import { type AttentionConfig, FIELD_ROLES, type MergeMethod, nextUpField } from "../shared/config";
 import { ago, daysSince } from "../shared/format";
-import { GITHUB_HOST, issueName, issueNames, repoPlace } from "../shared/identity";
+import { GITHUB_HOST, issueName, issueNames } from "../shared/identity";
 import { workChip, workOf } from "../shared/work";
 import { excerpt, plainText } from "./markdown";
 import { type Change, type Conversation, type HistoryData, type Issue, type ItemRef, type LiveData, type Message, type Person, samePerson } from "./model";
@@ -353,6 +353,7 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
 
   const target = (pr: Change, stack: Change[]): Target => ({
     kind: "pr",
+    key: pr.key,
     repo: pr.repo,
     number: pr.number,
     title: pr.title,
@@ -475,8 +476,7 @@ export function underIssue(lead: ItemRef, cards: { card: Item; rows: SubRow[] }[
   return {
     ...led(lead, "issue", section),
     chips: [...(work.kind === "pr" ? [chip(`PR #${work.number}`)] : []), ...work.chips, ...(own?.chips ?? [])],
-    // A comment on a change elsewhere is answered there.
-    person: own?.person ?? (work.person && repoPlace(work.target.repo).host !== repoPlace(lead.repo).host ? { ...work.person, repo: work.target.repo } : work.person),
+    person: own?.person ?? work.person,
     waitingOn: work.waitingOn,
     // A reply on the issue is mine first, but its PRs still wait on whom I asked, in Waiting too; not too long while I owe
     // that reply [PRS-15, ATT-11].
@@ -599,6 +599,7 @@ export function threadState(
     mine,
     tagged,
     person: {
+      key: thread.key,
       login: last.author.login,
       avatarUrl: last.author.avatarUrl,
       bot: false,
@@ -756,6 +757,7 @@ export function waitingMention(node: Conversation, viewer: Person): ShownPerson 
   const last = waiting.at(-1);
   if (!last?.author || !last.mention) return null;
   return {
+    key: node.key,
     login: last.author.login,
     avatarUrl: last.author.avatarUrl,
     bot: waiting.every((c) => c.author?.kind === "bot"),

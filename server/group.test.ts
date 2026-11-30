@@ -113,7 +113,7 @@ describe("an issue with something of its own on me", () => {
     const view = await now((await grouped([failing(A, "OPS-87")], facts)).service);
     expect(card(view, ops(87))).toMatchObject({ section, actions: ["reply", "acknowledge"], person: { login: "carol" }, repo: `${JIRA}/OPS` });
     expect(beneath(view, ops(87))).toEqual([key(A)]);
-    expect(card(view, ops(87))!.person!.repo).toBeUndefined(); // answered where the issue is
+    expect(card(view, ops(87))!.person!.key).toBe(ops(87)); // answered where the issue is
   });
 
   it("ATT-16: my own question on it doesn't, as its changes say how the work goes", async () => {
@@ -125,8 +125,8 @@ describe("an issue with something of its own on me", () => {
     const found = { mentions: [mention(A, [comment(alice, "@me look", 0.1)], { __typename: "PullRequest" })] };
     const h = await grouped([pr(A, "OPS-87")], assigned(87), { found });
     const before = card(await now(h.service), ops(87))!;
-    expect(before).toMatchObject({ section: "reply", person: { login: "alice", repo: REPO } });
-    const view = await h.service.act(ops(87), async () => {}, { kind: "chip", chip: { text: "acknowledged", tone: "neutral" } }, { repo: before.person!.repo! });
+    expect(before).toMatchObject({ section: "reply", person: { login: "alice", key: key(A) } });
+    const view = await h.service.act(ops(87), async () => {}, { kind: "chip", chip: { text: "acknowledged", tone: "neutral" } }, { key: before.person!.key!, repo: REPO });
     expect(card(view, ops(87))!.chips.map((chip) => chip.text)).toContain("acknowledged");
     await h.advance(SETTLES);
     expect((await now(h.service)).pending).toBe(1);
@@ -136,7 +136,7 @@ describe("an issue with something of its own on me", () => {
 
   it("FRESH-02: what I did to the issue shows on the card, until its own source's next fetch", async () => {
     const h = await grouped([pr(A, "OPS-87")], mentioned);
-    const view = await h.service.act(ops(87), async () => {}, { kind: "chip", chip: { text: "acknowledged", tone: "neutral" } }, { repo: `${JIRA}/OPS` });
+    const view = await h.service.act(ops(87), async () => {}, { kind: "chip", chip: { text: "acknowledged", tone: "neutral" } }, { key: ops(87), repo: `${JIRA}/OPS` });
     expect(card(view, ops(87))!.chips.map((chip) => chip.text)).toContain("acknowledged");
     await h.advance(SETTLES);
     expect((await now(h.service)).pending).toBe(0);
@@ -180,7 +180,7 @@ describe("a source failing, starting or off", () => {
 describe("grouping isn't closing", () => {
   it("ATT-24, HIS-01: merging the change asks nothing about the issue, and History has the change by itself", async () => {
     const h = await grouped([pr(A, "OPS-87")]);
-    const view = await h.service.act(ops(87), async () => {}, { kind: "finished" }, { kind: "pr", repo: REPO, number: A });
+    const view = await h.service.act(ops(87), async () => {}, { kind: "finished" }, { key: key(A), repo: REPO });
     expect([doing(view), finished(view), nextUp(view), view.closeAsks]).toEqual([[], [key(A)], [ops(87)], []]);
     expect(wrapItems(view, [], new Date(START))).toEqual([]);
     const merged = { number: A, title: "t", url: "u", headRefName: "feature/OPS-87", mergedAt: at(0), mergedBy: { login: "me" }, repository: { nameWithOwner: REPO }, closingIssuesReferences: { nodes: [] }, labels: { nodes: [] } };
@@ -192,7 +192,7 @@ describe("grouping isn't closing", () => {
 });
 
 describe("what I do to a card led from elsewhere", () => {
-  const target = { kind: "pr" as const, repo: REPO, number: A };
+  const target = { key: key(A), repo: REPO };
 
   it("SAFE-01, FRESH-02: is done at the target's source, which alone is fetched for it and ends it", async () => {
     const h = await grouped([pr(A, "OPS-87")]);

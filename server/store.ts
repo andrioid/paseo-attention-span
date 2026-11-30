@@ -2,10 +2,10 @@ import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { type Attention, type CloseAsk, type HistoryFilter, type Item, type RememberedGroups, type SectionId, SECTIONS } from "../shared/attention";
+import { type Attention, changeKeys, type CloseAsk, type HistoryFilter, type Item, type RememberedGroups, type SectionId, SECTIONS } from "../shared/attention";
 import { AttentionConfig, FIELD_ROLES, type FieldRole } from "../shared/config";
 import type { KeptRow } from "../shared/archive";
-import { GITHUB_HOST } from "../shared/identity";
+import { GITHUB_HOST, parseKey } from "../shared/identity";
 import type { OthersChange } from "../shared/changes";
 import { type ChangeLedger, EMPTY_LEDGER } from "./changes";
 import { onEveryChange, type Pending } from "./view";
@@ -125,12 +125,26 @@ function accountOf({ account, live }: Pick<SourceState, "account" | "live">): st
 // The state in memory: every source's alike, by host, whether it's listed now or only saved.
 export type Memory = Omit<State, keyof SourceState | "hosts"> & { hosts: Record<string, SourceState> };
 
+// What an earlier version did to its cards: a card's target didn't name its change, and what's pending was kept by the card it
+// was done from, some with the change (`on`).
+function upgraded(source: SourceState): SourceState {
+  const items = source.live?.attention.items ?? [];
+  for (const { target, ...card } of items) {
+    if (target.kind === "pr") target.key ??= changeKeys(card).find((key) => sameName(parseKey(key)?.repo, target.repo) && parseKey(key)?.number === target.number);
+  }
+  const pending = Object.entries(source.pending).map(([card, { on, ...entry }]: [string, Pending & { on?: string }]) => {
+    if (entry.card && !on) return [card, entry];
+    return [on ?? items.find(({ key }) => key === card)?.target.key ?? card, { card, ...entry }];
+  });
+  return { ...source, pending: Object.fromEntries(pending) };
+}
+
 export function toMemory({ hosts, ...state }: State): Memory {
   const github = Object.fromEntries(Object.keys(sourceFields).map((field) => [field, state[field as keyof SourceState]])) as SourceState;
   github.account = accountOf(state);
   github.dismissed = onEveryChange(state.dismissed, [...(state.live?.attention.items ?? []), ...(state.history?.items ?? [])]);
   const own = Object.fromEntries(Object.entries(state).filter(([field]) => !(field in sourceFields))) as Omit<Memory, "hosts">;
-  return { ...own, hosts: { ...hosts, [GITHUB_HOST]: github } };
+  return { ...own, hosts: Object.fromEntries(Object.entries({ ...hosts, [GITHUB_HOST]: github }).map(([host, source]) => [host, upgraded(source)])) };
 }
 
 export function toSaved({ hosts, ...own }: Memory): State {
