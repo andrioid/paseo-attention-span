@@ -1,4 +1,3 @@
-import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
 import { openExternalUrl, type PluginScreenProps, usePaseo, useRpc } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { useQueryClient } from "@tanstack/react-query";
@@ -12,20 +11,10 @@ import type { FilterChange } from "../shared/next-up-filter";
 import { ACTION_SESSION, renderPrompt } from "../shared/prompts";
 import * as rpc from "../shared/rpc";
 import { type useAttention, VIEW_QUERY_KEY, writeView } from "./data";
-import { DETAILS_STALE_MS, type DetailsQuery, detailsKey } from "./sheet";
+import { type FetchDetails, fetchTarget, itemDetailsQueries } from "./details";
 import { type Checkout, type Created, createdResult, findCheckout, stamp, startSession, useStartRpcs, writeSessions } from "./sessions";
 import { type SessionSource, useSessionSource } from "./session-source";
 import type { SessionResult } from "../shared/session-cache";
-
-export type FetchDetails = (input: RpcInput<typeof rpc.itemDetails>) => Promise<RpcOutput<typeof rpc.itemDetails>>;
-
-// What an item's sheet fetches when it opens; resting the pointer on its card fetches the same ahead. `checks` asks for
-// failing checks too, for Rerun.
-export function itemDetailsQuery(item: Item, fetchDetails: FetchDetails): DetailsQuery {
-  const checks = item.actions.includes("rerun");
-  const subject = { kind: item.kind, repo: item.repo, number: item.number };
-  return { queryKey: detailsKey(subject, item.target, checks), queryFn: () => fetchDetails({ subject, target: item.target, checks }) };
-}
 
 // A start held back until I say where the issue's code lives [SES-07].
 interface Placing {
@@ -317,7 +306,7 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
           item.key,
           "Rerun",
           async () => {
-            const runIds = known ?? summarizeRerun((await queryClient.fetchQuery({ ...itemDetailsQuery(item, fetchDetails), staleTime: DETAILS_STALE_MS })).failing).runIds;
+            const runIds = known ?? summarizeRerun((await fetchTarget(queryClient, itemDetailsQueries(item, fetchDetails))).failing).runIds;
             if (runIds.length === 0) throw new Error("no failed GitHub Actions jobs to rerun");
             return rerunFailed({ key: item.key, repo: item.target.repo, runIds, target: item.target });
           },

@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { openExternalUrl } from "@getpaseo/plugin/client";
 import { Text, View } from "react-native";
 import { type AgentSummary, isIdle, matchSessions, type Viewer, type WrapItem } from "../shared/attention";
@@ -8,11 +7,11 @@ import { allWrapBusy, wrapBusy } from "../shared/got-it";
 import { cleanSingle, sessionCleanliness, sessionUnsaved } from "../shared/wrap-up";
 import { CardList, CardRow } from "./card";
 import { stateMark } from "./mark";
-import { type FetchDetails, itemDetailsQuery } from "./item-actions";
+import { type FetchDetails, itemDetailsQueries, useDetails } from "./details";
 import { PlaceText } from "./entity";
 import { StackLine } from "./stack";
 import { sessionEntry, startAnotherEntry } from "./session-menu";
-import { ActionSheet, DETAILS_STALE_MS, DetailLines, Dialog, githubEntry, type SheetEntry, usePrefetchOnRest } from "./sheet";
+import { ActionSheet, DetailLines, Dialog, githubEntry, type SheetEntry, usePrefetchOnRest } from "./sheet";
 import { Button, Meta, SectionHeader, useStyles } from "./ui";
 
 // Doing's Wrap up: finished or out-of-my-hands work whose sessions are still open, and archiving them [ATT-22]. The screen
@@ -119,7 +118,7 @@ function AskRow({
 }: { item: WrapItem; sessions: AgentSummary[]; first: boolean; busy: ReadonlySet<string>; viewer: Viewer | null; openSession: (agentId: string) => void; fetchDetails: FetchDetails } & AskProps) {
   const [sheet, setSheet] = useState(false);
   const open = () => setSheet(true);
-  const prefetch = usePrefetchOnRest(itemDetailsQuery(item, fetchDetails));
+  const prefetch = usePrefetchOnRest(itemDetailsQueries(item, fetchDetails));
   const close = () => setSheet(false);
   const blocked = wrapBusy(busy, item.key);
   const still = sessions.length > 1 ? ` · ${sessions.length} sessions still open` : sessions.length ? " · your session's still open" : "";
@@ -172,7 +171,7 @@ function WrapRow({ item, first, busy, viewer, fixture, openAgent: openSession, f
   const { sessions } = item.wrap;
   const [sheet, setSheet] = useState<"item" | "dirty" | null>(null);
   const open = () => setSheet("item");
-  const prefetch = usePrefetchOnRest(itemDetailsQuery(item, fetchDetails));
+  const prefetch = usePrefetchOnRest(itemDetailsQueries(item, fetchDetails));
   const [unsaved, setUnsaved] = useState<UnsavedSession[]>([]);
   // The terminals the confirm sheet names, sent back with it: a terminal opened since brings the sheet back [ATT-22].
   const [terminals, setTerminals] = useState<string[]>([]);
@@ -267,7 +266,7 @@ function WrapItemSheet({ item, sessions = item.wrap.sessions, fetchDetails, open
   entries: SheetEntry[];
   onClose: () => void;
 }) {
-  const details = useQuery({ ...itemDetailsQuery(item, fetchDetails), staleTime: DETAILS_STALE_MS });
+  const details = useDetails(itemDetailsQueries(item, fetchDetails));
   const pr = item.children.find((child) => child.url === item.target.url) ?? item.children[0];
   const shown = new Set(item.children.map((child) => child.url));
   const extra = details.data && { ...details.data, linked: details.data.linked.filter((link) => !shown.has(link.url)) };

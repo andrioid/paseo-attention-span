@@ -1,5 +1,4 @@
 import { openExternalUrl } from "@getpaseo/plugin/client";
-import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Text, View } from "react-native";
 import { ago } from "../shared/format";
@@ -18,10 +17,10 @@ import { sessionSignal } from "../shared/item-view";
 import { CLEAR_FILTER, type FilterChange, nextUpFilter, repoGroups } from "../shared/next-up-filter";
 import type { WorkKind } from "../shared/work";
 import type { IconName } from "./icons";
-import type { FetchDetails } from "./item-actions";
+import { type FetchDetails, issueDetailsQueries, useDetails } from "./details";
 import { CardList, CardRow, type Tone } from "./card";
 import { sessionEntry, startAnotherEntry } from "./session-menu";
-import { ActionSheet, DETAILS_STALE_MS, DetailLines, type DetailsQuery, detailsKey, FilterSheet, githubEntry, type SheetEntry, usePrefetchOnRest } from "./sheet";
+import { ActionSheet, DetailLines, FilterSheet, githubEntry, type SheetEntry, usePrefetchOnRest } from "./sheet";
 import { IssuePills, PlaceText, RepoText } from "./entity";
 import { Still } from "./still";
 import { Button, FilterButton, Meta, SectionHeader, TablerIcon, useStyles } from "./ui";
@@ -186,12 +185,6 @@ function prSignal(issue: NextUpIssue): Chip[] {
   return [{ text: `PR by ${first.author ?? "someone"}${more.length ? ` +${more.length}` : ""}`, tone: "warn" }];
 }
 
-// What an issue's sheet fetches when it opens; resting the pointer on its card fetches the same ahead [ATT-06].
-export function issueDetailsQuery(issue: Pick<NextUpIssue, "repo" | "number">, fetchDetails: FetchDetails): DetailsQuery {
-  const subject = { kind: "issue" as const, repo: issue.repo, number: issue.number };
-  return { queryKey: detailsKey(subject, undefined, false), queryFn: () => fetchDetails({ subject, checks: false }) };
-}
-
 // The kind as the card's mark: red bugs, green features and epics, amber debt, the rest quiet [NXT-15].
 const KIND_TONES: Partial<Record<WorkKind, Tone>> = { bug: "bad", feature: "good", epic: "good", debt: "warn" };
 // Its age, then its kind by name, as History's cards end with theirs [NXT-15, HIS-04].
@@ -202,7 +195,7 @@ export function IssueRow({ issue, claim, first, agents, viewer, busy, fetchDetai
   const [sheet, setSheet] = useState(false);
   // The sheet opens at once; what it fetches fills in [ATT-06].
   const open = () => setSheet(true);
-  const prefetch = usePrefetchOnRest(issueDetailsQuery(issue, fetchDetails));
+  const prefetch = usePrefetchOnRest(issueDetailsQueries(issue, fetchDetails));
   // Closing asks first, with the reason and an optional comment [NXT-11, SAFE-01].
   const [closing, setClosing] = useState(false);
   // An open session leads; without one, Start does [SES-03].
@@ -277,7 +270,7 @@ function IssueSheet({
   onCloseIssue: () => void;
   onClose: () => void;
 }) {
-  const details = useQuery({ ...issueDetailsQuery(issue, fetchDetails), staleTime: DETAILS_STALE_MS });
+  const details = useDetails(issueDetailsQueries(issue, fetchDetails));
   const close = (then: () => void) => () => (onClose(), then());
   const startLabel = claim ? "Claim & start" : "Start";
   const withOptions = close(() => onOptions(issue, claim, startLabel));

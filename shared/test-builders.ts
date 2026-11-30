@@ -38,7 +38,7 @@ export function item(key: string, section: Item["section"], fields: Partial<Item
 
 // A Next up issue keyed "owner/repo#number", found by no source of its own, on no known project, unless `fields` says otherwise.
 export function issue(key: string, fields: Partial<NextUpIssue> = {}): NextUpIssue {
-  const [repo, number] = [key.split("#")[0], Number(key.split("#")[1])];
+  const { repo, number } = parseKey(key)!;
   return { key, repo, number, title: key, url: `https://github.com/${repo}/issues/${number}`, createdAt: "2026-10-01T00:00:00Z", sources: [], openPrs: [], ...fields };
 }
 

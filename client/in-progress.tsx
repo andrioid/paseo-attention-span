@@ -1,15 +1,15 @@
 import { openExternalUrl } from "@getpaseo/plugin/client";
-import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { type InProgressEntry, type StartedIssue } from "../shared/in-progress";
 import { sessionSignal } from "../shared/item-view";
 import { CardList, CardRow } from "./card";
+import { issueDetailsQueries, useDetails } from "./details";
 import type { Actions } from "./item-actions";
 import { ItemRow } from "./item-row";
-import { IssueRow, type IssueRowProps, issueDetailsQuery } from "./next-up";
+import { IssueRow, type IssueRowProps } from "./next-up";
 import { PlaceText } from "./entity";
 import { sessionEntry } from "./session-menu";
-import { ActionSheet, DETAILS_STALE_MS, DetailLines, githubEntry, type SheetEntry, usePrefetchOnRest } from "./sheet";
+import { ActionSheet, DetailLines, githubEntry, type SheetEntry, usePrefetchOnRest } from "./sheet";
 import { Meta } from "./ui";
 
 // In progress: my drafts and the issues I started, in one list, whatever waits on me first [PRS-05, SES-11].
@@ -37,7 +37,7 @@ function PlainIssueRow({ started, first, viewer, fetchDetails, onOpenAgent }: { 
   const session = started.sessions[0];
   const title = session.title ?? `Issue #${started.number}`;
   const open = () => setSheet(true);
-  const prefetch = usePrefetchOnRest(issueDetailsQuery(started, fetchDetails));
+  const prefetch = usePrefetchOnRest(issueDetailsQueries(started, fetchDetails));
   return (
     <CardRow
       first={first}
@@ -55,7 +55,7 @@ function PlainIssueRow({ started, first, viewer, fetchDetails, onOpenAgent }: { 
 
 // Its sessions, then the issue on GitHub, then what the sheet fetches [ATT-06, SES-03].
 function PlainIssueSheet({ started, title, fetchDetails, onOpenAgent, onClose }: { started: StartedIssue; title: string; onClose: () => void } & Pick<IssueRowProps, "fetchDetails" | "onOpenAgent">) {
-  const details = useQuery({ ...issueDetailsQuery(started, fetchDetails), staleTime: DETAILS_STALE_MS });
+  const details = useDetails(issueDetailsQueries(started, fetchDetails));
   const close = (then: () => void) => () => (onClose(), then());
   const url = `https://github.com/${started.repo}/issues/${started.number}`;
   const entries: SheetEntry[] = [
