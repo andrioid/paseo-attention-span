@@ -3,6 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Target } from "../shared/attention";
+import type * as Ports from "./port";
+import type { Source } from "./source";
+import type { Store } from "./store";
+import { fixtureSource } from "./test-harness";
 
 // What the server does with the app's requests, as index.server.ts handles them.
 
@@ -18,8 +22,9 @@ const gh = vi.hoisted(() => ({ runGh: vi.fn(), graphql: vi.fn(), graphqlResult: 
 
 type Handler = (input: unknown, context: unknown) => unknown;
 
-// The plugin on an empty settings folder, in a preview or not; without one, gh is the mock above.
-async function plugin(fixture: boolean, config = {}) {
+// The plugin on an empty settings folder, in a preview or not; without one, gh is the mock above. Other hosts are the ones
+// `signedIn` answers with.
+async function plugin(fixture: boolean, config = {}, signedIn: () => Promise<Source[]> = async () => []) {
   vi.resetModules();
   const dir = mkdtempSync(join(tmpdir(), "attention-span-"));
   writeFileSync(join(dir, "config.json"), JSON.stringify(config));
@@ -27,6 +32,10 @@ async function plugin(fixture: boolean, config = {}) {
   vi.stubEnv("PASEO_ATTENTION_SPAN_FIXTURE", fixture ? "1" : "");
   if (fixture) vi.doUnmock("./gh");
   else vi.doMock("./gh", () => ({ ...gh, FIXTURE: false }));
+  vi.doMock("./port", async (original) => {
+    const port = await original<typeof Ports>();
+    return { ...port, realPort: (store: Store) => ({ ...port.realPort(store), adapters: [signedIn] }) };
+  });
   const handlers = new Map<string, Handler>();
   const { default: contribute } = await import("../index.server");
   stop = contribute({ handle: (rpc: { name: string }, handler: Handler) => void handlers.set(rpc.name, handler), on: () => {} } as never) as () => void;
@@ -79,14 +88,22 @@ describe("setup and settings", () => {
     expect(await ask("config.my-orgs", {})).toEqual({ orgs: ["acme"] });
   });
 
-  it("SET-01, SRC-01: with GitHub switched off gh isn't run, and Settings opening looks for hosts", async () => {
+  it("SET-01, SRC-01: with GitHub switched off gh isn't run", async () => {
     const ask = await plugin(false, { hostsOff: ["github.com"] });
     expect(await ask("setup.status", {})).toMatchObject({ gh: null });
     await expect(ask("config.my-orgs", {})).rejects.toThrow("github.com is switched off in config.json.");
     expect([...gh.runGh.mock.calls, ...gh.graphql.mock.calls]).toEqual([]);
-    const look = vi.spyOn((await import("./service")).AttentionService.prototype, "look");
+  });
+
+  it("SRC-01: a host signed in to since the start shows once Settings opens", async () => {
+    const signedIn: Source[] = [];
+    const ask = await plugin(false, {}, async () => [...signedIn]);
+    const shown = async () => JSON.stringify(await ask("attention.get", { cached: true })).includes("git.example.com");
+    await ask("attention.get", { cached: true });
+    signedIn.push(fixtureSource("git.example.com", 5_000));
+    expect(await shown()).toBe(false);
     await ask("config.coverage", {});
-    expect(look).toHaveBeenCalledOnce();
+    await vi.waitFor(async () => expect(await shown()).toBe(true));
   });
 });
 
