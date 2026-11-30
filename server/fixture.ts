@@ -555,7 +555,7 @@ export const fixtureAnswers = {
 
 // A preview's providers: every change does nothing and succeeds, and what's fetched on demand is made up. Nothing here
 // runs a CLI.
-const did = async () => "done" as const;
+const did = async () => {};
 export const fixtureProviders: Providers = {
   github: {
     updateBranch: did,

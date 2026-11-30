@@ -4,7 +4,7 @@ import { feedbackInfo } from "./server/feedback";
 import { fixtureAnswers, fixtureDismissKept, fixturePort, fixtureProviders, fixtureView } from "./server/fixture";
 import { FIXTURE } from "./server/gh";
 import { realPort } from "./server/port";
-import { type Outcome, type Provider, realProviders } from "./server/provider";
+import { type Provider, realProviders } from "./server/provider";
 import { checkCoverage, configStatus, coverageOnGitHub, ghStatus, myOrgs, setupStatus } from "./server/setup";
 import { AttentionService, type Change } from "./server/service";
 import { createStore, DIR, OLD_DIR } from "./server/store";
@@ -31,7 +31,7 @@ export default function contribute(server: PluginServerContext) {
 
   // A change at the provider `repo` is on, answered with the list after it; what it does to the card shows right away
   // [FRESH-02]. A preview's does nothing and succeeds, so its shots can show what follows, as Claim & start's.
-  const act = (key: string, repo: string, work: (provider: Provider) => Promise<Outcome>, change: Change) =>
+  const act = (key: string, repo: string, work: (provider: Provider) => Promise<void>, change: Change) =>
     ready(() => attention.act(key, async () => work(provider(repo)), change)).then(shown);
   const chip = (text: string, tone: Chip["tone"] = "neutral", icon?: Chip["icon"]): Change => ({ kind: "chip", chip: { text, tone, ...(icon ? { icon } : {}) } });
 

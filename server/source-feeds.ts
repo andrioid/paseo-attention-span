@@ -6,7 +6,6 @@ import { acknowledge, type ChangeLedger, EMPTY_LEDGER } from "./changes";
 import { classify, classifyCloseAsks, classifyHistory } from "./classify";
 import type { ReferencedIssue } from "./model";
 import type { Port } from "./port";
-import type { Outcome } from "./provider";
 import { historySince } from "./queries";
 import type { Source } from "./source";
 import { SourceState } from "./store";
@@ -29,9 +28,6 @@ type Want = { why: "turn" | "checks" | "opened"; at: number };
 
 // What a change does to the lists: an effect, Finished (merged or closed, so off the lists and maybe into History), or nothing.
 export type Change = Effect | { kind: "finished"; notPlanned?: boolean } | null;
-
-// A change accepted but not finished.
-const ACCEPTED: Effect = { kind: "chip", chip: { text: "under way", tone: "neutral" } };
 
 interface Feed {
   inFlight: Promise<void> | null;
@@ -350,21 +346,19 @@ export class SourceFeeds {
   }
 
   // A change from one tap [SAFE-01]. GitHub's search, say, takes seconds to show it, so its effect shows until a fetch can
-  // [FRESH-02]; no change (Undo) clears it. One only accepted may still fail: its card stays, saying so, and nothing counts as
-  // finished or undone until a fetch shows it.
-  async act(key: string, work: () => Promise<Outcome | void>, change: Change): Promise<void> {
-    const accepted = (await work()) === "accepted";
+  // [FRESH-02]; no change (Undo) clears it.
+  async act(key: string, work: () => Promise<void>, change: Change): Promise<void> {
+    await work();
     const before = this.state.pending[key];
     const wasClosed = key in this.state.closedAsks;
     const at = new Date(this.now()).toISOString();
-    if (accepted) this.state.pending[key] = { at, effect: ACCEPTED };
-    else if (change) this.state.pending[key] = { at, effect: change.kind === "finished" ? this.finished(key, at, change.notPlanned) : change };
+    if (change) this.state.pending[key] = { at, effect: change.kind === "finished" ? this.finished(key, at, change.notPlanned) : change };
     else delete this.state.pending[key];
     // History's search only finds closed issues assigned to me, so one Wrap up asked to close is kept here, its merged PRs
     // under it, for its week and its sessions' row; Undo forgets it [ATT-24, HIS-01].
     const effect = this.state.pending[key]?.effect;
     if (effect?.kind === "done" && this.state.history?.asks.some((ask) => ask.key === key)) this.state.closedAsks[key] = effect.item;
-    else if (!change && !accepted) delete this.state.closedAsks[key];
+    else if (!change) delete this.state.closedAsks[key];
     await this.service.save();
     // Undo of a close brings back its ask once History is fetched, even after the close stopped pending [ATT-24].
     const history = change?.kind === "finished" || before?.effect.kind === "done" || (!change && wasClosed);

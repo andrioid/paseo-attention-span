@@ -6,7 +6,6 @@ import type { IssueField } from "../shared/setup";
 import type { ArchiveOutcome, ArchiveTarget, KeptRow, KeptWorktree } from "../shared/archive";
 import { combineParts, combineStatuses, ownIds } from "./combine";
 import type { Port } from "./port";
-import type { Outcome } from "./provider";
 import { isTimeZone } from "./queries";
 import { type Change, SourceFeeds } from "./source-feeds";
 import { type Memory, SourceState, State, toMemory, toSaved } from "./store";
@@ -347,7 +346,7 @@ export class AttentionService {
 
   // A change from one tap [SAFE-01], answered with the list as it is after it. Only the source it's on shows it, waits for it
   // and is refreshed for it [FRESH-02]; a host that isn't listed is refused before anything is changed.
-  async act(key: string, work: () => Promise<Outcome | void>, change: Change): Promise<AttentionView> {
+  async act(key: string, work: () => Promise<void>, change: Change): Promise<AttentionView> {
     const feeds = this.at(hostOfKey(key));
     if (!feeds) throw new Error(`Attention Span doesn't work with ${hostOfKey(key)} yet.`);
     await feeds.act(key, work, change);

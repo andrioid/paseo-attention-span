@@ -325,18 +325,6 @@ describe("what I just did", () => {
     expect((await service.get(undefined, true)).pending).toBe(0);
   });
 
-  it("FRESH-02, HIS-01: a merge only accepted keeps its card, saying so, and isn't in History until a fetch shows it", async () => {
-    const { service, start, advance } = harness();
-    await start();
-    const view = await service.act(KEY, async () => "accepted", { kind: "finished" });
-    expect([view.pending, chipsOf(view, KEY)]).toEqual([1, expect.arrayContaining(["under way"])]);
-    expect(view.history.map((item) => item.key)).not.toContain(KEY);
-    // What a fetch shows is what it is: here, still open.
-    await advance(30_000);
-    const later = await service.get(undefined, true);
-    expect([later.pending, chipsOf(later, KEY)]).toEqual([0, expect.not.arrayContaining(["under way"])]);
-  });
-
   it("FRESH-02: a failed action changes nothing and follows up with nothing", async () => {
     const { service, github, start, advance } = harness();
     await start();
@@ -562,17 +550,6 @@ describe("asking to close an issue", () => {
     expect(asked(closed)).toEqual([]);
     expect(closed.history.find((item) => item.key === ISSUE)?.children.map((child) => child.number)).toEqual([901]);
     expect(asked(await service.act(ISSUE, async () => {}, null))).toEqual([[ISSUE, [901]]]);
-  });
-
-  it("ATT-24: a close only accepted still asks; an Undo only accepted leaves the issue closed until a fetch finds it open", async () => {
-    const { service, start } = harness({}, (config, now, timeZone) => gitHub(gh([merged(901, "2026-11-12T10:00:00Z")])).history(config, now, timeZone));
-    await start();
-    const asking = await service.act(ISSUE, async () => "accepted", { kind: "finished" });
-    expect([asked(asking), asking.history.some((item) => item.key === ISSUE)]).toEqual([[[ISSUE, [901]]], false]);
-    await service.act(ISSUE, async () => "done", { kind: "finished" });
-    const undoing = await service.act(ISSUE, async () => "accepted", null);
-    expect(undoing.history.some((item) => item.key === ISSUE)).toBe(true);
-    expect((await service.get("history")).history.some((item) => item.key === ISSUE)).toBe(false);
   });
 
   it("ATT-24: Keep open outlasts a fetch that doesn't ask, as while someone's PR is open for it", async () => {
