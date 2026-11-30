@@ -70,7 +70,6 @@ it("PRS-04: a provider that doesn't choose how per merge names no method, whatev
 });
 
 describe("behind its base", () => {
-
   it.each([
     [3, "3 behind main"],
     [true, "behind main"],

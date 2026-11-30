@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { SECTIONS } from "../shared/attention";
 import { CACHE_VERSION, createStore, State, type Store } from "./store";
 import { builders, fixture } from "./fixture";
-import { harness, stateBefore } from "./test-harness";
+import { deferred, fixtureSource, harness, never, notes, now, settle, START, stateBefore } from "./test-harness";
 
 let home: string;
 let store: Store;
@@ -71,7 +71,7 @@ describe("a state saved by another version", () => {
 
   // The version from before hosts reads GitHub's part at the top, strictly: feeds as they are here, the rest as it was.
   it("PRIV-01: one from before hosts can read what's saved now", async () => {
-    const { service, start, saved, github } = harness({}, undefined, { state: stateBefore });
+    const { service, start, saved, github } = harness({}, undefined, { state: stateBefore, others: [fixtureSource("git.example.com", 5_000)] });
     // carol has it still.
     github.live.mockImplementation(async (_config, at) => {
       const { data, details } = fixture(at);
@@ -84,6 +84,7 @@ describe("a state saved by another version", () => {
     const { live, history, groups, ...rest } = JSON.parse(JSON.stringify(saved.at(-1))) as typeof stateBefore;
     const { live: _live, history: _history, groups: _groups, ...before } = stateBefore;
     expect(rest).toMatchObject(before);
+    expect(JSON.stringify([live, history, groups, { ...rest, hosts: {} }])).not.toContain("git.example.com");
     expect(groups["acme/shop#103"]).toEqual({ keys: expect.arrayContaining(["acme/shop#90"]), at: expect.any(String) });
     expect(live).toMatchObject({ fetchedAt: expect.any(String), attention: { login: "me", items: expect.any(Array), assigned: expect.any(Array) } });
     expect(live.attention.items.length * live.attention.unclaimed.length).toBeGreaterThan(0);
@@ -93,8 +94,25 @@ describe("a state saved by another version", () => {
   });
 
   it.each([CACHE_VERSION + 1, 0, "new"])("PRIV-01: feeds of version %j are fetched again, and nothing else is lost", async (cacheVersion) => {
-    const loaded = await load({ ...stateBefore, cacheVersion });
-    expect(loaded).toEqual({ ...stateBefore, account: "me", cacheVersion: CACHE_VERSION, live: null, history: null, hosts: {} });
+    // What shows as someone's first fetch runs, and once it's in.
+    const shown = async (login: string) => {
+      const { service, github, start } = harness({}, never, { state: await load({ ...stateBefore, cacheVersion }) });
+      const held = deferred<ReturnType<typeof fixture>>();
+      github.live.mockImplementation(() => held.promise);
+      await start();
+      const first = await now(service);
+      const { data, details } = fixture(new Date(START));
+      held.resolve({ data: { ...data, viewer: { ...data.viewer, login } }, details });
+      await settle();
+      return [first, await now(service)];
+    };
+    const [first, fetched] = await shown("me");
+    expect(first).toMatchObject({ doing: [], assigned: [], scopes: stateBefore.scopes, kept: stateBefore.kept });
+    expect(first.history.map((item) => item.key)).toContain("acme/shop#153"); // closed when asked, noted, not cached
+    expect(notes(first)).not.toEqual([]);
+    expect(fetched.dismissed.doing).toBe(1);
+    // It's still known whose that was.
+    expect(notes((await shown("someone"))[1])).toEqual([]);
   });
 });
 
