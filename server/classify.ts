@@ -2,6 +2,7 @@ import {
   type ActionId,
   baseItem,
   type Attention,
+  type CardPart,
   type Chip,
   type CloseAsk,
   type Item,
@@ -342,6 +343,7 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
     };
   });
   type Unit = (typeof units)[number];
+  const unitPart = ({ stack, section, othersActivityAt, mineAt }: Unit): CardPart => ({ keys: stack.map((pr) => pr.key), section, othersActivityAt, mineAt });
 
   const subRow = (pr: Change, index: number, stack: Change[]): SubRow => {
     const s = state(pr);
@@ -386,7 +388,8 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
     // From the issue itself only what's on me counts: a mention, or an answer to my question. Its PRs say how the work goes [ATT-16].
     const issueWaiting = lead ? (mentions.get(key) ?? answerOn(key)) : undefined;
     const sections = grouped.map((unit) => unit.section);
-    if (issueWaiting) sections.push(mentions.has(key) ? "reply" : "answered");
+    const ownSection: SectionId = mentions.has(key) ? "reply" : "answered";
+    if (issueWaiting) sections.push(ownSection);
     const section = sections.sort((a, b) => rank(a) - rank(b))[0];
     const unit = grouped.find((candidate) => candidate.section === section) ?? grouped[0];
     const bottom = unit.stack[0];
@@ -411,6 +414,7 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
       target: target(unit.own[0] ?? bottom, unit.stack),
       othersActivityAt: latest(...grouped.map((u) => u.othersActivityAt), issueWaiting?.since),
       mineAt: latest(...grouped.map((u) => u.mineAt)),
+      ...(grouped.length > 1 || issueWaiting ? { parts: [...grouped.map(unitPart), ...(issueWaiting ? [{ keys: [key], section: ownSection, othersActivityAt: issueWaiting.since }] : [])] } : {}),
     });
   }
 

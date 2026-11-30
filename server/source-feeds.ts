@@ -1,5 +1,6 @@
-import { type Attention, baseItem, type CloseAsk, type DismissTab, type FeedId, type FeedStatus, type Item } from "../shared/attention";
+import { type Attention, baseItem, type CloseAsk, type FeedId, type FeedStatus, type Item, memberKeys } from "../shared/attention";
 import type { AttentionConfig } from "../shared/config";
+import { parseKey } from "../shared/identity";
 import { rememberGroups } from "../shared/wrap-up";
 import { sameName } from "../shared/names";
 import { acknowledge, changeCandidates, type ChangeLedger, EMPTY_LEDGER, nextLedger, ownClosed, reopenCandidates, withGotIt } from "./changes";
@@ -9,7 +10,7 @@ import type { Port } from "./port";
 import { historySince } from "./queries";
 import type { Source } from "./source";
 import { SourceState } from "./store";
-import { applyPending, dismissedIn, doneItem, type Effect, isPending, type Pending } from "./view";
+import { applyPending, dismissing, doneItem, type Effect, isPending, onEveryChange, type Pending } from "./view";
 
 // History changes only when I finish something, so it's fetched daily, on ⟳ in its tab and after a merge.
 const HISTORY_MAX_AGE_SECONDS = 24 * 60 * 60;
@@ -320,9 +321,11 @@ export class SourceFeeds {
   private fetched(feed: Pick<SourceState, "live"> | Pick<SourceState, "history">): void {
     const before = this.items();
     Object.assign(this.state, feed);
-    // Dismissals of items that are gone: listed until now, and not any more.
-    const keys = new Set(this.items().map((item) => item.key));
-    for (const { key } of before) if (!keys.has(key)) delete this.state.dismissed[key];
+    const items = this.items();
+    this.state.dismissed = onEveryChange(this.state.dismissed, items);
+    // Dismissals of changes on no card any more: listed until now, whoever led them, and not any more.
+    const keys = new Set(items.flatMap(memberKeys));
+    for (const key of before.flatMap(memberKeys)) if (!keys.has(key)) delete this.state.dismissed[key];
     // And changes the source now shows for itself.
     const now = this.now();
     for (const [key, pending] of Object.entries(this.state.pending)) if (!this.waits(pending, now)) delete this.state.pending[key];
@@ -358,17 +361,10 @@ export class SourceFeeds {
 
   // ---- What I do ----
 
-  async dismiss(key: string): Promise<void> {
-    const item = this.items().find((candidate) => candidate.key === key);
-    if (!item) return;
-    this.state.dismissed[key] = { at: item.othersActivityAt, section: item.section, ...(item.mineAt ? { mine: item.mineAt } : {}) };
-    await this.service.save();
-  }
-
-  // A tab's dismissed items, or all of them [ATT-08].
-  restoreDismissed(tab?: DismissTab): void {
-    if (!tab) this.state.dismissed = {};
-    else for (const key of dismissedIn(this.items(), this.state.dismissed, tab)) delete this.state.dismissed[key];
+  // Dismisses the members of a card that are this source's and on its lists [ATT-08].
+  dismiss(card: Item, members: string[]): void {
+    const listed = new Set(this.items().flatMap(memberKeys));
+    this.state.dismissed = dismissing(this.state.dismissed, card, members, (key) => listed.has(key));
   }
 
   keepOpen(key: string, on: boolean): void {
@@ -390,8 +386,8 @@ export class SourceFeeds {
   }
 
   // A change from one tap [SAFE-01]. GitHub's search, say, takes seconds to show it, so its effect shows until a fetch can
-  // [FRESH-02]; no change (Undo) clears it.
-  async act(key: string, work: () => Promise<void>, change: Change): Promise<void> {
+  // [FRESH-02]; no change (Undo) clears it. `on` is the change it's on, where that isn't the card itself.
+  async act(key: string, work: () => Promise<void>, change: Change, on = key): Promise<void> {
     const { accounts } = this;
     await work();
     // Another account's state by now, or the host is gone: only a fetch may show or clear anything [PRIV-01].
@@ -403,7 +399,7 @@ export class SourceFeeds {
     const before = this.state.pending[key];
     const wasClosed = key in this.state.closedAsks;
     const at = new Date(this.now()).toISOString();
-    if (change) this.state.pending[key] = { at, effect: change.kind === "finished" ? this.finished(key, at, change.notPlanned) : change };
+    if (change) this.state.pending[key] = { at, effect: change.kind === "finished" ? this.finished(key, on, at, change.notPlanned) : change, ...(on === key ? {} : { on }) };
     else delete this.state.pending[key];
     // History's search only finds closed issues assigned to me, so one Wrap up asked to close is kept here, its merged PRs
     // under it, for its week and its sessions' row; Undo forgets it [ATT-24, HIS-01].
@@ -418,13 +414,20 @@ export class SourceFeeds {
   }
 
   // Into History if it's mine: a PR in my lists, or an issue assigned to me [HIS-01]. Else just off the lists.
-  private finished(key: string, at: string, notPlanned?: boolean): Effect {
+  // Where its card got another leader since the screen showed it, only what it's on is finished.
+  private finished(key: string, on: string, at: string, notPlanned?: boolean): Effect {
     const live = this.state.live?.attention;
-    const source = live?.items.find((item) => item.key === key) ?? live?.assigned.find((issue) => issue.key === key);
+    const source = live?.items.find((item) => item.key === key) ?? this.changeOn(on) ?? live?.assigned.find((issue) => issue.key === key);
     const ask = this.state.history?.asks.find((candidate) => candidate.key === key);
     // An issue Wrap up asked to close keeps my merged PRs under it, assigned to me or not [ATT-24, HIS-01].
     if (ask) return { kind: "done", item: { ...doneItem(source ?? this.askItem(ask), at, notPlanned), children: notPlanned ? [] : ask.prs } };
     return source ? { kind: "done", item: doneItem(source, at, notPlanned) } : { kind: "gone" };
+  }
+
+  // A change listed beneath another card's leader.
+  private changeOn(key: string): Item | undefined {
+    const row = this.state.live?.attention.items.flatMap(({ children }) => children).find((child) => child.key === key);
+    return row && baseItem({ ...row, section: "done", kind: "pr", repo: parseKey(row.key)!.repo });
   }
 
   // An issue Wrap up asked to close, not in the live feed's lists [ATT-24].

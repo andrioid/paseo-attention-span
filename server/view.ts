@@ -1,4 +1,4 @@
-import { type Attention, type AttentionView, baseItem, type Chip, type CloseAsk, type DismissTab, type FeedId, type FeedStatus, type HistoryFilter, type Item, type NextUpIssue, type Section, SECTION_ORDER, SECTIONS, type TabId, type WaitingGroup, waitingKey } from "../shared/attention";
+import { type Attention, type AttentionView, baseItem, type CardPart, changeKeys, type Chip, type CloseAsk, type DismissTab, type FeedId, type FeedStatus, type HistoryFilter, type Item, memberKeys, type NextUpIssue, type Section, SECTION_ORDER, SECTIONS, type TabId, type WaitingGroup, waitingKey } from "../shared/attention";
 import type { AttentionConfig } from "../shared/config";
 import type { KeptRow } from "../shared/archive";
 import type { NewIssueInfo } from "../shared/new-issue";
@@ -6,7 +6,7 @@ import { keySet } from "../shared/names";
 import { workChip, workOf } from "../shared/work";
 import { type ChangeLedger, changeItems, EMPTY_LEDGER, handedKeys } from "./changes";
 import { historySince } from "./queries";
-import type { State } from "./store";
+import type { Dismissal, Dismissed } from "./store";
 
 export interface ViewMeta {
   feeds: Record<FeedId, FeedStatus>;
@@ -39,6 +39,8 @@ export type Effect =
 export interface Pending {
   at: string;
   effect: Effect;
+  // The change it's on, where that isn't what its card was led by then.
+  on?: string;
 }
 
 // GitHub's search shows a change within seconds (3s, measured), so a fetch begun this long after it shows it.
@@ -76,17 +78,31 @@ export function doneItem(source: Item | NextUpIssue, closedAt: string, notPlanne
   };
 }
 
+// What's pending on the card it's on now: the one with the change it's on, whatever leads it, else the one it was done from.
+// The card it was done from goes as a whole, as does one with nothing else on it; another keeps the rest.
+function onItsCard(items: Item[], key: string, { effect, on = key }: Pending, ends: boolean): Item[] {
+  const has = (wanted: string) => items.find((item) => memberKeys(item).includes(wanted));
+  const card = has(on) ?? has(key);
+  if (!card) return items;
+  const put = (now: Item[]) => items.flatMap((item) => (item === card ? now : [item]));
+  if (effect.kind === "chip") return card.chips.some(({ text }) => text === effect.chip.text) ? items : put([{ ...card, chips: [...card.chips, effect.chip] }]);
+  if (!ends) return items;
+  const children = card.children.filter((child) => child.key !== on);
+  if (card.key === key || card.key === on || !changeKeys({ ...card, children }).length) return put([]);
+  // What can be done next is only known once it's fetched, where the actions were this change's.
+  const acted = card.target.kind === "pr" && card.children.some((child) => child.key === on && child.url === card.target.url);
+  const parts = card.parts?.map((part) => ({ ...part, keys: part.keys.filter((member) => member !== on) })).filter(({ keys }) => keys.length);
+  return put([{ ...card, children, ...(parts ? { parts } : {}), ...(acted ? { actions: [] } : {}) }]);
+}
+
 // The fetched lists with what's pending applied on top.
 export function applyPending(attention: Attention | null, history: Item[], pending: Record<string, Pending>): { attention: Attention | null; history: Item[] } {
   if (!attention || Object.keys(pending).length === 0) return { attention, history };
   const effect = (key: string) => pending[key]?.effect.kind;
-  const off = (key: string) => effect(key) === "gone" || effect(key) === "done";
-  const items = attention.items
-    .filter((item) => !off(item.key))
-    .map((item) => {
-      const now = pending[item.key]?.effect;
-      return now?.kind === "chip" && !item.chips.some((chip) => chip.text === now.chip.text) ? { ...item, chips: [...item.chips, now.chip] } : item;
-    });
+  const ends = ({ kind }: Effect) => kind === "gone" || kind === "done";
+  const off = (key: string) => !!pending[key] && ends(pending[key].effect);
+  let items = attention.items;
+  for (const [key, change] of Object.entries(pending)) items = onItsCard(items, key, change, ends(change.effect));
   const assigned = [...attention.assigned.filter((issue) => !off(issue.key) && effect(issue.key) !== "unclaimed"), ...attention.unclaimed.filter((issue) => effect(issue.key) === "claimed")];
   const unclaimed = [...attention.unclaimed.filter((issue) => !off(issue.key) && effect(issue.key) !== "claimed"), ...attention.assigned.filter((issue) => effect(issue.key) === "unclaimed")];
   // PRs listed under their issue count as known too, so a merge doesn't show twice [HIS-01].
@@ -96,15 +112,70 @@ export function applyPending(attention: Attention | null, history: Item[], pendi
   return { attention: { ...attention, items, assigned, unclaimed }, history: [...done, ...history] };
 }
 
-// A dismissed item stays hidden until someone else does something on it, its reason changes, or I add words or push to it
-// [ATT-08].
-export function isDismissed(item: Item, dismissed: State["dismissed"]): boolean {
-  const entry = dismissed[item.key];
-  return !!entry && entry.section === item.section && item.othersActivityAt <= entry.at && !(entry.mine && item.mineAt && item.mineAt > entry.mine);
+// Dismissed for one reason, and nothing new since: no one else did something, its reason is the same, and I added no words or
+// push.
+function nothingNew({ section, othersActivityAt, mineAt }: Omit<CardPart, "keys">, entries: Dismissal[]): boolean {
+  const words = entries.flatMap(({ mine }) => mine ?? []);
+  return entries.some((entry) => entry.section === section) && entries.some(({ at }) => at >= othersActivityAt) && (!mineAt || !words.length || words.some((mine) => mine >= mineAt));
+}
+
+// A card stays hidden while every change on it was dismissed, whatever led them then, and nothing new happened on it since.
+// Dismissed as several cards, each is compared with its own part; one the issue adds by itself counts too [ATT-08].
+export function isDismissed(item: Item, dismissed: Dismissed): boolean {
+  const changes = changeKeys(item);
+  const cards = new Map<string | undefined, { parts: CardPart[]; entries: Dismissal[] }>();
+  for (const part of item.parts ?? [{ ...item, keys: changes.length ? changes : [item.key] }]) {
+    const entries = part.keys.map((key) => dismissed[key]);
+    if (!entries.every((entry) => !!entry)) return false;
+    const card = cards.get(entries[0].card);
+    cards.set(entries[0].card, { parts: [...(card?.parts ?? []), part], entries: [...(card?.entries ?? []), ...entries] });
+  }
+  return [...cards.values()].every(({ parts, entries }) => nothingNew(asOne(parts), entries));
+}
+
+// Several parts as the card they were says it.
+function asOne(parts: CardPart[]): Omit<CardPart, "keys"> {
+  const newest = (dates: string[]) => dates.reduce((a, b) => (a > b ? a : b), "");
+  return {
+    section: SECTION_ORDER.find((section) => parts.some((part) => part.section === section))!,
+    othersActivityAt: newest(parts.map((part) => part.othersActivityAt)),
+    mineAt: newest(parts.map(({ mineAt }) => mineAt ?? "")),
+  };
+}
+
+// Dismissals with those an earlier version saved, of a card's key alone, on every change the card has.
+export function onEveryChange(dismissed: Dismissed, items: Item[]): Dismissed {
+  const all = { ...dismissed };
+  for (const item of items) {
+    const entry = dismissed[item.key];
+    if (entry && !entry.card) for (const key of memberKeys(item)) if (!all[key]?.card) all[key] = { ...entry, card: item.key };
+  }
+  return all;
+}
+
+// Dismisses these members of a card, instead of what dismissed it before; the ones it had and hasn't now are dismissals of
+// their own from then on, so that Undo takes back only this one.
+export function dismissing(dismissed: Dismissed, { key: card, section, othersActivityAt, mineAt }: Item, members: string[], known: (key: string) => boolean): Dismissed {
+  const others = Object.entries(dismissed).map(([key, entry]) => [key, entry.card === card && !members.includes(key) ? { ...entry, card: key } : entry] as const);
+  const made = members.filter(known).map((key) => {
+    const { before: _, ...before } = dismissed[key] ?? {};
+    return [key, { at: othersActivityAt, section, ...(mineAt ? { mine: mineAt } : {}), card, ...("at" in before && before.card !== card ? { before: before as Dismissal } : {}) }] as const;
+  });
+  return Object.fromEntries([...others, ...made]);
+}
+
+// Takes back what dismissing a card did. `undo` brings back what it took the place of, and Show again brings back nothing.
+export function takenBack(dismissed: Dismissed, card: string, undo: boolean): Dismissed {
+  return Object.fromEntries(
+    Object.entries(dismissed).flatMap(([key, entry]) => {
+      if ((entry.card ?? key) !== card) return [[key, entry]];
+      return undo && entry.before ? [[key, entry.before]] : [];
+    }),
+  );
 }
 
 // The keys of a tab's dismissed items: Doing's, or Waiting's, where my Doing PRs that wait on others are too [ATT-08, PRS-15].
-export function dismissedIn(items: Item[], dismissed: State["dismissed"], tab: DismissTab): string[] {
+export function dismissedIn(items: Item[], dismissed: Dismissed, tab: DismissTab): string[] {
   const inTab = tab === "doing" ? (item: Item) => SECTIONS[item.section].tab === "doing" : inWaiting;
   return items.filter((item) => inTab(item) && isDismissed(item, dismissed)).map((item) => item.key);
 }
@@ -142,7 +213,7 @@ function waitingGroups(items: Item[]): WaitingGroup[] {
 // Waiting's work: its own sections, and my PRs in Doing while they wait on someone I asked [WAI-01, PRS-15].
 const inWaiting = (item: Item) => SECTIONS[item.section].tab === "waiting" || (SECTIONS[item.section].tab === "doing" && !!item.wait && !!item.waitingOn?.length);
 
-export function buildView(attention: Attention | null, fetched: Item[], dismissed: State["dismissed"], meta: ViewMeta, ledger: ChangeLedger = EMPTY_LEDGER, now = new Date(), timeZone = "UTC"): AttentionView {
+export function buildView(attention: Attention | null, fetched: Item[], dismissed: Dismissed, meta: ViewMeta, ledger: ChangeLedger = EMPTY_LEDGER, now = new Date(), timeZone = "UTC"): AttentionView {
   // History's weeks in the device's time zone; what a fetch from before a new week began has that's older is left out [HIS-01].
   const since = historySince(now, meta.config.historyWeeks, timeZone);
   const history = fetched.filter((item) => !item.closedAt || Date.parse(item.closedAt) >= Date.parse(since));
@@ -151,6 +222,7 @@ export function buildView(attention: Attention | null, fetched: Item[], dismisse
   const handed = handedKeys(ledger);
   const visible = items
     .filter((item) => !isDismissed(item, dismissed) && !(item.section === "done" && handed.has(item.key)))
+    .map(({ parts: _, ...item }) => item)
     .map((item) => (item.section === "done" && item.children.some((child) => handed.has(child.key)) ? { ...item, children: item.children.filter((child) => !handed.has(child.key)) } : item));
   // Notes on what others did, what was cleared into a week, and finished work a live refresh saw first; never dismissed,
   // only cleared with Got it or an archive [HIS-06, HIS-07, ATT-22].

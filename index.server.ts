@@ -25,10 +25,10 @@ export default function contribute(server: PluginServerContext) {
   const started = attention.start().catch((error) => console.error("Attention Span failed to start:", error));
   const ready = <T>(work: () => Promise<T>) => started.then(work);
 
-  // A change at the source `repo` is on, answered with the list after it; what it does to the card shows right away
+  // A change at the source `target` is on, answered with the list after it; what it does to the card shows right away
   // [FRESH-02]. A preview's does nothing and succeeds, so its shots can show what follows, as Claim & start's.
-  const act = (key: string, repo: string, work: (source: Source) => Promise<void>, change: Change) =>
-    ready(() => attention.act(key, async () => work(attention.source(repo)), change)).then(shown);
+  const act = (key: string, target: Pick<Target, "repo"> & Partial<Target>, work: (source: Source) => Promise<void>, change: Change) =>
+    ready(() => attention.act(key, async () => work(attention.source(target.repo)), change, target)).then(shown);
   // Merge, Update branch and auto-merge go ahead only on the head I saw, so a target without one is refused [PRS-04].
   const seen = (target: Target): Target => {
     if (!target.headRefOid) throw new Error(`Attention Span doesn't know the latest commit of ${itemKey(target.repo, target.number)}. Refresh and try again.`);
@@ -91,17 +91,17 @@ export default function contribute(server: PluginServerContext) {
   server.handle(rpc.setUnclaimedByRepo, ({ on }) => ready(() => attention.setUnclaimedByRepo(on)).then(shown));
   server.handle(rpc.setNewIssueChoice, ({ repo, profileId }) => ready(() => attention.setNewIssueChoice(repo, profileId)).then(shown));
   server.handle(rpc.projectsAccess, () => ready(() => attention.projectsAccess(true)));
-  server.handle(rpc.updateBranch, ({ key, target }) => act(key, target.repo, (at) => at.updateBranch(seen(target)), chip("updating")));
-  server.handle(rpc.mergePullRequest, ({ key, target }) => act(key, target.repo, (at) => at.merge(seen(target)), { kind: "finished" }));
-  server.handle(rpc.closePullRequest, ({ key, target, comment }) => act(key, target.repo, (at) => at.close(target, comment), { kind: "gone" }));
-  server.handle(rpc.claimIssue, ({ key, target }) => act(key, target.repo, (at) => at.claim(target), { kind: "claimed" }));
-  server.handle(rpc.unclaimIssue, ({ key, target }) => act(key, target.repo, (at) => at.unclaim(target), { kind: "unclaimed" }));
-  server.handle(rpc.closeIssue, ({ key, target, reason, comment }) => act(key, target.repo, (at) => at.closeIssue(target, reason, comment), { kind: "finished", notPlanned: reason === "not_planned" }));
-  server.handle(rpc.reopenIssue, ({ key, target }) => act(key, target.repo, (at) => at.reopenIssue(target), null));
-  server.handle(rpc.setReady, ({ key, target, ready }) => act(key, target.repo, (at) => at.setReady(target, ready), ready ? chip("ready for review", "good") : null));
-  server.handle(rpc.setAutoMerge, ({ key, target, on }) => act(key, target.repo, (at) => at.setAutoMerge(on ? seen(target) : target, on), on ? chip("auto-merge on", "good") : null));
+  server.handle(rpc.updateBranch, ({ key, target }) => act(key, target, (at) => at.updateBranch(seen(target)), chip("updating")));
+  server.handle(rpc.mergePullRequest, ({ key, target }) => act(key, target, (at) => at.merge(seen(target)), { kind: "finished" }));
+  server.handle(rpc.closePullRequest, ({ key, target, comment }) => act(key, target, (at) => at.close(target, comment), { kind: "gone" }));
+  server.handle(rpc.claimIssue, ({ key, target }) => act(key, target, (at) => at.claim(target), { kind: "claimed" }));
+  server.handle(rpc.unclaimIssue, ({ key, target }) => act(key, target, (at) => at.unclaim(target), { kind: "unclaimed" }));
+  server.handle(rpc.closeIssue, ({ key, target, reason, comment }) => act(key, target, (at) => at.closeIssue(target, reason, comment), { kind: "finished", notPlanned: reason === "not_planned" }));
+  server.handle(rpc.reopenIssue, ({ key, target }) => act(key, target, (at) => at.reopenIssue(target), null));
+  server.handle(rpc.setReady, ({ key, target, ready }) => act(key, target, (at) => at.setReady(target, ready), ready ? chip("ready for review", "good") : null));
+  server.handle(rpc.setAutoMerge, ({ key, target, on }) => act(key, target, (at) => at.setAutoMerge(on ? seen(target) : target, on), on ? chip("auto-merge on", "good") : null));
   server.handle(rpc.requestReviewers, ({ key, target, reviewers, on }) =>
-    act(key, target.repo, (at) => at.requestReviewers(target, reviewers, on), on ? chip("review requested", "good") : null),
+    act(key, target, (at) => at.requestReviewers(target, reviewers, on), on ? chip("review requested", "good") : null),
   );
   server.handle(rpc.reviewerChoices, ({ target }) =>
     ready(async () => {
@@ -109,8 +109,8 @@ export default function contribute(server: PluginServerContext) {
       return attention.source(target.repo).reviewerChoices(target, recent, login);
     }),
   );
-  server.handle(rpc.react, ({ key, repo, subjectIds, on }) => act(key, repo, (at) => at.react(subjectIds, on), on ? chip("acknowledged", "neutral", "thumbUp") : null));
-  server.handle(rpc.rerunFailed, ({ key, repo, runIds }) => act(key, repo, (at) => at.rerunFailed(repo, runIds), chip("rerunning")));
+  server.handle(rpc.react, ({ key, repo, subjectIds, on }) => act(key, { repo }, (at) => at.react(subjectIds, on), on ? chip("acknowledged", "neutral", "thumbUp") : null));
+  server.handle(rpc.rerunFailed, ({ key, repo, runIds, target }) => act(key, target ?? { repo }, (at) => at.rerunFailed(repo, runIds), chip("rerunning")));
   server.handle(rpc.itemDetails, async ({ subject, target, checks }) => {
     const at = attention.source(subject.repo);
     // One request asks for both.

@@ -1,4 +1,4 @@
-import { type Attention, type AttentionView, type DismissTab, type FeedId, type FeedStatus, type HistoryFilter, memberKeys, type ProjectsAccess, type Reviewer } from "../shared/attention";
+import { type Attention, type AttentionView, type DismissTab, type FeedId, type FeedStatus, type HistoryFilter, changeKeys, memberKeys, type ProjectsAccess, type Reviewer, type Target } from "../shared/attention";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { AttentionConfig, type FieldRole } from "../shared/config";
 import { newIssueRepos } from "../shared/new-issue";
@@ -9,10 +9,10 @@ import type { Port } from "./port";
 import { isTimeZone } from "./queries";
 import type { Source } from "./source";
 import { type Change, SourceFeeds } from "./source-feeds";
-import { type Memory, SourceState, State, toMemory, toSaved } from "./store";
-import { buildView } from "./view";
-import { GITHUB_HOST, hostOfKey, repoPlace } from "../shared/identity";
-import { keySet, uniqueKeys } from "../shared/names";
+import { type Dismissed, type Memory, SourceState, State, toMemory, toSaved } from "./store";
+import { buildView, dismissedIn, takenBack } from "./view";
+import { GITHUB_HOST, hostOfKey, itemKey, parseKey, repoPlace } from "../shared/identity";
+import { keySet, sameName, uniqueKeys } from "../shared/names";
 import { itemOfSession } from "../shared/item-sessions";
 import { closedBranches } from "../shared/linked-sessions";
 
@@ -206,14 +206,29 @@ export class AttentionService {
   }
 
   async dismiss(key: string): Promise<AttentionView> {
-    await this.at(hostOfKey(key))?.dismiss(key);
+    const { attention, history } = this.shown();
+    const items = [...(attention?.items ?? []), ...history];
+    const card = items.find((item) => item.key === key);
+    // Led by something else since the screen showed it, only what it showed is dismissed.
+    const now = card ?? items.find((item) => memberKeys(item).includes(key));
+    if (!now) return this.view();
+    for (const feeds of this.sources) feeds.dismiss({ ...now, key }, card ? memberKeys(card) : [key]);
+    await this.save();
     return this.view();
   }
 
   async undismiss(key: string): Promise<AttentionView> {
-    delete this.at(hostOfKey(key))?.state.dismissed[key];
+    this.takeBack([key], true);
     await this.save();
     return this.view();
+  }
+
+  private get dismissed(): Dismissed {
+    return Object.assign({}, ...this.sources.map(({ state }) => state.dismissed));
+  }
+
+  private takeBack(cards: string[], undo: boolean): void {
+    for (const state of Object.values(this.state.hosts)) for (const card of cards) state.dismissed = takenBack(state.dismissed, card, undo);
   }
 
   // Keep open: Wrap up stops asking to close the issue until another PR of mine merges under it; `on: false` is its Undo.
@@ -233,7 +248,12 @@ export class AttentionService {
 
   // A tab's dismissed items, or all of them [ATT-08].
   async restoreDismissed(tab?: DismissTab): Promise<AttentionView> {
-    for (const feeds of this.sources) feeds.restoreDismissed(tab);
+    const { attention, history } = this.shown();
+    const items = [...(attention?.items ?? []), ...history];
+    const dismissed = this.dismissed;
+    const hidden = new Set(tab && dismissedIn(items, dismissed, tab));
+    if (tab) this.takeBack(items.filter((item) => hidden.has(item.key)).flatMap((item) => memberKeys(item).map((key) => dismissed[key]?.card ?? key)), false);
+    else for (const { state } of this.sources) state.dismissed = {};
     await this.save();
     return this.view();
   }
@@ -411,9 +431,19 @@ export class AttentionService {
 
   // A change from one tap [SAFE-01], answered with the list as it is after it. Only the source it's on shows it, waits for it
   // and is refreshed for it [FRESH-02].
-  async act(key: string, work: () => Promise<void>, change: Change): Promise<AttentionView> {
-    await this.listed(hostOfKey(key)).act(key, work, change);
+  async act(key: string, work: () => Promise<void>, change: Change, target?: Partial<Target>): Promise<AttentionView> {
+    await this.listed(hostOfKey(key)).act(key, work, change, target?.kind === "pr" ? this.changeKey(target as Target) : key);
     return this.view();
+  }
+
+  // The change at a place, as its card has it.
+  private changeKey({ repo, number }: Pick<Target, "repo" | "number">): string {
+    const { attention, history } = this.shown();
+    const is = (key: string) => {
+      const at = parseKey(key);
+      return sameName(at?.repo, repo) && at?.number === number;
+    };
+    return [...(attention?.items ?? []), ...history].flatMap(changeKeys).find(is) ?? itemKey(repo, number);
   }
 
   // Every source's feed, for the schedule and ⟳; a failure is in the view.
@@ -516,10 +546,15 @@ export class AttentionService {
     return newIssueRepos(this.config, this.state.projectRepos, [...shown, ...issues], attention?.login ?? null);
   }
 
-  private view(): AttentionView {
+  // Every source's lists as one.
+  private shown() {
     const now = this.port.now();
     const parts = this.sources.map((feeds) => ({ host: feeds.host, ledger: feeds.ledger, ...feeds.shown(now) }));
-    const shown = combineParts(parts);
+    return { ...combineParts(parts), parts, now };
+  }
+
+  private view(): AttentionView {
+    const { parts, now, ...shown } = this.shown();
     const status = (id: FeedId): FeedStatus => combineStatuses(this.sources.map((feeds) => ({ host: feeds.host, status: feeds.status(id, this.configError) })), this.configError);
     // When the live feed is next refreshed by itself, so the screen reads the view soon after [FRESH-01, FRESH-04].
     const nextAt = Math.min(this.timer ? this.tickAt : Infinity, ...this.sources.map((feeds) => feeds.extraAt));
@@ -527,7 +562,7 @@ export class AttentionService {
     return buildView(
       shown.attention,
       shown.history,
-      Object.assign({}, ...saved.map(({ dismissed }) => dismissed)),
+      this.dismissed,
       {
         feeds: { live: { ...status("live"), ...(Number.isFinite(nextAt) ? { nextAt: new Date(nextAt).toISOString() } : {}) }, history: status("history") },
         scopes: this.state.scopes,

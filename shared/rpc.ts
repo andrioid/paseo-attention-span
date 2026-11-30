@@ -100,7 +100,7 @@ export const setAutoMerge = defineRpc({ name: "pr.auto-merge", input: z.object({
 export const requestReviewers = defineRpc({ name: "pr.request-reviewers", input: z.object({ key: z.string(), target, reviewers: z.array(z.string()), on: z.boolean() }), output: view });
 // `repo` is the item's: the ids alone don't say whose they are.
 export const react = defineRpc({ name: "comment.react", input: z.object({ key: z.string(), repo: z.string(), subjectIds: z.array(z.string()), on: z.boolean() }), output: view });
-export const rerunFailed = defineRpc({ name: "checks.rerun", input: z.object({ key: z.string(), repo: z.string(), runIds: z.array(z.number()) }), output: view });
+export const rerunFailed = defineRpc({ name: "checks.rerun", input: z.object({ key: z.string(), repo: z.string(), runIds: z.array(z.number()), target: target.optional() }), output: view });
 
 // What an item's sheet shows beyond the card [ATT-06]. `checks` asks for failing checks too, for Rerun.
 export const itemDetails = defineRpc({

@@ -319,7 +319,7 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
           async () => {
             const runIds = known ?? summarizeRerun((await queryClient.fetchQuery({ ...itemDetailsQuery(item, fetchDetails), staleTime: DETAILS_STALE_MS })).failing).runIds;
             if (runIds.length === 0) throw new Error("no failed GitHub Actions jobs to rerun");
-            return rerunFailed({ key: item.key, repo: item.target.repo, runIds });
+            return rerunFailed({ key: item.key, repo: item.target.repo, runIds, target: item.target });
           },
           `Rerunning the failed jobs of PR ${item.target.number}`,
         );

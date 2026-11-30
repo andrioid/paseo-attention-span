@@ -8,7 +8,7 @@ import type { KeptRow } from "../shared/archive";
 import { GITHUB_HOST } from "../shared/identity";
 import type { OthersChange } from "../shared/changes";
 import { type ChangeLedger, EMPTY_LEDGER } from "./changes";
-import type { Pending } from "./view";
+import { onEveryChange, type Pending } from "./view";
 import { sameName } from "../shared/names";
 
 // Local files in ~/.config/paseo-attention-span/ [PRIV-01], or a folder chosen by environment variable.
@@ -24,12 +24,19 @@ const knownSections = (items: unknown): boolean => Array.isArray(items) && items
 // chose or did isn't cached, so it's kept whatever the version, as its keys are spelled the same (shared/identity.ts).
 export const CACHE_VERSION = 1;
 
+// A dismissed change, or issue's own card: the card's section, others' activity, and my latest words or push then [ATT-08].
+// Every change on the card has the same, with which card it was; saved by an earlier version, only the card's key has it.
+const facts = z.object({ at: z.string(), section: z.custom<SectionId>(), mine: z.string().optional(), card: z.string().optional() });
+// And the dismissal of another card it took the place of, for Undo.
+const dismissal = facts.extend({ before: facts.optional() });
+export type Dismissal = z.infer<typeof dismissal>;
+export type Dismissed = Record<string, Dismissal>;
+
 // What's kept for one source: what I did to its items, and its cached feeds. What it's keyed by is the source's own.
 const sourceFields = {
   // The login its cached feeds, pending changes and notes are from; a state from before this was saved has it in its live feed.
   account: z.string().optional().catch(undefined),
-  // Item key -> others' activity, section, and my latest words or push, when dismissed [ATT-08].
-  dismissed: z.record(z.string(), z.object({ at: z.string(), section: z.custom<SectionId>(), mine: z.string().optional() })).default(() => ({})),
+  dismissed: z.record(z.string(), dismissal).default(() => ({})),
   // Item key -> what I just changed there, until a fetch shows it [FRESH-02].
   pending: z.record(z.string(), z.custom<Pending>((value) => typeof (value as Pending)?.at === "string" && !!(value as Pending)?.effect)).default(() => ({})).catch(() => ({})),
   // What others did to my work, kept until Got it or an archive and for History [HIS-06, HIS-07, ATT-22].
@@ -121,6 +128,7 @@ export type Memory = Omit<State, keyof SourceState | "hosts"> & { hosts: Record<
 export function toMemory({ hosts, ...state }: State): Memory {
   const github = Object.fromEntries(Object.keys(sourceFields).map((field) => [field, state[field as keyof SourceState]])) as SourceState;
   github.account = accountOf(state);
+  github.dismissed = onEveryChange(state.dismissed, [...(state.live?.attention.items ?? []), ...(state.history?.items ?? [])]);
   const own = Object.fromEntries(Object.entries(state).filter(([field]) => !(field in sourceFields))) as Omit<Memory, "hosts">;
   return { ...own, hosts: { ...hosts, [GITHUB_HOST]: github } };
 }

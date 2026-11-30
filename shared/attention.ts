@@ -280,6 +280,14 @@ export interface Item {
   change?: OthersChange;
   // Doing's Wrap up only: its open sessions and what finishing looked like [ATT-22].
   wrap?: WrapInfo;
+  // Only on the server, on an issue with several stacks or single PRs under it, or with a reason of its own: what each says,
+  // so a dismissal of one is told from one of the rest [ATT-08].
+  parts?: CardPart[];
+}
+
+// What a dismissal is compared with, of the changes it's about [ATT-08].
+export interface CardPart extends Pick<Item, "section" | "othersActivityAt" | "mineAt"> {
+  keys: string[];
 }
 
 // An item with nothing on it yet: no chips, actions or sub-rows, and no one else's activity unless given. Callers add the rest.
@@ -324,6 +332,9 @@ export type WrapItem = Item & { section: "wrap"; wrap: WrapInfo };
 export function memberKeys(item: Pick<Item, "key" | "children"> & { change?: Pick<OthersChange, "key"> }): string[] {
   return uniqueKeys([item.key, ...(item.change ? [item.change.key] : []), ...item.children.map((child) => child.key)]);
 }
+
+// The changes on a card, so without the issue leading it. None on an issue's own card [ATT-03, ATT-04].
+export const changeKeys = (item: Pick<Item, "key" | "kind" | "children">): string[] => [...(item.kind === "pr" ? [item.key] : []), ...item.children.map((child) => child.key)];
 
 // Each open stack's and issue group's member keys, lower case, under every member, and when it was last seen open; so a
 // member that merges still knows its open siblings [ATT-04, ATT-22].
