@@ -1,6 +1,6 @@
 import type { IssueCloseReason, ItemDetails, ProjectsAccess, Reviewer, ReviewerChoices, Target, UnclaimedSource } from "../shared/attention";
 import type { AttentionConfig, SessionKind } from "../shared/config";
-import type { IssueField } from "../shared/setup";
+import type { CliStatus, CoverageCheck, CoverageKind, IssueField } from "../shared/setup";
 import type { Subject } from "./details";
 import type { Hands, HistoryData, LiveData, ReferencedIssue, Reopening } from "./model";
 import type { IssueRef } from "./references";
@@ -45,6 +45,12 @@ export interface Actions {
   itemDetails(subject: Subject, target: Target | undefined, checks: boolean): Promise<ItemDetails>;
   defaultBranch(repo: string): Promise<string | null>;
   sessionContext(kind: SessionKind, target: Target): Promise<string>;
+
+  // For setup and settings: is the host's CLI there and who's signed in [SET-01], my orgs [NXT-04], and whether an org or
+  // repo exists there, under the exact name it has [SRC-02].
+  cliStatus(): Promise<CliStatus>;
+  myOrgs(): Promise<string[]>;
+  checkCoverage(kind: CoverageKind, input: string): Promise<CoverageCheck>;
 }
 
 export interface Source extends Actions {

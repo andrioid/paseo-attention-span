@@ -5,12 +5,13 @@ import type { ArchiveResult, KeptRow } from "../shared/archive";
 import { fixtureEntries } from "../shared/fixture-sessions";
 import { subAgentsOf } from "../shared/linked-sessions";
 import type { OthersChange } from "../shared/changes";
-import type { CoverageCheck, CoverageKind, IssueField, SetupStatus } from "../shared/setup";
+import type { CliStatus, CoverageCheck, CoverageKind, IssueField } from "../shared/setup";
 import { sameName } from "../shared/names";
 import type { Actor, Comment, Details, IssueNode, MentionNode, PickableNode, PullRequestNode, SearchResult } from "./github-types";
 import { gitHubSource } from "./github-source";
 import type { Port } from "./port";
 import { setTimer } from "./port";
+import { checkCoverage } from "./setup";
 import type { Actions } from "./source";
 import { State, type Store } from "./store";
 
@@ -514,7 +515,7 @@ export const fixtureView =
 
 // Setup's and settings' asks, answered from made-up data; gh counts as signed in.
 export const fixtureAnswers = {
-  ghStatus: async (): Promise<SetupStatus["gh"]> => ({ found: true, login: "me", error: null }),
+  ghStatus: async (): Promise<CliStatus> => ({ found: true, login: "me", error: null }),
   myOrgs: async () => FIXTURE_MY_ORGS,
   coverageOnGitHub: async (kind: CoverageKind, name: string): Promise<CoverageCheck> => {
     const known = (kind === "org" ? FIXTURE_ORGS : FIXTURE_REPOS).find((candidate) => sameName(candidate, name));
@@ -541,4 +542,7 @@ export const fixtureActions: Actions = {
   itemDetails: async (subject, target, checks) => fixtureDetails(subject, target, checks),
   defaultBranch: async () => "main",
   sessionContext: async () => FIXTURE_CONTEXT,
+  cliStatus: fixtureAnswers.ghStatus,
+  myOrgs: fixtureAnswers.myOrgs,
+  checkCoverage: (kind, input) => checkCoverage(kind, input, fixtureAnswers.coverageOnGitHub),
 };

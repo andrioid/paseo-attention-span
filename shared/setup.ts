@@ -18,13 +18,16 @@ export interface ConfigStatus {
   onlyQuestionsWait: boolean;
 }
 
+// A host's CLI.
+export interface CliStatus {
+  found: boolean;
+  // The account it's signed in as; null when it isn't, with its reason in `error`.
+  login: string | null;
+  error: string | null;
+}
+
 export interface SetupStatus {
-  gh: {
-    found: boolean;
-    // The account gh is signed in as; null when it isn't, with gh's reason in `error`.
-    login: string | null;
-    error: string | null;
-  };
+  gh: CliStatus;
   config: ConfigStatus;
 }
 

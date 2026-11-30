@@ -9,6 +9,7 @@ import { hands, historyData, liveData, referencedIssues, reopening } from "./git
 import type { Details, LiveResult } from "./github-types";
 import { probeAnswer, projectsFailure, projectsWarning } from "./projects";
 import { unclaimedSearches, type UnclaimedSearch } from "./queries";
+import { checkCoverage, coverageOnGitHub, ghStatus, myOrgs } from "./setup";
 import type { Actions, LiveAsk, Source } from "./source";
 import { SETTLE_MS } from "./view";
 
@@ -20,7 +21,15 @@ const tokenSource = (): ProjectsAccess["token"] => (process.env.GH_TOKEN ? "GH_T
 
 const each = <A, B>(found: Map<string, A | null>, make: (node: A) => B) => new Map([...found].map(([id, node]) => [id, node && make(node)]));
 
-export const gitHubActions: Actions = { ...actions, itemDetails, defaultBranch, sessionContext };
+export const gitHubActions: Actions = {
+  ...actions,
+  itemDetails,
+  defaultBranch,
+  sessionContext,
+  cliStatus: ghStatus,
+  myOrgs,
+  checkCoverage: (kind, input) => checkCoverage(kind, input, coverageOnGitHub),
+};
 
 // GitHub as a source: its requests (fetch.ts) made into models (github-adapter.ts). Projects and the unclaimed searches are
 // GitHub's alone, so they're here.

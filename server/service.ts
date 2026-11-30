@@ -146,7 +146,12 @@ export class AttentionService {
 
   // The source a repository is on.
   source(repo: string): Source {
-    return this.listed(repoPlace(repo).host).source;
+    return this.sourceAt(repoPlace(repo).host);
+  }
+
+  // The one at a host: GitHub's for setup and settings, which don't name one yet.
+  sourceAt(host = GITHUB_HOST): Source {
+    return this.listed(host).source;
   }
 
   private get timeZone(): string {

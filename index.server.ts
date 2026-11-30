@@ -1,10 +1,10 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { ArchivedInPaseo } from "./server/archived";
 import { feedbackInfo } from "./server/feedback";
-import { fixtureAnswers, fixtureDismissKept, fixturePort, fixtureView } from "./server/fixture";
+import { fixtureDismissKept, fixturePort, fixtureView } from "./server/fixture";
 import { FIXTURE } from "./server/gh";
 import { realPort } from "./server/port";
-import { checkCoverage, configStatus, coverageOnGitHub, ghStatus, myOrgs, setupStatus } from "./server/setup";
+import { configStatus, setupStatus } from "./server/setup";
 import { AttentionService, type Change } from "./server/service";
 import type { Source } from "./server/source";
 import { createStore, DIR, OLD_DIR } from "./server/store";
@@ -18,7 +18,6 @@ export default function contribute(server: PluginServerContext) {
   // Previews run on made-up data and never reach GitHub; which one is picked here, once.
   const store = createStore(DIR, OLD_DIR);
   const attention = new AttentionService(FIXTURE ? fixturePort(store, DIR) : realPort(store));
-  const answers = FIXTURE ? fixtureAnswers : { ghStatus, myOrgs, coverageOnGitHub };
   const updates = new UpdateCheck(FIXTURE ? fixtureUpdates : paseoUpdates);
   // Each view the screen gets; previews add their made-up sessions [ATT-22].
   const shown: (view: AttentionView) => AttentionView = FIXTURE ? fixtureView(DIR) : (view) => view;
@@ -73,16 +72,16 @@ export default function contribute(server: PluginServerContext) {
   server.on("workspace.archived", ({ workspace }) => void ready(() => attention.forgetKept(workspace.id)));
   server.handle(rpc.restoreDismissed, ({ tab }) => ready(() => attention.restoreDismissed(tab)).then(shown));
   server.handle(rpc.setCodeRepo, ({ issueRepo, codeRepo }) => ready(() => attention.setCodeRepo(issueRepo, codeRepo)).then(shown));
-  server.handle(rpc.setupStatus, () => setupStatus(store, answers.ghStatus));
+  server.handle(rpc.setupStatus, () => ready(() => setupStatus(store, () => attention.sourceAt().cliStatus())));
   server.handle(rpc.getCoverage, () => configStatus(store));
-  server.handle(rpc.checkCoverage, ({ kind, name }) => checkCoverage(kind, name, answers.coverageOnGitHub));
+  server.handle(rpc.checkCoverage, ({ kind, name }) => ready(() => attention.sourceAt().checkCoverage(kind, name)));
   server.handle(rpc.setCoverage, ({ orgs, repos }) => ready(() => attention.setCoverage(orgs, repos)).then(() => ({ ok: true as const })));
   server.handle(rpc.setNextUpSources, (sources) => ready(() => attention.setNextUpSources(sources)).then(() => ({ ok: true as const })));
   server.handle(rpc.issueFields, () => ready(async () => ({ fields: await attention.issueFields() })));
   server.handle(rpc.setNextUpFields, (fields) => ready(() => attention.setNextUpFields(fields)).then(() => ({ ok: true as const })));
   server.handle(rpc.setFollowThreads, ({ on }) => ready(() => attention.setFollowThreads(on)).then(() => ({ ok: true as const })));
   server.handle(rpc.setOnlyQuestionsWait, ({ on }) => ready(() => attention.setOnlyQuestionsWait(on)).then(() => ({ ok: true as const })));
-  server.handle(rpc.myOrgs, async () => ({ orgs: await answers.myOrgs() }));
+  server.handle(rpc.myOrgs, () => ready(async () => ({ orgs: await attention.sourceAt().myOrgs() })));
   server.handle(rpc.setScopes, ({ scopes }) => ready(() => attention.setScopes(scopes)).then(shown));
   server.handle(rpc.setSources, ({ sources }) => ready(() => attention.setSources(sources)).then(shown));
   server.handle(rpc.setProjectFilter, ({ projects }) => ready(() => attention.setProjectFilter(projects)).then(shown));

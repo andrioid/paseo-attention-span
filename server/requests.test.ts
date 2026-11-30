@@ -67,6 +67,17 @@ const requests = (target: Target): [string, object][] => [
   ["session.context", { kind: "rebase", target }],
 ];
 
+describe("setup and settings", () => {
+  it("SET-01, SRC-02, NXT-04: GitHub's adapter answers through gh, also while it's signed out", async () => {
+    const ask = await plugin(false);
+    gh.runGh.mockResolvedValue({ code: 1, stdout: "", stderr: "signed out" });
+    expect(await ask("setup.status", {})).toMatchObject({ gh: { found: true, login: null, error: "signed out" } });
+    expect(await ask("config.check-coverage", { kind: "org", name: "acme" })).toEqual({ name: null, error: "signed out" });
+    gh.graphql.mockResolvedValue({ viewer: { organizations: { nodes: [{ login: "acme" }] } } });
+    expect(await ask("config.my-orgs", {})).toEqual({ orgs: ["acme"] });
+  });
+});
+
 describe("a target's source", () => {
   it("PRS-04, PRS-10, UPS-03: a target on GitHub is GitHub's, which only merges or updates the head I saw", async () => {
     const ask = await plugin(false);
@@ -106,6 +117,9 @@ describe("a target's source", () => {
     const ask = await plugin(true);
     expect(await ask("attention.get", { cached: true })).toMatchObject({ fixture: true });
     for (const [name, input] of requests(pr)) await ask(name, input);
+    expect(await ask("setup.status", {})).toMatchObject({ gh: { found: true, login: "me" } });
+    expect(await ask("config.check-coverage", { kind: "repo", name: "github.com/ACME/Shop" })).toEqual({ name: "acme/shop", error: null });
+    expect(await ask("config.my-orgs", {})).toEqual({ orgs: ["acme", "globex"] });
     for (const [name, input] of requests({ ...pr, repo: "gitlab.com/acme/shop" })) await expect(ask(name, input), name).rejects.toThrow("gitlab.com");
     expect(ran).not.toHaveBeenCalled();
   });
