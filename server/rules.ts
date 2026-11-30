@@ -35,6 +35,8 @@ export interface PrState {
   conflicts: boolean;
   // The repo's rules block merging it now, for whatever reason [PRS-13].
   mergeBlocked: boolean;
+  // Something Merge depends on isn't known: its checks, conflicts, reviews, the repo's rules or how far it's behind [PRS-04].
+  unknown: boolean;
   // Conflicts, or a PR above it no longer builds on its parent [UPS-01, UPS-02].
   blocked: boolean;
   autoMerge: boolean;
@@ -57,10 +59,11 @@ export const rulesBlock = (s: PrState) => !s.draft && s.mergeBlocked && s.approv
 export const nudgeable = (s: PrState) => !s.draft && !s.waiting && !s.answer && !s.ciFailing && !s.ciPending && !s.changes && !s.blocked;
 
 // Merge only once CI passed against the current base [PRS-04, UPS-07]. Until then, auto-merge if the repo allows it [PRS-10].
+// What isn't known is no reason to offer it.
 function readyActions(s: PrState): ActionId[] {
   if (s.behindBy > 0) return [s.stacked ? "rebase" : "update"];
   if (s.ciPending) return s.autoMergeAllowed ? ["automerge"] : [];
-  return ["merge"];
+  return s.unknown ? [] : ["merge"];
 }
 
 // A stale draft offers Refresh and Close instead of Rebase [PRS-07]; a healthy one, Ready for review [PRS-11].
@@ -85,7 +88,7 @@ export const PR_RULES: Rules<PrState> = {
   // and the repo's rules allow it [PRS-12, PRS-04, PRS-13].
   needs_reviewer: {
     when: (s) => !s.draft && !s.asked,
-    actions: (s) => (!s.ciFailing && !s.ciPending && s.behindBy === 0 && !s.mergeBlocked ? ["request_review", "merge"] : ["request_review"]),
+    actions: (s) => (!s.ciFailing && !s.ciPending && s.behindBy === 0 && !s.mergeBlocked && !s.unknown ? ["request_review", "merge"] : ["request_review"]),
   },
   drafts: { when: (s) => s.draft, actions: draftActions },
   // Otherwise it waits on others: CI, the reviewer after my reply, or a review, however long; Waiting says when that's too

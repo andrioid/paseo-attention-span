@@ -4,7 +4,7 @@ import { pick, PR_RULES, type PrState } from "./rules";
 
 // Every combination of a PR's flags, so no state falls through to an accidental default.
 function prStates(): PrState[] {
-  const flags = ["draft", "ciFailing", "ciPending", "changes", "approved", "conflicts", "mergeBlocked", "blocked", "autoMerge", "autoMergeAllowed", "stacked", "stale", "asked", "replied"] as const;
+  const flags = ["draft", "ciFailing", "ciPending", "changes", "approved", "conflicts", "mergeBlocked", "unknown", "blocked", "autoMerge", "autoMergeAllowed", "stacked", "stale", "asked", "replied"] as const;
   const states: PrState[] = [];
   for (let bits = 0; bits < 1 << flags.length; bits++) {
     const s = Object.fromEntries(flags.map((flag, index) => [flag, !!(bits & (1 << index))])) as Omit<PrState, "waiting" | "answer" | "behindBy">;
@@ -23,6 +23,12 @@ describe("rules", () => {
   it("WAI-01: the Waiting tab's rules never overlap, so their order decides nothing", () => {
     const waiting = (Object.keys(PR_RULES) as SectionId[]).filter((id) => SECTIONS[id].tab === "waiting");
     for (const s of prStates()) expect(waiting.filter((id) => PR_RULES[id]!.when(s)).length, JSON.stringify(s)).toBeLessThanOrEqual(1);
+  });
+
+  it("PRS-04: Merge is never offered while something it depends on isn't known", () => {
+    const offered = prStates().filter((s) => PR_RULES[pick(PR_RULES, s)!]!.actions?.(s).includes("merge"));
+    expect(offered.length).toBeGreaterThan(0);
+    expect(offered.filter((s) => s.unknown)).toEqual([]);
   });
 
   it("ATT-02: someone waiting on me comes first, draft or not", () => {

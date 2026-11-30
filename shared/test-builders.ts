@@ -5,6 +5,7 @@ import type { OthersChange } from "./changes";
 import { AttentionConfig } from "./config";
 import { ITEM_LABEL, KIND_LABEL, LABEL, type SessionWorkspaceEntry } from "./item-sessions";
 import type { PaseoAgentEntry } from "./linked-sessions";
+import type { Change, Conversation, LiveData, Message, Person } from "../server/model";
 
 // Times relative to a test's fixed `now`.
 export function clock(now: Date) {
@@ -68,6 +69,56 @@ export function change(kind: OthersChange["kind"], key: string, fields: Partial<
 // A feed that refreshed fine, unless `fields` says otherwise.
 export function feed(fields: Partial<FeedStatus> = {}): FeedStatus {
   return { fetchedAt: "2026-11-09T10:00:00Z", refreshing: false, error: null, ...fields };
+}
+
+// ---- The classifier's models, as an adapter makes them ----
+
+// Someone on github.com, unless `host` says otherwise.
+export function personAt(login: string, host = "github.com"): Person {
+  return { host, login, kind: "person" };
+}
+
+// A change of `author`'s that's approved, passing and current, unless `fields` says otherwise.
+export function changeModel(key: string, author: Person, fields: Partial<Change> = {}): Change {
+  const { repo, number, title, url } = item(key, "ready");
+  return {
+    key, repo, number, title, url, author,
+    id: key,
+    draft: false,
+    createdAt: "2026-10-27T00:00:00Z",
+    updatedAt: "2026-10-27T00:00:00Z",
+    assignees: [],
+    head: `branch-${number}`,
+    headCommit: "oid",
+    base: "main",
+    fromFork: false,
+    mergeMethods: ["squash"],
+    autoMergeAllowed: false,
+    autoMerge: false,
+    checks: "passing",
+    conflicts: false,
+    mergeBlocked: false,
+    behindBy: 0,
+    decision: "approved",
+    requested: [],
+    reviews: [],
+    threads: [],
+    comments: [],
+    linkedIssues: [],
+    closing: [],
+    ...fields,
+  };
+}
+
+// An issue's conversation, opened by `author`, all of it fetched unless `fields` says otherwise.
+export function conversationModel(key: string, author: Person, comments: Message[], fields: Partial<Conversation> = {}): Conversation {
+  const { repo, number, title, url } = item(key, "reply");
+  return { key, repo, number, title, url, kind: "issue", opening: { author, createdAt: "2026-10-20T00:00:00Z" }, comments, complete: true, threads: [], reviews: [], ...fields };
+}
+
+// A refresh that found nothing but what `fields` says.
+export function liveModel(viewer: Person, fields: Partial<LiveData> = {}): LiveData {
+  return { viewer, mine: [], reviews: [], mentions: [], involved: [], assigned: [], unclaimed: [], issues: {}, boardStatuses: {}, ...fields };
 }
 
 // What buildView needs besides the lists.

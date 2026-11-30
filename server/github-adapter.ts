@@ -97,6 +97,7 @@ const review = (node: { author: Actor | null; state?: string; submittedAt: strin
   commit: node.commit?.oid || undefined,
 });
 
+// No rollup is no checks.
 function checksOf(state: string | undefined): Change["checks"] {
   if (!state) return "none";
   if (state === "FAILURE" || state === "ERROR") return "failing";

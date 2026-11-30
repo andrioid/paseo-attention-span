@@ -4,7 +4,8 @@ import { sameName } from "../shared/names";
 
 // What the classifier decides from: Attention Span's own words for what a provider knows. An adapter (github-adapter.ts)
 // makes these of a provider's answers; whether someone waits on me is up to the classifier and its rules. An optional fact
-// that's missing is unknown, never no or none.
+// that's missing is unknown, never no or none;
+// an adapter whose provider's silence means something says so by filling it in.
 
 // Someone with an account at a provider. A login says who only together with its host.
 export interface Person {
@@ -84,16 +85,16 @@ export interface Change extends ItemRef {
   autoMerge: boolean;
   lastCommitAt?: string;
   // Every check on its last commit, required or not.
-  checks: "passing" | "pending" | "failing" | "none";
+  checks?: "passing" | "pending" | "failing" | "none";
   // The checks the repository requires, as far as they've reported. Unknown: every check counts [PRS-14].
   requiredChecks?: { required: number; failing: number; pending: number };
-  conflicts: boolean;
+  conflicts?: boolean;
   // The repository's rules block merging it now, whichever they are [PRS-13].
-  mergeBlocked: boolean;
+  mergeBlocked?: boolean;
   // Commits its head is behind its base.
-  behindBy: number;
+  behindBy?: number;
   // What its reviews come to: undecided while one is required, or none is.
-  decision: "approved" | "changes_requested" | "undecided";
+  decision?: "approved" | "changes_requested" | "undecided";
   // Pending review requests; null for a reviewer I can't see.
   requested: (Person | null)[];
   // Each reviewer's latest.

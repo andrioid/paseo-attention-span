@@ -99,7 +99,9 @@ function prState(
 ) {
   const anyFailing = pr.checks === "failing";
   const anyPending = pr.checks === "pending";
-  const { mergeBlocked, behindBy } = pr;
+  const mergeBlocked = !!pr.mergeBlocked;
+  const behindBy = pr.behindBy ?? 0;
+  const approved = pr.decision === "approved";
   // Where the repo requires checks, only those count; one that hasn't reported yet shows as blocking the merge while CI runs.
   // Where it requires none, every check counts [PRS-14].
   const required = pr.requiredChecks;
@@ -117,13 +119,14 @@ function prState(
     optionalPending: !ciFailing && !ciPending && anyPending,
     // Any check still to report, required or not, failing ones besides: the live feed is fetched again until none is [FRESH-01].
     checksRunning: anyPending || (required?.pending ?? 0) > 0,
-    conflicts: pr.conflicts,
+    conflicts: !!pr.conflicts,
+    unknown: [pr.checks, pr.conflicts, pr.mergeBlocked, pr.behindBy, pr.decision].includes(undefined),
     mergeBlocked,
-    approved: pr.decision === "approved",
+    approved,
     // Only what's recorded as owed: a pending request, even one whose reviewer I can't see, or a decision. Who has
     // reviewed doesn't count; a reviewer's request goes once they review, so a comment leaves the next move to
     // me. The repo decides what counts as a review, not us [PRS-12].
-    asked: pr.requested.length > 0 || pr.decision !== "undecided",
+    asked: pr.requested.length > 0 || approved || pr.decision === "changes_requested",
     autoMerge: pr.autoMerge,
     threadsOnMe: onMe.length,
     botThreadsOnly: onMe.length > 0 && onMe.every((thread) => thread.openedBy?.kind === "bot"),
@@ -164,7 +167,7 @@ const PR_CHIPS: ChipRule[] = [
   CI_FAILING,
   [({ s }) => s.ciPending, chip("CI running", "warn")],
   [({ s }) => s.optionalFailing && !s.ciPending, chip("optional checks failing", "warn")],
-  [({ s, section }) => section === "ready" && s.behindBy === 0 && !s.ciFailing && !s.ciPending && !s.optionalFailing, ({ s }) => chip(s.optionalPending ? "required checks passed" : "CI passed", "good")],
+  [({ s, section }) => section === "ready" && !s.unknown && s.behindBy === 0 && !s.ciFailing && !s.ciPending && !s.optionalFailing, ({ s }) => chip(s.optionalPending ? "required checks passed" : "CI passed", "good")],
   CONFLICTS,
   BEHIND,
 ];
@@ -239,6 +242,7 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
       approved: s.approved,
       conflicts: s.conflicts,
       mergeBlocked: s.mergeBlocked,
+      unknown: s.unknown,
       blocked: s.conflicts || outOfSync,
       autoMerge: s.autoMerge,
       autoMergeAllowed: bottom.autoMergeAllowed,
