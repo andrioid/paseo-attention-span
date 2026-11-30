@@ -1,31 +1,16 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import {
-  claimIssue,
-  closeIssue,
-  closePullRequest,
-  mergePullRequest,
-  react,
-  reopenIssue,
-  requestReviewers,
-  rerunFailed,
-  reviewerChoices,
-  setAutoMerge,
-  setReady,
-  unclaimIssue,
-  updateBranch,
-} from "./server/actions";
 import { ArchivedInPaseo } from "./server/archived";
-import { defaultBranch, sessionContext } from "./server/context";
-import { itemDetails } from "./server/details";
 import { feedbackInfo } from "./server/feedback";
-import { fixtureAnswers, fixtureDismissKept, fixturePort, fixtureView } from "./server/fixture";
+import { fixtureAnswers, fixtureDismissKept, fixturePort, fixtureProviders, fixtureView } from "./server/fixture";
 import { FIXTURE } from "./server/gh";
 import { realPort } from "./server/port";
+import { type Outcome, type Provider, realProviders } from "./server/provider";
 import { checkCoverage, configStatus, coverageOnGitHub, ghStatus, myOrgs, setupStatus } from "./server/setup";
 import { AttentionService, type Change } from "./server/service";
 import { createStore, DIR, OLD_DIR } from "./server/store";
 import { fixtureUpdates, paseoUpdates, UpdateCheck } from "./server/update";
 import type { AttentionView, Chip } from "./shared/attention";
+import { providerOf } from "./shared/identity";
 import { readyProviders } from "./shared/providers";
 import * as rpc from "./shared/rpc";
 
@@ -33,7 +18,10 @@ export default function contribute(server: PluginServerContext) {
   // Previews run on made-up data and never reach GitHub; which one is picked here, once.
   const store = createStore(DIR, OLD_DIR);
   const attention = new AttentionService(FIXTURE ? fixturePort(store, DIR) : realPort(store));
-  const answers = FIXTURE ? fixtureAnswers : { reviewerChoices, itemDetails, defaultBranch, sessionContext, ghStatus, myOrgs, coverageOnGitHub };
+  const answers = FIXTURE ? fixtureAnswers : { ghStatus, myOrgs, coverageOnGitHub };
+  // Whose a target is, by its repository's host; a host with no provider is refused, whatever the app offered [SAFE-01].
+  const providers = FIXTURE ? fixtureProviders : realProviders;
+  const provider = (repo: string): Provider => providers[providerOf(repo)];
   const updates = new UpdateCheck(FIXTURE ? fixtureUpdates : paseoUpdates);
   // Each view the screen gets; previews add their made-up sessions [ATT-22].
   const shown: (view: AttentionView) => AttentionView = FIXTURE ? fixtureView(DIR) : (view) => view;
@@ -41,9 +29,10 @@ export default function contribute(server: PluginServerContext) {
   const started = attention.start().catch((error) => console.error("Attention Span failed to start:", error));
   const ready = <T>(work: () => Promise<T>) => started.then(work);
 
-  // A change on GitHub, answered with the list after it; what it does to the card shows right away [FRESH-02]. Previews
-  // never reach GitHub: there it does nothing and succeeds, so their shots can show what follows, as Claim & start's.
-  const act = (key: string, work: () => Promise<void>, change: Change) => ready(() => attention.act(key, FIXTURE ? async () => {} : work, change)).then(shown);
+  // A change at the provider `repo` is on, answered with the list after it; what it does to the card shows right away
+  // [FRESH-02]. A preview's does nothing and succeeds, so its shots can show what follows, as Claim & start's.
+  const act = (key: string, repo: string, work: (provider: Provider) => Promise<Outcome>, change: Change) =>
+    ready(() => attention.act(key, async () => work(provider(repo)), change)).then(shown);
   const chip = (text: string, tone: Chip["tone"] = "neutral", icon?: Chip["icon"]): Change => ({ kind: "chip", chip: { text, tone, ...(icon ? { icon } : {}) } });
 
   // The app asks for the list on load and every few minutes; its Paseo connection lets refreshes see my projects [NXT-08],
@@ -98,28 +87,33 @@ export default function contribute(server: PluginServerContext) {
   server.handle(rpc.setUnclaimedByRepo, ({ on }) => ready(() => attention.setUnclaimedByRepo(on)).then(shown));
   server.handle(rpc.setNewIssueChoice, ({ repo, profileId }) => ready(() => attention.setNewIssueChoice(repo, profileId)).then(shown));
   server.handle(rpc.projectsAccess, () => ready(() => attention.projectsAccess(true)));
-  server.handle(rpc.updateBranch, ({ key, target }) => act(key, () => updateBranch(target), chip("updating")));
-  server.handle(rpc.mergePullRequest, ({ key, target }) => act(key, () => mergePullRequest(target), { kind: "finished" }));
-  server.handle(rpc.closePullRequest, ({ key, target, comment }) => act(key, () => closePullRequest(target, comment), { kind: "gone" }));
-  server.handle(rpc.claimIssue, ({ key, target }) => act(key, () => claimIssue(target), { kind: "claimed" }));
-  server.handle(rpc.unclaimIssue, ({ key, target }) => act(key, () => unclaimIssue(target), { kind: "unclaimed" }));
-  server.handle(rpc.closeIssue, ({ key, target, reason, comment }) => act(key, () => closeIssue(target, reason, comment), { kind: "finished", notPlanned: reason === "not_planned" }));
-  server.handle(rpc.reopenIssue, ({ key, target }) => act(key, () => reopenIssue(target), null));
-  server.handle(rpc.setReady, ({ key, target, ready }) => act(key, () => setReady(target, ready), ready ? chip("ready for review", "good") : null));
-  server.handle(rpc.setAutoMerge, ({ key, target, on }) => act(key, () => setAutoMerge(target, on), on ? chip("auto-merge on", "good") : null));
+  server.handle(rpc.updateBranch, ({ key, target }) => act(key, target.repo, (at) => at.updateBranch(target), chip("updating")));
+  server.handle(rpc.mergePullRequest, ({ key, target }) => act(key, target.repo, (at) => at.merge(target), { kind: "finished" }));
+  server.handle(rpc.closePullRequest, ({ key, target, comment }) => act(key, target.repo, (at) => at.close(target, comment), { kind: "gone" }));
+  server.handle(rpc.claimIssue, ({ key, target }) => act(key, target.repo, (at) => at.claim(target), { kind: "claimed" }));
+  server.handle(rpc.unclaimIssue, ({ key, target }) => act(key, target.repo, (at) => at.unclaim(target), { kind: "unclaimed" }));
+  server.handle(rpc.closeIssue, ({ key, target, reason, comment }) => act(key, target.repo, (at) => at.closeIssue(target, reason, comment), { kind: "finished", notPlanned: reason === "not_planned" }));
+  server.handle(rpc.reopenIssue, ({ key, target }) => act(key, target.repo, (at) => at.reopenIssue(target), null));
+  server.handle(rpc.setReady, ({ key, target, ready }) => act(key, target.repo, (at) => at.setReady(target, ready), ready ? chip("ready for review", "good") : null));
+  server.handle(rpc.setAutoMerge, ({ key, target, on }) => act(key, target.repo, (at) => at.setAutoMerge(target, on), on ? chip("auto-merge on", "good") : null));
   server.handle(rpc.requestReviewers, ({ key, target, reviewers, on }) =>
-    act(key, () => requestReviewers(target, reviewers, on), on ? chip("review requested", "good") : null),
+    act(key, target.repo, (at) => at.requestReviewers(target, reviewers, on), on ? chip("review requested", "good") : null),
   );
   server.handle(rpc.reviewerChoices, ({ target }) =>
-    ready(() => {
+    ready(async () => {
       const { recent, login } = attention.reviewers(target.repo);
-      return answers.reviewerChoices(target, recent, login);
+      return provider(target.repo).reviewerChoices(target, recent, login);
     }),
   );
-  server.handle(rpc.react, ({ key, subjectIds, on }) => act(key, () => react(subjectIds, on), on ? chip("acknowledged", "neutral", "thumbUp") : null));
-  server.handle(rpc.rerunFailed, ({ key, repo, runIds }) => act(key, () => rerunFailed(repo, runIds), chip("rerunning")));
-  server.handle(rpc.itemDetails, ({ subject, target, checks }) => answers.itemDetails(subject, target, checks));
-  server.handle(rpc.defaultBranch, async ({ repo }) => ({ name: await answers.defaultBranch(repo) }));
+  server.handle(rpc.react, ({ key, repo, subjectIds, on }) => act(key, repo, (at) => at.react(subjectIds, on), on ? chip("acknowledged", "neutral", "thumbUp") : null));
+  server.handle(rpc.rerunFailed, ({ key, repo, runIds }) => act(key, repo, (at) => at.rerunFailed(repo, runIds), chip("rerunning")));
+  server.handle(rpc.itemDetails, async ({ subject, target, checks }) => {
+    const at = provider(subject.repo);
+    // One request asks for both.
+    if (target && provider(target.repo) !== at) throw new Error(`${subject.repo} and ${target.repo} aren't on the same host.`);
+    return at.itemDetails(subject, target, checks);
+  });
+  server.handle(rpc.defaultBranch, async ({ repo }) => ({ name: await provider(repo).defaultBranch(repo) }));
   server.handle(rpc.feedbackInfo, () => feedbackInfo());
   // [UPD-01]
   server.handle(rpc.checkUpdate, () => ready(async () => {
@@ -130,7 +124,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(rpc.skipUpdate, ({ latest }) => ready(() => attention.skipUpdate(latest)).then(() => ({ ok: true as const })));
   // The server's Paseo connection expands the snapshot; the app's may not (getpaseo compact snapshots) [SES-06].
   server.handle(rpc.readyProviders, async (_input, { paseo }) => ({ providers: readyProviders((await paseo.providers.snapshot()).entries) }));
-  server.handle(rpc.sessionContext, async ({ kind, target }) => ({ context: await answers.sessionContext(kind, target) }));
+  server.handle(rpc.sessionContext, async ({ kind, target }) => ({ context: await provider(target.repo).sessionContext(kind, target) }));
 
   return () => attention.stop();
 }

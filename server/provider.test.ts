@@ -1,0 +1,100 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Target } from "../shared/attention";
+
+// What the server does with the app's requests, as index.server.ts handles them.
+
+const ran = vi.hoisted(() => vi.fn());
+vi.mock("node:child_process", () => {
+  const run = (...args: unknown[]) => {
+    ran(...args);
+    throw new Error("a CLI ran");
+  };
+  return { spawn: run, execFile: run, exec: run };
+});
+const gh = vi.hoisted(() => ({ runGh: vi.fn(), graphql: vi.fn(), graphqlResult: vi.fn() }));
+
+type Handler = (input: unknown, context: unknown) => unknown;
+
+// The plugin on an empty settings folder, in a preview or not; without one, gh is the mock above.
+async function plugin(fixture: boolean) {
+  vi.resetModules();
+  vi.stubEnv("PASEO_ATTENTION_SPAN_DIR", mkdtempSync(join(tmpdir(), "attention-span-")));
+  vi.stubEnv("PASEO_ATTENTION_SPAN_FIXTURE", fixture ? "1" : "");
+  if (fixture) vi.doUnmock("./gh");
+  else vi.doMock("./gh", () => ({ ...gh, FIXTURE: false }));
+  const handlers = new Map<string, Handler>();
+  const { default: contribute } = await import("../index.server");
+  stop = contribute({ handle: (rpc: { name: string }, handler: Handler) => void handlers.set(rpc.name, handler), on: () => {} } as never) as () => void;
+  return async (name: string, input: object) => handlers.get(name)!(input, { paseo: {} });
+}
+
+let stop = () => {};
+beforeEach(() => {
+  for (const mock of [ran, ...Object.values(gh)]) mock.mockReset();
+  vi.spyOn(console, "error").mockImplementation(() => {}); // the refreshes behind fail: this GitHub has nothing
+  gh.runGh.mockResolvedValue({ code: 0, stdout: "[]", stderr: "" });
+  gh.graphql.mockResolvedValue({});
+  gh.graphqlResult.mockRejectedValue(new Error("offline"));
+});
+afterEach(() => {
+  stop();
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
+
+const pr: Target = { kind: "pr", repo: "acme/shop", number: 7, title: "T", url: "u", id: "PR_7", headRefName: "feature", headRefOid: "seen", stack: [{ number: 7, head: "feature", base: "main" }] };
+const key = "acme/shop#7";
+// Every request that reaches a provider, about `target`.
+const requests = (target: Target): [string, object][] => [
+  ["pr.update-branch", { key, target }],
+  ["pr.merge", { key, target }],
+  ["pr.close", { key, target }],
+  ["issue.claim", { key, target }],
+  ["issue.unclaim", { key, target }],
+  ["issue.close", { key, target, reason: "completed" }],
+  ["issue.reopen", { key, target }],
+  ["pr.ready", { key, target, ready: true }],
+  ["pr.auto-merge", { key, target, on: true }],
+  ["pr.request-reviewers", { key, target, reviewers: ["bob"], on: true }],
+  ["comment.react", { key, repo: target.repo, subjectIds: ["IC_1"], on: true }],
+  ["checks.rerun", { key, repo: target.repo, runIds: [1] }],
+  ["pr.reviewer-choices", { target }],
+  ["item.details", { subject: { kind: "pr", repo: target.repo, number: 7 }, target, checks: true }],
+  ["repo.default-branch", { repo: target.repo }],
+  ["session.context", { kind: "rebase", target }],
+];
+
+describe("a target's provider", () => {
+  it("PRS-04, PRS-10, UPS-03: a target on GitHub is GitHub's, which only merges or updates the head I saw", async () => {
+    const ask = await plugin(false);
+    for (const name of ["pr.update-branch", "pr.merge", "pr.auto-merge"]) {
+      gh.graphql.mockClear();
+      await ask(name, { key, target: pr, on: true });
+      // The refreshes behind it ask too.
+      const changes = gh.graphql.mock.calls.map(([, variables]) => variables).filter((variables) => variables?.id);
+      expect(changes, name).toEqual([expect.objectContaining({ id: "PR_7", oid: "seen" })]);
+    }
+  });
+
+  it("SAFE-01: a host with no provider is refused by name, and nothing is asked of GitHub about it", async () => {
+    const ask = await plugin(false);
+    const elsewhere = { ...pr, repo: "gitlab.com/acme/shop" };
+    for (const [name, input] of requests(elsewhere)) await expect(ask(name, input), name).rejects.toThrow("Attention Span doesn't work with gitlab.com yet.");
+    // The sheet of an item here, whose PR is there.
+    await expect(ask("item.details", { subject: { kind: "issue", repo: "acme/shop", number: 1 }, target: elsewhere, checks: true })).rejects.toThrow("gitlab.com");
+    expect([...gh.runGh.mock.calls, ...gh.graphql.mock.calls].filter((call) => /gitlab|PR_7|IC_1/.test(JSON.stringify(call)))).toEqual([]);
+    // Nor does its card say anything was done.
+    expect(await ask("attention.get", { cached: true })).toMatchObject({ pending: 0 });
+  });
+
+  it("SAFE-01: a preview answers every request and runs no CLI, and refuses other hosts too", async () => {
+    const ask = await plugin(true);
+    expect(await ask("attention.get", { cached: true })).toMatchObject({ fixture: true });
+    for (const [name, input] of requests(pr)) await ask(name, input);
+    for (const [name, input] of requests({ ...pr, repo: "gitlab.com/acme/shop" })) await expect(ask(name, input), name).rejects.toThrow("gitlab.com");
+    expect(ran).not.toHaveBeenCalled();
+  });
+});

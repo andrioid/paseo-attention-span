@@ -334,8 +334,8 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
       },
       // [MEN-07]
       acknowledge: (item, ids) =>
-        change(item.key, "Acknowledge", () => react({ key: item.key, subjectIds: ids, on: true }), `Acknowledged ${ids.length === 1 ? "a comment" : `${ids.length} comments`} on #${item.number}`, () =>
-          react({ key: item.key, subjectIds: ids, on: false }),
+        change(item.key, "Acknowledge", () => react({ key: item.key, repo: item.repo, subjectIds: ids, on: true }), `Acknowledged ${ids.length === 1 ? "a comment" : `${ids.length} comments`} on #${item.number}`, () =>
+          react({ key: item.key, repo: item.repo, subjectIds: ids, on: false }),
         ),
       confirm: (item, action, comment) =>
         action === "merge"

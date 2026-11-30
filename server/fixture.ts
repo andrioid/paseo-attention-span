@@ -10,6 +10,7 @@ import { sameName } from "../shared/names";
 import type { Actor, Comment, Details, IssueNode, MentionNode, PickableNode, PullRequestNode, SearchResult } from "./github-types";
 import type { Port } from "./port";
 import { setTimer } from "./port";
+import type { Providers } from "./provider";
 import { State, type Store } from "./store";
 
 // Made-up GitHub data for tests and for previews without GitHub (PASEO_ATTENTION_SPAN_FIXTURE=1).
@@ -512,7 +513,7 @@ export const fixtureView =
     kept: [...(view.kept ?? []), ...FIXTURE_KEPT.filter((row) => !dismissedKept.has(row.workspaceId))],
   });
 
-// The sheet's, picker's, session's and setup's asks, answered from made-up data; gh counts as signed in.
+// Setup's and settings' asks, answered from made-up data; gh counts as signed in.
 export const fixtureAnswers = {
   ghStatus: async (): Promise<SetupStatus["gh"]> => ({ found: true, login: "me", error: null }),
   myOrgs: async () => FIXTURE_MY_ORGS,
@@ -520,8 +521,28 @@ export const fixtureAnswers = {
     const known = (kind === "org" ? FIXTURE_ORGS : FIXTURE_REPOS).find((candidate) => sameName(candidate, name));
     return known ? { name: known, error: null } : { name: null, error: `${name} wasn't found on GitHub` };
   },
-  reviewerChoices: async (_target: Target, recent: Reviewer[]) => fixtureReviewerChoices(recent),
-  itemDetails: async (subject: { kind: "pr" | "issue"; repo: string; number: number }, target: Target | undefined, checks: boolean) => fixtureDetails(subject, target, checks),
-  defaultBranch: async () => "main",
-  sessionContext: async () => FIXTURE_CONTEXT,
+};
+
+// A preview's providers: every change does nothing and succeeds, and what's fetched on demand is made up. Nothing here
+// runs a CLI.
+const did = async () => "done" as const;
+export const fixtureProviders: Providers = {
+  github: {
+    updateBranch: did,
+    merge: did,
+    close: did,
+    claim: did,
+    unclaim: did,
+    closeIssue: did,
+    reopenIssue: did,
+    setReady: did,
+    setAutoMerge: did,
+    react: did,
+    requestReviewers: did,
+    rerunFailed: did,
+    reviewerChoices: async (_target, recent) => fixtureReviewerChoices(recent),
+    itemDetails: async (subject, target, checks) => fixtureDetails(subject, target, checks),
+    defaultBranch: async () => "main",
+    sessionContext: async () => FIXTURE_CONTEXT,
+  },
 };

@@ -28,6 +28,14 @@ export function repoPlace(repo: string): RepoPlace {
 
 export const onGitHub = (repo: string): boolean => repoPlace(repo).host === GITHUB_HOST;
 
+// Whose a repository is, by its host. Only GitHub is covered so far; any other host is refused, here and nowhere else.
+export type ProviderId = "github";
+
+export function providerOf(repo: string): ProviderId {
+  if (onGitHub(repo)) return "github";
+  throw new Error(`Attention Span doesn't work with ${repoPlace(repo).host} yet.`);
+}
+
 export function itemKey(repo: string, number: number, sigil: Sigil = "#"): string {
   return `${repo}${sigil}${number}`;
 }

@@ -83,8 +83,8 @@ export const setUnclaimedByRepo = defineRpc({ name: "next-up.by-repo", input: z.
 // Whether the gh login may read projects, asked again now, for Settings [NXT-12].
 export const projectsAccess = defineRpc({ name: "config.projects-access", input: z.object({}), output: z.custom<ProjectsAccess>() });
 
-// GitHub changes, each from an explicit tap [SAFE-01], answered with the list after it.
-// `key` is the card it was done from, which shows the change until GitHub's search does [FRESH-02].
+// Changes at the provider the target's repository is on (server/provider.ts), each from an explicit tap [SAFE-01], answered with the list after it.
+// `key` is the card it was done from, which shows the change until a fetch does [FRESH-02].
 export const updateBranch = defineRpc({ name: "pr.update-branch", input: z.object({ key: z.string(), target }), output: view });
 export const mergePullRequest = defineRpc({ name: "pr.merge", input: z.object({ key: z.string(), target }), output: view });
 export const closePullRequest = defineRpc({ name: "pr.close", input: z.object({ key: z.string(), target, comment: z.string().optional() }), output: view });
@@ -98,7 +98,8 @@ export const setReady = defineRpc({ name: "pr.ready", input: z.object({ key: z.s
 export const setAutoMerge = defineRpc({ name: "pr.auto-merge", input: z.object({ key: z.string(), target, on: z.boolean() }), output: view });
 // Ask people or teams ("org/slug") to review; `on: false` withdraws them for Undo [PRS-12].
 export const requestReviewers = defineRpc({ name: "pr.request-reviewers", input: z.object({ key: z.string(), target, reviewers: z.array(z.string()), on: z.boolean() }), output: view });
-export const react = defineRpc({ name: "comment.react", input: z.object({ key: z.string(), subjectIds: z.array(z.string()), on: z.boolean() }), output: view });
+// `repo` is the item's: the ids alone don't say whose they are.
+export const react = defineRpc({ name: "comment.react", input: z.object({ key: z.string(), repo: z.string(), subjectIds: z.array(z.string()), on: z.boolean() }), output: view });
 export const rerunFailed = defineRpc({ name: "checks.rerun", input: z.object({ key: z.string(), repo: z.string(), runIds: z.array(z.number()) }), output: view });
 
 // What an item's sheet shows beyond the card [ATT-06]. `checks` asks for failing checks too, for Rerun.
