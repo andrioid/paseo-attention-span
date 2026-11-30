@@ -34,14 +34,13 @@ export function closingRefs(body: string | undefined, repo: string): IssueRef[] 
 
 export const refKey = (ref: IssueRef) => itemKey(ref.repo, ref.number);
 
+// What says which issues a PR closes, as "owner/name#number": a link its provider keeps, and its description's keywords.
 export interface LinkedPr {
-  repo: string;
-  body?: string;
-  // Issues GitHub links it to with a closing keyword, as "owner/name#number".
   linked: string[];
+  closing: string[];
 }
 
-// The issue for PRs listed bottom first, strongest evidence first: what GitHub links, then a closing keyword in a
+// The issue for PRs listed bottom first, strongest evidence first: what its provider links, then a closing keyword in a
 // description. GitHub links only PRs into the default branch, so a stack's upper PRs need their descriptions read. A plain
 // mention ("follow-up to #12", "see #12") says nothing about resolving it, so it doesn't count. `isIssue` says whether a
 // reference is an issue that counts, which rules out PRs and closed issues.
@@ -51,7 +50,7 @@ export function issueFor(prs: LinkedPr[], isIssue: (key: string) => boolean): st
     if (linked) return linked;
   }
   for (const pr of prs) {
-    const closing = closingRefs(pr.body, pr.repo).map(refKey).find(isIssue);
+    const closing = pr.closing.find(isIssue);
     if (closing) return closing;
   }
   return undefined;

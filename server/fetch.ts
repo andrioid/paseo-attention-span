@@ -2,8 +2,8 @@ import type { GithubColor } from "../shared/attention";
 import { type AttentionConfig, nextUpField } from "../shared/config";
 import type { IssueField } from "../shared/setup";
 import { type ChangeLedger, changeCandidates, nextLedger, reopenCandidates, withGotIt } from "./changes";
-import { issueBoardIds } from "./classify";
 import type { graphql, graphqlResult } from "./gh";
+import { issueBoardIds } from "./github-adapter";
 import type { AssignmentSubject, Details, HistoryResult, LinkedIssue, LiveResult, MergeStateStatus, PullRequestNode, ReferencedIssue, ReopenSubject } from "./github-types";
 import { searchWithProjects } from "./projects";
 import {

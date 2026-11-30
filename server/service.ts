@@ -10,6 +10,7 @@ import { classify, classifyCloseAsks, classifyHistory } from "./classify";
 import { probeAnswer, projectsFailure, projectsWarning } from "./projects";
 import type { Port } from "./port";
 import { historySince, isTimeZone, type UnclaimedSearch, unclaimedSearches } from "./queries";
+import { historyData, liveData } from "./github-adapter";
 import type { Details, LiveResult, ReferencedIssue } from "./github-types";
 import { State } from "./store";
 import { applyPending, buildView, dismissedIn, doneItem, type Effect, isPending, type Pending, SETTLE_MS } from "./view";
@@ -537,7 +538,7 @@ export class AttentionService {
     this.state.changes = await this.port.github.changes(this.state.changes, data, now, this.config, () => this.state.changes.gotIt);
     const own = ownClosed(data, data.viewer.login);
     const askOff = await this.askOff();
-    return { ...classify({ data, details, config: this.config, now }), unclaimedFrom: unclaimed.from, ...(own.length ? { ownClosed: own } : {}), ...(askOff.length ? { askOff } : {}) };
+    return { ...classify({ data: liveData(data, details), config: this.config, now }), unclaimedFrom: unclaimed.from, ...(own.length ? { ownClosed: own } : {}), ...(askOff.length ? { askOff } : {}) };
   }
 
   // History is fetched daily, so the issues it asks about are looked up again with each live refresh: one closed since,
@@ -575,8 +576,8 @@ export class AttentionService {
 
   // History, the issues to ask about closing, and which issues my merged PRs refer to were found open [ATT-24].
   private async fetchHistory(now: Date): Promise<{ items: Item[]; asks: CloseAsk[]; open: Set<string> }> {
-    const data = await this.port.github.history(this.config, now, this.timeZone);
-    const open = new Set(Object.entries(data.referenced ?? {}).flatMap(([key, issue]) => (issue.state === "OPEN" ? [key] : [])));
+    const data = historyData(await this.port.github.history(this.config, now, this.timeZone));
+    const open = new Set(Object.entries(data.referenced).flatMap(([key, issue]) => (issue.open ? [key] : [])));
     return { items: classifyHistory(data), asks: classifyCloseAsks(data), open };
   }
 
