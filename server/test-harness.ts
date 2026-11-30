@@ -112,7 +112,6 @@ export function harness(config: Record<string, unknown> = {}, history?: GitHub["
     restarted: () => new AttentionService(port),
     store,
     saved,
-    // How many timers are waiting.
     waiting: () => timers.length,
     // Moves the clock on, running the timers due on the way.
     async advance(ms: number) {

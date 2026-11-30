@@ -106,7 +106,6 @@ export class SourceFeeds {
 
   // Concurrent callers share one refresh per feed. `fresh` won't share one that began before the call, which can't show a change just made.
   refresh(id: FeedId, fresh = false): Promise<void> {
-    if (this.stopped) return Promise.resolve();
     const feed = this.feeds[id];
     if (fresh && feed.inFlight) {
       feed.next ??= feed.inFlight.catch(() => {}).then(() => ((feed.next = null), this.refresh(id)));
@@ -203,7 +202,7 @@ export class SourceFeeds {
     }
     try {
       await this.service.reloadConfig();
-      if (this.stopped) return; // switched off just now
+      if (this.stopped) return; // gone since it was asked for, or switched off just now
       const now = new Date(this.now());
       if (id === "live") await this.fetchLive(now);
       else await this.fetchHistory(now);

@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -19,9 +19,11 @@ const gh = vi.hoisted(() => ({ runGh: vi.fn(), graphql: vi.fn(), graphqlResult: 
 type Handler = (input: unknown, context: unknown) => unknown;
 
 // The plugin on an empty settings folder, in a preview or not; without one, gh is the mock above.
-async function plugin(fixture: boolean) {
+async function plugin(fixture: boolean, config = {}) {
   vi.resetModules();
-  vi.stubEnv("PASEO_ATTENTION_SPAN_DIR", mkdtempSync(join(tmpdir(), "attention-span-")));
+  const dir = mkdtempSync(join(tmpdir(), "attention-span-"));
+  writeFileSync(join(dir, "config.json"), JSON.stringify(config));
+  vi.stubEnv("PASEO_ATTENTION_SPAN_DIR", dir);
   vi.stubEnv("PASEO_ATTENTION_SPAN_FIXTURE", fixture ? "1" : "");
   if (fixture) vi.doUnmock("./gh");
   else vi.doMock("./gh", () => ({ ...gh, FIXTURE: false }));
@@ -75,6 +77,16 @@ describe("setup and settings", () => {
     expect(await ask("config.check-coverage", { kind: "org", name: "acme" })).toEqual({ name: null, error: "signed out" });
     gh.graphql.mockResolvedValue({ viewer: { organizations: { nodes: [{ login: "acme" }] } } });
     expect(await ask("config.my-orgs", {})).toEqual({ orgs: ["acme"] });
+  });
+
+  it("SET-01, SRC-01: with GitHub switched off gh isn't run, and Settings opening looks for hosts", async () => {
+    const ask = await plugin(false, { hostsOff: ["github.com"] });
+    expect(await ask("setup.status", {})).toMatchObject({ gh: null });
+    await expect(ask("config.my-orgs", {})).rejects.toThrow("github.com is switched off in config.json.");
+    expect([...gh.runGh.mock.calls, ...gh.graphql.mock.calls]).toEqual([]);
+    const look = vi.spyOn((await import("./service")).AttentionService.prototype, "look");
+    await ask("config.coverage", {});
+    expect(look).toHaveBeenCalledOnce();
   });
 });
 

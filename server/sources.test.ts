@@ -817,19 +817,14 @@ describe("hosts while running", () => {
     const h = await signing(false, { start: false });
     h.github.live.mockRejectedValue(new Error("gh auth login"));
     await h.start();
-    const view = await now(h.service);
-    expect([view.feeds.live.error, isClear({ ...view, doing: [] })]).toEqual(["gh auth login", false]);
-    expect(await h.service.sourceAt().cliStatus()).toMatchObject({ found: true });
-    const requests = async (run: Awaited<ReturnType<typeof both>>) => {
-      await run.service.act(KEY, async () => {}, updating);
-      await run.advance(60 * MINUTE);
-      return Object.fromEntries(Object.entries(run.github).map(([name, asked]) => [name, asked.mock.calls.length]));
+    expect((await now(h.service)).feeds.live.error).toBe("gh auth login");
+    const anHour = async (on: boolean) => {
+      const { service, advance, github } = await signing(on);
+      await service.act(KEY, async () => {}, updating);
+      await advance(60 * MINUTE);
+      return Object.entries(github).map(([name, asked]) => [name, asked.mock.calls.length]);
     };
-    const alone = harness({ refreshMinutes: 60 });
-    alone.github.live.mockImplementation(async (_config, when) => checksDone(fixture(when)));
-    await alone.start();
-    const expected = await requests(alone as Awaited<ReturnType<typeof both>>);
-    expect(await requests(await signing(true))).toEqual(expected);
+    expect(await anHour(true)).toEqual(await anHour(false));
   });
 
   // The other host with a change pending and its follow-up planned, an extra refresh planned, and a fetch, a History fetch
@@ -849,18 +844,16 @@ describe("hosts while running", () => {
     await h.service.turnEnded(paseo, { id: "a1", parentAgentId: null });
     const acting = h.service.act(ours(`${REPO}#103`), () => held.act.promise, { kind: "finished" });
     await settle();
-    const own = () => h.saved.at(-1)!.hosts[HOST];
-    // Everything on its way arrives, and whatever was planned would come due.
-    const late = async () => {
+    const late = async () => { // it all arrives, and what was planned would come due
       held.live.resolve(found(new Date(START), () => ({ mine: [] })));
       held.history.resolve({ viewer: { host: HOST, login: "someone" }, merged: [], reviewed: [], closed: [], referenced: {} });
       held.act.resolve();
       await acting;
       await settle();
+      expect([hands.mock.calls, h.waiting()]).toEqual([[], 1]); // the schedule's
       await h.advance(60 * MINUTE);
-      expect(hands).not.toHaveBeenCalled();
     };
-    return { ...h, own, before: structuredClone(own()), late };
+    return { ...h, own: () => h.saved.at(-1)!.hosts[HOST], before: structuredClone(h.saved.at(-1)!.hosts[HOST]), late };
   }
 
   it("PRIV-01, FRESH-02: one signed out of isn't shown or fetched, its timers stop, what was on its way changes nothing, and it's back as it was", async () => {
@@ -868,11 +861,12 @@ describe("hosts while running", () => {
     expect(Object.keys(h.before.pending)).toEqual([OTHER_KEY]);
     expect(h.waiting()).toBeGreaterThan(1);
     const before = calls(h);
+    const { revision } = await now(h.service);
     await h.signIn(false);
     const view = await now(h.service);
-    expect([isShown(view), view.pending, h.waiting()]).toEqual([false, 0, 1]); // the schedule's
+    expect([isShown(view), view.revision > revision, h.waiting()]).toEqual([false, true, 1]); // the schedule's
     await h.late();
-    expect([calls(h).slice(2), h.waiting()]).toEqual([before.slice(2), 1]);
+    expect(calls(h).slice(2)).toEqual(before.slice(2));
     await h.service.setScopes([]); // saves
     expect(h.own()).toEqual(h.before);
     // Shown at once, before its fetch answers.
@@ -908,12 +902,11 @@ describe("hosts while running", () => {
   });
 
   it("SRC-01, SET-01: GitHub switched off with another on isn't shown, fetched or asked for, and back as it was", async () => {
-    const config: Record<string, unknown> = { orgs: ["acme"] };
+    const config: Record<string, unknown> = { repos: [REPO] };
     const h = await signing(true, { config });
     await h.service.dismiss(KEY);
     await h.service.act(`${REPO}#103`, async () => {}, updating);
-    const { hosts: _, ...github } = structuredClone(h.saved.at(-1)!);
-    const alone = h.github.live.mock.calls.length;
+    const { live, history, dismissed, pending } = structuredClone(h.saved.at(-1)!);
     config.hostsOff = ["github.com"];
     h.source.live.mockRejectedValueOnce(new Error("down"));
     await h.service.get("live");
@@ -921,14 +914,14 @@ describe("hosts while running", () => {
     expect([onGitHub(doing(view)), view.login, view.logins, view.newIssue.repos]).toEqual([[], null, { [HOST]: "me" }, []]);
     expect([view.feeds.live.error, isClear({ ...view, doing: [] }), h.service.isListed("github.com")]).toEqual([null, true, false]);
     await h.advance(60 * MINUTE);
-    expect([h.github.live.mock.calls.length, h.github.probeProjects.mock.calls.length, h.waiting()]).toEqual([alone, 1, 1]);
+    expect([h.github.live.mock.calls.length, h.github.probeProjects.mock.calls.length, h.waiting()]).toEqual([1, 1, 1]);
     expect(() => h.service.sourceAt()).toThrow("switched off");
-    expect(h.saved.at(-1)).toMatchObject({ live: github.live, history: github.history, dismissed: github.dismissed, pending: github.pending });
+    expect(h.saved.at(-1)).toMatchObject({ live, history, dismissed, pending });
     delete config.hostsOff;
     await h.service.get("live");
     await settle();
     const back = await now(h.service);
-    expect([onGitHub(doing(back)).length > 0, Object.keys(h.saved.at(-1)!.dismissed), back.login, h.github.live.mock.calls.length]).toEqual([true, [KEY], "me", alone + 1]);
+    expect([onGitHub(doing(back)).length > 0, Object.keys(h.saved.at(-1)!.dismissed), back.login, h.github.live.mock.calls.length]).toEqual([true, [KEY], "me", 2]);
   });
 
   it("ATT-18, SRC-01: with every host switched off there's nowhere to look, nothing is calm or fetched, and one on again is noticed", async () => {

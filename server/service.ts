@@ -51,36 +51,35 @@ export class AttentionService {
     this.list();
   }
 
-  private feedsOf(source: Source): SourceFeeds {
-    const { port } = this;
-    return new SourceFeeds(source, {
-      port,
-      config: () => this.config,
-      timeZone: () => this.timeZone,
-      reloadConfig: () => this.reloadConfig(),
-      projectRepos: async (host) => (await this.projectRepos()).filter((repo) => repoPlace(repo).host === host),
-      changed: () => this.changed(),
-      save: () => this.save(),
-      failed: () => void (port.sources.includes(source) || this.look()),
-    });
-  }
-
   // Every host there is, switched off or not.
   private get known(): Source[] {
     return [...this.port.sources, ...this.found.flat()];
   }
 
-  // Lists the hosts there are now and not switched off in config.json. One that went has its timers stopped and stays saved; one that's new, or back, shows what
-  // was saved of it and, once the schedule runs, is fetched.
+  // Lists the hosts there are now and not switched off in config.json. One that went has its timers stopped and stays saved;
+  // one that's new, or back, shows what was saved of it and, once the schedule runs, is fetched.
   private list(): void {
     const before = this.sources;
     const off = keySet((this.config.hostsOff ?? []).map((host) => host.trim()));
-    this.sources = this.known.filter(({ host }) => !off.has(host)).map((source) => before.find(({ host }) => host === source.host) ?? this.feedsOf(source));
+    this.sources = this.known.filter(({ host }) => !off.has(host)).map(
+      (source) =>
+        before.find(({ host }) => host === source.host) ??
+        new SourceFeeds(source, {
+          port: this.port,
+          config: () => this.config,
+          timeZone: () => this.timeZone,
+          reloadConfig: () => this.reloadConfig(),
+          projectRepos: async (host) => (await this.projectRepos()).filter((repo) => repoPlace(repo).host === host),
+          changed: () => this.changed(),
+          save: () => this.save(),
+          failed: () => void (this.port.sources.includes(source) || this.look()),
+        }),
+    );
     const added = this.sources.filter((feeds) => !before.includes(feeds));
     const gone = before.filter((feeds) => !this.sources.includes(feeds));
     for (const feeds of gone) feeds.stop();
     for (const feeds of added) feeds.state = this.state.hosts[feeds.host] ??= SourceState.parse({});
-    if (added.length || gone.length) this.changed();
+    if (gone.length) this.changed(); // one added is, as it's fetched
     if (this.timer) for (const feeds of added) feeds.tick();
   }
 

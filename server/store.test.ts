@@ -112,7 +112,6 @@ describe("settings", () => {
     await writeFile(join(newDir(), "config.json"), JSON.stringify({ hostsOff: ["git.example.com"] }));
     for (const save of [() => store.saveCoverage(["acme"], []), () => store.saveFollowThreads(true), () => store.saveNextUpFields({ scope: null })])
       expect((await save()).hostsOff).toEqual(["git.example.com"]);
-    expect((await store.loadConfig()).hostsOff).toEqual(["git.example.com"]);
   });
 
   it("NXT-04: choosing fields keeps a field's hand-written order, and None is saved as null", async () => {

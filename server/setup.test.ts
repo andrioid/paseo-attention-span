@@ -26,7 +26,6 @@ describe("setup", () => {
     expect(blocks(status({ found: false, login: null }))).toBe(true);
     expect(blocks(status({ login: null, error: "gh auth login" }))).toBe(true);
     expect(blocks(status({}, "config.json is invalid"))).toBe(true);
-    // Nor is gh needed with GitHub switched off.
     expect(blocks({ ...status({}), gh: null })).toBe(false);
   });
 
