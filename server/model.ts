@@ -104,6 +104,8 @@ export interface Change extends ItemRef {
   decision?: "approved" | "changes_requested" | "undecided";
   // Pending review requests; null for a reviewer I can't see.
   requested: (Person | null)[];
+  // My review is asked for again, and since when where that's known [REV-02].
+  askedAgain?: { since?: string };
   // Each reviewer's latest.
   reviews: Review[];
   threads: Thread[];

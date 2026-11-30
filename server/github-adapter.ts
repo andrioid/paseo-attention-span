@@ -281,11 +281,13 @@ export function reopening({ id, title, state, timelineItems }: ReopenSubject): R
 export function liveData(data: LiveResult, details: Details): LiveData {
   const me = data.viewer.login;
   const changes = (nodes: PullRequestNode[]) => compact(nodes).map((pr) => change(pr, details, me));
+  // My request goes once I review, so one beside a review of mine asks again; GitHub doesn't say since when [REV-02].
+  const again = (pr: Change): Change => (pr.reviews.some(({ by }) => sameName(by?.login, me)) ? { ...pr, askedAgain: {} } : pr);
   const issues = (nodes: PickableNode[]) => compact(nodes).map((node) => issue(node, details));
   return {
     viewer: person(data.viewer)!,
     mine: changes(data.mine.nodes),
-    reviews: changes(data.reviews.nodes),
+    reviews: changes(data.reviews.nodes).map(again),
     mentions: compact(data.mentions.nodes).map((node) => mention(node, me)),
     // Several searches can find one thread; the last one's answer counts.
     involved: [data.involved, data.asked, data.opened].flatMap(({ nodes }) => compact(nodes).map((node) => conversation(node, me))),

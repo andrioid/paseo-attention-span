@@ -88,6 +88,27 @@ describe("behind its base", () => {
   });
 });
 
+describe("a review asked for again", () => {
+  const alice = personAt("alice");
+  const reviewed = { reviews: [{ by: me, state: "commented" as const, at: "2026-10-26T00:00:00Z", commit: "seen" }] };
+  const asking = (fields: Partial<Change>) => run({ reviews: [changeModel(KEY, alice, { decision: "undecided", requested: [me], ...fields })] }).items[0];
+
+  it("REV-02: is one the provider says is, not one I've merely reviewed", () => {
+    expect(asking(reviewed)).toMatchObject({ section: "review", chips: [] });
+    expect(asking(reviewed).target.stack![0].reviewed).toBeUndefined();
+    const again = asking({ ...reviewed, askedAgain: {} });
+    expect(again.chips).toMatchObject([{ text: "review again" }]);
+    expect(again.target.stack![0].reviewed).toEqual({ at: "2026-10-26T00:00:00Z", oid: "seen" });
+    // My review itself may not be known.
+    expect(asking({ askedAgain: {} }).chips).toMatchObject([{ text: "review again" }]);
+  });
+
+  it("REV-02, ATT-08: asking again is others' activity, where its time is known", () => {
+    expect(asking({ ...reviewed, askedAgain: {} }).othersActivityAt).toBe("2026-10-27T00:00:00Z");
+    expect(asking({ ...reviewed, askedAgain: { since: "2026-10-28T00:00:00Z" } }).othersActivityAt).toBe("2026-10-28T00:00:00Z");
+  });
+});
+
 describe("people of different providers with the same handle", () => {
   const otherMe = personAt("me", "gitlab.com");
   const at = (day: number) => `2026-10-${day}T00:00:00Z`;

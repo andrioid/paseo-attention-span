@@ -301,10 +301,9 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
     };
   };
 
-  // My last review of a PR asking for it again. My request goes once I review, so a request alongside a review of
-  // mine is a re-request; a push since then without one doesn't list it at all [REV-02].
+  // My last review of a PR asking for it again; a push since then that doesn't ask doesn't list it at all [REV-02].
   const lastReview = (pr: Change): LastReview | undefined => {
-    const review = pr.reviews.find((r) => isMe(r.by));
+    const review = pr.askedAgain && pr.reviews.find((r) => isMe(r.by));
     if (!review) return undefined;
     return { at: review.at ?? EPOCH, ...(review.commit ? { oid: review.commit } : {}) };
   };
@@ -316,9 +315,9 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
     return {
       section: waiting ? "reply" : "review",
       actions: waiting ? [...replyActions(waiting), "review"] : ["review"],
-      chips: [...(stack.some(lastReview) ? [chip("review again")] : []), ...(stack.some((pr) => state(pr).ciFailing) ? [chip("CI failing", "bad")] : [])],
+      chips: [...(stack.some((pr) => pr.askedAgain) ? [chip("review again")] : []), ...(stack.some((pr) => state(pr).ciFailing) ? [chip("CI failing", "bad")] : [])],
       person: waiting ?? author(stack[0].author, pushedAt),
-      othersActivityAt: latest(...stack.map((pr) => state(pr).othersActivityAt), pushedAt, waiting?.since),
+      othersActivityAt: latest(...stack.map((pr) => state(pr).othersActivityAt), ...stack.map((pr) => pr.askedAgain?.since), pushedAt, waiting?.since),
     };
   };
 
