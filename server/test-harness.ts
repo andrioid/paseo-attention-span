@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import { change, issue, item } from "../shared/test-builders";
+import { change, issue, item, liveModel, personAt } from "../shared/test-builders";
 import type { AttentionView } from "../shared/attention";
 import { AttentionConfig } from "../shared/config";
 import { GITHUB_HOST } from "../shared/identity";
@@ -9,7 +9,7 @@ import type { SearchResult } from "./github-types";
 import { builders, fixture, FIXTURE_REPOS, fixtureActions, fixtureChanges, REPO } from "./fixture";
 import { historyData, liveData } from "./github-adapter";
 import { gitHubSource } from "./github-source";
-import type { HistoryData } from "./model";
+import type { HistoryData, LiveData } from "./model";
 import type { Port } from "./port";
 import { AttentionService } from "./service";
 import type { LiveFound, Source } from "./source";
@@ -60,6 +60,41 @@ export function fixtureSource(host: string, settleMs: number): Source {
     issues: async () => ({}),
   };
 }
+
+// Another made up with only issues, as Jira has them: what its live fetch finds, changed as a test goes by changing `facts`.
+export function issuesSource(host: string, facts: Partial<LiveData>): Source {
+  return { ...fixtureSource(host, SETTLES), live: async () => ({ data: liveModel(personAt("me", host), facts) }), history: async () => noHistory };
+}
+
+// GitHub, refreshed only as a test says with what it found, and any `others`.
+type Found = Parameters<ReturnType<typeof builders>["search"]>[0];
+export async function onGitHub(first: Found, { state = {}, others = [], config = {} }: { state?: unknown; others?: Source[]; config?: Record<string, unknown> } = {}) {
+  const { search } = builders(new Date(START));
+  const { details } = fixture(new Date(START));
+  const h = harness(Object.assign(config, { refreshMinutes: 600 }), async () => search({}), { state, others });
+  const serve = (found: Found) => void h.github.live.mockImplementation(async () => ({ data: search(found), details: { ...details, issues: {}, mergeState: {} } }));
+  serve(first);
+  await h.start();
+  return {
+    ...h,
+    serve,
+    async refresh(found: Found) {
+      serve(found);
+      h.jump(1000);
+      return h.service.get("live");
+    },
+    // The server started again from what was saved, while no fetch answers.
+    async again() {
+      const silent = others.map((source) => ({ ...source, live: never, history: never }));
+      const next = harness({}, never, { state: JSON.parse(JSON.stringify(h.saved.at(-1))), others: silent });
+      next.github.live.mockImplementation(never);
+      void next.service.start();
+      await settle();
+      return now(next.service);
+    },
+  };
+}
+export type OnGitHub = Awaited<ReturnType<typeof onGitHub>>;
 
 // What others did, as an earlier refresh saved it [HIS-07].
 export const noted: ChangeLedger = { ...EMPTY_LEDGER, events: fixtureChanges(new Date(START)) };

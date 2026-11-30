@@ -94,6 +94,8 @@ export interface Person {
   since: string;
   snippet?: string;
   url?: string;
+  // Where they said it, when that's on another host than the issue leading the card.
+  repo?: string;
   // Mentions only: every comment still waiting on me, for 👍 [MEN-02].
   comments?: WaitingComment[];
 }
@@ -225,6 +227,8 @@ export type PrState = "OPEN" | "DRAFT" | "CLOSED" | "MERGED";
 
 export interface SubRow {
   key: string;
+  // An issue; everything else is a change.
+  issue?: true;
   number: number;
   title: string;
   url: string;
@@ -283,6 +287,11 @@ export interface Item {
   // Only on the server, on an issue with several stacks or single PRs under it, or with a reason of its own: what each says,
   // so a dismissal of one is told from one of the rest [ATT-08].
   parts?: CardPart[];
+  // Only on the server: what the issues its changes of mine name are called, branches' first, where they name any, and its own
+  // row for beneath one that leads it from another source [ATT-03].
+  named?: { names: string[]; row?: SubRow };
+  // Issues its changes name besides the one that leads it.
+  related?: SubRow[];
 }
 
 // What a dismissal is compared with, of the changes it's about [ATT-08].
@@ -433,6 +442,8 @@ export interface Attention {
   projects?: ProjectInfo[];
   // Repo -> who reviewed or was asked on my PRs there, latest first, for the reviewer picker [PRS-12].
   reviewers?: Record<string, Reviewer[]>;
+  // Open issues changes elsewhere may name ("OPS-87") that the lists don't have, like those only looked up [ATT-03].
+  issues?: Pick<NextUpIssue, "key" | "repo" | "number" | "title" | "url">[];
   // My PRs that ended lately, closed by me unmerged or merged: finished work for Wrap up, never shown in History; a merged
   // one stands in until History has it [ATT-22, FRESH-03].
   ownClosed?: Item[];

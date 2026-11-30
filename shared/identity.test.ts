@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changeKeyOfUrl, githubRepoOf, itemKey, parseKey, repoOf, repoOfProject, repoOfRemote, repoPlace } from "./identity";
+import { changeKeyOfUrl, githubRepoOf, issueName, issueNames, itemKey, parseKey, repoOf, repoOfProject, repoOfRemote, repoPlace } from "./identity";
 
 describe("identity", () => {
   it.each([
@@ -7,6 +7,7 @@ describe("identity", () => {
     ["gitlab.com/group/app!12", { host: "gitlab.com", path: "group/app" }, "!", 12],
     ["gitlab.com/group/app#12", { host: "gitlab.com", path: "group/app" }, "#", 12],
     ["git.example.com/group/sub/deep/app!7", { host: "git.example.com", path: "group/sub/deep/app" }, "!", 7],
+    ["acme.atlassian.net/OPS-87", { host: "acme.atlassian.net", path: "OPS" }, "-", 87],
   ] as const)("%s says the host, path and number it was made from", (key, place, sigil, number) => {
     expect(itemKey(repoOf(place), number, sigil)).toBe(key);
     const parsed = parseKey(key)!;
@@ -14,8 +15,25 @@ describe("identity", () => {
     expect(repoPlace(parsed.repo)).toEqual(place);
   });
 
-  it.each(["", "12", "acme#12", "acme/shop", "acme/shop#", "acme/shop#12x", "see acme/shop#12"])("%j isn't a key", (key) => {
+  it.each(["", "12", "acme#12", "acme/shop", "acme/shop#", "acme/shop#12x", "see acme/shop#12", "acme/shop-12", "acme/OPS-12", "OPS-12", "jira.example.com/a/OPS-12"])("%j isn't a key", (key) => {
     expect(parseKey(key)).toBeNull();
+  });
+
+  it.each([
+    ["jira.example.com/OPS-87", "OPS-87"],
+    ["acme/shop#87", null],
+    ["gitlab.com/group/OPS-1!87", null],
+  ])("ATT-03: the issue %s is called %s in a branch or title", (key, name) => {
+    expect(issueName(key)).toBe(name);
+  });
+
+  it.each([
+    ["feature/OPS-87-nightly-import", ["OPS-87"]],
+    ["OPS-87_OPS-88 and WEB_2-1, OPS-87 again", ["OPS-87", "OPS-88", "WEB_2-1"]],
+    ["ops-87 Ops-87 oOPS-87 OPS-87a OPS-x OPS_87 OPS87 8OPS-87", []],
+    ["fix: rounding (OPS-87)", ["OPS-87"]],
+  ])("ATT-03: %j names %j", (text, names) => {
+    expect(issueNames(text)).toEqual(names);
   });
 
   it("keeps hosts apart that have the same path and number", () => {

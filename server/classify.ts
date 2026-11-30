@@ -2,7 +2,6 @@ import {
   type ActionId,
   baseItem,
   type Attention,
-  type CardPart,
   type Chip,
   type CloseAsk,
   type Item,
@@ -21,7 +20,7 @@ import {
 } from "../shared/attention";
 import { type AttentionConfig, FIELD_ROLES, type MergeMethod, nextUpField } from "../shared/config";
 import { ago, daysSince } from "../shared/format";
-import { GITHUB_HOST } from "../shared/identity";
+import { GITHUB_HOST, issueName, issueNames, repoPlace } from "../shared/identity";
 import { workChip, workOf } from "../shared/work";
 import { excerpt, plainText } from "./markdown";
 import { type Change, type Conversation, type HistoryData, type Issue, type ItemRef, type LiveData, type Message, type Person, samePerson } from "./model";
@@ -343,7 +342,6 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
     };
   });
   type Unit = (typeof units)[number];
-  const unitPart = ({ stack, section, othersActivityAt, mineAt }: Unit): CardPart => ({ keys: stack.map((pr) => pr.key), section, othersActivityAt, mineAt });
 
   const subRow = (pr: Change, index: number, stack: Change[]): SubRow => {
     const s = state(pr);
@@ -382,40 +380,33 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
     const key = issue ?? unit.stack[0].key;
     groups.set(key, { lead: issue ? issues.get(issue) : undefined, units: [...(groups.get(key)?.units ?? []), unit] });
   }
+  // A unit as a card, led by its bottom PR. Issues its PRs of mine name may lead it from elsewhere (group.ts): what they're
+  // called, and the bottom PR as it's listed beneath them.
+  const unitCard = ({ stack, own, ...unit }: Unit): Item => {
+    const [bottom] = stack;
+    const names = [...new Set([...own.map((pr) => pr.head), ...own.map((pr) => pr.title)].flatMap(issueNames))];
+    return {
+      ...led(bottom, "pr", unit.section, bottom.draft),
+      chips: unit.chips,
+      person: unit.person,
+      waitingOn: unit.waitingOn,
+      wait: unit.wait,
+      actions: unit.actions,
+      children: stack.slice(1).map((pr, i) => subRow(pr, i + 1, stack)),
+      // Actions on GitHub act on my PRs, from my bottom one; Review checks out the top of the stack [ATT-04].
+      target: target(own[0] ?? bottom, stack),
+      othersActivityAt: unit.othersActivityAt,
+      mineAt: unit.mineAt,
+      ...(names.length ? { named: { names, row: subRow(bottom, 0, stack) } } : {}),
+    };
+  };
   for (const [key, { lead, units: grouped }] of groups) {
     for (const unit of grouped) for (const pr of unit.stack) listed.add(pr.key);
     listed.add(key);
     // From the issue itself only what's on me counts: a mention, or an answer to my question. Its PRs say how the work goes [ATT-16].
-    const issueWaiting = lead ? (mentions.get(key) ?? answerOn(key)) : undefined;
-    const sections = grouped.map((unit) => unit.section);
-    const ownSection: SectionId = mentions.has(key) ? "reply" : "answered";
-    if (issueWaiting) sections.push(ownSection);
-    const section = sections.sort((a, b) => rank(a) - rank(b))[0];
-    const unit = grouped.find((candidate) => candidate.section === section) ?? grouped[0];
-    const bottom = unit.stack[0];
-    items.push({
-      key,
-      section,
-      kind: lead ? "issue" : "pr",
-      draft: !lead && bottom.draft,
-      repo: lead?.repo ?? bottom.repo,
-      number: lead?.number ?? bottom.number,
-      title: lead?.title ?? bottom.title,
-      url: lead?.url ?? bottom.url,
-      chips: [...(lead ? [chip(`PR #${bottom.number}`)] : []), ...unit.chips],
-      person: issueWaiting ?? unit.person,
-      // A reply on the issue is mine first, but its PRs still wait on whom I asked, in Waiting too; not too long while I owe
-      // that reply [PRS-15, ATT-11].
-      waitingOn: unit.waitingOn,
-      wait: issueWaiting && unit.wait ? { reason: unit.wait.reason, since: unit.wait.since } : unit.wait,
-      actions: issueWaiting ? replyActions(issueWaiting) : unit.actions,
-      children: lead ? grouped.flatMap((u) => u.stack.map((pr, i) => subRow(pr, i, u.stack))) : unit.stack.slice(1).map((pr, i) => subRow(pr, i + 1, unit.stack)),
-      // Actions on GitHub act on my PRs, from my bottom one; Review checks out the top of the stack [ATT-04].
-      target: target(unit.own[0] ?? bottom, unit.stack),
-      othersActivityAt: latest(...grouped.map((u) => u.othersActivityAt), issueWaiting?.since),
-      mineAt: latest(...grouped.map((u) => u.mineAt)),
-      ...(grouped.length > 1 || issueWaiting ? { parts: [...grouped.map(unitPart), ...(issueWaiting ? [{ keys: [key], section: ownSection, othersActivityAt: issueWaiting.since }] : [])] } : {}),
-    });
+    const waiting = lead ? (mentions.get(key) ?? answerOn(key)) : undefined;
+    const own = waiting && { section: mentions.has(key) ? ("reply" as const) : ("answered" as const), person: waiting, actions: replyActions(waiting), othersActivityAt: waiting.since };
+    items.push(lead ? underIssue(lead, grouped.map((unit) => ({ card: unitCard(unit), rows: unit.stack.map((pr, i) => subRow(pr, i, unit.stack)) })), own) : unitCard(grouped[0]));
   }
 
   // Remaining mentions, including other people's drafts [MEN-03].
@@ -453,6 +444,9 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
   items.sort(compareItems);
   const assigned = rankIssues(data.assigned.filter((issue) => !listed.has(issue.key)), config);
   const unclaimed = rankIssues(data.unclaimed, config);
+  // Issues a change elsewhere may name that no list has (group.ts).
+  const called = [...Object.values(data.issues), ...[...data.mentions, ...data.involved].filter(({ kind }) => kind === "issue")].filter(({ key }) => issueName(key) && !listed.has(key));
+  const named = new Map(called.map(({ key, repo, number, title, url }) => [key, { key, repo, number, title, url }]));
   const effortRanks = Object.fromEntries([...assigned, ...unclaimed].flatMap(({ key, effortRank }) => (Number.isFinite(effortRank) ? [[key, effortRank]] : [])));
   const shown = (issues: ReturnType<typeof rankIssues>): NextUpIssue[] => issues.map(({ effortRank: _, ...issue }) => issue);
   return {
@@ -464,7 +458,36 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
     unclaimed: shown(unclaimed),
     ...(Object.keys(effortRanks).length ? { effortRanks } : {}),
     projects: issueProjects([...data.assigned, ...data.unclaimed], data.boardStatuses),
+    ...(named.size ? { issues: [...named.values()] } : {}),
     ...(mine.some((pr) => state(pr).checksRunning) ? { checksRunning: true } : {}),
+  };
+}
+
+const led = ({ key, repo, number, title, url }: ItemRef, kind: Item["kind"], section: SectionId, draft = false) => ({ key, section, kind, draft, repo, number, title, url });
+
+// Cards as one, led by the issue they're for: the most urgent section wins, with its actions and chips, and all their changes
+// are listed beneath [ATT-03]. `own` is what the issue itself has on me, which it leads with. `rows` are each card's changes.
+export function underIssue(lead: ItemRef, cards: { card: Item; rows: SubRow[] }[], own?: Pick<Item, "section" | "person" | "actions" | "othersActivityAt"> & Partial<Pick<Item, "chips">>): Item {
+  const section = [...cards.map(({ card }) => card.section), ...(own ? [own.section] : [])].sort((a, b) => rank(a) - rank(b))[0];
+  const { card: work } = cards.find(({ card }) => card.section === section) ?? cards[0];
+  const names = [...new Set(cards.flatMap(({ card }) => card.named?.names ?? []))];
+  const parts = cards.flatMap(({ card, rows }) => card.parts ?? [{ keys: rows.map(({ key }) => key), section: card.section, othersActivityAt: card.othersActivityAt, mineAt: card.mineAt }]);
+  return {
+    ...led(lead, "issue", section),
+    chips: [...(work.kind === "pr" ? [chip(`PR #${work.number}`)] : []), ...work.chips, ...(own?.chips ?? [])],
+    // A comment on a change elsewhere is answered there.
+    person: own?.person ?? (work.person && repoPlace(work.target.repo).host !== repoPlace(lead.repo).host ? { ...work.person, repo: work.target.repo } : work.person),
+    waitingOn: work.waitingOn,
+    // A reply on the issue is mine first, but its PRs still wait on whom I asked, in Waiting too; not too long while I owe
+    // that reply [PRS-15, ATT-11].
+    wait: own && work.wait ? { reason: work.wait.reason, since: work.wait.since } : work.wait,
+    actions: own?.actions ?? work.actions,
+    children: cards.flatMap(({ rows }) => rows),
+    target: work.target,
+    othersActivityAt: latest(...cards.map(({ card }) => card.othersActivityAt), own?.othersActivityAt),
+    mineAt: latest(...cards.map(({ card }) => card.mineAt)),
+    ...(names.length ? { named: { names } } : {}),
+    ...(own || cards.length > 1 ? { parts: [...parts, ...(own ? [{ keys: [lead.key], section: own.section, othersActivityAt: own.othersActivityAt }] : [])] } : {}),
   };
 }
 

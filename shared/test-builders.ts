@@ -3,6 +3,7 @@
 import type { AgentSummary, FeedStatus, Item, NextUpIssue } from "./attention";
 import type { OthersChange } from "./changes";
 import { AttentionConfig } from "./config";
+import { parseKey } from "./identity";
 import { ITEM_LABEL, KIND_LABEL, LABEL, type SessionWorkspaceEntry } from "./item-sessions";
 import type { PaseoAgentEntry } from "./linked-sessions";
 import type { Change, Conversation, EndedChange, Issue, LiveData, Message, Person } from "../server/model";
@@ -15,7 +16,7 @@ export function clock(now: Date) {
 
 // An item keyed like GitHub's "owner/repo#number"; a bare key like "a" is a PR #1 in o/r.
 export function item(key: string, section: Item["section"], fields: Partial<Item> = {}): Item {
-  const [repo, number] = key.includes("#") ? [key.split("#")[0], Number(key.split("#")[1])] : ["o/r", 1];
+  const { repo, number } = parseKey(key) ?? { repo: "o/r", number: 1 };
   const url = `https://github.com/${repo}/pull/${number}`;
   return {
     key,

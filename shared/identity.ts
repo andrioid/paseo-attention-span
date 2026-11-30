@@ -6,10 +6,14 @@
 // saved before there were other hosts. A github.com path always has two parts and any other host's at least two after it,
 // so three parts or more start with a host. A key is the repository and the number behind its sigil: "owner/name#12",
 // "gitlab.com/group/app!12", as GitLab counts issues (#) and merge requests (!) apart.
+//
+// A source of issues only, like Jira, has projects for repositories and calls an issue by its project and number, "OPS-87".
+// Its key is that after its host: "jira.example.com/OPS-87", in the repository "jira.example.com/OPS" with the sigil "-".
+// Its two parts start with a host, as no owner on github.com has a dot.
 
 export const GITHUB_HOST = "github.com";
 
-export type Sigil = "#" | "!";
+export type Sigil = "#" | "!" | "-";
 
 export interface RepoPlace {
   host: string;
@@ -23,7 +27,7 @@ export function repoOf({ host, path }: RepoPlace): string {
 
 export function repoPlace(repo: string): RepoPlace {
   const parts = repo.split("/");
-  return parts.length > 2 ? { host: parts[0], path: parts.slice(1).join("/") } : { host: GITHUB_HOST, path: repo };
+  return parts.length > 2 || parts[0].includes(".") ? { host: parts[0], path: parts.slice(1).join("/") } : { host: GITHUB_HOST, path: repo };
 }
 
 export const onGitHub = (repo: string): boolean => repoPlace(repo).host === GITHUB_HOST;
@@ -43,8 +47,19 @@ export function itemKey(repo: string, number: number, sigil: Sigil = "#"): strin
 
 // A key's parts; null when it isn't one, like a label someone else wrote.
 export function parseKey(key: string): { repo: string; sigil: Sigil; number: number } | null {
-  const match = /^([^/\s#!]+(?:\/[^/\s#!]+)+)([#!])(\d+)$/.exec(key);
+  const match = /^([^/\s#!]+(?:\/[^/\s#!]+)+)([#!])(\d+)$/.exec(key) ?? /^([^/\s#!]*\.[^/\s#!]*\/[a-z][a-z0-9_]*)(-)(\d+)$/i.exec(key);
   return match ? { repo: match[1], sigil: match[2] as Sigil, number: Number(match[3]) } : null;
+}
+
+// What its source calls an issue wherever it's named, "OPS-87"; null for one that's named by its number.
+export function issueName(key: string): string | null {
+  const parsed = parseKey(key);
+  return parsed?.sigil === "-" ? `${repoPlace(parsed.repo).path}-${parsed.number}` : null;
+}
+
+// The issues a text names like that, in order: an uppercase letter, then letters, digits or underscores, a hyphen and a number.
+export function issueNames(text: string): string[] {
+  return [...new Set(text.match(/(?<![A-Za-z0-9])[A-Z][A-Z0-9_]*-\d+(?![A-Za-z0-9])/g))];
 }
 
 // The host an item is on; github.com for a key that isn't one.

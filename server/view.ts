@@ -41,6 +41,8 @@ export interface Pending {
   effect: Effect;
   // The change it's on, where that isn't what its card was led by then.
   on?: string;
+  // The card it was done from, where an issue of another source led it.
+  card?: string;
 }
 
 // GitHub's search shows a change within seconds (3s, measured), so a fetch begun this long after it shows it.
@@ -222,7 +224,7 @@ export function buildView(attention: Attention | null, fetched: Item[], dismisse
   const handed = handedKeys(ledger);
   const visible = items
     .filter((item) => !isDismissed(item, dismissed) && !(item.section === "done" && handed.has(item.key)))
-    .map(({ parts: _, ...item }) => item)
+    .map(({ parts: _, named: __, ...item }) => item)
     .map((item) => (item.section === "done" && item.children.some((child) => handed.has(child.key)) ? { ...item, children: item.children.filter((child) => !handed.has(child.key)) } : item));
   // Notes on what others did, what was cleared into a week, and finished work a live refresh saw first; never dismissed,
   // only cleared with Got it or an archive [HIS-06, HIS-07, ATT-22].

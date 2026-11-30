@@ -1,44 +1,19 @@
 import { describe, expect, it } from "vitest";
 import type { AttentionView } from "../shared/attention";
-import { alice, builders, fixture, REPO } from "./fixture";
-import type { SearchResult } from "./github-types";
-import { doing, finished, harness, never, now, START } from "./test-harness";
+import { alice, builders, REPO } from "./fixture";
+import { doing, finished, now, type OnGitHub, onGitHub, START } from "./test-harness";
 import type { Change } from "./source-feeds";
 
 // What I did to a change stays with it, whatever leads its card from one refresh to the next (#81).
 
-const { pr, comment, mention, search } = builders(new Date(START));
+const { pr, comment, mention } = builders(new Date(START));
 const key = (number: number) => `${REPO}#${number}`;
 const [A, B, I, J] = [101, 102, 90, 91];
 const closes = (number: number) => ({ closingIssuesReferences: { nodes: [{ number, title: `Issue ${number}`, url: `https://github.com/${REPO}/issues/${number}`, repository: { nameWithOwner: REPO } }] } });
 const commented = (days: number) => ({ comments: { nodes: [comment(alice, "look", days)] } });
 const failing = (number: number, fields = {}) => pr(number, fields, "FAILURE");
 const mentionedOn = (number: number, days = 1) => mention(number, [comment(alice, "@me please", days)]);
-type Found = Parameters<typeof search>[0];
 
-// GitHub alone, refreshed only as a test says with what it found.
-async function onGitHub(first: Found, state: unknown = {}) {
-  const h = harness({ refreshMinutes: 60 }, async () => search({}), { state });
-  const { details } = fixture(new Date(START));
-  const serve = (found: Found) => void h.github.live.mockImplementation(async () => ({ data: search(found) as SearchResult, details: { ...details, issues: {}, mergeState: {} } }));
-  serve(first);
-  await h.start();
-  return {
-    ...h,
-    async refresh(found: Found) {
-      serve(found);
-      h.jump(1000);
-      return h.service.get("live");
-    },
-  };
-}
-// The server started again from what was saved, while no fetch answers.
-async function again(h: Awaited<ReturnType<typeof onGitHub>>) {
-  const { service, start, github } = harness({}, never, { state: JSON.parse(JSON.stringify(h.saved.at(-1))) });
-  github.live.mockImplementation(never);
-  await start();
-  return now(service);
-}
 const shown = (view: AttentionView) => doing(view).map((name) => Number(name.split("#")[1])).sort((a, b) => a - b);
 const beneath = (view: AttentionView, number: number) => view.doing.flatMap(({ items }) => items).find((item) => item.number === number)?.children.map((child) => child.number);
 const chips = (view: AttentionView, number: number) => view.doing.flatMap(({ items }) => items).find((item) => item.number === number)?.chips.map((chip) => chip.text);
@@ -56,7 +31,7 @@ describe("a dismissed change", () => {
     const view = await h.refresh({ mine: after });
     expect(shown(view)).toEqual([]);
     expect(view.dismissed.doing).toBeGreaterThan(0);
-    expect(await again(h)).toMatchObject({ doing: [], dismissed: view.dismissed });
+    expect(await h.again()).toMatchObject({ doing: [], dismissed: view.dismissed });
   });
 
   it("ATT-08: two dismissed apart stay dismissed as one, though they said different things then", async () => {
@@ -127,7 +102,7 @@ describe("a dismissed change", () => {
     const { at, section, mine } = (saved.dismissed as Record<string, { at: string; section: string; mine: string }>)[key(I)];
     const state = { ...saved, dismissed: { [key(I)]: { at, section, mine } } };
     for (const from of [state, { ...state, live: null }]) {
-      const h = await onGitHub({ mine: card }, from);
+      const h = await onGitHub({ mine: card }, { state: from });
       expect(shown(await now(h.service))).toEqual([]);
       expect(shown(await h.refresh({ mine: card.map((of) => ({ ...of, ...closes(J) })) }))).toEqual([]);
       expect(shown(await h.service.undismiss(key(I)))).toEqual([J]);
@@ -137,14 +112,14 @@ describe("a dismissed change", () => {
 
 describe("taking a dismissal back", () => {
   it.each([
-    ["Undo", (h: Awaited<ReturnType<typeof onGitHub>>) => h.service.undismiss(key(I))],
-    ["Show again", (h: Awaited<ReturnType<typeof onGitHub>>) => h.service.restoreDismissed("doing")],
+    ["Undo", (h: OnGitHub) => h.service.undismiss(key(I))],
+    ["Show again", (h: OnGitHub) => h.service.restoreDismissed("doing")],
   ])("ATT-08: %s brings back every change on the card, also once they've other leaders", async (_what, back) => {
     const h = await onGitHub({ mine: [pr(A, closes(I)), pr(B, closes(I))] });
     await h.service.dismiss(key(I));
     expect(shown(await h.refresh({ mine: [pr(A, closes(J)), pr(B)] }))).toEqual([]);
     expect(shown(await back(h))).toEqual([J, B]);
-    expect(shown(await again(h))).toEqual([J, B]);
+    expect(shown(await h.again())).toEqual([J, B]);
   });
 
   it("ATT-08: Undo leaves what was dismissed before", async () => {
@@ -174,7 +149,7 @@ describe("taking a dismissal back", () => {
 
 describe("what I just did", () => {
   const target = (number: number) => ({ kind: "pr" as const, repo: REPO, number });
-  const did = (h: Awaited<ReturnType<typeof onGitHub>>, card: number, on: number, change: Change) => h.service.act(key(card), async () => {}, change, target(on));
+  const did = (h: OnGitHub, card: number, on: number, change: Change) => h.service.act(key(card), async () => {}, change, target(on));
   const updating: Change = { kind: "chip", chip: { text: "updating", tone: "neutral" } };
 
   it("FRESH-02: shows on the card its change is on now, not on what that card led before, and Undo finds it", async () => {
