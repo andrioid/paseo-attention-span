@@ -317,6 +317,19 @@ describe("what I just did", () => {
     expect((await did(h, J, A, null)).pending).toBe(0);
   });
 
+  it("FRESH-02: in an earlier version, what I just did shows on the card its change is on now, and a merge takes no other card off", async () => {
+    const [before, after] = [[pr(A, closes(I)), pr(B, closes(I))], [pr(A, closes(J)), pr(B, closes(I))]];
+    // It looks by a card's key alone.
+    const there = async (change: Change) => {
+      const h = await onGitHub({ mine: before });
+      await did(h, I, A, change);
+      await h.refresh({ mine: after });
+      const { pending } = JSON.parse(JSON.stringify(h.saved.at(-1))) as { pending: object };
+      return [I, J].map((number) => key(number) in pending);
+    };
+    expect([await there(updating), await there({ kind: "finished" })]).toEqual([[false, true], [false, false]]);
+  });
+
   it("FRESH-02: an issue an earlier version claimed stays mine, though a pull request is grouped under it", async () => {
     const first = await onGitHub({ mine: [pr(A, closes(I))] });
     await did(first, I, A, updating);

@@ -2,7 +2,7 @@ import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { type Attention, changeKeys, type CloseAsk, type HistoryFilter, type Item, type RememberedGroups, type SectionId, SECTIONS } from "../shared/attention";
+import { type Attention, changeKeys, type CloseAsk, type HistoryFilter, type Item, memberKeys, type RememberedGroups, type SectionId, SECTIONS } from "../shared/attention";
 import { AttentionConfig, FIELD_ROLES, type FieldRole } from "../shared/config";
 import type { KeptRow } from "../shared/archive";
 import { GITHUB_HOST, hostOfKey, parseKey } from "../shared/identity";
@@ -48,13 +48,15 @@ function forEarlier(dismissed: Dismissed, items: Item[]): Record<string, z.infer
   return { ...dismissed, ...Object.fromEntries(entries) };
 }
 
-// What's pending on a change, by its card, which is where an earlier version looks; one per card, as it has no more.
-function pendingForEarlier(pending: SourceState["pending"]): SourceState["pending"] {
+// What's pending on a change, by the card it's on now, which is where an earlier version looks; one per card, as it has no
+// more. A merge or close takes a whole card off there, so only the one it was done from.
+function pendingForEarlier(pending: SourceState["pending"], items: Item[]): SourceState["pending"] {
   const saved = { ...pending };
   for (const [on, entry] of Object.entries(pending)) {
-    if (!entry.card || entry.card in saved || hostOfKey(entry.card) !== GITHUB_HOST) continue;
+    const card = items.find((item) => memberKeys(item).includes(on))?.key ?? entry.card;
+    if (!card || card in saved || hostOfKey(card) !== GITHUB_HOST || (entry.effect.kind !== "chip" && card !== entry.card)) continue;
     delete saved[on];
-    saved[entry.card] = { ...entry, on } as Pending;
+    saved[card] = { ...entry, on } as Pending;
   }
   return saved;
 }
@@ -178,7 +180,7 @@ export function toMemory({ hosts, ...state }: State): Memory {
 
 export function toSaved({ hosts, ...own }: Memory): State {
   const { [GITHUB_HOST]: github, ...others } = hosts;
-  return { ...own, ...github, dismissed: forEarlier(github.dismissed, github.live?.attention.items ?? []), pending: pendingForEarlier(github.pending), hosts: others };
+  return { ...own, ...github, dismissed: forEarlier(github.dismissed, github.live?.attention.items ?? []), pending: pendingForEarlier(github.pending, github.live?.attention.items ?? []), hosts: others };
 }
 
 async function exists(path: string): Promise<boolean> {
