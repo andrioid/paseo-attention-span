@@ -1,0 +1,106 @@
+[
+ {
+  "id": "agent-101",
+  "itemKey": "acme/shop#101",
+  "kind": "fix"
+ },
+ {
+  "id": "agent-102",
+  "itemKey": "acme/shop#102",
+  "kind": "address"
+ },
+ {
+  "id": "agent-108",
+  "itemKey": "acme/shop#108",
+  "kind": "rebase"
+ },
+ {
+  "id": "agent-150",
+  "itemKey": "acme/shop#150",
+  "kind": "start"
+ },
+ {
+  "id": "agent-205",
+  "itemKey": "acme/platform#205",
+  "kind": "start"
+ },
+ {
+  "id": "agent-90",
+  "itemKey": "acme/shop#90"
+ },
+ {
+  "id": "agent-103",
+  "itemKey": "acme/shop#103",
+  "kind": "rebase"
+ },
+ {
+  "id": "agent-113",
+  "itemKey": "acme/shop#113",
+  "kind": "fix"
+ },
+ {
+  "id": "agent-120",
+  "itemKey": "acme/shop#120"
+ },
+ {
+  "id": "agent-197",
+  "itemKey": "acme/shop#197"
+ },
+ {
+  "id": "agent-198",
+  "itemKey": "acme/shop#198",
+  "kind": "review"
+ },
+ {
+  "id": "agent-183",
+  "itemKey": "acme/shop#183",
+  "kind": "fix"
+ },
+ {
+  "id": "agent-186",
+  "itemKey": "acme/shop#186",
+  "kind": "fix"
+ },
+ {
+  "id": "agent-190",
+  "itemKey": "acme/shop#190",
+  "kind": "review"
+ },
+ {
+  "id": "agent-195",
+  "itemKey": "acme/shop#195",
+  "kind": "fix"
+ },
+ {
+  "id": "agent-172",
+  "itemKey": "acme/shop#172",
+  "kind": "fix"
+ },
+ {
+  "id": "agent-172b",
+  "itemKey": "acme/shop#172",
+  "kind": "address"
+ },
+ {
+  "id": "by-label",
+  "itemKey": "acme/shop#104",
+  "kind": "fix"
+ },
+ {
+  "id": "other-case",
+  "itemKey": "Acme/Shop#105",
+  "kind": "fix"
+ },
+ {
+  "id": "by-link",
+  "itemKey": "acme/shop#103"
+ },
+ {
+  "id": "by-closed-branch",
+  "itemKey": "acme/shop#183"
+ },
+ {
+  "id": "by-shared-worktree",
+  "itemKey": "acme/shop#104"
+ }
+]

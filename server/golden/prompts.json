@@ -1,0 +1,1478 @@
+[
+ {
+  "key": "acme/shop#121",
+  "kind": "review",
+  "title": "Review PR 121: Rework the cart totals",
+  "prompt": "Review pull request acme/shop#121: \"Rework the cart totals\" (https://github.com/acme/shop/pull/121). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against main.\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#121",
+  "kind": "fix",
+  "title": "PR 121: Rework the cart totals",
+  "prompt": "The checks on pull request acme/shop#121 \"Rework the cart totals\" (https://github.com/acme/shop/pull/121) are failing.\n\nFind the cause and fix it on branch branch-121. Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#121",
+  "kind": "address",
+  "title": "PR 121: Rework the cart totals",
+  "prompt": "Pull request acme/shop#121 \"Rework the cart totals\" (https://github.com/acme/shop/pull/121) has review comments. You are on branch branch-121.\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#121",
+  "kind": "rebase",
+  "title": "PR 121: Rework the cart totals",
+  "prompt": "Bring pull request acme/shop#121 \"Rework the cart totals\" (https://github.com/acme/shop/pull/121) up to date with its base, main.\n\nStack, bottom first: #121\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/main` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#121",
+  "kind": "refresh",
+  "title": "PR 121: Rework the cart totals",
+  "prompt": "Draft pull request acme/shop#121 \"Rework the cart totals\" (https://github.com/acme/shop/pull/121) has gone stale.\n\nStack, bottom first: #121\n\nRebase it onto the latest main the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#121",
+  "kind": "start",
+  "title": "PR 121: Rework the cart totals",
+  "prompt": "Start work on issue acme/shop#121 \"Rework the cart totals\" (https://github.com/acme/shop/pull/121).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#95",
+  "kind": "review",
+  "title": "Review PR 118: Send reminders for unpaid invoices",
+  "prompt": "Review pull request acme/shop#118: \"Send reminders for unpaid invoices\" (https://github.com/acme/shop/pull/118). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against main.\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#95",
+  "kind": "fix",
+  "title": "PR 118: Send reminders for unpaid invoices",
+  "prompt": "The checks on pull request acme/shop#118 \"Send reminders for unpaid invoices\" (https://github.com/acme/shop/pull/118) are failing.\n\nFind the cause and fix it on branch branch-118. Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#95",
+  "kind": "address",
+  "title": "PR 118: Send reminders for unpaid invoices",
+  "prompt": "Pull request acme/shop#118 \"Send reminders for unpaid invoices\" (https://github.com/acme/shop/pull/118) has review comments. You are on branch branch-118.\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#95",
+  "kind": "rebase",
+  "title": "PR 118: Send reminders for unpaid invoices",
+  "prompt": "Bring pull request acme/shop#118 \"Send reminders for unpaid invoices\" (https://github.com/acme/shop/pull/118) up to date with its base, main.\n\nStack, bottom first: #118\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/main` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#95",
+  "kind": "refresh",
+  "title": "PR 118: Send reminders for unpaid invoices",
+  "prompt": "Draft pull request acme/shop#118 \"Send reminders for unpaid invoices\" (https://github.com/acme/shop/pull/118) has gone stale.\n\nStack, bottom first: #118\n\nRebase it onto the latest main the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#95",
+  "kind": "start",
+  "title": "PR 118: Send reminders for unpaid invoices",
+  "prompt": "Start work on issue acme/shop#118 \"Send reminders for unpaid invoices\" (https://github.com/acme/shop/pull/118).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#131",
+  "kind": "review",
+  "title": "Review PR 131: Close two privilege escalations",
+  "prompt": "Review pull request acme/shop#131: \"Close two privilege escalations\" (https://github.com/acme/shop/issues/131). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against .\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#131",
+  "kind": "fix",
+  "title": "PR 131: Close two privilege escalations",
+  "prompt": "The checks on pull request acme/shop#131 \"Close two privilege escalations\" (https://github.com/acme/shop/issues/131) are failing.\n\nFind the cause and fix it on branch . Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#131",
+  "kind": "address",
+  "title": "PR 131: Close two privilege escalations",
+  "prompt": "Pull request acme/shop#131 \"Close two privilege escalations\" (https://github.com/acme/shop/issues/131) has review comments. You are on branch .\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#131",
+  "kind": "rebase",
+  "title": "PR 131: Close two privilege escalations",
+  "prompt": "Bring pull request acme/shop#131 \"Close two privilege escalations\" (https://github.com/acme/shop/issues/131) up to date with its base, .\n\nStack, bottom first: #131\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#131",
+  "kind": "refresh",
+  "title": "PR 131: Close two privilege escalations",
+  "prompt": "Draft pull request acme/shop#131 \"Close two privilege escalations\" (https://github.com/acme/shop/issues/131) has gone stale.\n\nStack, bottom first: #131\n\nRebase it onto the latest  the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#131",
+  "kind": "start",
+  "title": "PR 131: Close two privilege escalations",
+  "prompt": "Start work on issue acme/shop#131 \"Close two privilege escalations\" (https://github.com/acme/shop/issues/131).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#130",
+  "kind": "review",
+  "title": "Review PR 130: Publish security.txt",
+  "prompt": "Review pull request acme/shop#130: \"Publish security.txt\" (https://github.com/acme/shop/issues/130). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against .\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#130",
+  "kind": "fix",
+  "title": "PR 130: Publish security.txt",
+  "prompt": "The checks on pull request acme/shop#130 \"Publish security.txt\" (https://github.com/acme/shop/issues/130) are failing.\n\nFind the cause and fix it on branch . Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#130",
+  "kind": "address",
+  "title": "PR 130: Publish security.txt",
+  "prompt": "Pull request acme/shop#130 \"Publish security.txt\" (https://github.com/acme/shop/issues/130) has review comments. You are on branch .\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#130",
+  "kind": "rebase",
+  "title": "PR 130: Publish security.txt",
+  "prompt": "Bring pull request acme/shop#130 \"Publish security.txt\" (https://github.com/acme/shop/issues/130) up to date with its base, .\n\nStack, bottom first: #130\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#130",
+  "kind": "refresh",
+  "title": "PR 130: Publish security.txt",
+  "prompt": "Draft pull request acme/shop#130 \"Publish security.txt\" (https://github.com/acme/shop/issues/130) has gone stale.\n\nStack, bottom first: #130\n\nRebase it onto the latest  the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#130",
+  "kind": "start",
+  "title": "PR 130: Publish security.txt",
+  "prompt": "Start work on issue acme/shop#130 \"Publish security.txt\" (https://github.com/acme/shop/issues/130).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#111",
+  "kind": "review",
+  "title": "Review PR 111: Faster product search",
+  "prompt": "Review pull request acme/shop#111: \"Faster product search\" (https://github.com/acme/shop/pull/111). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against main.\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#111",
+  "kind": "fix",
+  "title": "PR 111: Faster product search",
+  "prompt": "The checks on pull request acme/shop#111 \"Faster product search\" (https://github.com/acme/shop/pull/111) are failing.\n\nFind the cause and fix it on branch branch-111. Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#111",
+  "kind": "address",
+  "title": "PR 111: Faster product search",
+  "prompt": "Pull request acme/shop#111 \"Faster product search\" (https://github.com/acme/shop/pull/111) has review comments. You are on branch branch-111.\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#111",
+  "kind": "rebase",
+  "title": "PR 111: Faster product search",
+  "prompt": "Bring pull request acme/shop#111 \"Faster product search\" (https://github.com/acme/shop/pull/111) up to date with its base, main.\n\nStack, bottom first: #111\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/main` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#111",
+  "kind": "refresh",
+  "title": "PR 111: Faster product search",
+  "prompt": "Draft pull request acme/shop#111 \"Faster product search\" (https://github.com/acme/shop/pull/111) has gone stale.\n\nStack, bottom first: #111\n\nRebase it onto the latest main the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#111",
+  "kind": "start",
+  "title": "PR 111: Faster product search",
+  "prompt": "Start work on issue acme/shop#111 \"Faster product search\" (https://github.com/acme/shop/pull/111).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#142",
+  "kind": "review",
+  "title": "Review Issue 142: Order confirmation shows the wrong VAT",
+  "prompt": "Review pull request acme/shop#142: \"Order confirmation shows the wrong VAT\" (https://github.com/acme/shop/issues/142). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against .\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#142",
+  "kind": "fix",
+  "title": "Issue 142: Order confirmation shows the wrong VAT",
+  "prompt": "The checks on pull request acme/shop#142 \"Order confirmation shows the wrong VAT\" (https://github.com/acme/shop/issues/142) are failing.\n\nFind the cause and fix it on branch . Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#142",
+  "kind": "address",
+  "title": "Issue 142: Order confirmation shows the wrong VAT",
+  "prompt": "Pull request acme/shop#142 \"Order confirmation shows the wrong VAT\" (https://github.com/acme/shop/issues/142) has review comments. You are on branch .\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#142",
+  "kind": "rebase",
+  "title": "Issue 142: Order confirmation shows the wrong VAT",
+  "prompt": "Bring pull request acme/shop#142 \"Order confirmation shows the wrong VAT\" (https://github.com/acme/shop/issues/142) up to date with its base, .\n\nStack, bottom first: #142\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#142",
+  "kind": "refresh",
+  "title": "Issue 142: Order confirmation shows the wrong VAT",
+  "prompt": "Draft pull request acme/shop#142 \"Order confirmation shows the wrong VAT\" (https://github.com/acme/shop/issues/142) has gone stale.\n\nStack, bottom first: #142\n\nRebase it onto the latest  the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#142",
+  "kind": "start",
+  "title": "Issue 142: Order confirmation shows the wrong VAT",
+  "prompt": "Start work on issue acme/shop#142 \"Order confirmation shows the wrong VAT\" (https://github.com/acme/shop/issues/142).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#198",
+  "kind": "review",
+  "title": "Review PR 198: Show shipping estimates at checkout",
+  "prompt": "Review pull request acme/shop#198: \"Show shipping estimates at checkout\" (https://github.com/acme/shop/pull/198) again. You reviewed it before, and review was asked for again. You are in a checkout of the PR branch.\n\n1. Review: what changed since your last review, that is the commits after the one you reviewed, found as the context below says. Check whether each of your earlier comments was addressed. For context, the PR's whole diff is against main.\n2. Investigate: dig into anything risky or unclear in the code the new commits touch.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Your earlier comments, each: addressed, partly, or not, with where.\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#198",
+  "kind": "fix",
+  "title": "PR 198: Show shipping estimates at checkout",
+  "prompt": "The checks on pull request acme/shop#198 \"Show shipping estimates at checkout\" (https://github.com/acme/shop/pull/198) are failing.\n\nFind the cause and fix it on branch branch-198. Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#198",
+  "kind": "address",
+  "title": "PR 198: Show shipping estimates at checkout",
+  "prompt": "Pull request acme/shop#198 \"Show shipping estimates at checkout\" (https://github.com/acme/shop/pull/198) has review comments. You are on branch branch-198.\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#198",
+  "kind": "rebase",
+  "title": "PR 198: Show shipping estimates at checkout",
+  "prompt": "Bring pull request acme/shop#198 \"Show shipping estimates at checkout\" (https://github.com/acme/shop/pull/198) up to date with its base, main.\n\nStack, bottom first: #198\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/main` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#198",
+  "kind": "refresh",
+  "title": "PR 198: Show shipping estimates at checkout",
+  "prompt": "Draft pull request acme/shop#198 \"Show shipping estimates at checkout\" (https://github.com/acme/shop/pull/198) has gone stale.\n\nStack, bottom first: #198\n\nRebase it onto the latest main the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#198",
+  "kind": "start",
+  "title": "PR 198: Show shipping estimates at checkout",
+  "prompt": "Start work on issue acme/shop#198 \"Show shipping estimates at checkout\" (https://github.com/acme/shop/pull/198).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#196",
+  "kind": "review",
+  "title": "Review PR 196: Price rules: data model",
+  "prompt": "Review the pull requests #196, #197 in acme/shop, part of the stack #196 → #197 (bottom first). You are in a checkout of the top branch, rules-2, which has every PR's changes.\n\n1. Review: for each of #196, #197, read its description (linked below) and its diff against its own base (`git diff origin/<base>...origin/<head>`, branches below). Review only those; the rest of the stack is context.\n2. Investigate: dig into anything risky or unclear in the code they touch.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back, for each PR:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#196",
+  "kind": "fix",
+  "title": "PR 196: Price rules: data model",
+  "prompt": "The checks on pull request acme/shop#196 \"Price rules: data model\" (https://github.com/acme/shop/pull/196) are failing.\n\nFind the cause and fix it on branch rules-1. Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#196",
+  "kind": "address",
+  "title": "PR 196: Price rules: data model",
+  "prompt": "Pull request acme/shop#196 \"Price rules: data model\" (https://github.com/acme/shop/pull/196) has review comments. You are on branch rules-1.\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#196",
+  "kind": "rebase",
+  "title": "PR 196: Price rules: data model",
+  "prompt": "Bring pull request acme/shop#196 \"Price rules: data model\" (https://github.com/acme/shop/pull/196) up to date with its base, main.\n\nStack, bottom first: #196\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/main` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#196",
+  "kind": "refresh",
+  "title": "PR 196: Price rules: data model",
+  "prompt": "Draft pull request acme/shop#196 \"Price rules: data model\" (https://github.com/acme/shop/pull/196) has gone stale.\n\nStack, bottom first: #196\n\nRebase it onto the latest main the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#196",
+  "kind": "start",
+  "title": "PR 196: Price rules: data model",
+  "prompt": "Start work on issue acme/shop#196 \"Price rules: data model\" (https://github.com/acme/shop/pull/196).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#199",
+  "kind": "review",
+  "title": "Review PR 199: Group order emails by customer",
+  "prompt": "Review pull request acme/shop#199: \"Group order emails by customer\" (https://github.com/acme/shop/pull/199) again. You reviewed it before, and review was asked for again. You are in a checkout of the PR branch.\n\n1. Review: what changed since your last review, that is the commits after the one you reviewed, found as the context below says. Check whether each of your earlier comments was addressed. For context, the PR's whole diff is against main.\n2. Investigate: dig into anything risky or unclear in the code the new commits touch.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Your earlier comments, each: addressed, partly, or not, with where.\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#199",
+  "kind": "fix",
+  "title": "PR 199: Group order emails by customer",
+  "prompt": "The checks on pull request acme/shop#199 \"Group order emails by customer\" (https://github.com/acme/shop/pull/199) are failing.\n\nFind the cause and fix it on branch branch-199. Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#199",
+  "kind": "address",
+  "title": "PR 199: Group order emails by customer",
+  "prompt": "Pull request acme/shop#199 \"Group order emails by customer\" (https://github.com/acme/shop/pull/199) has review comments. You are on branch branch-199.\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#199",
+  "kind": "rebase",
+  "title": "PR 199: Group order emails by customer",
+  "prompt": "Bring pull request acme/shop#199 \"Group order emails by customer\" (https://github.com/acme/shop/pull/199) up to date with its base, main.\n\nStack, bottom first: #199\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/main` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#199",
+  "kind": "refresh",
+  "title": "PR 199: Group order emails by customer",
+  "prompt": "Draft pull request acme/shop#199 \"Group order emails by customer\" (https://github.com/acme/shop/pull/199) has gone stale.\n\nStack, bottom first: #199\n\nRebase it onto the latest main the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#199",
+  "kind": "start",
+  "title": "PR 199: Group order emails by customer",
+  "prompt": "Start work on issue acme/shop#199 \"Group order emails by customer\" (https://github.com/acme/shop/pull/199).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#120",
+  "kind": "review",
+  "title": "Review PR 120: Add a status page",
+  "prompt": "Review pull request acme/shop#120: \"Add a status page\" (https://github.com/acme/shop/pull/120). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against main.\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#120",
+  "kind": "fix",
+  "title": "PR 120: Add a status page",
+  "prompt": "The checks on pull request acme/shop#120 \"Add a status page\" (https://github.com/acme/shop/pull/120) are failing.\n\nFind the cause and fix it on branch branch-120. Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#120",
+  "kind": "address",
+  "title": "PR 120: Add a status page",
+  "prompt": "Pull request acme/shop#120 \"Add a status page\" (https://github.com/acme/shop/pull/120) has review comments. You are on branch branch-120.\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#120",
+  "kind": "rebase",
+  "title": "PR 120: Add a status page",
+  "prompt": "Bring pull request acme/shop#120 \"Add a status page\" (https://github.com/acme/shop/pull/120) up to date with its base, main.\n\nStack, bottom first: #120\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/main` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#120",
+  "kind": "refresh",
+  "title": "PR 120: Add a status page",
+  "prompt": "Draft pull request acme/shop#120 \"Add a status page\" (https://github.com/acme/shop/pull/120) has gone stale.\n\nStack, bottom first: #120\n\nRebase it onto the latest main the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#120",
+  "kind": "start",
+  "title": "PR 120: Add a status page",
+  "prompt": "Start work on issue acme/shop#120 \"Add a status page\" (https://github.com/acme/shop/pull/120).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#101",
+  "kind": "review",
+  "title": "Review PR 101: Show delivery dates on the order page",
+  "prompt": "Review pull request acme/shop#101: \"Show delivery dates on the order page\" (https://github.com/acme/shop/pull/101). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against main.\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#101",
+  "kind": "fix",
+  "title": "PR 101: Show delivery dates on the order page",
+  "prompt": "The checks on pull request acme/shop#101 \"Show delivery dates on the order page\" (https://github.com/acme/shop/pull/101) are failing.\n\nFind the cause and fix it on branch branch-101. Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#101",
+  "kind": "address",
+  "title": "PR 101: Show delivery dates on the order page",
+  "prompt": "Pull request acme/shop#101 \"Show delivery dates on the order page\" (https://github.com/acme/shop/pull/101) has review comments. You are on branch branch-101.\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#101",
+  "kind": "rebase",
+  "title": "PR 101: Show delivery dates on the order page",
+  "prompt": "Bring pull request acme/shop#101 \"Show delivery dates on the order page\" (https://github.com/acme/shop/pull/101) up to date with its base, main.\n\nStack, bottom first: #101\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/main` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#101",
+  "kind": "refresh",
+  "title": "PR 101: Show delivery dates on the order page",
+  "prompt": "Draft pull request acme/shop#101 \"Show delivery dates on the order page\" (https://github.com/acme/shop/pull/101) has gone stale.\n\nStack, bottom first: #101\n\nRebase it onto the latest main the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#101",
+  "kind": "start",
+  "title": "PR 101: Show delivery dates on the order page",
+  "prompt": "Start work on issue acme/shop#101 \"Show delivery dates on the order page\" (https://github.com/acme/shop/pull/101).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#102",
+  "kind": "review",
+  "title": "Review PR 102: Retry webhook deliveries with backoff",
+  "prompt": "Review pull request acme/shop#102: \"Retry webhook deliveries with backoff\" (https://github.com/acme/shop/pull/102). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against main.\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#102",
+  "kind": "fix",
+  "title": "PR 102: Retry webhook deliveries with backoff",
+  "prompt": "The checks on pull request acme/shop#102 \"Retry webhook deliveries with backoff\" (https://github.com/acme/shop/pull/102) are failing.\n\nFind the cause and fix it on branch branch-102. Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#102",
+  "kind": "address",
+  "title": "PR 102: Retry webhook deliveries with backoff",
+  "prompt": "Pull request acme/shop#102 \"Retry webhook deliveries with backoff\" (https://github.com/acme/shop/pull/102) has review comments. You are on branch branch-102.\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#102",
+  "kind": "rebase",
+  "title": "PR 102: Retry webhook deliveries with backoff",
+  "prompt": "Bring pull request acme/shop#102 \"Retry webhook deliveries with backoff\" (https://github.com/acme/shop/pull/102) up to date with its base, main.\n\nStack, bottom first: #102\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/main` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#102",
+  "kind": "refresh",
+  "title": "PR 102: Retry webhook deliveries with backoff",
+  "prompt": "Draft pull request acme/shop#102 \"Retry webhook deliveries with backoff\" (https://github.com/acme/shop/pull/102) has gone stale.\n\nStack, bottom first: #102\n\nRebase it onto the latest main the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#102",
+  "kind": "start",
+  "title": "PR 102: Retry webhook deliveries with backoff",
+  "prompt": "Start work on issue acme/shop#102 \"Retry webhook deliveries with backoff\" (https://github.com/acme/shop/pull/102).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#117",
+  "kind": "review",
+  "title": "Review PR 117: Harden the upload endpoint",
+  "prompt": "Review pull request acme/shop#117: \"Harden the upload endpoint\" (https://github.com/acme/shop/pull/117). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against main.\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#117",
+  "kind": "fix",
+  "title": "PR 117: Harden the upload endpoint",
+  "prompt": "The checks on pull request acme/shop#117 \"Harden the upload endpoint\" (https://github.com/acme/shop/pull/117) are failing.\n\nFind the cause and fix it on branch branch-117. Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#117",
+  "kind": "address",
+  "title": "PR 117: Harden the upload endpoint",
+  "prompt": "Pull request acme/shop#117 \"Harden the upload endpoint\" (https://github.com/acme/shop/pull/117) has review comments. You are on branch branch-117.\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#117",
+  "kind": "rebase",
+  "title": "PR 117: Harden the upload endpoint",
+  "prompt": "Bring pull request acme/shop#117 \"Harden the upload endpoint\" (https://github.com/acme/shop/pull/117) up to date with its base, main.\n\nStack, bottom first: #117\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/main` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#117",
+  "kind": "refresh",
+  "title": "PR 117: Harden the upload endpoint",
+  "prompt": "Draft pull request acme/shop#117 \"Harden the upload endpoint\" (https://github.com/acme/shop/pull/117) has gone stale.\n\nStack, bottom first: #117\n\nRebase it onto the latest main the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#117",
+  "kind": "start",
+  "title": "PR 117: Harden the upload endpoint",
+  "prompt": "Start work on issue acme/shop#117 \"Harden the upload endpoint\" (https://github.com/acme/shop/pull/117).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#114",
+  "kind": "review",
+  "title": "Review PR 114: Cache exchange rates daily",
+  "prompt": "Review pull request acme/shop#114: \"Cache exchange rates daily\" (https://github.com/acme/shop/pull/114). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against main.\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#114",
+  "kind": "fix",
+  "title": "PR 114: Cache exchange rates daily",
+  "prompt": "The checks on pull request acme/shop#114 \"Cache exchange rates daily\" (https://github.com/acme/shop/pull/114) are failing.\n\nFind the cause and fix it on branch branch-114. Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#114",
+  "kind": "address",
+  "title": "PR 114: Cache exchange rates daily",
+  "prompt": "Pull request acme/shop#114 \"Cache exchange rates daily\" (https://github.com/acme/shop/pull/114) has review comments. You are on branch branch-114.\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#114",
+  "kind": "rebase",
+  "title": "PR 114: Cache exchange rates daily",
+  "prompt": "Bring pull request acme/shop#114 \"Cache exchange rates daily\" (https://github.com/acme/shop/pull/114) up to date with its base, main.\n\nStack, bottom first: #114\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/main` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#114",
+  "kind": "refresh",
+  "title": "PR 114: Cache exchange rates daily",
+  "prompt": "Draft pull request acme/shop#114 \"Cache exchange rates daily\" (https://github.com/acme/shop/pull/114) has gone stale.\n\nStack, bottom first: #114\n\nRebase it onto the latest main the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#114",
+  "kind": "start",
+  "title": "PR 114: Cache exchange rates daily",
+  "prompt": "Start work on issue acme/shop#114 \"Cache exchange rates daily\" (https://github.com/acme/shop/pull/114).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#90",
+  "kind": "review",
+  "title": "Review PR 103: Fetch supplier price files nightly",
+  "prompt": "Review the pull requests #103, #104 in acme/shop, part of the stack #103 → #104 (bottom first). You are in a checkout of the top branch, branch-104, which has every PR's changes.\n\n1. Review: for each of #103, #104, read its description (linked below) and its diff against its own base (`git diff origin/<base>...origin/<head>`, branches below). Review only those; the rest of the stack is context.\n2. Investigate: dig into anything risky or unclear in the code they touch.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back, for each PR:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#90",
+  "kind": "fix",
+  "title": "PR 103: Fetch supplier price files nightly",
+  "prompt": "The checks on pull request acme/shop#103 \"Fetch supplier price files nightly\" (https://github.com/acme/shop/pull/103) are failing.\n\nFind the cause and fix it on branch branch-103. Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#90",
+  "kind": "address",
+  "title": "PR 103: Fetch supplier price files nightly",
+  "prompt": "Pull request acme/shop#103 \"Fetch supplier price files nightly\" (https://github.com/acme/shop/pull/103) has review comments. You are on branch branch-103.\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#90",
+  "kind": "rebase",
+  "title": "PR 103: Fetch supplier price files nightly",
+  "prompt": "Bring pull request acme/shop#103 \"Fetch supplier price files nightly\" (https://github.com/acme/shop/pull/103) up to date with its base, main.\n\nStack, bottom first: #103 → #104\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/main` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#90",
+  "kind": "refresh",
+  "title": "PR 103: Fetch supplier price files nightly",
+  "prompt": "Draft pull request acme/shop#103 \"Fetch supplier price files nightly\" (https://github.com/acme/shop/pull/103) has gone stale.\n\nStack, bottom first: #103 → #104\n\nRebase it onto the latest main the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#90",
+  "kind": "start",
+  "title": "PR 103: Fetch supplier price files nightly",
+  "prompt": "Start work on issue acme/shop#103 \"Fetch supplier price files nightly\" (https://github.com/acme/shop/pull/103).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#132",
+  "kind": "review",
+  "title": "Review PR 105: Dialog focus returns to the trigger",
+  "prompt": "Review the pull requests #105, #106, #107 in acme/shop, part of the stack #105 → #106 → #107 (bottom first). You are in a checkout of the top branch, a11y-3, which has every PR's changes.\n\n1. Review: for each of #105, #106, #107, read its description (linked below) and its diff against its own base (`git diff origin/<base>...origin/<head>`, branches below). Review only those; the rest of the stack is context.\n2. Investigate: dig into anything risky or unclear in the code they touch.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back, for each PR:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#132",
+  "kind": "fix",
+  "title": "PR 105: Dialog focus returns to the trigger",
+  "prompt": "The checks on pull request acme/shop#105 \"Dialog focus returns to the trigger\" (https://github.com/acme/shop/pull/105) are failing.\n\nFind the cause and fix it on branch a11y-1. Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#132",
+  "kind": "address",
+  "title": "PR 105: Dialog focus returns to the trigger",
+  "prompt": "Pull request acme/shop#105 \"Dialog focus returns to the trigger\" (https://github.com/acme/shop/pull/105) has review comments. You are on branch a11y-1.\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#132",
+  "kind": "rebase",
+  "title": "PR 105: Dialog focus returns to the trigger",
+  "prompt": "Bring pull request acme/shop#105 \"Dialog focus returns to the trigger\" (https://github.com/acme/shop/pull/105) up to date with its base, main.\n\nStack, bottom first: #105 → #106 → #107\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/main` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#132",
+  "kind": "refresh",
+  "title": "PR 105: Dialog focus returns to the trigger",
+  "prompt": "Draft pull request acme/shop#105 \"Dialog focus returns to the trigger\" (https://github.com/acme/shop/pull/105) has gone stale.\n\nStack, bottom first: #105 → #106 → #107\n\nRebase it onto the latest main the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#132",
+  "kind": "start",
+  "title": "PR 105: Dialog focus returns to the trigger",
+  "prompt": "Start work on issue acme/shop#105 \"Dialog focus returns to the trigger\" (https://github.com/acme/shop/pull/105).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#122",
+  "kind": "review",
+  "title": "Review PR 122: Round VAT per line, not per invoice",
+  "prompt": "Review pull request acme/shop#122: \"Round VAT per line, not per invoice\" (https://github.com/acme/shop/pull/122). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against main.\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#122",
+  "kind": "fix",
+  "title": "PR 122: Round VAT per line, not per invoice",
+  "prompt": "The checks on pull request acme/shop#122 \"Round VAT per line, not per invoice\" (https://github.com/acme/shop/pull/122) are failing.\n\nFind the cause and fix it on branch branch-122. Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#122",
+  "kind": "address",
+  "title": "PR 122: Round VAT per line, not per invoice",
+  "prompt": "Pull request acme/shop#122 \"Round VAT per line, not per invoice\" (https://github.com/acme/shop/pull/122) has review comments. You are on branch branch-122.\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#122",
+  "kind": "rebase",
+  "title": "PR 122: Round VAT per line, not per invoice",
+  "prompt": "Bring pull request acme/shop#122 \"Round VAT per line, not per invoice\" (https://github.com/acme/shop/pull/122) up to date with its base, main.\n\nStack, bottom first: #122\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/main` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#122",
+  "kind": "refresh",
+  "title": "PR 122: Round VAT per line, not per invoice",
+  "prompt": "Draft pull request acme/shop#122 \"Round VAT per line, not per invoice\" (https://github.com/acme/shop/pull/122) has gone stale.\n\nStack, bottom first: #122\n\nRebase it onto the latest main the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#122",
+  "kind": "start",
+  "title": "PR 122: Round VAT per line, not per invoice",
+  "prompt": "Start work on issue acme/shop#122 \"Round VAT per line, not per invoice\" (https://github.com/acme/shop/pull/122).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#128",
+  "kind": "review",
+  "title": "Review PR 128: Lazy-load product images",
+  "prompt": "Review pull request acme/shop#128: \"Lazy-load product images\" (https://github.com/acme/shop/pull/128). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against main.\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#128",
+  "kind": "fix",
+  "title": "PR 128: Lazy-load product images",
+  "prompt": "The checks on pull request acme/shop#128 \"Lazy-load product images\" (https://github.com/acme/shop/pull/128) are failing.\n\nFind the cause and fix it on branch branch-128. Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#128",
+  "kind": "address",
+  "title": "PR 128: Lazy-load product images",
+  "prompt": "Pull request acme/shop#128 \"Lazy-load product images\" (https://github.com/acme/shop/pull/128) has review comments. You are on branch branch-128.\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#128",
+  "kind": "rebase",
+  "title": "PR 128: Lazy-load product images",
+  "prompt": "Bring pull request acme/shop#128 \"Lazy-load product images\" (https://github.com/acme/shop/pull/128) up to date with its base, main.\n\nStack, bottom first: #128\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/main` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#128",
+  "kind": "refresh",
+  "title": "PR 128: Lazy-load product images",
+  "prompt": "Draft pull request acme/shop#128 \"Lazy-load product images\" (https://github.com/acme/shop/pull/128) has gone stale.\n\nStack, bottom first: #128\n\nRebase it onto the latest main the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#128",
+  "kind": "start",
+  "title": "PR 128: Lazy-load product images",
+  "prompt": "Start work on issue acme/shop#128 \"Lazy-load product images\" (https://github.com/acme/shop/pull/128).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#129",
+  "kind": "review",
+  "title": "Review PR 129: Compress API responses",
+  "prompt": "Review pull request acme/shop#129: \"Compress API responses\" (https://github.com/acme/shop/pull/129). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against main.\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#129",
+  "kind": "fix",
+  "title": "PR 129: Compress API responses",
+  "prompt": "The checks on pull request acme/shop#129 \"Compress API responses\" (https://github.com/acme/shop/pull/129) are failing.\n\nFind the cause and fix it on branch branch-129. Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#129",
+  "kind": "address",
+  "title": "PR 129: Compress API responses",
+  "prompt": "Pull request acme/shop#129 \"Compress API responses\" (https://github.com/acme/shop/pull/129) has review comments. You are on branch branch-129.\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#129",
+  "kind": "rebase",
+  "title": "PR 129: Compress API responses",
+  "prompt": "Bring pull request acme/shop#129 \"Compress API responses\" (https://github.com/acme/shop/pull/129) up to date with its base, main.\n\nStack, bottom first: #129\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/main` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#129",
+  "kind": "refresh",
+  "title": "PR 129: Compress API responses",
+  "prompt": "Draft pull request acme/shop#129 \"Compress API responses\" (https://github.com/acme/shop/pull/129) has gone stale.\n\nStack, bottom first: #129\n\nRebase it onto the latest main the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#129",
+  "kind": "start",
+  "title": "PR 129: Compress API responses",
+  "prompt": "Start work on issue acme/shop#129 \"Compress API responses\" (https://github.com/acme/shop/pull/129).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#108",
+  "kind": "review",
+  "title": "Review PR 108: Company-scoped database layer",
+  "prompt": "Review pull request acme/shop#108: \"Company-scoped database layer\" (https://github.com/acme/shop/pull/108). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against main.\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#108",
+  "kind": "fix",
+  "title": "PR 108: Company-scoped database layer",
+  "prompt": "The checks on pull request acme/shop#108 \"Company-scoped database layer\" (https://github.com/acme/shop/pull/108) are failing.\n\nFind the cause and fix it on branch branch-108. Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#108",
+  "kind": "address",
+  "title": "PR 108: Company-scoped database layer",
+  "prompt": "Pull request acme/shop#108 \"Company-scoped database layer\" (https://github.com/acme/shop/pull/108) has review comments. You are on branch branch-108.\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#108",
+  "kind": "rebase",
+  "title": "PR 108: Company-scoped database layer",
+  "prompt": "Bring pull request acme/shop#108 \"Company-scoped database layer\" (https://github.com/acme/shop/pull/108) up to date with its base, main.\n\nStack, bottom first: #108\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/main` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#108",
+  "kind": "refresh",
+  "title": "PR 108: Company-scoped database layer",
+  "prompt": "Draft pull request acme/shop#108 \"Company-scoped database layer\" (https://github.com/acme/shop/pull/108) has gone stale.\n\nStack, bottom first: #108\n\nRebase it onto the latest main the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#108",
+  "kind": "start",
+  "title": "PR 108: Company-scoped database layer",
+  "prompt": "Start work on issue acme/shop#108 \"Company-scoped database layer\" (https://github.com/acme/shop/pull/108).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#126",
+  "kind": "review",
+  "title": "Review PR 126: Tidy the admin menu",
+  "prompt": "Review pull request acme/shop#126: \"Tidy the admin menu\" (https://github.com/acme/shop/pull/126). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against main.\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#126",
+  "kind": "fix",
+  "title": "PR 126: Tidy the admin menu",
+  "prompt": "The checks on pull request acme/shop#126 \"Tidy the admin menu\" (https://github.com/acme/shop/pull/126) are failing.\n\nFind the cause and fix it on branch branch-126. Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#126",
+  "kind": "address",
+  "title": "PR 126: Tidy the admin menu",
+  "prompt": "Pull request acme/shop#126 \"Tidy the admin menu\" (https://github.com/acme/shop/pull/126) has review comments. You are on branch branch-126.\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#126",
+  "kind": "rebase",
+  "title": "PR 126: Tidy the admin menu",
+  "prompt": "Bring pull request acme/shop#126 \"Tidy the admin menu\" (https://github.com/acme/shop/pull/126) up to date with its base, main.\n\nStack, bottom first: #126\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/main` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#126",
+  "kind": "refresh",
+  "title": "PR 126: Tidy the admin menu",
+  "prompt": "Draft pull request acme/shop#126 \"Tidy the admin menu\" (https://github.com/acme/shop/pull/126) has gone stale.\n\nStack, bottom first: #126\n\nRebase it onto the latest main the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#126",
+  "kind": "start",
+  "title": "PR 126: Tidy the admin menu",
+  "prompt": "Start work on issue acme/shop#126 \"Tidy the admin menu\" (https://github.com/acme/shop/pull/126).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#124",
+  "kind": "review",
+  "title": "Review PR 124: Export invoices as CSV",
+  "prompt": "Review pull request acme/shop#124: \"Export invoices as CSV\" (https://github.com/acme/shop/pull/124). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against main.\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#124",
+  "kind": "fix",
+  "title": "PR 124: Export invoices as CSV",
+  "prompt": "The checks on pull request acme/shop#124 \"Export invoices as CSV\" (https://github.com/acme/shop/pull/124) are failing.\n\nFind the cause and fix it on branch branch-124. Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#124",
+  "kind": "address",
+  "title": "PR 124: Export invoices as CSV",
+  "prompt": "Pull request acme/shop#124 \"Export invoices as CSV\" (https://github.com/acme/shop/pull/124) has review comments. You are on branch branch-124.\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#124",
+  "kind": "rebase",
+  "title": "PR 124: Export invoices as CSV",
+  "prompt": "Bring pull request acme/shop#124 \"Export invoices as CSV\" (https://github.com/acme/shop/pull/124) up to date with its base, main.\n\nStack, bottom first: #124\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/main` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#124",
+  "kind": "refresh",
+  "title": "PR 124: Export invoices as CSV",
+  "prompt": "Draft pull request acme/shop#124 \"Export invoices as CSV\" (https://github.com/acme/shop/pull/124) has gone stale.\n\nStack, bottom first: #124\n\nRebase it onto the latest main the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#124",
+  "kind": "start",
+  "title": "PR 124: Export invoices as CSV",
+  "prompt": "Start work on issue acme/shop#124 \"Export invoices as CSV\" (https://github.com/acme/shop/pull/124).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#125",
+  "kind": "review",
+  "title": "Review PR 125: Log slow database queries",
+  "prompt": "Review pull request acme/shop#125: \"Log slow database queries\" (https://github.com/acme/shop/pull/125). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against main.\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#125",
+  "kind": "fix",
+  "title": "PR 125: Log slow database queries",
+  "prompt": "The checks on pull request acme/shop#125 \"Log slow database queries\" (https://github.com/acme/shop/pull/125) are failing.\n\nFind the cause and fix it on branch branch-125. Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#125",
+  "kind": "address",
+  "title": "PR 125: Log slow database queries",
+  "prompt": "Pull request acme/shop#125 \"Log slow database queries\" (https://github.com/acme/shop/pull/125) has review comments. You are on branch branch-125.\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#125",
+  "kind": "rebase",
+  "title": "PR 125: Log slow database queries",
+  "prompt": "Bring pull request acme/shop#125 \"Log slow database queries\" (https://github.com/acme/shop/pull/125) up to date with its base, main.\n\nStack, bottom first: #125\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/main` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#125",
+  "kind": "refresh",
+  "title": "PR 125: Log slow database queries",
+  "prompt": "Draft pull request acme/shop#125 \"Log slow database queries\" (https://github.com/acme/shop/pull/125) has gone stale.\n\nStack, bottom first: #125\n\nRebase it onto the latest main the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#125",
+  "kind": "start",
+  "title": "PR 125: Log slow database queries",
+  "prompt": "Start work on issue acme/shop#125 \"Log slow database queries\" (https://github.com/acme/shop/pull/125).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#110",
+  "kind": "review",
+  "title": "Review PR 110: requirements.yaml for the shop",
+  "prompt": "Review pull request acme/shop#110: \"requirements.yaml for the shop\" (https://github.com/acme/shop/pull/110). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against main.\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#110",
+  "kind": "fix",
+  "title": "PR 110: requirements.yaml for the shop",
+  "prompt": "The checks on pull request acme/shop#110 \"requirements.yaml for the shop\" (https://github.com/acme/shop/pull/110) are failing.\n\nFind the cause and fix it on branch branch-110. Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#110",
+  "kind": "address",
+  "title": "PR 110: requirements.yaml for the shop",
+  "prompt": "Pull request acme/shop#110 \"requirements.yaml for the shop\" (https://github.com/acme/shop/pull/110) has review comments. You are on branch branch-110.\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#110",
+  "kind": "rebase",
+  "title": "PR 110: requirements.yaml for the shop",
+  "prompt": "Bring pull request acme/shop#110 \"requirements.yaml for the shop\" (https://github.com/acme/shop/pull/110) up to date with its base, main.\n\nStack, bottom first: #110\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/main` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#110",
+  "kind": "refresh",
+  "title": "PR 110: requirements.yaml for the shop",
+  "prompt": "Draft pull request acme/shop#110 \"requirements.yaml for the shop\" (https://github.com/acme/shop/pull/110) has gone stale.\n\nStack, bottom first: #110\n\nRebase it onto the latest main the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#110",
+  "kind": "start",
+  "title": "PR 110: requirements.yaml for the shop",
+  "prompt": "Start work on issue acme/shop#110 \"requirements.yaml for the shop\" (https://github.com/acme/shop/pull/110).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#115",
+  "kind": "review",
+  "title": "Review PR 115: Split the settings page into tabs",
+  "prompt": "Review pull request acme/shop#115: \"Split the settings page into tabs\" (https://github.com/acme/shop/pull/115). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against main.\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#115",
+  "kind": "fix",
+  "title": "PR 115: Split the settings page into tabs",
+  "prompt": "The checks on pull request acme/shop#115 \"Split the settings page into tabs\" (https://github.com/acme/shop/pull/115) are failing.\n\nFind the cause and fix it on branch branch-115. Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#115",
+  "kind": "address",
+  "title": "PR 115: Split the settings page into tabs",
+  "prompt": "Pull request acme/shop#115 \"Split the settings page into tabs\" (https://github.com/acme/shop/pull/115) has review comments. You are on branch branch-115.\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#115",
+  "kind": "rebase",
+  "title": "PR 115: Split the settings page into tabs",
+  "prompt": "Bring pull request acme/shop#115 \"Split the settings page into tabs\" (https://github.com/acme/shop/pull/115) up to date with its base, main.\n\nStack, bottom first: #115\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/main` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#115",
+  "kind": "refresh",
+  "title": "PR 115: Split the settings page into tabs",
+  "prompt": "Draft pull request acme/shop#115 \"Split the settings page into tabs\" (https://github.com/acme/shop/pull/115) has gone stale.\n\nStack, bottom first: #115\n\nRebase it onto the latest main the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#115",
+  "kind": "start",
+  "title": "PR 115: Split the settings page into tabs",
+  "prompt": "Start work on issue acme/shop#115 \"Split the settings page into tabs\" (https://github.com/acme/shop/pull/115).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#116",
+  "kind": "review",
+  "title": "Review PR 116: Try a faster PDF renderer",
+  "prompt": "Review pull request acme/shop#116: \"Try a faster PDF renderer\" (https://github.com/acme/shop/pull/116). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against main.\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#116",
+  "kind": "fix",
+  "title": "PR 116: Try a faster PDF renderer",
+  "prompt": "The checks on pull request acme/shop#116 \"Try a faster PDF renderer\" (https://github.com/acme/shop/pull/116) are failing.\n\nFind the cause and fix it on branch branch-116. Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#116",
+  "kind": "address",
+  "title": "PR 116: Try a faster PDF renderer",
+  "prompt": "Pull request acme/shop#116 \"Try a faster PDF renderer\" (https://github.com/acme/shop/pull/116) has review comments. You are on branch branch-116.\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#116",
+  "kind": "rebase",
+  "title": "PR 116: Try a faster PDF renderer",
+  "prompt": "Bring pull request acme/shop#116 \"Try a faster PDF renderer\" (https://github.com/acme/shop/pull/116) up to date with its base, main.\n\nStack, bottom first: #116\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/main` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#116",
+  "kind": "refresh",
+  "title": "PR 116: Try a faster PDF renderer",
+  "prompt": "Draft pull request acme/shop#116 \"Try a faster PDF renderer\" (https://github.com/acme/shop/pull/116) has gone stale.\n\nStack, bottom first: #116\n\nRebase it onto the latest main the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#116",
+  "kind": "start",
+  "title": "PR 116: Try a faster PDF renderer",
+  "prompt": "Start work on issue acme/shop#116 \"Try a faster PDF renderer\" (https://github.com/acme/shop/pull/116).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#119",
+  "kind": "review",
+  "title": "Review PR 119: Show stock levels on product cards",
+  "prompt": "Review pull request acme/shop#119: \"Show stock levels on product cards\" (https://github.com/acme/shop/pull/119). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against main.\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#119",
+  "kind": "fix",
+  "title": "PR 119: Show stock levels on product cards",
+  "prompt": "The checks on pull request acme/shop#119 \"Show stock levels on product cards\" (https://github.com/acme/shop/pull/119) are failing.\n\nFind the cause and fix it on branch branch-119. Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#119",
+  "kind": "address",
+  "title": "PR 119: Show stock levels on product cards",
+  "prompt": "Pull request acme/shop#119 \"Show stock levels on product cards\" (https://github.com/acme/shop/pull/119) has review comments. You are on branch branch-119.\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#119",
+  "kind": "rebase",
+  "title": "PR 119: Show stock levels on product cards",
+  "prompt": "Bring pull request acme/shop#119 \"Show stock levels on product cards\" (https://github.com/acme/shop/pull/119) up to date with its base, main.\n\nStack, bottom first: #119\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/main` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#119",
+  "kind": "refresh",
+  "title": "PR 119: Show stock levels on product cards",
+  "prompt": "Draft pull request acme/shop#119 \"Show stock levels on product cards\" (https://github.com/acme/shop/pull/119) has gone stale.\n\nStack, bottom first: #119\n\nRebase it onto the latest main the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#119",
+  "kind": "start",
+  "title": "PR 119: Show stock levels on product cards",
+  "prompt": "Start work on issue acme/shop#119 \"Show stock levels on product cards\" (https://github.com/acme/shop/pull/119).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#114",
+  "kind": "review",
+  "title": "Review PR 114: Cache exchange rates daily",
+  "prompt": "Review pull request acme/shop#114: \"Cache exchange rates daily\" (https://github.com/acme/shop/pull/114). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against main.\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#114",
+  "kind": "fix",
+  "title": "PR 114: Cache exchange rates daily",
+  "prompt": "The checks on pull request acme/shop#114 \"Cache exchange rates daily\" (https://github.com/acme/shop/pull/114) are failing.\n\nFind the cause and fix it on branch branch-114. Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#114",
+  "kind": "address",
+  "title": "PR 114: Cache exchange rates daily",
+  "prompt": "Pull request acme/shop#114 \"Cache exchange rates daily\" (https://github.com/acme/shop/pull/114) has review comments. You are on branch branch-114.\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#114",
+  "kind": "rebase",
+  "title": "PR 114: Cache exchange rates daily",
+  "prompt": "Bring pull request acme/shop#114 \"Cache exchange rates daily\" (https://github.com/acme/shop/pull/114) up to date with its base, main.\n\nStack, bottom first: #114\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/main` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#114",
+  "kind": "refresh",
+  "title": "PR 114: Cache exchange rates daily",
+  "prompt": "Draft pull request acme/shop#114 \"Cache exchange rates daily\" (https://github.com/acme/shop/pull/114) has gone stale.\n\nStack, bottom first: #114\n\nRebase it onto the latest main the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#114",
+  "kind": "start",
+  "title": "PR 114: Cache exchange rates daily",
+  "prompt": "Start work on issue acme/shop#114 \"Cache exchange rates daily\" (https://github.com/acme/shop/pull/114).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#113",
+  "kind": "review",
+  "title": "Review PR 113: Upgrade the payment SDK",
+  "prompt": "Review pull request acme/shop#113: \"Upgrade the payment SDK\" (https://github.com/acme/shop/pull/113). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against main.\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#113",
+  "kind": "fix",
+  "title": "PR 113: Upgrade the payment SDK",
+  "prompt": "The checks on pull request acme/shop#113 \"Upgrade the payment SDK\" (https://github.com/acme/shop/pull/113) are failing.\n\nFind the cause and fix it on branch branch-113. Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#113",
+  "kind": "address",
+  "title": "PR 113: Upgrade the payment SDK",
+  "prompt": "Pull request acme/shop#113 \"Upgrade the payment SDK\" (https://github.com/acme/shop/pull/113) has review comments. You are on branch branch-113.\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#113",
+  "kind": "rebase",
+  "title": "PR 113: Upgrade the payment SDK",
+  "prompt": "Bring pull request acme/shop#113 \"Upgrade the payment SDK\" (https://github.com/acme/shop/pull/113) up to date with its base, main.\n\nStack, bottom first: #113\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/main` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#113",
+  "kind": "refresh",
+  "title": "PR 113: Upgrade the payment SDK",
+  "prompt": "Draft pull request acme/shop#113 \"Upgrade the payment SDK\" (https://github.com/acme/shop/pull/113) has gone stale.\n\nStack, bottom first: #113\n\nRebase it onto the latest main the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#113",
+  "kind": "start",
+  "title": "PR 113: Upgrade the payment SDK",
+  "prompt": "Start work on issue acme/shop#113 \"Upgrade the payment SDK\" (https://github.com/acme/shop/pull/113).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#140",
+  "kind": "review",
+  "title": "Review Issue 140: Invoice totals round wrong",
+  "prompt": "Review pull request acme/shop#140: \"Invoice totals round wrong\" (https://github.com/acme/shop/issues/140). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against .\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#140",
+  "kind": "fix",
+  "title": "Issue 140: Invoice totals round wrong",
+  "prompt": "The checks on pull request acme/shop#140 \"Invoice totals round wrong\" (https://github.com/acme/shop/issues/140) are failing.\n\nFind the cause and fix it on branch . Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#140",
+  "kind": "address",
+  "title": "Issue 140: Invoice totals round wrong",
+  "prompt": "Pull request acme/shop#140 \"Invoice totals round wrong\" (https://github.com/acme/shop/issues/140) has review comments. You are on branch .\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#140",
+  "kind": "rebase",
+  "title": "Issue 140: Invoice totals round wrong",
+  "prompt": "Bring pull request acme/shop#140 \"Invoice totals round wrong\" (https://github.com/acme/shop/issues/140) up to date with its base, .\n\nStack, bottom first: #140\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#140",
+  "kind": "refresh",
+  "title": "Issue 140: Invoice totals round wrong",
+  "prompt": "Draft pull request acme/shop#140 \"Invoice totals round wrong\" (https://github.com/acme/shop/issues/140) has gone stale.\n\nStack, bottom first: #140\n\nRebase it onto the latest  the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#140",
+  "kind": "start",
+  "title": "Issue 140: Invoice totals round wrong",
+  "prompt": "Start work on issue acme/shop#140 \"Invoice totals round wrong\" (https://github.com/acme/shop/issues/140).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#143",
+  "kind": "review",
+  "title": "Review Issue 143: Retire the v1 orders endpoint",
+  "prompt": "Review pull request acme/shop#143: \"Retire the v1 orders endpoint\" (https://github.com/acme/shop/issues/143). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against .\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#143",
+  "kind": "fix",
+  "title": "Issue 143: Retire the v1 orders endpoint",
+  "prompt": "The checks on pull request acme/shop#143 \"Retire the v1 orders endpoint\" (https://github.com/acme/shop/issues/143) are failing.\n\nFind the cause and fix it on branch . Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#143",
+  "kind": "address",
+  "title": "Issue 143: Retire the v1 orders endpoint",
+  "prompt": "Pull request acme/shop#143 \"Retire the v1 orders endpoint\" (https://github.com/acme/shop/issues/143) has review comments. You are on branch .\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#143",
+  "kind": "rebase",
+  "title": "Issue 143: Retire the v1 orders endpoint",
+  "prompt": "Bring pull request acme/shop#143 \"Retire the v1 orders endpoint\" (https://github.com/acme/shop/issues/143) up to date with its base, .\n\nStack, bottom first: #143\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#143",
+  "kind": "refresh",
+  "title": "Issue 143: Retire the v1 orders endpoint",
+  "prompt": "Draft pull request acme/shop#143 \"Retire the v1 orders endpoint\" (https://github.com/acme/shop/issues/143) has gone stale.\n\nStack, bottom first: #143\n\nRebase it onto the latest  the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#143",
+  "kind": "start",
+  "title": "Issue 143: Retire the v1 orders endpoint",
+  "prompt": "Start work on issue acme/shop#143 \"Retire the v1 orders endpoint\" (https://github.com/acme/shop/issues/143).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#145",
+  "kind": "review",
+  "title": "Review Issue 145: Checkout hangs on slow networks",
+  "prompt": "Review pull request acme/shop#145: \"Checkout hangs on slow networks\" (https://github.com/acme/shop/issues/145). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against .\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#145",
+  "kind": "fix",
+  "title": "Issue 145: Checkout hangs on slow networks",
+  "prompt": "The checks on pull request acme/shop#145 \"Checkout hangs on slow networks\" (https://github.com/acme/shop/issues/145) are failing.\n\nFind the cause and fix it on branch . Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#145",
+  "kind": "address",
+  "title": "Issue 145: Checkout hangs on slow networks",
+  "prompt": "Pull request acme/shop#145 \"Checkout hangs on slow networks\" (https://github.com/acme/shop/issues/145) has review comments. You are on branch .\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#145",
+  "kind": "rebase",
+  "title": "Issue 145: Checkout hangs on slow networks",
+  "prompt": "Bring pull request acme/shop#145 \"Checkout hangs on slow networks\" (https://github.com/acme/shop/issues/145) up to date with its base, .\n\nStack, bottom first: #145\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#145",
+  "kind": "refresh",
+  "title": "Issue 145: Checkout hangs on slow networks",
+  "prompt": "Draft pull request acme/shop#145 \"Checkout hangs on slow networks\" (https://github.com/acme/shop/issues/145) has gone stale.\n\nStack, bottom first: #145\n\nRebase it onto the latest  the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#145",
+  "kind": "start",
+  "title": "Issue 145: Checkout hangs on slow networks",
+  "prompt": "Start work on issue acme/shop#145 \"Checkout hangs on slow networks\" (https://github.com/acme/shop/issues/145).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#111",
+  "kind": "review",
+  "title": "Review PR 111: Faster product search",
+  "prompt": "Review pull request acme/shop#111: \"Faster product search\" (https://github.com/acme/shop/pull/111). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against main.\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#111",
+  "kind": "fix",
+  "title": "PR 111: Faster product search",
+  "prompt": "The checks on pull request acme/shop#111 \"Faster product search\" (https://github.com/acme/shop/pull/111) are failing.\n\nFind the cause and fix it on branch branch-111. Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#111",
+  "kind": "address",
+  "title": "PR 111: Faster product search",
+  "prompt": "Pull request acme/shop#111 \"Faster product search\" (https://github.com/acme/shop/pull/111) has review comments. You are on branch branch-111.\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#111",
+  "kind": "rebase",
+  "title": "PR 111: Faster product search",
+  "prompt": "Bring pull request acme/shop#111 \"Faster product search\" (https://github.com/acme/shop/pull/111) up to date with its base, main.\n\nStack, bottom first: #111\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/main` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#111",
+  "kind": "refresh",
+  "title": "PR 111: Faster product search",
+  "prompt": "Draft pull request acme/shop#111 \"Faster product search\" (https://github.com/acme/shop/pull/111) has gone stale.\n\nStack, bottom first: #111\n\nRebase it onto the latest main the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#111",
+  "kind": "start",
+  "title": "PR 111: Faster product search",
+  "prompt": "Start work on issue acme/shop#111 \"Faster product search\" (https://github.com/acme/shop/pull/111).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#101",
+  "kind": "review",
+  "title": "Review PR 101: Show delivery dates on the order page",
+  "prompt": "Review pull request acme/shop#101: \"Show delivery dates on the order page\" (https://github.com/acme/shop/pull/101). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against main.\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#101",
+  "kind": "fix",
+  "title": "PR 101: Show delivery dates on the order page",
+  "prompt": "The checks on pull request acme/shop#101 \"Show delivery dates on the order page\" (https://github.com/acme/shop/pull/101) are failing.\n\nFind the cause and fix it on branch branch-101. Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#101",
+  "kind": "address",
+  "title": "PR 101: Show delivery dates on the order page",
+  "prompt": "Pull request acme/shop#101 \"Show delivery dates on the order page\" (https://github.com/acme/shop/pull/101) has review comments. You are on branch branch-101.\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#101",
+  "kind": "rebase",
+  "title": "PR 101: Show delivery dates on the order page",
+  "prompt": "Bring pull request acme/shop#101 \"Show delivery dates on the order page\" (https://github.com/acme/shop/pull/101) up to date with its base, main.\n\nStack, bottom first: #101\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/main` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#101",
+  "kind": "refresh",
+  "title": "PR 101: Show delivery dates on the order page",
+  "prompt": "Draft pull request acme/shop#101 \"Show delivery dates on the order page\" (https://github.com/acme/shop/pull/101) has gone stale.\n\nStack, bottom first: #101\n\nRebase it onto the latest main the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#101",
+  "kind": "start",
+  "title": "PR 101: Show delivery dates on the order page",
+  "prompt": "Start work on issue acme/shop#101 \"Show delivery dates on the order page\" (https://github.com/acme/shop/pull/101).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#112",
+  "kind": "review",
+  "title": "Review PR 112: Translate the checkout emails",
+  "prompt": "Review pull request acme/shop#112: \"Translate the checkout emails\" (https://github.com/acme/shop/pull/112). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against main.\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#112",
+  "kind": "fix",
+  "title": "PR 112: Translate the checkout emails",
+  "prompt": "The checks on pull request acme/shop#112 \"Translate the checkout emails\" (https://github.com/acme/shop/pull/112) are failing.\n\nFind the cause and fix it on branch branch-112. Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#112",
+  "kind": "address",
+  "title": "PR 112: Translate the checkout emails",
+  "prompt": "Pull request acme/shop#112 \"Translate the checkout emails\" (https://github.com/acme/shop/pull/112) has review comments. You are on branch branch-112.\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#112",
+  "kind": "rebase",
+  "title": "PR 112: Translate the checkout emails",
+  "prompt": "Bring pull request acme/shop#112 \"Translate the checkout emails\" (https://github.com/acme/shop/pull/112) up to date with its base, main.\n\nStack, bottom first: #112\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/main` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#112",
+  "kind": "refresh",
+  "title": "PR 112: Translate the checkout emails",
+  "prompt": "Draft pull request acme/shop#112 \"Translate the checkout emails\" (https://github.com/acme/shop/pull/112) has gone stale.\n\nStack, bottom first: #112\n\nRebase it onto the latest main the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#112",
+  "kind": "start",
+  "title": "PR 112: Translate the checkout emails",
+  "prompt": "Start work on issue acme/shop#112 \"Translate the checkout emails\" (https://github.com/acme/shop/pull/112).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#113",
+  "kind": "review",
+  "title": "Review PR 113: Upgrade the payment SDK",
+  "prompt": "Review pull request acme/shop#113: \"Upgrade the payment SDK\" (https://github.com/acme/shop/pull/113). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against main.\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#113",
+  "kind": "fix",
+  "title": "PR 113: Upgrade the payment SDK",
+  "prompt": "The checks on pull request acme/shop#113 \"Upgrade the payment SDK\" (https://github.com/acme/shop/pull/113) are failing.\n\nFind the cause and fix it on branch branch-113. Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#113",
+  "kind": "address",
+  "title": "PR 113: Upgrade the payment SDK",
+  "prompt": "Pull request acme/shop#113 \"Upgrade the payment SDK\" (https://github.com/acme/shop/pull/113) has review comments. You are on branch branch-113.\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#113",
+  "kind": "rebase",
+  "title": "PR 113: Upgrade the payment SDK",
+  "prompt": "Bring pull request acme/shop#113 \"Upgrade the payment SDK\" (https://github.com/acme/shop/pull/113) up to date with its base, main.\n\nStack, bottom first: #113\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/main` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#113",
+  "kind": "refresh",
+  "title": "PR 113: Upgrade the payment SDK",
+  "prompt": "Draft pull request acme/shop#113 \"Upgrade the payment SDK\" (https://github.com/acme/shop/pull/113) has gone stale.\n\nStack, bottom first: #113\n\nRebase it onto the latest main the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#113",
+  "kind": "start",
+  "title": "PR 113: Upgrade the payment SDK",
+  "prompt": "Start work on issue acme/shop#113 \"Upgrade the payment SDK\" (https://github.com/acme/shop/pull/113).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#140",
+  "kind": "review",
+  "title": "Review Issue 140: Invoice totals round wrong",
+  "prompt": "Review pull request acme/shop#140: \"Invoice totals round wrong\" (https://github.com/acme/shop/issues/140). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against .\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#140",
+  "kind": "fix",
+  "title": "Issue 140: Invoice totals round wrong",
+  "prompt": "The checks on pull request acme/shop#140 \"Invoice totals round wrong\" (https://github.com/acme/shop/issues/140) are failing.\n\nFind the cause and fix it on branch . Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#140",
+  "kind": "address",
+  "title": "Issue 140: Invoice totals round wrong",
+  "prompt": "Pull request acme/shop#140 \"Invoice totals round wrong\" (https://github.com/acme/shop/issues/140) has review comments. You are on branch .\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#140",
+  "kind": "rebase",
+  "title": "Issue 140: Invoice totals round wrong",
+  "prompt": "Bring pull request acme/shop#140 \"Invoice totals round wrong\" (https://github.com/acme/shop/issues/140) up to date with its base, .\n\nStack, bottom first: #140\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#140",
+  "kind": "refresh",
+  "title": "Issue 140: Invoice totals round wrong",
+  "prompt": "Draft pull request acme/shop#140 \"Invoice totals round wrong\" (https://github.com/acme/shop/issues/140) has gone stale.\n\nStack, bottom first: #140\n\nRebase it onto the latest  the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#140",
+  "kind": "start",
+  "title": "Issue 140: Invoice totals round wrong",
+  "prompt": "Start work on issue acme/shop#140 \"Invoice totals round wrong\" (https://github.com/acme/shop/issues/140).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#109",
+  "kind": "review",
+  "title": "Review PR 109: Store uploads locally in development",
+  "prompt": "Review pull request acme/shop#109: \"Store uploads locally in development\" (https://github.com/acme/shop/pull/109). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against main.\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#109",
+  "kind": "fix",
+  "title": "PR 109: Store uploads locally in development",
+  "prompt": "The checks on pull request acme/shop#109 \"Store uploads locally in development\" (https://github.com/acme/shop/pull/109) are failing.\n\nFind the cause and fix it on branch branch-109. Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#109",
+  "kind": "address",
+  "title": "PR 109: Store uploads locally in development",
+  "prompt": "Pull request acme/shop#109 \"Store uploads locally in development\" (https://github.com/acme/shop/pull/109) has review comments. You are on branch branch-109.\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#109",
+  "kind": "rebase",
+  "title": "PR 109: Store uploads locally in development",
+  "prompt": "Bring pull request acme/shop#109 \"Store uploads locally in development\" (https://github.com/acme/shop/pull/109) up to date with its base, main.\n\nStack, bottom first: #109\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/main` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#109",
+  "kind": "refresh",
+  "title": "PR 109: Store uploads locally in development",
+  "prompt": "Draft pull request acme/shop#109 \"Store uploads locally in development\" (https://github.com/acme/shop/pull/109) has gone stale.\n\nStack, bottom first: #109\n\nRebase it onto the latest main the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#109",
+  "kind": "start",
+  "title": "PR 109: Store uploads locally in development",
+  "prompt": "Start work on issue acme/shop#109 \"Store uploads locally in development\" (https://github.com/acme/shop/pull/109).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#141",
+  "kind": "review",
+  "title": "Review Issue 141: Rotate the analytics token",
+  "prompt": "Review pull request acme/shop#141: \"Rotate the analytics token\" (https://github.com/acme/shop/issues/141). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against .\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#141",
+  "kind": "fix",
+  "title": "Issue 141: Rotate the analytics token",
+  "prompt": "The checks on pull request acme/shop#141 \"Rotate the analytics token\" (https://github.com/acme/shop/issues/141) are failing.\n\nFind the cause and fix it on branch . Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#141",
+  "kind": "address",
+  "title": "Issue 141: Rotate the analytics token",
+  "prompt": "Pull request acme/shop#141 \"Rotate the analytics token\" (https://github.com/acme/shop/issues/141) has review comments. You are on branch .\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#141",
+  "kind": "rebase",
+  "title": "Issue 141: Rotate the analytics token",
+  "prompt": "Bring pull request acme/shop#141 \"Rotate the analytics token\" (https://github.com/acme/shop/issues/141) up to date with its base, .\n\nStack, bottom first: #141\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#141",
+  "kind": "refresh",
+  "title": "Issue 141: Rotate the analytics token",
+  "prompt": "Draft pull request acme/shop#141 \"Rotate the analytics token\" (https://github.com/acme/shop/issues/141) has gone stale.\n\nStack, bottom first: #141\n\nRebase it onto the latest  the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#141",
+  "kind": "start",
+  "title": "Issue 141: Rotate the analytics token",
+  "prompt": "Start work on issue acme/shop#141 \"Rotate the analytics token\" (https://github.com/acme/shop/issues/141).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#127",
+  "kind": "review",
+  "title": "Review PR 127: Sign the release artifacts",
+  "prompt": "Review pull request acme/shop#127: \"Sign the release artifacts\" (https://github.com/acme/shop/pull/127). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against main.\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#127",
+  "kind": "fix",
+  "title": "PR 127: Sign the release artifacts",
+  "prompt": "The checks on pull request acme/shop#127 \"Sign the release artifacts\" (https://github.com/acme/shop/pull/127) are failing.\n\nFind the cause and fix it on branch branch-127. Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#127",
+  "kind": "address",
+  "title": "PR 127: Sign the release artifacts",
+  "prompt": "Pull request acme/shop#127 \"Sign the release artifacts\" (https://github.com/acme/shop/pull/127) has review comments. You are on branch branch-127.\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#127",
+  "kind": "rebase",
+  "title": "PR 127: Sign the release artifacts",
+  "prompt": "Bring pull request acme/shop#127 \"Sign the release artifacts\" (https://github.com/acme/shop/pull/127) up to date with its base, main.\n\nStack, bottom first: #127\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/main` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#127",
+  "kind": "refresh",
+  "title": "PR 127: Sign the release artifacts",
+  "prompt": "Draft pull request acme/shop#127 \"Sign the release artifacts\" (https://github.com/acme/shop/pull/127) has gone stale.\n\nStack, bottom first: #127\n\nRebase it onto the latest main the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#127",
+  "kind": "start",
+  "title": "PR 127: Sign the release artifacts",
+  "prompt": "Start work on issue acme/shop#127 \"Sign the release artifacts\" (https://github.com/acme/shop/pull/127).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#123",
+  "kind": "review",
+  "title": "Review PR 123: Archive offers older than a year",
+  "prompt": "Review pull request acme/shop#123: \"Archive offers older than a year\" (https://github.com/acme/shop/pull/123). You are in a checkout of the PR branch.\n\n1. Review: read the description and the diff against main.\n2. Investigate: dig into anything risky or unclear in the code it touches.\n3. Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.\n4. Report back:\n   - Findings, most important first.\n   - Verdict: approve, request changes or comment, with a one-line reason.\n   - Draft review comments, ready to paste, each with file:line.\n\nDo not post anything to GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#123",
+  "kind": "fix",
+  "title": "PR 123: Archive offers older than a year",
+  "prompt": "The checks on pull request acme/shop#123 \"Archive offers older than a year\" (https://github.com/acme/shop/pull/123) are failing.\n\nFind the cause and fix it on branch branch-123. Run the relevant checks locally. Commit, but do not push: tell me what you changed and wait for me.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#123",
+  "kind": "address",
+  "title": "PR 123: Archive offers older than a year",
+  "prompt": "Pull request acme/shop#123 \"Archive offers older than a year\" (https://github.com/acme/shop/pull/123) has review comments. You are on branch branch-123.\n\nEvaluate each comment: is it right, and what would fixing it take?\n- If the fix is trivial, apply it. Trivial means no behavior change: typos, naming, comments, formatting, or a small refactor the reviewer spelled out. Commit, but don't push.\n- Anything that changes behavior or needs a judgment call: don't apply it.\n\nThen report back on every comment: what you changed, and for the rest, your evaluation and what you propose. Do not reply on GitHub.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#123",
+  "kind": "rebase",
+  "title": "PR 123: Archive offers older than a year",
+  "prompt": "Bring pull request acme/shop#123 \"Archive offers older than a year\" (https://github.com/acme/shop/pull/123) up to date with its base, main.\n\nStack, bottom first: #123\n\n1. Fetch, then rebase. For a stack, check out the top branch and run `git rebase --update-refs origin/main` so every branch in the stack moves together.\n2. If the rebase had no conflicts, push every rebased branch with `git push --force-with-lease` and tell me it's done.\n3. If you resolved conflicts, do NOT push. Explain each resolution and wait. Push with `--force-with-lease` only after I reply \"push\".\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#123",
+  "kind": "refresh",
+  "title": "PR 123: Archive offers older than a year",
+  "prompt": "Draft pull request acme/shop#123 \"Archive offers older than a year\" (https://github.com/acme/shop/pull/123) has gone stale.\n\nStack, bottom first: #123\n\nRebase it onto the latest main the same way as any update: `git rebase --update-refs` for a stack. If there were no conflicts, push with `git push --force-with-lease`. If you resolved conflicts, do NOT push: explain each resolution and wait until I reply \"push\". Then tell me briefly what the draft still needs.\n\nCONTEXT"
+ },
+ {
+  "key": "acme/shop#123",
+  "kind": "start",
+  "title": "PR 123: Archive offers older than a year",
+  "prompt": "Start work on issue acme/shop#123 \"Archive offers older than a year\" (https://github.com/acme/shop/pull/123).\n\nRead the issue and the code it touches, then propose a plan before changing anything.\n\nCONTEXT"
+ }
+]
