@@ -41,8 +41,6 @@ export interface ClassifyInput {
 // My PRs in a stack, or others' asking for my review: what each says about the stack's item [ATT-04].
 interface Part {
   section: SectionId;
-  // The PR it's decided by.
-  says: Change;
   actions: ActionId[];
   chips: Chip[];
   person?: ShownPerson;
@@ -291,7 +289,6 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
 
     return {
       section,
-      says: bottom,
       actions,
       chips,
       // In Waiting, and from Doing while it waits on whom I asked; too long once nudging them is fair [WAI-01, PRS-15, ATT-11].
@@ -319,12 +316,19 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
     const pushedAt = latest(...stack.map((pr) => state(pr).pushedAt));
     return {
       section: waiting ? "reply" : "review",
-      says: stack[0],
       actions: waiting ? [...replyActions(waiting), "review"] : ["review"],
       chips: [...(stack.some((pr) => pr.askedAgain) ? [chip("review again")] : []), ...(stack.some((pr) => state(pr).ciFailing) ? [chip("CI failing", "bad")] : [])],
       person: waiting ?? author(stack[0].author, pushedAt),
       othersActivityAt: latest(...stack.map((pr) => state(pr).othersActivityAt), ...stack.map((pr) => pr.askedAgain?.since), pushedAt, waiting?.since),
     };
+  };
+
+  // What a PR says for itself, with its unit's section where that's decided by it [ATT-08].
+  const changeOf = (pr: Change, bottom: Change, section?: SectionId): CardChange => {
+    const { othersActivityAt, pushedAt, repliedAt, commentedAt } = state(pr);
+    const others = latest(othersActivityAt, mentions.get(pr.key)?.since, ...(isOwn(pr) ? [answerOn(pr.key)?.since] : [pr.askedAgain?.since, pushedAt]));
+    const mine = pr === bottom ? { mineAt: latest(pushedAt, repliedAt, commentedAt) } : { mineAt: commentedAt, mineAbove: latest(pushedAt, repliedAt) };
+    return { key: pr.key, section, othersActivityAt: others, ...(isOwn(pr) ? mine : {}) };
   };
 
   // One unit per stack (or single PR), whoever opened it. Where it has both, its section is the more urgent of my PRs' and
@@ -345,24 +349,10 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
       chips: [...lead.chips, ...(stack.length > 1 ? [chip(`stack of ${stack.length}`)] : [])],
       othersActivityAt: latest(lead.othersActivityAt, other?.othersActivityAt),
       mineAt: latest(lead.mineAt, other?.mineAt),
+      changes: stack.map((pr) => changeOf(pr, own[0], pr === (lead.mineAt ? own : asking)[0] ? lead.section : undefined)),
     };
   });
   type Unit = (typeof units)[number];
-
-  // What each PR of a unit says for itself [ATT-08].
-  const unitChanges = ({ section, stack, own, says }: Unit): CardChange[] =>
-    stack.map((pr) => {
-      const { othersActivityAt, pushedAt, repliedAt, commentedAt } = state(pr);
-      const answer = isOwn(pr) ? answerOn(pr.key) : undefined;
-      const asked = isOwn(pr) ? [] : [pr.askedAgain?.since, pushedAt];
-      return {
-        key: pr.key,
-        ...(pr === says ? { section } : {}),
-        othersActivityAt: latest(othersActivityAt, mentions.get(pr.key)?.since, answer?.since, ...asked),
-        ...(isOwn(pr) ? { mineAt: latest(commentedAt, ...(pr === own[0] ? [pushedAt, repliedAt] : [])) } : {}),
-        ...(isOwn(pr) && pr !== own[0] ? { mineAbove: latest(pushedAt, repliedAt) } : {}),
-      };
-    });
 
   const subRow = (pr: Change, index: number, stack: Change[]): SubRow => {
     const s = state(pr);
@@ -404,8 +394,7 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
   }
   // A unit as a card, led by its bottom PR. Issues its PRs of mine name may lead it from elsewhere (group.ts): what they're
   // called, and the bottom PR as it's listed beneath them.
-  const unitCard = (of: Unit): Item => {
-    const { stack, own, ...unit } = of;
+  const unitCard = ({ stack, own, ...unit }: Unit): Item => {
     const [bottom] = stack;
     const names = [...new Set([...own.map((pr) => pr.head), ...own.map((pr) => pr.title)].flatMap(issueNames))];
     return {
@@ -420,7 +409,7 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
       target: target(own[0] ?? bottom, stack),
       othersActivityAt: unit.othersActivityAt,
       mineAt: unit.mineAt,
-      ...(stack.length > 1 ? { changes: unitChanges(of) } : {}),
+      ...(stack.length > 1 ? { changes: unit.changes } : {}),
       ...(names.length ? { named: { names, row: subRow(bottom, 0, stack) } } : {}),
     };
   };

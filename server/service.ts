@@ -214,8 +214,8 @@ export class AttentionService {
     if (!card) return this.view();
     // Led by something else since the screen showed it, only what it showed is dismissed.
     const changes = changesOn(card).filter((change) => card.key === key || change.key === key);
-    const facts = card.key === key ? card : { ...changes[0], section: card.section };
-    for (const { host, state } of this.sources) state.dismissed = dismissing(state.dismissed, key, facts, changes.filter((change) => hostOfKey(change.key) === host));
+    for (const { host, state } of this.sources)
+      state.dismissed = dismissing(state.dismissed, key, card.key === key ? card : { ...changes[0], section: card.section }, changes.filter((change) => hostOfKey(change.key) === host));
     await this.save();
     return this.view();
   }
@@ -424,10 +424,9 @@ export class AttentionService {
     return { recent: live?.reviewers?.[repo] ?? [], login: live?.login ?? null };
   }
 
-  // A change from one tap [SAFE-01], answered with the list as it is after it. Only the source it's on shows it, waits for it
-  // and is refreshed for it [FRESH-02].
-  // That's the source `target` is on, which a card led by an issue elsewhere isn't, and it's done to what `target` names,
-  // whatever card it's from.
+  // A change from one tap [SAFE-01], answered with the list as it is after it, to what `target` names, whatever card it's from.
+  // Only the source that's on, which a card led by an issue elsewhere isn't, shows it, waits for it and is refreshed for it
+  // [FRESH-02].
   async act(key: string, work: () => Promise<void>, change: Change, target?: Pick<Target, "key" | "repo">): Promise<AttentionView> {
     const host = target ? repoPlace(target.repo).host : hostOfKey(key);
     await this.listed(host).act(target?.key ?? key, key, work, change);

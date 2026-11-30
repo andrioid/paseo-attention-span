@@ -27,14 +27,8 @@ export const CACHE_VERSION = 1;
 // A dismissed change, or issue with a reason of its own: its card then, the card's section, others' activity, and my latest
 // words or push, and the change's own section where that's another [ATT-08]. An earlier version saved only a card's key, and
 // not which card it was. `account` is whose it is, once another has been signed in since.
-const dismissal = z.object({
-  at: z.string(),
-  section: z.custom<SectionId>(),
-  mine: z.string().optional(),
-  card: z.string().optional(),
-  own: z.custom<SectionId>().optional(),
-  account: z.string().optional(),
-});
+const [text, section] = [z.string(), z.custom<SectionId>()];
+const dismissal = z.object({ at: text, section, mine: text.optional(), card: text.optional(), own: section.optional(), account: text.optional() });
 // As saved. `instead` is on an entry that's only there for an earlier version, which looks at a card's key alone and leaves
 // this out: the one it's in place of, if any.
 const savedDismissal = dismissal.extend({ instead: dismissal.nullable().optional() });
@@ -42,16 +36,10 @@ export type Dismissal = z.infer<typeof dismissal>;
 export type Dismissed = Record<string, Dismissal>;
 
 // With an entry for each hidden card whose own one wouldn't hide all of it in an earlier version.
-function forEarlier(dismissed: Dismissed, items: Item[]): z.infer<typeof sourceFields.dismissed> {
+function forEarlier(dismissed: Dismissed, items: Item[]): Record<string, z.infer<typeof savedDismissal>> {
   const enough = (item: Item, entry?: Dismissal) => entry?.section === item.section && nothingNew(entry, item);
   const hidden = items.filter((item) => isDismissed(item, dismissed) && !enough(item, dismissed[item.key]));
-  const made = hidden.map(({ key, othersActivityAt: at, section, mineAt: mine }) => [key, { at, section, ...(mine ? { mine } : {}), instead: dismissed[key] ?? null }]);
-  return { ...dismissed, ...Object.fromEntries(made) };
-}
-
-// Without those again.
-function fromEarlier(saved: z.infer<typeof sourceFields.dismissed>): Dismissed {
-  return Object.fromEntries(Object.entries(saved).flatMap(([key, { instead, ...entry }]) => (instead === null ? [] : [[key, instead ?? entry]])));
+  return { ...dismissed, ...Object.fromEntries(hidden.map(({ key, othersActivityAt: at, section, mineAt: mine }) => [key, { at, section, mine, instead: dismissed[key] ?? null }])) };
 }
 
 // What's kept for one source: what I did to its items, and its cached feeds. What it's keyed by is the source's own.
@@ -151,20 +139,19 @@ export type Memory = Omit<State, keyof SourceState | "hosts"> & { hosts: Record<
 // was done from, some with the change (`on`).
 function upgraded(source: SourceState): SourceState {
   const items = source.live?.attention.items ?? [];
-  for (const { target, ...card } of items) {
+  for (const { target, ...card } of items)
     if (target.kind === "pr") target.key ??= changeKeys(card).find((key) => sameName(parseKey(key)?.repo, target.repo) && parseKey(key)?.number === target.number);
-  }
-  const pending = Object.entries(source.pending).map(([card, { on, ...entry }]: [string, Pending & { on?: string }]) => {
-    if (entry.card && !on) return [card, entry];
-    return [on ?? items.find(({ key }) => key === card)?.target.key ?? card, { card, ...entry }];
-  });
+  const pending = Object.entries(source.pending).map(([card, { on, ...entry }]: [string, Pending & { on?: string }]) =>
+    entry.card && !on ? [card, entry] : [on ?? items.find(({ key }) => key === card)?.target.key ?? card, { card, ...entry }],
+  );
   return { ...source, pending: Object.fromEntries(pending) };
 }
 
 export function toMemory({ hosts, ...state }: State): Memory {
   const github = Object.fromEntries(Object.keys(sourceFields).map((field) => [field, state[field as keyof SourceState]])) as SourceState;
   github.account = accountOf(state);
-  github.dismissed = onEveryChange(fromEarlier(state.dismissed), [...(state.live?.attention.items ?? []), ...(state.history?.items ?? [])]);
+  const dismissed = Object.entries(state.dismissed).flatMap(([key, { instead, ...entry }]) => (instead === null ? [] : [[key, instead ?? entry]]));
+  github.dismissed = onEveryChange(Object.fromEntries(dismissed), [...(state.live?.attention.items ?? []), ...(state.history?.items ?? [])]);
   const own = Object.fromEntries(Object.entries(state).filter(([field]) => !(field in sourceFields))) as Omit<Memory, "hosts">;
   return { ...own, hosts: Object.fromEntries(Object.entries({ ...hosts, [GITHUB_HOST]: github }).map(([host, source]) => [host, upgraded(source)])) };
 }

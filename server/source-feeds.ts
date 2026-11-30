@@ -334,10 +334,8 @@ export class SourceFeeds {
     const now = this.now();
     const [keys, listed] = [items, before].map((of) => new Set(of.flatMap(memberKeys)));
     const since = "live" in feed ? historySince(new Date(now), this.service.config().historyWeeks, this.service.timeZone()) : "";
-    for (const [key, { at, mine = "", account }] of Object.entries(this.state.dismissed)) {
-      if (keys.has(key) || (account && !sameName(account, this.state.account))) continue;
-      if (listed.has(key) || (at < since && mine < since)) delete this.state.dismissed[key];
-    }
+    for (const [key, { at, mine = "", account = this.state.account }] of Object.entries(this.state.dismissed))
+      if (!keys.has(key) && (listed.has(key) || (at < since && mine < since)) && (!account || sameName(account, this.state.account))) delete this.state.dismissed[key];
     // And changes the source now shows for itself.
     for (const [key, pending] of Object.entries(this.state.pending)) if (!this.waits(pending, now)) delete this.state.pending[key];
   }
@@ -422,18 +420,14 @@ export class SourceFeeds {
   // Where its card got another leader since the screen showed it, only what it was done to is finished.
   private finished(key: string, card: string, at: string, notPlanned?: boolean): Effect {
     const live = this.state.live?.attention;
-    const onCard = live?.items.find((item) => item.key === card && memberKeys(item).includes(key));
-    const source = onCard ?? live?.items.find((item) => item.key === key) ?? this.changeOn(key) ?? live?.assigned.find((issue) => issue.key === key);
+    const listed = (of: string) => live?.items.find((item) => item.key === of && memberKeys(item).includes(key));
+    const row = live?.items.flatMap(({ children }) => children).find((child) => child.key === key);
+    const beneath = row && baseItem({ ...row, section: "done", kind: "pr", repo: parseKey(key)!.repo });
+    const source = listed(card) ?? listed(key) ?? beneath ?? live?.assigned.find((issue) => issue.key === key);
     const ask = this.state.history?.asks.find((candidate) => candidate.key === (source?.key ?? key));
     // An issue Wrap up asked to close keeps my merged PRs under it, assigned to me or not [ATT-24, HIS-01].
     if (ask) return { kind: "done", item: { ...doneItem(source ?? this.askItem(ask), at, notPlanned), children: notPlanned ? [] : ask.prs } };
     return source ? { kind: "done", item: doneItem(source, at, notPlanned) } : { kind: "gone" };
-  }
-
-  // A change listed beneath another card's leader.
-  private changeOn(key: string): Item | undefined {
-    const row = this.state.live?.attention.items.flatMap(({ children }) => children).find((child) => child.key === key);
-    return row && baseItem({ ...row, section: "done", kind: "pr", repo: parseKey(row.key)!.repo });
   }
 
   // An issue Wrap up asked to close, not in the live feed's lists [ATT-24].

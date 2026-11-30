@@ -111,14 +111,12 @@ export default function contribute(server: PluginServerContext) {
   );
   server.handle(rpc.react, ({ key, target, subjectIds, on }) => act(key, target, (at) => at.react(subjectIds, on), on ? chip("acknowledged", "neutral", "thumbUp") : null));
   server.handle(rpc.rerunFailed, ({ key, target, runIds }) => act(key, target, (at) => at.rerunFailed(target.repo, runIds), chip("rerunning")));
-  server.handle(rpc.itemDetails, ({ subject, target, checks }) =>
-    ready(async () => {
-      const at = attention.source(subject.repo);
-      // One request asks for both.
-      if (target && attention.source(target.repo) !== at) throw new Error(`${subject.repo} and ${target.repo} aren't on the same host.`);
-      return at.itemDetails(subject, target, checks);
-    }),
-  );
+  server.handle(rpc.itemDetails, ({ subject, target, checks }) => ready(async () => {
+    const at = attention.source(subject.repo);
+    // One request asks for both.
+    if (target && attention.source(target.repo) !== at) throw new Error(`${subject.repo} and ${target.repo} aren't on the same host.`);
+    return at.itemDetails(subject, target, checks);
+  }));
   server.handle(rpc.defaultBranch, ({ repo }) => ready(async () => ({ name: await attention.source(repo).defaultBranch(repo) })));
   server.handle(rpc.feedbackInfo, () => feedbackInfo());
   // [UPD-01]

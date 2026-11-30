@@ -324,7 +324,7 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
       },
       // [MEN-07]
       acknowledge: (item, ids) => {
-        const key = item.person?.key ?? item.key;
+        const { key = item.key } = item.person ?? {};
         const set = (on: boolean) => react({ key: item.key, target: { key, repo: parseKey(key)?.repo ?? item.repo }, subjectIds: ids, on });
         change(item.key, "Acknowledge", () => set(true), `Acknowledged ${ids.length === 1 ? "a comment" : `${ids.length} comments`} on #${item.number}`, () => set(false));
       },

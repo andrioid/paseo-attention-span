@@ -103,8 +103,7 @@ export function applyPending(attention: Attention | null, history: Item[], pendi
   if (!attention || Object.keys(pending).length === 0) return { attention, history };
   const effect = (key: string) => pending[key]?.effect.kind;
   const off = takenOff(pending);
-  let items = attention.items;
-  for (const [key, change] of Object.entries(pending)) items = onItsCard(items, key, change);
+  const items = Object.entries(pending).reduce((list, [key, change]) => onItsCard(list, key, change), attention.items);
   const assigned = [...attention.assigned.filter((issue) => !off.has(issue.key) && effect(issue.key) !== "unclaimed"), ...attention.unclaimed.filter((issue) => effect(issue.key) === "claimed")];
   const unclaimed = [...attention.unclaimed.filter((issue) => !off.has(issue.key) && effect(issue.key) !== "claimed"), ...attention.assigned.filter((issue) => effect(issue.key) === "unclaimed")];
   // PRs listed under their issue count as known too, so a merge doesn't show twice [HIS-01].
@@ -132,9 +131,9 @@ export function isDismissed(item: Item, dismissed: Dismissed): boolean {
 // Dismisses changes of a card. Those it had before and hasn't now are dismissed by themselves from then on, so that Undo takes
 // back only this one.
 export function dismissing(dismissed: Dismissed, key: string, card: Pick<Item, "section" | "othersActivityAt" | "mineAt">, changes: CardChange[]): Dismissed {
-  const made = changes.map((change) => {
-    const mine = [card.mineAt, change.mineAbove].flatMap((date) => date ?? []).sort().at(-1);
-    return [change.key, { at: card.othersActivityAt, section: card.section, ...(mine ? { mine } : {}), card: key, ...(change.section && change.section !== card.section ? { own: change.section } : {}) }] as const;
+  const made = changes.map(({ key: of, mineAbove = "", section: own }) => {
+    const mine = [card.mineAt ?? "", mineAbove].sort()[1];
+    return [of, { at: card.othersActivityAt, section: card.section, card: key, ...(mine ? { mine } : {}), ...(own === card.section ? {} : { own }) }] as const;
   });
   return Object.fromEntries([...Object.entries(dismissed).map(([of, entry]) => [of, entry.card === key ? { ...entry, card: of } : entry] as const), ...made]);
 }
