@@ -312,6 +312,7 @@ export class SourceFeeds {
     this.state.account = login;
     if (!account || sameName(login, account)) return true;
     this.accounts += 1;
+    for (const entry of Object.values(this.state.dismissed)) entry.account ??= account;
     Object.assign(this.state, { live: null, history: null, pending: {}, changes: EMPTY_LEDGER, closedAsks: {}, heads: undefined } satisfies Partial<SourceState>);
     this.historyAskedFor.clear();
     this.service.changed();
@@ -328,11 +329,16 @@ export class SourceFeeds {
     Object.assign(this.state, feed);
     const items = this.items();
     this.state.dismissed = onEveryChange(this.state.dismissed, items);
-    // Dismissals of changes on no card any more: listed until now, whatever led them, and not any more.
-    const keys = new Set(items.flatMap(memberKeys));
-    for (const key of before.flatMap(memberKeys)) if (!keys.has(key)) delete this.state.dismissed[key];
-    // And changes the source now shows for itself.
+    // Dismissals of changes on no card any more, whatever led them: listed until now, or nothing on them in History's weeks.
+    // What's another account's comes back with it.
     const now = this.now();
+    const [keys, listed] = [items, before].map((of) => new Set(of.flatMap(memberKeys)));
+    const since = "live" in feed ? historySince(new Date(now), this.service.config().historyWeeks, this.service.timeZone()) : "";
+    for (const [key, { at, mine = "", account }] of Object.entries(this.state.dismissed)) {
+      if (keys.has(key) || (account && !sameName(account, this.state.account))) continue;
+      if (listed.has(key) || (at < since && mine < since)) delete this.state.dismissed[key];
+    }
+    // And changes the source now shows for itself.
     for (const [key, pending] of Object.entries(this.state.pending)) if (!this.waits(pending, now)) delete this.state.pending[key];
   }
 

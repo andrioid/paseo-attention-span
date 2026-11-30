@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AttentionView } from "../shared/attention";
 import { alice, builders, REPO } from "./fixture";
-import { doing, finished, now, type OnGitHub, onGitHub, START } from "./test-harness";
+import { doing, finished, MINUTE, now, type OnGitHub, onGitHub, START } from "./test-harness";
 import type { Change } from "./source-feeds";
 
 // What I did to a change stays with it, whatever leads its card from one refresh to the next (#81).
@@ -11,6 +11,7 @@ const key = (number: number) => `${REPO}#${number}`;
 const [A, B, I, J] = [101, 102, 90, 91];
 const closes = (number: number) => ({ closingIssuesReferences: { nodes: [{ number, title: `Issue ${number}`, url: `https://github.com/${REPO}/issues/${number}`, repository: { nameWithOwner: REPO } }] } });
 const commented = (days: number) => ({ comments: { nodes: [comment(alice, "look", days)] } });
+const pushed = (days: number) => ({ commits: { nodes: [{ commit: { committedDate: new Date(START - days * 86_400_000).toISOString(), statusCheckRollup: { state: "SUCCESS" } } }] } });
 const failing = (number: number, fields = {}) => pr(number, fields, "FAILURE");
 const mentionedOn = (number: number, days = 1) => mention(number, [comment(alice, "@me please", days)]);
 
@@ -62,7 +63,6 @@ describe("a dismissed change", () => {
   });
 
   it("ATT-08: one above stays dismissed as the bottom one, though its push was later than the bottom one's", async () => {
-    const pushed = (days: number) => ({ commits: { nodes: [{ commit: { committedDate: new Date(START - days * 86_400_000).toISOString(), statusCheckRollup: { state: "SUCCESS" } } }] } });
     const h = await onGitHub({ mine: [pr(A, pushed(3)), pr(B, { baseRefName: `branch-${A}`, ...pushed(2) })] });
     await h.service.dismiss(key(A));
     expect(shown(await h.refresh({ mine: [pr(B, pushed(2))] }))).toEqual([]);
@@ -94,7 +94,7 @@ describe("a dismissed change", () => {
 
   it.each([
     ["a comment", { mine: [pr(A, { ...closes(I), ...commented(0.1) })] }],
-    ["a push of mine", { mine: [pr(A, { ...closes(I), commits: { nodes: [{ commit: { committedDate: new Date(START).toISOString(), statusCheckRollup: { state: "SUCCESS" } } }] } })] }],
+    ["a push of mine", { mine: [pr(A, { ...closes(I), ...pushed(0) })] }],
     ["another reason", { mine: [failing(A, closes(I))] }],
     ["a mention on the issue", { mine: [pr(A, closes(I))], mentions: [mentionedOn(I)] }],
   ])("ATT-08: %s brings it back under its new leader", async (_what, found) => {
@@ -123,6 +123,34 @@ describe("a dismissed change", () => {
     await h.service.dismiss(key(I));
     await h.refresh({ mine: [pr(B, closes(J))] });
     expect(shown(await h.refresh({ mine: [pr(A), pr(B)] }))).toEqual([A]);
+  });
+
+  it.each([
+    ["older than History's weeks is forgotten", 90, [A]],
+    ["no older isn't yet", 1, []],
+  ])("ATT-08: one that's on no card once the last lists are gone, and %s", async (_what, days, later) => {
+    const old = pushed(days);
+    const first = await onGitHub({ mine: [pr(A, old)] });
+    await first.service.dismiss(key(A));
+    const state = { ...JSON.parse(JSON.stringify(first.saved.at(-1))), live: null, history: null };
+    const h = await onGitHub({}, { state });
+    expect(shown(await h.refresh({ mine: [pr(A, old)] }))).toEqual(later);
+    // One that's still there stays dismissed, however old.
+    expect(shown(await now((await onGitHub({ mine: [pr(A, old)] }, { state })).service))).toEqual([]);
+  });
+
+  it("ATT-08: an account's come back with it, however old", async () => {
+    const h = await onGitHub({ mine: [pr(A, pushed(90))] });
+    await h.service.dismiss(key(A));
+    const as = async (login: string, number: number) => {
+      h.serve({ mine: [pr(number, pushed(90))] });
+      const live = h.github.live.getMockImplementation()!;
+      h.github.live.mockImplementation(async (...asked) => live(...asked).then(({ data, ...found }) => ({ ...found, data: { ...data, viewer: { ...data.viewer, login } } })));
+      h.jump(MINUTE);
+      return h.service.get("live");
+    };
+    for (let fetch = 0; fetch < 2; fetch++) await as("someone", B);
+    expect(shown(await as("me", A))).toEqual([]);
   });
 
   it.each([

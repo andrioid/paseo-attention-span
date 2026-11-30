@@ -26,8 +26,15 @@ export const CACHE_VERSION = 1;
 
 // A dismissed change, or issue with a reason of its own: its card then, the card's section, others' activity, and my latest
 // words or push, and the change's own section where that's another [ATT-08]. An earlier version saved only a card's key, and
-// not which card it was.
-const dismissal = z.object({ at: z.string(), section: z.custom<SectionId>(), mine: z.string().optional(), card: z.string().optional(), own: z.custom<SectionId>().optional() });
+// not which card it was. `account` is whose it is, once another has been signed in since.
+const dismissal = z.object({
+  at: z.string(),
+  section: z.custom<SectionId>(),
+  mine: z.string().optional(),
+  card: z.string().optional(),
+  own: z.custom<SectionId>().optional(),
+  account: z.string().optional(),
+});
 // As saved. `instead` is on an entry that's only there for an earlier version, which looks at a card's key alone and leaves
 // this out: the one it's in place of, if any.
 const savedDismissal = dismissal.extend({ instead: dismissal.nullable().optional() });
