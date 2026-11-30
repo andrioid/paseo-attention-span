@@ -2,6 +2,8 @@ import {
   type ActionId,
   baseItem,
   type Attention,
+  type CardChange,
+  changesOn,
   type Chip,
   type CloseAsk,
   type Item,
@@ -343,6 +345,21 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
   });
   type Unit = (typeof units)[number];
 
+  // What each PR of a unit says by itself [ATT-08].
+  const unitChanges = ({ section, stack, own }: Unit): CardChange[] =>
+    stack.map((pr) => {
+      const { othersActivityAt, pushedAt, repliedAt, commentedAt } = state(pr);
+      const answer = isOwn(pr) ? answerOn(pr.key) : undefined;
+      const asked = isOwn(pr) ? [] : [pr.askedAgain?.since, pushedAt];
+      return {
+        key: pr.key,
+        section,
+        othersActivityAt: latest(othersActivityAt, mentions.get(pr.key)?.since, answer?.since, ...asked),
+        ...(isOwn(pr) ? { mineAt: latest(commentedAt, ...(pr === own[0] ? [pushedAt, repliedAt] : [])) } : {}),
+        ...(isOwn(pr) && pr !== own[0] ? { mineAbove: latest(pushedAt, repliedAt) } : {}),
+      };
+    });
+
   const subRow = (pr: Change, index: number, stack: Change[]): SubRow => {
     const s = state(pr);
     const parent = parentOf(pr);
@@ -383,7 +400,8 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
   }
   // A unit as a card, led by its bottom PR. Issues its PRs of mine name may lead it from elsewhere (group.ts): what they're
   // called, and the bottom PR as it's listed beneath them.
-  const unitCard = ({ stack, own, ...unit }: Unit): Item => {
+  const unitCard = (of: Unit): Item => {
+    const { stack, own, ...unit } = of;
     const [bottom] = stack;
     const names = [...new Set([...own.map((pr) => pr.head), ...own.map((pr) => pr.title)].flatMap(issueNames))];
     return {
@@ -398,6 +416,7 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
       target: target(own[0] ?? bottom, stack),
       othersActivityAt: unit.othersActivityAt,
       mineAt: unit.mineAt,
+      ...(stack.length > 1 ? { changes: unitChanges(of) } : {}),
       ...(names.length ? { named: { names, row: subRow(bottom, 0, stack) } } : {}),
     };
   };
@@ -472,7 +491,7 @@ export function underIssue(lead: ItemRef, cards: { card: Item; rows: SubRow[] }[
   const section = [...cards.map(({ card }) => card.section), ...(own ? [own.section] : [])].sort((a, b) => rank(a) - rank(b))[0];
   const { card: work } = cards.find(({ card }) => card.section === section) ?? cards[0];
   const names = [...new Set(cards.flatMap(({ card }) => card.named?.names ?? []))];
-  const parts = cards.flatMap(({ card, rows }) => card.parts ?? [{ keys: rows.map(({ key }) => key), section: card.section, othersActivityAt: card.othersActivityAt, mineAt: card.mineAt }]);
+  const changes = [...cards.flatMap(({ card }) => changesOn(card)), ...(own ? [{ key: lead.key, section: own.section, othersActivityAt: own.othersActivityAt }] : [])];
   return {
     ...led(lead, "issue", section),
     chips: [...(work.kind === "pr" ? [chip(`PR #${work.number}`)] : []), ...work.chips, ...(own?.chips ?? [])],
@@ -487,7 +506,7 @@ export function underIssue(lead: ItemRef, cards: { card: Item; rows: SubRow[] }[
     othersActivityAt: latest(...cards.map(({ card }) => card.othersActivityAt), own?.othersActivityAt),
     mineAt: latest(...cards.map(({ card }) => card.mineAt)),
     ...(names.length ? { named: { names } } : {}),
-    ...(own || cards.length > 1 ? { parts: [...parts, ...(own ? [{ keys: [lead.key], section: own.section, othersActivityAt: own.othersActivityAt }] : [])] } : {}),
+    ...(changes.length > 1 ? { changes } : {}),
   };
 }
 

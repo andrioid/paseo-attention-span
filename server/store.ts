@@ -24,11 +24,10 @@ const knownSections = (items: unknown): boolean => Array.isArray(items) && items
 // chose or did isn't cached, so it's kept whatever the version, as its keys are spelled the same (shared/identity.ts).
 export const CACHE_VERSION = 1;
 
-// A dismissed change, or issue's own card: the card's section, others' activity, and my latest words or push then [ATT-08].
-// Every change on the card has the same, with which card it was; saved by an earlier version, only the card's key has it.
-const facts = z.object({ at: z.string(), section: z.custom<SectionId>(), mine: z.string().optional(), card: z.string().optional() });
-// And the dismissal of another card it took the place of, for Undo.
-const dismissal = facts.extend({ before: facts.optional() });
+// A dismissed change, or issue with a reason of its own: its card then, the card's section, others' activity, and my latest
+// words or push, and the change's own section where that's another [ATT-08]. An earlier version saved only a card's key, and
+// not which card it was.
+const dismissal = z.object({ at: z.string(), section: z.custom<SectionId>(), mine: z.string().optional(), card: z.string().optional(), own: z.custom<SectionId>().optional() });
 export type Dismissal = z.infer<typeof dismissal>;
 export type Dismissed = Record<string, Dismissal>;
 

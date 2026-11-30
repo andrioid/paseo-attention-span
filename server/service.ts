@@ -1,4 +1,4 @@
-import { type Attention, type AttentionView, type DismissTab, type FeedId, type FeedStatus, type HistoryFilter, type Item, memberKeys, type ProjectsAccess, type Reviewer, type Target } from "../shared/attention";
+import { type Attention, type AttentionView, type DismissTab, type FeedId, changesOn, type FeedStatus, type HistoryFilter, type Item, memberKeys, type ProjectsAccess, type Reviewer, type Target } from "../shared/attention";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { AttentionConfig, type FieldRole } from "../shared/config";
 import { newIssueRepos } from "../shared/new-issue";
@@ -10,7 +10,7 @@ import { isTimeZone } from "./queries";
 import type { Source } from "./source";
 import { type Change, SourceFeeds } from "./source-feeds";
 import { type Dismissed, type Memory, SourceState, State, toMemory, toSaved } from "./store";
-import { buildView, dismissedIn, takenBack } from "./view";
+import { buildView, dismissedIn, dismissing } from "./view";
 import { GITHUB_HOST, hostOfKey, repoPlace } from "../shared/identity";
 import { keySet, uniqueKeys } from "../shared/names";
 import { itemOfSession } from "../shared/item-sessions";
@@ -212,25 +212,21 @@ export class AttentionService {
     const items = this.listedItems();
     const card = items.find((item) => item.key === key);
     // Led by something else since the screen showed it, only what it showed is dismissed.
-    const now = card ?? items.find((item) => memberKeys(item).includes(key));
-    if (!now) return this.view();
-    for (const feeds of this.sources) feeds.dismiss({ ...now, key }, card ? memberKeys(card) : [key]);
+    const changes = card ? changesOn(card) : items.flatMap(changesOn).filter((change) => change.key === key);
+    if (!changes.length) return this.view();
+    for (const { host, state } of this.sources) state.dismissed = dismissing(state.dismissed, key, card ?? changes[0], changes.filter((change) => hostOfKey(change.key) === host));
     await this.save();
     return this.view();
   }
 
   async undismiss(key: string): Promise<AttentionView> {
-    this.takeBack([key], true);
+    for (const state of Object.values(this.state.hosts)) state.dismissed = Object.fromEntries(Object.entries(state.dismissed).filter(([of, { card = of }]) => card !== key));
     await this.save();
     return this.view();
   }
 
   private get dismissed(): Dismissed {
     return Object.assign({}, ...this.sources.map(({ state }) => state.dismissed));
-  }
-
-  private takeBack(cards: string[], undo: boolean): void {
-    for (const state of Object.values(this.state.hosts)) for (const card of cards) state.dismissed = takenBack(state.dismissed, card, undo);
   }
 
   // Keep open: Wrap up stops asking to close the issue until another PR of mine merges under it; `on: false` is its Undo.
@@ -250,10 +246,7 @@ export class AttentionService {
 
   // A tab's dismissed items, or all of them [ATT-08].
   async restoreDismissed(tab?: DismissTab): Promise<AttentionView> {
-    const items = this.listedItems();
-    const dismissed = this.dismissed;
-    const hidden = new Set(tab && dismissedIn(items, dismissed, tab));
-    if (tab) this.takeBack(items.filter((item) => hidden.has(item.key)).flatMap((item) => memberKeys(item).map((key) => dismissed[key]?.card ?? key)), false);
+    if (tab) for (const { key } of dismissedIn(this.listedItems(), this.dismissed, tab).flatMap(changesOn)) delete this.at(hostOfKey(key))?.state.dismissed[key];
     else for (const { state } of this.sources) state.dismissed = {};
     await this.save();
     return this.view();

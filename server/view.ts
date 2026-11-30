@@ -1,4 +1,4 @@
-import { type Attention, type AttentionView, baseItem, type CardPart, changeKeys, type Chip, type CloseAsk, type DismissTab, type FeedId, type FeedStatus, type HistoryFilter, type Item, memberKeys, type NextUpIssue, type Section, SECTION_ORDER, SECTIONS, type TabId, type WaitingGroup, waitingKey } from "../shared/attention";
+import { type Attention, type AttentionView, baseItem, type CardChange, changesOn, type Chip, type CloseAsk, type DismissTab, type FeedId, type FeedStatus, type HistoryFilter, type Item, memberKeys, type NextUpIssue, type Section, SECTION_ORDER, SECTIONS, type TabId, type WaitingGroup, waitingKey } from "../shared/attention";
 import type { AttentionConfig } from "../shared/config";
 import type { KeptRow } from "../shared/archive";
 import type { NewIssueInfo } from "../shared/new-issue";
@@ -6,7 +6,7 @@ import { keySet } from "../shared/names";
 import { workChip, workOf } from "../shared/work";
 import { type ChangeLedger, changeItems, EMPTY_LEDGER, handedKeys } from "./changes";
 import { historySince } from "./queries";
-import type { Dismissal, Dismissed } from "./store";
+import type { Dismissed } from "./store";
 
 export interface ViewMeta {
   feeds: Record<FeedId, FeedStatus>;
@@ -92,10 +92,10 @@ function onItsCard(items: Item[], key: string, { effect, card: from = key }: Pen
   if (effect.kind === "chip") return card.chips.some(({ text }) => text === effect.chip.text) ? items : put([{ ...card, chips: [...card.chips, effect.chip] }]);
   if (effect.kind !== "gone" && effect.kind !== "done") return items;
   const children = card.children.filter((child) => child.key !== key);
-  if (card.key === from || card.key === key || !changeKeys({ ...card, children }).length) return put([]);
-  const parts = card.parts?.map((part) => ({ ...part, keys: part.keys.filter((member) => member !== key) })).filter(({ keys }) => keys.length);
+  const changes = changesOn(card).filter((change) => change.key !== key);
+  if (card.key === from || card.key === key || !changes.length) return put([]);
   // What can be done next is only known once it's fetched, where the actions were this change's.
-  return put([{ ...card, children, ...(parts ? { parts } : {}), ...(card.target.key === key ? { actions: [] } : {}) }]);
+  return put([{ ...card, children, changes, ...(card.target.key === key ? { actions: [] } : {}) }]);
 }
 
 // The fetched lists with what's pending applied on top.
@@ -114,72 +114,42 @@ export function applyPending(attention: Attention | null, history: Item[], pendi
   return { attention: { ...attention, items, assigned, unclaimed }, history: [...done, ...history] };
 }
 
-// Dismissed for one reason, and nothing new since: no one else did something, its reason is the same, and I added no words or
-// push.
-function nothingNew({ section, othersActivityAt, mineAt }: Omit<CardPart, "keys">, entries: Dismissal[]): boolean {
-  const words = entries.flatMap(({ mine }) => mine ?? []);
-  return entries.some((entry) => entry.section === section) && entries.some(({ at }) => at >= othersActivityAt) && (!mineAt || !words.length || words.some((mine) => mine >= mineAt));
-}
-
-// A card stays hidden while every change on it was dismissed, whatever led them then, and nothing new happened on it since.
-// Dismissed as several cards, each is compared with its own part; one the issue adds by itself counts too [ATT-08].
+// A card stays hidden while every change on it was dismissed, whatever led it then, and has nothing new since: no one else did
+// something on it, I added no words or push, and its reason is the one it was dismissed for, or its card's is [ATT-08].
 export function isDismissed(item: Item, dismissed: Dismissed): boolean {
-  const changes = changeKeys(item);
-  const cards = new Map<string | undefined, { parts: CardPart[]; entries: Dismissal[] }>();
-  for (const part of item.parts ?? [{ ...item, keys: changes.length ? changes : [item.key] }]) {
-    const entries = part.keys.map((key) => dismissed[key]);
-    if (!entries.every((entry) => !!entry)) return false;
-    const card = cards.get(entries[0].card);
-    cards.set(entries[0].card, { parts: [...(card?.parts ?? []), part], entries: [...(card?.entries ?? []), ...entries] });
-  }
-  return [...cards.values()].every(({ parts, entries }) => nothingNew(asOne(parts), entries));
+  return changesOn(item).every(({ key, section, othersActivityAt, mineAt }) => {
+    const entry = dismissed[key];
+    if (!entry || othersActivityAt > entry.at || (entry.mine && mineAt && mineAt > entry.mine)) return false;
+    return section === (entry.own ?? entry.section) || (item.key === (entry.card ?? key) && item.section === entry.section);
+  });
 }
 
-// Several parts as the card they were says it.
-function asOne(parts: CardPart[]): Omit<CardPart, "keys"> {
-  const newest = (dates: string[]) => dates.reduce((a, b) => (a > b ? a : b), "");
-  return {
-    section: SECTION_ORDER.find((section) => parts.some((part) => part.section === section))!,
-    othersActivityAt: newest(parts.map((part) => part.othersActivityAt)),
-    mineAt: newest(parts.map(({ mineAt }) => mineAt ?? "")),
-  };
+// Dismisses changes of a card. Those it had before and hasn't now are dismissed by themselves from then on, so that Undo takes
+// back only this one.
+export function dismissing(dismissed: Dismissed, key: string, card: Omit<CardChange, "key">, changes: CardChange[]): Dismissed {
+  const made = changes.map((change) => {
+    const mine = [card.mineAt, change.mineAbove].flatMap((date) => date ?? []).sort().at(-1);
+    return [change.key, { at: card.othersActivityAt, section: card.section, ...(mine ? { mine } : {}), card: key, ...(change.section === card.section ? {} : { own: change.section }) }] as const;
+  });
+  return Object.fromEntries([...Object.entries(dismissed).map(([of, entry]) => [of, entry.card === key ? { ...entry, card: of } : entry] as const), ...made]);
 }
 
-// Dismissals with those an earlier version saved, of a card's key alone, on every change the card has.
+// Dismissals with those an earlier version saved, of a card's key alone, on every change the card has instead.
 export function onEveryChange(dismissed: Dismissed, items: Item[]): Dismissed {
   const all = { ...dismissed };
   for (const item of items) {
-    const entry = dismissed[item.key];
-    if (entry && !entry.card) for (const key of memberKeys(item)) if (!all[key]?.card) all[key] = { ...entry, card: item.key };
+    const entry = all[item.key];
+    if (!entry || entry.card) continue;
+    delete all[item.key];
+    for (const { key } of changesOn(item)) if (!all[key]?.card) all[key] = { ...entry, card: item.key };
   }
   return all;
 }
 
-// Dismisses these members of a card, instead of what dismissed it before; the ones it had and hasn't now are dismissals of
-// their own from then on, so that Undo takes back only this one.
-export function dismissing(dismissed: Dismissed, { key: card, section, othersActivityAt, mineAt }: Item, members: string[], known: (key: string) => boolean): Dismissed {
-  const others = Object.entries(dismissed).map(([key, entry]) => [key, entry.card === card && !members.includes(key) ? { ...entry, card: key } : entry] as const);
-  const made = members.filter(known).map((key) => {
-    const { before: _, ...before } = dismissed[key] ?? {};
-    return [key, { at: othersActivityAt, section, ...(mineAt ? { mine: mineAt } : {}), card, ...("at" in before && before.card !== card ? { before: before as Dismissal } : {}) }] as const;
-  });
-  return Object.fromEntries([...others, ...made]);
-}
-
-// Takes back what dismissing a card did. `undo` brings back what it took the place of, and Show again brings back nothing.
-export function takenBack(dismissed: Dismissed, card: string, undo: boolean): Dismissed {
-  return Object.fromEntries(
-    Object.entries(dismissed).flatMap(([key, entry]) => {
-      if ((entry.card ?? key) !== card) return [[key, entry]];
-      return undo && entry.before ? [[key, entry.before]] : [];
-    }),
-  );
-}
-
-// The keys of a tab's dismissed items: Doing's, or Waiting's, where my Doing PRs that wait on others are too [ATT-08, PRS-15].
-export function dismissedIn(items: Item[], dismissed: Dismissed, tab: DismissTab): string[] {
+// A tab's dismissed items: Doing's, or Waiting's, where my Doing PRs that wait on others are too [ATT-08, PRS-15].
+export function dismissedIn(items: Item[], dismissed: Dismissed, tab: DismissTab): Item[] {
   const inTab = tab === "doing" ? (item: Item) => SECTIONS[item.section].tab === "doing" : inWaiting;
-  return items.filter((item) => inTab(item) && isDismissed(item, dismissed)).map((item) => item.key);
+  return items.filter((item) => inTab(item) && isDismissed(item, dismissed));
 }
 
 // Waiting by who it waits on, so I know whom to nudge: whoever blocks the most first, ties by the longest wait, then bots, who
@@ -224,7 +194,7 @@ export function buildView(attention: Attention | null, fetched: Item[], dismisse
   const handed = handedKeys(ledger);
   const visible = items
     .filter((item) => !isDismissed(item, dismissed) && !(item.section === "done" && handed.has(item.key)))
-    .map(({ parts: _, named: __, ...item }) => item)
+    .map(({ changes: _, named: __, ...item }) => item)
     .map((item) => (item.section === "done" && item.children.some((child) => handed.has(child.key)) ? { ...item, children: item.children.filter((child) => !handed.has(child.key)) } : item));
   // Notes on what others did, what was cleared into a week, and finished work a live refresh saw first; never dismissed,
   // only cleared with Got it or an archive [HIS-06, HIS-07, ATT-22].

@@ -10,7 +10,7 @@ import type { Port } from "./port";
 import { historySince } from "./queries";
 import type { Source } from "./source";
 import { SourceState } from "./store";
-import { applyPending, dismissing, doneItem, type Effect, isPending, onEveryChange, type Pending, takenOff } from "./view";
+import { applyPending, doneItem, type Effect, isPending, onEveryChange, type Pending, takenOff } from "./view";
 
 // History changes only when I finish something, so it's fetched daily, on ⟳ in its tab and after a merge.
 const HISTORY_MAX_AGE_SECONDS = 24 * 60 * 60;
@@ -328,7 +328,7 @@ export class SourceFeeds {
     Object.assign(this.state, feed);
     const items = this.items();
     this.state.dismissed = onEveryChange(this.state.dismissed, items);
-    // Dismissals of changes on no card any more: listed until now, whoever led them, and not any more.
+    // Dismissals of changes on no card any more: listed until now, whatever led them, and not any more.
     const keys = new Set(items.flatMap(memberKeys));
     for (const key of before.flatMap(memberKeys)) if (!keys.has(key)) delete this.state.dismissed[key];
     // And changes the source now shows for itself.
@@ -365,12 +365,6 @@ export class SourceFeeds {
   }
 
   // ---- What I do ----
-
-  // Dismisses the members of a card that are this source's and on its lists [ATT-08].
-  dismiss(card: Item, members: string[]): void {
-    const listed = new Set(this.items().flatMap(memberKeys));
-    this.state.dismissed = dismissing(this.state.dismissed, card, members, (key) => listed.has(key));
-  }
 
   keepOpen(key: string, on: boolean): void {
     const ask = this.state.history?.asks.find((candidate) => candidate.key === key);

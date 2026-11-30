@@ -53,6 +53,37 @@ describe("a dismissed change", () => {
     expect(shown(await h.refresh({ mine: [pr(A, { ...closes(I), ...commented(0.5) }), pr(B, { ...closes(I), ...commented(0.4) })] }))).toEqual([I]);
   });
 
+  it("ATT-08: news on one, dismissed apart from the other, brings back their stack, though the other was dismissed later than it", async () => {
+    const h = await onGitHub({ mine: [pr(A, commented(0.1)), pr(B, commented(1))] });
+    for (const number of [A, B]) await h.service.dismiss(key(number));
+    const stacked = (days: number) => [pr(A, commented(0.1)), pr(B, { baseRefName: `branch-${A}`, ...commented(days) })];
+    expect(shown(await h.refresh({ mine: stacked(1) }))).toEqual([]);
+    expect(shown(await h.refresh({ mine: stacked(0.5) }))).toEqual([A]);
+  });
+
+  it("ATT-08: one above stays dismissed as the bottom one, though its push was later than the bottom one's", async () => {
+    const pushed = (days: number) => ({ commits: { nodes: [{ commit: { committedDate: new Date(START - days * 86_400_000).toISOString(), statusCheckRollup: { state: "SUCCESS" } } }] } });
+    const h = await onGitHub({ mine: [pr(A, pushed(3)), pr(B, { baseRefName: `branch-${A}`, ...pushed(2) })] });
+    await h.service.dismiss(key(A));
+    expect(shown(await h.refresh({ mine: [pr(B, pushed(2))] }))).toEqual([]);
+    expect(shown(await h.refresh({ mine: [pr(B, pushed(1))] }))).toEqual([B]);
+  });
+
+  it("ATT-08: each stays dismissed for its own reason once split, and together while the card's is the same", async () => {
+    const draft = (number: number, fields = {}) => pr(number, { isDraft: true, ...fields });
+    const h = await onGitHub({ mine: [failing(A, closes(I)), pr(B, closes(I))] });
+    await h.service.dismiss(key(I));
+    expect(shown(await h.refresh({ mine: [failing(A, closes(I)), draft(B, closes(I))] }))).toEqual([]);
+    expect(shown(await h.refresh({ mine: [failing(A, closes(I)), pr(B)] }))).toEqual([]);
+    expect(shown(await h.refresh({ mine: [failing(A, closes(I)), draft(B)] }))).toEqual([B]);
+  });
+
+  it("ATT-08: another reason on one, dismissed apart, brings back their card, though the other has the one it was dismissed for", async () => {
+    const h = await onGitHub({ mine: [failing(A), failing(B)] });
+    for (const number of [A, B]) await h.service.dismiss(key(number));
+    expect(shown(await h.refresh({ mine: [failing(A, closes(I)), pr(B, closes(I))] }))).toEqual([I]);
+  });
+
   it("ATT-08: a new one under the issue, or on the stack, brings the card back", async () => {
     for (const more of [pr(B, closes(I)), pr(B, { baseRefName: `branch-${A}` })]) {
       const h = await onGitHub({ mine: [pr(A, closes(I))] });
@@ -99,7 +130,7 @@ describe("a dismissed change", () => {
     const first = await onGitHub({ mine: card });
     await first.service.dismiss(key(I));
     const { hosts: _, ...saved } = JSON.parse(JSON.stringify(first.saved.at(-1))) as Record<string, unknown>;
-    const { at, section, mine } = (saved.dismissed as Record<string, { at: string; section: string; mine: string }>)[key(I)];
+    const { at, section, mine } = (saved.dismissed as Record<string, { at: string; section: string; mine: string }>)[key(A)];
     const state = { ...saved, dismissed: { [key(I)]: { at, section, mine } } };
     for (const from of [state, { ...state, live: null }]) {
       const h = await onGitHub({ mine: card }, { state: from });
@@ -120,15 +151,6 @@ describe("taking a dismissal back", () => {
     expect(shown(await h.refresh({ mine: [pr(A, closes(J)), pr(B)] }))).toEqual([]);
     expect(shown(await back(h))).toEqual([J, B]);
     expect(shown(await h.again())).toEqual([J, B]);
-  });
-
-  it("ATT-08: Undo leaves what was dismissed before", async () => {
-    const h = await onGitHub({ mine: [pr(A), pr(B)] });
-    await h.service.dismiss(key(A));
-    await h.refresh({ mine: [pr(A, closes(I)), pr(B, closes(I))] });
-    await h.service.dismiss(key(I));
-    expect(shown(await h.service.undismiss(key(I)))).toEqual([I]);
-    expect(shown(await h.refresh({ mine: [pr(A), pr(B)] }))).toEqual([B]);
   });
 
   it("ATT-08: Undo of one card's leaves those the same issue led before", async () => {
