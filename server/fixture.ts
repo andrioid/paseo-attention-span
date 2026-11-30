@@ -12,9 +12,8 @@ import type { Actor, Comment, Details, IssueNode, MentionNode, PickableNode, Pul
 import { gitHubSource } from "./github-source";
 import type { Port } from "./port";
 import { setTimer } from "./port";
-import type { Providers } from "./provider";
 import { historyData, liveData } from "./github-adapter";
-import type { Source } from "./source";
+import type { Actions, Source } from "./source";
 import { State, type Store } from "./store";
 
 // Made-up GitHub data for tests and for previews without GitHub (PASEO_ATTENTION_SPAN_FIXTURE=1).
@@ -448,6 +447,7 @@ export function onHost<T>(host: string, facts: T): T {
 // A second source made up for tests: the whole fixture again, on another host.
 export function fixtureSource(host: string, settleMs: number): Source {
   return {
+    ...fixtureActions,
     host,
     settleMs,
     live: async ({ now }) => {
@@ -481,6 +481,7 @@ export function fixturePort(store: Store, dir: string): Port {
           // Asked issues are as History found them [ATT-24].
           issues: async () => (quiet() ? {} : (fixture(new Date()).data.referenced ?? {})),
         },
+        fixtureActions,
         Date.now,
       ),
     ],
@@ -553,26 +554,23 @@ export const fixtureAnswers = {
   },
 };
 
-// A preview's providers: every change does nothing and succeeds, and what's fetched on demand is made up. Nothing here
-// runs a CLI.
+// A preview's changes do nothing and succeed, and what's fetched on demand is made up. Nothing here runs a CLI.
 const did = async () => {};
-export const fixtureProviders: Providers = {
-  github: {
-    updateBranch: did,
-    merge: did,
-    close: did,
-    claim: did,
-    unclaim: did,
-    closeIssue: did,
-    reopenIssue: did,
-    setReady: did,
-    setAutoMerge: did,
-    react: did,
-    requestReviewers: did,
-    rerunFailed: did,
-    reviewerChoices: async (_target, recent) => fixtureReviewerChoices(recent),
-    itemDetails: async (subject, target, checks) => fixtureDetails(subject, target, checks),
-    defaultBranch: async () => "main",
-    sessionContext: async () => FIXTURE_CONTEXT,
-  },
+export const fixtureActions: Actions = {
+  updateBranch: did,
+  merge: did,
+  close: did,
+  claim: did,
+  unclaim: did,
+  closeIssue: did,
+  reopenIssue: did,
+  setReady: did,
+  setAutoMerge: did,
+  react: did,
+  requestReviewers: did,
+  rerunFailed: did,
+  reviewerChoices: async (_target, recent) => fixtureReviewerChoices(recent),
+  itemDetails: async (subject, target, checks) => fixtureDetails(subject, target, checks),
+  defaultBranch: async () => "main",
+  sessionContext: async () => FIXTURE_CONTEXT,
 };

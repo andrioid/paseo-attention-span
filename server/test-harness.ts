@@ -2,7 +2,7 @@ import { vi } from "vitest";
 import { change, issue, item } from "../shared/test-builders";
 import { AttentionConfig } from "../shared/config";
 import type { GitHub, ProbeResult } from "./fetch";
-import { fixture } from "./fixture";
+import { fixture, fixtureActions } from "./fixture";
 import { gitHubSource } from "./github-source";
 import type { Port } from "./port";
 import { AttentionService } from "./service";
@@ -48,7 +48,7 @@ export function harness(config: Record<string, unknown> = {}, history?: GitHub["
     saveState: vi.fn(async (state: State) => void saved.push(structuredClone(state))),
   } as Partial<Store> as Store;
   const port: Port = {
-    sources: [gitHubSource(github, () => now), ...others],
+    sources: [gitHubSource(github, fixtureActions, () => now), ...others],
     paseo: {
       projectRepos: async () => [],
       archive: async () => ({ ok: true, kept: [], archivedAgents: [], archivedWorkspaces: [] }),

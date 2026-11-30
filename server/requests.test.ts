@@ -47,7 +47,7 @@ afterEach(() => {
 
 const pr: Target = { kind: "pr", repo: "acme/shop", number: 7, title: "T", url: "u", id: "PR_7", headRefName: "feature", headRefOid: "seen", stack: [{ number: 7, head: "feature", base: "main" }] };
 const key = "acme/shop#7";
-// Every request that reaches a provider, about `target`.
+// Every request that reaches a source, about `target`.
 const requests = (target: Target): [string, object][] => [
   ["pr.update-branch", { key, target }],
   ["pr.merge", { key, target }],
@@ -67,7 +67,7 @@ const requests = (target: Target): [string, object][] => [
   ["session.context", { kind: "rebase", target }],
 ];
 
-describe("a target's provider", () => {
+describe("a target's source", () => {
   it("PRS-04, PRS-10, UPS-03: a target on GitHub is GitHub's, which only merges or updates the head I saw", async () => {
     const ask = await plugin(false);
     for (const name of ["pr.update-branch", "pr.merge", "pr.auto-merge"]) {
@@ -79,7 +79,7 @@ describe("a target's provider", () => {
     }
   });
 
-  it("SAFE-01: a host with no provider is refused by name, and nothing is asked of GitHub about it", async () => {
+  it("SAFE-01: a host with no source is refused by name, and nothing is asked of GitHub about it", async () => {
     const ask = await plugin(false);
     const elsewhere = { ...pr, repo: "gitlab.com/acme/shop" };
     for (const [name, input] of requests(elsewhere)) await expect(ask(name, input), name).rejects.toThrow("Attention Span doesn't work with gitlab.com yet.");

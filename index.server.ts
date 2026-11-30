@@ -1,16 +1,15 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { ArchivedInPaseo } from "./server/archived";
 import { feedbackInfo } from "./server/feedback";
-import { fixtureAnswers, fixtureDismissKept, fixturePort, fixtureProviders, fixtureView } from "./server/fixture";
+import { fixtureAnswers, fixtureDismissKept, fixturePort, fixtureView } from "./server/fixture";
 import { FIXTURE } from "./server/gh";
 import { realPort } from "./server/port";
-import { type Provider, realProviders } from "./server/provider";
 import { checkCoverage, configStatus, coverageOnGitHub, ghStatus, myOrgs, setupStatus } from "./server/setup";
 import { AttentionService, type Change } from "./server/service";
+import type { Source } from "./server/source";
 import { createStore, DIR, OLD_DIR } from "./server/store";
 import { fixtureUpdates, paseoUpdates, UpdateCheck } from "./server/update";
 import type { AttentionView, Chip } from "./shared/attention";
-import { providerOf } from "./shared/identity";
 import { readyProviders } from "./shared/providers";
 import * as rpc from "./shared/rpc";
 
@@ -19,9 +18,6 @@ export default function contribute(server: PluginServerContext) {
   const store = createStore(DIR, OLD_DIR);
   const attention = new AttentionService(FIXTURE ? fixturePort(store, DIR) : realPort(store));
   const answers = FIXTURE ? fixtureAnswers : { ghStatus, myOrgs, coverageOnGitHub };
-  // Whose a target is, by its repository's host; a host with no provider is refused, whatever the app offered [SAFE-01].
-  const providers = FIXTURE ? fixtureProviders : realProviders;
-  const provider = (repo: string): Provider => providers[providerOf(repo)];
   const updates = new UpdateCheck(FIXTURE ? fixtureUpdates : paseoUpdates);
   // Each view the screen gets; previews add their made-up sessions [ATT-22].
   const shown: (view: AttentionView) => AttentionView = FIXTURE ? fixtureView(DIR) : (view) => view;
@@ -29,10 +25,10 @@ export default function contribute(server: PluginServerContext) {
   const started = attention.start().catch((error) => console.error("Attention Span failed to start:", error));
   const ready = <T>(work: () => Promise<T>) => started.then(work);
 
-  // A change at the provider `repo` is on, answered with the list after it; what it does to the card shows right away
+  // A change at the source `repo` is on, answered with the list after it; what it does to the card shows right away
   // [FRESH-02]. A preview's does nothing and succeeds, so its shots can show what follows, as Claim & start's.
-  const act = (key: string, repo: string, work: (provider: Provider) => Promise<void>, change: Change) =>
-    ready(() => attention.act(key, async () => work(provider(repo)), change)).then(shown);
+  const act = (key: string, repo: string, work: (source: Source) => Promise<void>, change: Change) =>
+    ready(() => attention.act(key, async () => work(attention.source(repo)), change)).then(shown);
   const chip = (text: string, tone: Chip["tone"] = "neutral", icon?: Chip["icon"]): Change => ({ kind: "chip", chip: { text, tone, ...(icon ? { icon } : {}) } });
 
   // The app asks for the list on load and every few minutes; its Paseo connection lets refreshes see my projects [NXT-08],
@@ -102,18 +98,18 @@ export default function contribute(server: PluginServerContext) {
   server.handle(rpc.reviewerChoices, ({ target }) =>
     ready(async () => {
       const { recent, login } = attention.reviewers(target.repo);
-      return provider(target.repo).reviewerChoices(target, recent, login);
+      return attention.source(target.repo).reviewerChoices(target, recent, login);
     }),
   );
   server.handle(rpc.react, ({ key, repo, subjectIds, on }) => act(key, repo, (at) => at.react(subjectIds, on), on ? chip("acknowledged", "neutral", "thumbUp") : null));
   server.handle(rpc.rerunFailed, ({ key, repo, runIds }) => act(key, repo, (at) => at.rerunFailed(repo, runIds), chip("rerunning")));
   server.handle(rpc.itemDetails, async ({ subject, target, checks }) => {
-    const at = provider(subject.repo);
+    const at = attention.source(subject.repo);
     // One request asks for both.
-    if (target && provider(target.repo) !== at) throw new Error(`${subject.repo} and ${target.repo} aren't on the same host.`);
+    if (target && attention.source(target.repo) !== at) throw new Error(`${subject.repo} and ${target.repo} aren't on the same host.`);
     return at.itemDetails(subject, target, checks);
   });
-  server.handle(rpc.defaultBranch, async ({ repo }) => ({ name: await provider(repo).defaultBranch(repo) }));
+  server.handle(rpc.defaultBranch, async ({ repo }) => ({ name: await attention.source(repo).defaultBranch(repo) }));
   server.handle(rpc.feedbackInfo, () => feedbackInfo());
   // [UPD-01]
   server.handle(rpc.checkUpdate, () => ready(async () => {
@@ -124,7 +120,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(rpc.skipUpdate, ({ latest }) => ready(() => attention.skipUpdate(latest)).then(() => ({ ok: true as const })));
   // The server's Paseo connection expands the snapshot; the app's may not (getpaseo compact snapshots) [SES-06].
   server.handle(rpc.readyProviders, async (_input, { paseo }) => ({ providers: readyProviders((await paseo.providers.snapshot()).entries) }));
-  server.handle(rpc.sessionContext, async ({ kind, target }) => ({ context: await provider(target.repo).sessionContext(kind, target) }));
+  server.handle(rpc.sessionContext, async ({ kind, target }) => ({ context: await attention.source(target.repo).sessionContext(kind, target) }));
 
   return () => attention.stop();
 }

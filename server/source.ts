@@ -1,13 +1,14 @@
-import type { Item, ProjectsAccess, UnclaimedSource } from "../shared/attention";
-import type { AttentionConfig } from "../shared/config";
+import type { IssueCloseReason, Item, ItemDetails, ProjectsAccess, Reviewer, ReviewerChoices, Target, UnclaimedSource } from "../shared/attention";
+import type { AttentionConfig, SessionKind } from "../shared/config";
 import type { IssueField } from "../shared/setup";
 import type { ChangeLedger } from "./changes";
+import type { Subject } from "./details";
 import type { HistoryData, LiveData, ReferencedIssue } from "./model";
 import type { IssueRef } from "./references";
 
-// One host Attention Span reads: what it asks there, answered in its own models (model.ts). GitHub's is github-source.ts;
-// the port lists them. Each has its own feeds, pending changes, notes and schedule (source-feeds.ts), so one that fails or
-// answers late affects no other.
+// The adapter for one host Attention Span works with: what it reads there, answered in its own models (model.ts), and what it
+// does there. GitHub's is github-source.ts; the port lists them, and the service finds one by host. Each has its own feeds,
+// pending changes, notes and schedule (source-feeds.ts), so one that fails or answers late affects no other.
 
 // What a live refresh asks with.
 export interface LiveAsk {
@@ -27,8 +28,30 @@ export interface LiveFound {
   ownClosed: Item[];
 }
 
+// The changes I tap [SAFE-01], each done once it resolves, and what's fetched on demand [GH-01]. Merge, Update branch and
+// auto-merge only go ahead on the head I saw (`target.headRefOid`) [PRS-04].
+export interface Actions {
+  updateBranch(target: Target): Promise<void>;
+  merge(target: Target): Promise<void>;
+  close(target: Target, comment?: string): Promise<void>;
+  claim(target: Target): Promise<void>;
+  unclaim(target: Target): Promise<void>;
+  closeIssue(target: Target, reason: IssueCloseReason, comment?: string): Promise<void>;
+  reopenIssue(target: Target): Promise<void>;
+  setReady(target: Target, ready: boolean): Promise<void>;
+  setAutoMerge(target: Target, on: boolean): Promise<void>;
+  react(subjectIds: string[], on: boolean): Promise<void>;
+  requestReviewers(target: Target, reviewers: string[], on: boolean): Promise<void>;
+  rerunFailed(repo: string, runIds: number[]): Promise<void>;
+
+  reviewerChoices(target: Target, recent: Reviewer[], login: string | null): Promise<ReviewerChoices>;
+  itemDetails(subject: Subject, target: Target | undefined, checks: boolean): Promise<ItemDetails>;
+  defaultBranch(repo: string): Promise<string | null>;
+  sessionContext(kind: SessionKind, target: Target): Promise<string>;
+}
+
 // `Found` is what its live refresh found, with whatever else its `changes` reads.
-export interface Source<Found extends LiveFound = LiveFound> {
+export interface Source<Found extends LiveFound = LiveFound> extends Actions {
   // As shared/identity.ts spells it, so an item's repository says whose it is.
   readonly host: string;
   // How long a change takes to show: a fetch begun this long after one shows it [FRESH-02].

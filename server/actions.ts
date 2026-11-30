@@ -21,7 +21,7 @@ export async function updateBranch(target: Target): Promise<void> {
 }
 
 // The expected head guards against merging commits Attention Span hasn't seen [PRS-04].
-export async function mergePullRequest(target: Target): Promise<void> {
+export async function merge(target: Target): Promise<void> {
   await graphql(
     `mutation($id: ID!, $method: PullRequestMergeMethod!, $oid: GitObjectID) {
       mergePullRequest(input: { pullRequestId: $id, mergeMethod: $method, expectedHeadOid: $oid }) { clientMutationId }
@@ -31,7 +31,7 @@ export async function mergePullRequest(target: Target): Promise<void> {
 }
 
 // Close a stale draft; comment only when I wrote one [PRS-07].
-export async function closePullRequest(target: Target, comment?: string): Promise<void> {
+export async function close(target: Target, comment?: string): Promise<void> {
   const id = pullRequestId(target);
   if (comment?.trim()) {
     await graphql(`mutation($id: ID!, $body: String!) { addComment(input: { subjectId: $id, body: $body }) { clientMutationId } }`, {
@@ -43,7 +43,7 @@ export async function closePullRequest(target: Target, comment?: string): Promis
 }
 
 // Assign me, so teammates see the issue is taken [NXT-05].
-export async function claimIssue(target: Target): Promise<void> {
+export async function claim(target: Target): Promise<void> {
   const { code, stderr } = await runGh(["issue", "edit", String(target.number), "--repo", target.repo, "--add-assignee", "@me"]);
   if (code !== 0) throw new Error(stderr.trim() || "Claiming the issue failed");
 }
@@ -63,7 +63,7 @@ export async function reopenIssue(target: Target): Promise<void> {
 }
 
 // Hand an assigned issue back; also undoes a claim [NXT-07].
-export async function unclaimIssue(target: Target): Promise<void> {
+export async function unclaim(target: Target): Promise<void> {
   const { code, stderr } = await runGh(["issue", "edit", String(target.number), "--repo", target.repo, "--remove-assignee", "@me"]);
   if (code !== 0) throw new Error(stderr.trim() || "Unclaiming the issue failed");
 }

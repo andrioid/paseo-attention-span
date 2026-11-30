@@ -83,7 +83,7 @@ export const setUnclaimedByRepo = defineRpc({ name: "next-up.by-repo", input: z.
 // Whether the gh login may read projects, asked again now, for Settings [NXT-12].
 export const projectsAccess = defineRpc({ name: "config.projects-access", input: z.object({}), output: z.custom<ProjectsAccess>() });
 
-// Changes at the provider the target's repository is on (server/provider.ts), each from an explicit tap [SAFE-01], answered with the list after it.
+// Changes at the source the target's repository is on (server/source.ts), each from an explicit tap [SAFE-01], answered with the list after it.
 // `key` is the card it was done from, which shows the change until a fetch does [FRESH-02].
 export const updateBranch = defineRpc({ name: "pr.update-branch", input: z.object({ key: z.string(), target }), output: view });
 export const mergePullRequest = defineRpc({ name: "pr.merge", input: z.object({ key: z.string(), target }), output: view });

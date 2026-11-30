@@ -28,7 +28,8 @@ export function repoPlace(repo: string): RepoPlace {
 
 export const onGitHub = (repo: string): boolean => repoPlace(repo).host === GITHUB_HOST;
 
-// Whose a repository is, by its host. Only GitHub is covered so far; any other host is refused, here and nowhere else.
+// The provider a repository's host runs, for what's said without its source: its words in prompts and Paseo's name for it.
+// Only GitHub's are known so far.
 export type ProviderId = "github";
 
 export function providerOf(repo: string): ProviderId {

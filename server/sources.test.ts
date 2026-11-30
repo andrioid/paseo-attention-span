@@ -279,6 +279,14 @@ describe("an action on one", () => {
     expect([github.live, github.history, source.live, source.history].map((asked) => asked.mock.calls.length)).toEqual([1, 1, 2, 2]);
   });
 
+  it("SAFE-01: each host does its own, whatever provider it runs, and one that isn't listed is refused by name", async () => {
+    const { service, source } = await both();
+    source.defaultBranch = async () => "theirs";
+    const branch = (repo: string) => service.source(repo).defaultBranch(repo);
+    expect([await branch(REPO), await branch(ours(REPO))]).toEqual(["main", "theirs"]);
+    expect(() => service.source("elsewhere.example/acme/shop")).toThrow("Attention Span doesn't work with elsewhere.example yet.");
+  });
+
   it("SAFE-01: on a host that isn't listed, it's refused before anything is changed", async () => {
     const { service } = await both();
     const work = vi.fn(async () => {});

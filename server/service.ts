@@ -7,6 +7,7 @@ import type { ArchiveOutcome, ArchiveTarget, KeptRow, KeptWorktree } from "../sh
 import { combineParts, combineStatuses, ownIds } from "./combine";
 import type { Port } from "./port";
 import { isTimeZone } from "./queries";
+import type { Source } from "./source";
 import { type Change, SourceFeeds } from "./source-feeds";
 import { type Memory, SourceState, State, toMemory, toSaved } from "./store";
 import { buildView } from "./view";
@@ -131,9 +132,21 @@ export class AttentionService {
     }
   }
 
-  // The source an item or a repository is on; none when its host isn't listed.
+  // The source on a host; none when it isn't listed.
   private at(host: string): SourceFeeds | undefined {
     return this.sources.find((feeds) => feeds.host === host);
+  }
+
+  // The same for what needs one: a host that isn't listed is refused, whatever the app offered [SAFE-01].
+  private listed(host: string): SourceFeeds {
+    const feeds = this.at(host);
+    if (!feeds) throw new Error(`Attention Span doesn't work with ${host} yet.`);
+    return feeds;
+  }
+
+  // The source a repository is on.
+  source(repo: string): Source {
+    return this.listed(repoPlace(repo).host).source;
   }
 
   private get timeZone(): string {
@@ -345,11 +358,9 @@ export class AttentionService {
   }
 
   // A change from one tap [SAFE-01], answered with the list as it is after it. Only the source it's on shows it, waits for it
-  // and is refreshed for it [FRESH-02]; a host that isn't listed is refused before anything is changed.
+  // and is refreshed for it [FRESH-02].
   async act(key: string, work: () => Promise<void>, change: Change): Promise<AttentionView> {
-    const feeds = this.at(hostOfKey(key));
-    if (!feeds) throw new Error(`Attention Span doesn't work with ${hostOfKey(key)} yet.`);
-    await feeds.act(key, work, change);
+    await this.listed(hostOfKey(key)).act(key, work, change);
     return this.view();
   }
 
