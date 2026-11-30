@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AttentionView } from "../shared/attention";
+import { issue } from "../shared/test-builders";
 import { alice, builders, REPO } from "./fixture";
 import { doing, finished, MINUTE, now, type OnGitHub, onGitHub, START } from "./test-harness";
 import type { Change } from "./source-feeds";
@@ -179,6 +180,22 @@ describe("a dismissed change", () => {
     expect(shown(await now((await earlier(again)).service))).toEqual([leader]);
   });
 
+  it("ATT-08: a stack shown again because one of it was taken back shows in an earlier version too, and here after it", async () => {
+    const stack = [pr(A), pr(B, { baseRefName: `branch-${A}` })];
+    const h = await onGitHub({ mine: [pr(A), pr(B)] });
+    for (const number of [A, B]) await h.service.dismiss(key(number));
+    expect(shown(await h.refresh({ mine: stack }))).toEqual([]);
+    expect(shown(await h.service.undismiss(key(B)))).toEqual([A]);
+    const saved = JSON.parse(JSON.stringify(h.saved.at(-1)));
+    // What it goes by there: others' activity since, on the card its leader's entry is for.
+    const [card] = saved.live.attention.items;
+    const { at, section, mine } = saved.dismissed[key(A)];
+    expect(card.othersActivityAt > at).toBe(true);
+    expect(shown(await now((await onGitHub({ mine: stack }, { state: { ...saved, dismissed: { [key(A)]: { at, section, mine } } } })).service))).toEqual([A]);
+    // Here A is still dismissed by itself.
+    expect(shown(await (await onGitHub({ mine: stack }, { state: saved })).refresh({ mine: [pr(A), pr(B)] }))).toEqual([B]);
+  });
+
   it("ATT-08: one an earlier version dismissed, by its leader alone, is dismissed with every change it had", async () => {
     const card = [pr(A, closes(I)), pr(B, closes(I))];
     const first = await onGitHub({ mine: card });
@@ -293,11 +310,22 @@ describe("what I just did", () => {
     await did(first, I, A, updating);
     const saved = JSON.parse(JSON.stringify(first.saved.at(-1)));
     for (const { target: of } of saved.live.attention.items) delete of.key;
-    const { at, effect } = saved.pending[key(A)];
+    const { at, effect } = saved.pending[key(I)];
     const h = await onGitHub({ mine: [pr(A, closes(I)), pr(B, closes(I))] }, { state: { ...saved, pending: pending({ at, effect }) } });
     expect(chips(await now(h.service), I)).toContain("updating");
     expect(chips(await h.refresh({ mine: [pr(A, closes(J)), pr(B, closes(I))] }), J)).toContain("updating");
     expect((await did(h, J, A, null)).pending).toBe(0);
+  });
+
+  it("FRESH-02: an issue an earlier version claimed stays mine, though a pull request is grouped under it", async () => {
+    const first = await onGitHub({ mine: [pr(A, closes(I))] });
+    await did(first, I, A, updating);
+    const saved = JSON.parse(JSON.stringify(first.saved.at(-1)));
+    for (const { target: of } of saved.live.attention.items) delete of.key;
+    saved.live.attention.unclaimed = [issue(key(I))];
+    const h = await onGitHub({ mine: [pr(A, closes(I))] }, { state: { ...saved, pending: { [key(I)]: { at: saved.pending[key(I)].at, effect: { kind: "claimed" } } } } });
+    const { assigned, unclaimed } = await now(h.service);
+    expect([assigned.map((one) => one.number), unclaimed.map((one) => one.number)]).toEqual([[I], []]);
   });
 
   it("FRESH-02, HIS-01: merged from a screen that shows its old leader, only it is finished", async () => {

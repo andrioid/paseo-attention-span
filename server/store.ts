@@ -5,7 +5,7 @@ import { z } from "zod";
 import { type Attention, changeKeys, type CloseAsk, type HistoryFilter, type Item, type RememberedGroups, type SectionId, SECTIONS } from "../shared/attention";
 import { AttentionConfig, FIELD_ROLES, type FieldRole } from "../shared/config";
 import type { KeptRow } from "../shared/archive";
-import { GITHUB_HOST, parseKey } from "../shared/identity";
+import { GITHUB_HOST, hostOfKey, parseKey } from "../shared/identity";
 import type { OthersChange } from "../shared/changes";
 import { type ChangeLedger, EMPTY_LEDGER } from "./changes";
 import { isDismissed, nothingNew, onEveryChange, type Pending } from "./view";
@@ -35,11 +35,28 @@ const savedDismissal = dismissal.extend({ instead: dismissal.nullable().optional
 export type Dismissal = z.infer<typeof dismissal>;
 export type Dismissed = Record<string, Dismissal>;
 
-// With an entry for each hidden card whose own one wouldn't hide all of it in an earlier version.
+// Each card hidden or shown in an earlier version as it is here, where its own entry wouldn't do that: one that hides it, or one
+// that's older than anything on it.
 function forEarlier(dismissed: Dismissed, items: Item[]): Record<string, z.infer<typeof savedDismissal>> {
-  const enough = (item: Item, entry?: Dismissal) => entry?.section === item.section && nothingNew(entry, item);
-  const hidden = items.filter((item) => isDismissed(item, dismissed) && !enough(item, dismissed[item.key]));
-  return { ...dismissed, ...Object.fromEntries(hidden.map(({ key, othersActivityAt: at, section, mineAt: mine }) => [key, { at, section, mine, instead: dismissed[key] ?? null }])) };
+  const hides = (item: Item, entry?: Dismissal) => entry?.section === item.section && nothingNew(entry, item);
+  const entries = items.flatMap((item) => {
+    const { key, section, othersActivityAt, mineAt: mine } = item;
+    const hidden = isDismissed(item, dismissed);
+    if (hidden === !!hides(item, dismissed[key])) return [];
+    return [[key, { at: hidden ? othersActivityAt : "", section, mine, instead: dismissed[key] ?? null }] as const];
+  });
+  return { ...dismissed, ...Object.fromEntries(entries) };
+}
+
+// What's pending on a change, by its card, which is where an earlier version looks; one per card, as it has no more.
+function pendingForEarlier(pending: SourceState["pending"]): SourceState["pending"] {
+  const saved = { ...pending };
+  for (const [on, entry] of Object.entries(pending)) {
+    if (!entry.card || entry.card in saved || hostOfKey(entry.card) !== GITHUB_HOST) continue;
+    delete saved[on];
+    saved[entry.card] = { ...entry, on } as Pending;
+  }
+  return saved;
 }
 
 // What's kept for one source: what I did to its items, and its cached feeds. What it's keyed by is the source's own.
@@ -135,6 +152,9 @@ function accountOf({ account, live }: Pick<SourceState, "account" | "live">): st
 // The state in memory: every source's alike, by host, whether it's listed now or only saved.
 export type Memory = Omit<State, keyof SourceState | "hosts"> & { hosts: Record<string, SourceState> };
 
+// Done to an issue itself, whatever its card's actions are on.
+const isClaim = ({ effect }: Pending) => effect.kind === "claimed" || effect.kind === "unclaimed";
+
 // What an earlier version did to its cards: a card's target didn't name its change, and what's pending was kept by the card it
 // was done from, some with the change (`on`).
 function upgraded(source: SourceState): SourceState {
@@ -142,7 +162,7 @@ function upgraded(source: SourceState): SourceState {
   for (const { target, ...card } of items)
     if (target.kind === "pr") target.key ??= changeKeys(card).find((key) => sameName(parseKey(key)?.repo, target.repo) && parseKey(key)?.number === target.number);
   const pending = Object.entries(source.pending).map(([card, { on, ...entry }]: [string, Pending & { on?: string }]) =>
-    entry.card && !on ? [card, entry] : [on ?? items.find(({ key }) => key === card)?.target.key ?? card, { card, ...entry }],
+    entry.card && !on ? [card, entry] : [on ?? (isClaim(entry) ? undefined : items.find(({ key }) => key === card)?.target.key) ?? card, { card, ...entry }],
   );
   return { ...source, pending: Object.fromEntries(pending) };
 }
@@ -158,7 +178,7 @@ export function toMemory({ hosts, ...state }: State): Memory {
 
 export function toSaved({ hosts, ...own }: Memory): State {
   const { [GITHUB_HOST]: github, ...others } = hosts;
-  return { ...own, ...github, dismissed: forEarlier(github.dismissed, github.live?.attention.items ?? []), hosts: others };
+  return { ...own, ...github, dismissed: forEarlier(github.dismissed, github.live?.attention.items ?? []), pending: pendingForEarlier(github.pending), hosts: others };
 }
 
 async function exists(path: string): Promise<boolean> {
