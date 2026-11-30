@@ -29,9 +29,11 @@ function need({ cli, status }: HostStatus): (Pick<ChecklistLine, "title"> & { de
 
 export const everyHostOff = ({ hosts }: Pick<SetupStatus, "hosts">): boolean => hosts.length > 0 && hosts.every(({ off }) => off);
 
-// Nothing loads until these are fixed, or a host is switched on, so the checklist takes the tabs' place.
+// Nothing loads until these are fixed, or a host is switched on, so the checklist takes the tabs' place. One host that's
+// signed in is enough: another that isn't is said above the tabs.
 export function blocks(status: SetupStatus): boolean {
-  return !!status.config.error || status.hosts.some(need) || everyHostOff(status);
+  const on = status.hosts.filter(({ off }) => !off);
+  return !!status.config.error || everyHostOff(status) || (on.length > 0 && on.every(need));
 }
 
 // The checklist's lines on hosts. One switched off is said only when none is on: until then nothing is missing.

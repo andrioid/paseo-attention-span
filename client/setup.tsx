@@ -3,7 +3,7 @@ import { useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Text, View } from "react-native";
 import { AttentionConfig } from "../shared/config";
-import { type ChecklistLine, checklistIntro, type Help, hostLines } from "../shared/hosts";
+import { type ChecklistLine, checklistIntro, everyHostOff, type Help, hostLines } from "../shared/hosts";
 import type { SetupStatus } from "../shared/setup";
 import { useHostSwitch } from "./data";
 import { githubProjects, listProfiles } from "./sessions";
@@ -41,7 +41,9 @@ export function SetupChecklist({
   const get = (help: Help) => ("switchOn" in help ? void switchHost(help.switchOn, true).catch((failure: Error) => toast.error(`Couldn't switch ${help.switchOn} on: ${failure.message}`)) : getHelp(help));
 
   const lines: Line[] = hostLines(status).map(({ help, ...line }) => ({ ...line, action: help && { label: help.label, busy: "switchOn" in help && taps.some(({ host }) => host === help.switchOn), onPress: () => get(help) } }));
-  lines.push(
+  // With every host off nothing is covered, so what would be isn't said.
+  const off = everyHostOff(status);
+  if (config.error || !off) lines.push(
     config.error
       ? { key: "config", state: "missing", title: "Fix config.json", detail: config.error }
       : {
@@ -51,7 +53,7 @@ export function SetupChecklist({
           action: openSettings ? { label: "Choose orgs and repos", onPress: openSettings } : undefined,
         },
   );
-  if (projects.data)
+  if (projects.data && !off)
     lines.push(
       projects.data.length
         ? { key: "projects", state: "done", title: `${projects.data.length} Paseo ${projects.data.length === 1 ? "project" : "projects"} with a GitHub remote` }

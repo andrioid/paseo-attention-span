@@ -31,6 +31,10 @@ describe("setup", () => {
     // GitHub switched off isn't needed while another is on; alone, the checklist says so.
     expect(blocks({ ...status({}), hosts: [github(null), { ...github({ found: true, login: "me", error: null }), host: "git.example.com" }] })).toBe(false);
     expect(blocks({ ...status({}), hosts: [github(null)] })).toBe(true);
+    // Nor is it while another is signed in.
+    const signedOut = github({ found: true, login: null, error: "gh auth login" });
+    expect(blocks({ ...status({}), hosts: [signedOut, { ...github({ found: true, login: "me", error: null }), host: "git.example.com" }] })).toBe(false);
+    expect(blocks({ ...status({}), hosts: [signedOut, { ...github(null), host: "git.example.com" }] })).toBe(true);
   });
 
   it("SET-01: reports a broken config.json with the reason", async () => {

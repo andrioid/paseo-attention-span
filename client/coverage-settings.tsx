@@ -186,7 +186,7 @@ function Host({ row, error, onFold, onSwitch, children }: { row: HostRow; error:
         <View style={{ flex: 1, minWidth: 0, alignItems: "flex-start", gap: 4 }}>
           <Text style={styles.text}>{host}</Text>
           <Text style={[styles.muted, help ? { color: styles.c.statusDanger } : null]}>{text}</Text>
-          {help ? <Button label={help.label} variant="calm" onPress={() => getHelp(help)} /> : null}
+          {help ? <View style={{ flexDirection: "row", marginTop: 6 }}><Button label={help.label} variant="calm" onPress={() => getHelp(help)} /></View> : null}
           {error ? <Text style={styles.danger}>{error}</Text> : null}
         </View>
         {folds ? <Button icon={open ? "chevronDown" : "chevronRight"} variant="ghost" accessibilityLabel={`${open ? "Fold" : "Open"} ${host}`} onPress={onFold} /> : null}
