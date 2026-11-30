@@ -46,6 +46,12 @@ export function parseKey(key: string): { repo: string; sigil: Sigil; number: num
   return match ? { repo: match[1], sigil: match[2] as Sigil, number: Number(match[3]) } : null;
 }
 
+// The host an item is on; github.com for a key that isn't one.
+export function hostOfKey(key: string): string {
+  const parsed = parseKey(key);
+  return parsed ? repoPlace(parsed.repo).host.toLowerCase() : GITHUB_HOST;
+}
+
 // The repository of a Paseo project with a remote, from its project key "remote:host/path", where the host may have a port.
 export function repoOfProject(projectKey: string | null | undefined): string | null {
   const match = /^remote:([^/:]+)(?::\d+)?\/(.+)$/i.exec(projectKey ?? "");

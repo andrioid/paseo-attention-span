@@ -50,7 +50,7 @@ interface Part {
 const EPOCH = "1970-01-01T00:00:00Z";
 const rank = (section: SectionId) => SECTION_ORDER.indexOf(section);
 // Section order, then newest first.
-const order = (a: Item, b: Item) => rank(a.section) - rank(b.section) || (b.closedAt ?? b.othersActivityAt).localeCompare(a.closedAt ?? a.othersActivityAt);
+export const compareItems = (a: Item, b: Item) => rank(a.section) - rank(b.section) || (b.closedAt ?? b.othersActivityAt).localeCompare(a.closedAt ?? a.othersActivityAt);
 const latest = (...dates: (string | null | undefined)[]) => dates.reduce<string>((max, date) => (date && date > max ? date : max), EPOCH);
 const chip = (text: string, tone: Chip["tone"] = "neutral"): Chip => ({ text, tone });
 // Behind is shown on rows that appear anyway, neutral and never a reason by itself; conflicts are what's flagged [UPS-07].
@@ -442,14 +442,19 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
     });
   }
 
-  items.sort(order);
+  items.sort(compareItems);
+  const assigned = rankIssues(data.assigned.filter((issue) => !listed.has(issue.key)), config);
+  const unclaimed = rankIssues(data.unclaimed, config);
+  const effortRanks = Object.fromEntries([...assigned, ...unclaimed].flatMap(({ key, effortRank }) => (Number.isFinite(effortRank) ? [[key, effortRank]] : [])));
+  const shown = (issues: ReturnType<typeof rankIssues>): NextUpIssue[] => issues.map(({ effortRank: _, ...issue }) => issue);
   return {
     login: data.viewer.login,
     items,
     reviewers: recentReviewers(mine, isOther),
     // Assigned issues not already in progress come before unclaimed ones [NXT-06].
-    assigned: rankIssues(data.assigned.filter((issue) => !listed.has(issue.key)), config),
-    unclaimed: rankIssues(data.unclaimed, config),
+    assigned: shown(assigned),
+    unclaimed: shown(unclaimed),
+    ...(Object.keys(effortRanks).length ? { effortRanks } : {}),
     projects: issueProjects([...data.assigned, ...data.unclaimed], data.boardStatuses),
     ...(mine.some((pr) => state(pr).checksRunning) ? { checksRunning: true } : {}),
   };
@@ -492,7 +497,7 @@ export function classifyHistory(data: HistoryData): Item[] {
   for (const pr of data.reviewed) {
     items.push(kinded({ ...plain(pr, "pr", "reviewed"), closedAt: pr.mergedAt, person: author(pr.author, pr.mergedAt), ...mergedBy(pr) }, pr));
   }
-  return items.sort(order);
+  return items.sort(compareItems);
 }
 
 // Open issues my merged PRs worked on, picked as History picks a closed one, where no PR for it is still open, mine or
@@ -624,7 +629,13 @@ export function mergeMethodFor(pr: Change, config: AttentionConfig): MergeMethod
 
 // ---- Next up: issues by priority, effort, then age [NXT-02] ----
 
-function rankIssues(nodes: Issue[], config: AttentionConfig): NextUpIssue[] {
+// Nothing ranked goes last.
+export function compareIssues(a: Pick<NextUpIssue, "priorityRank" | "createdAt"> & { effortRank?: number }, b: typeof a): number {
+  const by = (x = Infinity, y = Infinity) => (x === y ? 0 : x - y);
+  return by(a.priorityRank, b.priorityRank) || by(a.effortRank, b.effortRank) || a.createdAt.localeCompare(b.createdAt);
+}
+
+function rankIssues(nodes: Issue[], config: AttentionConfig): (NextUpIssue & { effortRank: number })[] {
   const [priority, effort, scope] = FIELD_ROLES.map((role) => nextUpField(config, role));
   const fieldOf = (node: Issue, field: string | undefined) => node.fields.find((value) => sameName(value.name, field));
   const valueOf = (node: Issue, field: string | undefined) => fieldOf(node, field)?.value;
@@ -666,8 +677,7 @@ function rankIssues(nodes: Issue[], config: AttentionConfig): NextUpIssue[] {
         openPrs: node.openChanges.map(({ number, url, author }) => ({ number, url, author: author?.login ?? null })),
       };
     })
-    .sort((a, b) => (a.priorityRank ?? Infinity) - (b.priorityRank ?? Infinity) || a.effortRank - b.effortRank || a.createdAt.localeCompare(b.createdAt))
-    .map(({ effortRank: _, ...issue }) => issue);
+    .sort(compareIssues);
 }
 
 // Every open project Next up's issues are on, once, with its Status options in the board's order, for the filter [NXT-03].

@@ -45,12 +45,12 @@ export const SETTLE_MS = 30_000;
 // While fetches keep failing, a change stops being shown after this.
 const GIVE_UP_MS = 10 * 60_000;
 
-// Shown until every feed it touches has been fetched from after GitHub caught up.
-export function isPending({ at, effect }: Pending, fetchedAt: Record<FeedId, string | null>, now: number): boolean {
+// Shown until every feed it touches has been fetched from after its source caught up.
+export function isPending({ at, effect }: Pending, fetchedAt: Record<FeedId, string | null>, now: number, settleMs = SETTLE_MS): boolean {
   const time = new Date(at).getTime();
   if (now - time >= GIVE_UP_MS) return false;
   const feeds: FeedId[] = effect.kind === "done" ? ["live", "history"] : ["live"];
-  return feeds.some((id) => !fetchedAt[id] || new Date(fetchedAt[id]).getTime() < time + SETTLE_MS);
+  return feeds.some((id) => !fetchedAt[id] || new Date(fetchedAt[id]).getTime() < time + settleMs);
 }
 
 // The History entry a merge or close will be, as classifyHistory makes it [HIS-01].
@@ -180,7 +180,7 @@ export function buildView(attention: Attention | null, fetched: Item[], dismisse
   const marked = (issues: NextUpIssue[]) => issues.map((issue) => (asked.has(issue.key.toLowerCase()) ? { ...issue, prsMerged: true as const } : issue));
   return {
     ...meta,
-    login: attention?.login ?? null,
+    login: attention?.login || null,
     // What needs me; Wrap up's cleanup rows are added client-side, where the sessions are [ATT-09, ATT-22].
     count: doing.reduce((sum, section) => sum + section.items.length, 0),
     doing,

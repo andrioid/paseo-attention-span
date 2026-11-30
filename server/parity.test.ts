@@ -7,10 +7,11 @@ import { sessionsFrom } from "../shared/item-sessions";
 import { renderPrompt } from "../shared/prompts";
 import { paseoAgent, paseoWorkspace, startedAgent } from "../shared/test-builders";
 import { type Gh, type GitHub, gitHub } from "./fetch";
-import { fixture, fixtureChanges, fixtureGotIt, fixtureView, REPO } from "./fixture";
+import { fixture, fixtureChanges, fixtureGotIt, fixtureSource, fixtureView, REPO } from "./fixture";
 import { gitHubSource } from "./github-source";
 import { AttentionService } from "./service";
 import stateBefore from "./golden/state-before.json";
+import type { Source } from "./source";
 import { State, type Store } from "./store";
 
 // GitHub as it was before the models became provider-neutral (#81): the same payloads must give the same screens, prompts,
@@ -23,7 +24,7 @@ const settle = async () => {
   for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
 };
 
-function run({ config = {}, state = {}, github }: { config?: Record<string, unknown>; state?: unknown; github?: GitHub }) {
+function run({ config = {}, state = {}, github, others = [] }: { config?: Record<string, unknown>; state?: unknown; github?: GitHub; others?: Source[] }) {
   let now = START;
   let timers: { at: number; run: () => void }[] = [];
   let saved: State | undefined;
@@ -43,7 +44,7 @@ function run({ config = {}, state = {}, github }: { config?: Record<string, unkn
     issues: async (_refs) => fixture(new Date(START)).data.referenced ?? {},
   };
   const service = new AttentionService({
-    sources: [gitHubSource(answers, () => now)],
+    sources: [gitHubSource(answers, () => now), ...others],
     paseo: {
       projectRepos: async () => [],
       archive: async () => ({ ok: true, kept: [], archivedAgents: [], archivedWorkspaces: [] }),
@@ -148,7 +149,10 @@ describe("GitHub through the neutral models", () => {
     await expect(json(await service.get(undefined, true))).toMatchFileSnapshot(golden("view-old-state"));
   });
 
-  it("GH-01: asks GitHub no more often in an hour, with an action and a running check", async () => {
+  it.each([
+    ["", []],
+    [", nor with another source refreshing beside it", [fixtureSource("git.example.com", 5_000)]],
+  ])("GH-01: asks GitHub no more often in an hour, with an action and a running check%s", async (_with, others) => {
     // Each request by what it asks for, answered from the fixture, so refreshes work and every lookup that follows is made.
     const calls: Record<string, number> = {};
     const answer = (query: string, variables: Record<string, unknown> = {}) => {
@@ -162,7 +166,7 @@ describe("GitHub through the neutral models", () => {
       graphql: async (query: string, variables?: Record<string, unknown>) => answer(query, variables),
       graphqlResult: async (query: string, variables?: Record<string, unknown>) => ({ data: answer(query, variables), errors: [], failures: [] }),
     } as unknown as Gh;
-    const { service, advance } = run({ github: gitHub(gh) });
+    const { service, advance } = run({ github: gitHub(gh), others });
     await service.start();
     await settle();
     await service.act(`${REPO}#1`, async () => {}, { kind: "gone" });

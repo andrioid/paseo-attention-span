@@ -5,6 +5,7 @@ import type { ArchiveResult, KeptRow } from "../shared/archive";
 import { fixtureEntries } from "../shared/fixture-sessions";
 import { subAgentsOf } from "../shared/linked-sessions";
 import type { OthersChange } from "../shared/changes";
+import { GITHUB_HOST } from "../shared/identity";
 import type { CoverageCheck, CoverageKind, IssueField, SetupStatus } from "../shared/setup";
 import { sameName } from "../shared/names";
 import type { Actor, Comment, Details, IssueNode, MentionNode, PickableNode, PullRequestNode, SearchResult } from "./github-types";
@@ -12,6 +13,8 @@ import { gitHubSource } from "./github-source";
 import type { Port } from "./port";
 import { setTimer } from "./port";
 import type { Providers } from "./provider";
+import { historyData, liveData } from "./github-adapter";
+import type { Source } from "./source";
 import { State, type Store } from "./store";
 
 // Made-up GitHub data for tests and for previews without GitHub (PASEO_ATTENTION_SPAN_FIXTURE=1).
@@ -434,6 +437,27 @@ export function checksDone({ data, details }: ReturnType<typeof fixture>): Retur
   const done = (pr: SearchResult["mine"]["nodes"][number]) =>
     pr && "commits" in pr ? { ...pr, commits: { nodes: pr.commits.nodes.map(({ commit }) => ({ commit: { ...commit, statusCheckRollup: { state: "SUCCESS" } } })) } } : pr;
   return { data: { ...data, mine: { nodes: data.mine.nodes.map(done) } }, details };
+}
+
+// The fixture's facts as they'd be on another host: the same repository paths, numbers, people and ids, under that host.
+export function onHost<T>(host: string, facts: T): T {
+  const repos = new RegExp(`"(${FIXTURE_REPOS.join("|")})(#\\d+)?"`, "g");
+  return JSON.parse(JSON.stringify(facts).replaceAll(GITHUB_HOST, host).replace(repos, `"${host}/$1$2"`)) as T;
+}
+
+// A second source made up for tests: the whole fixture again, on another host.
+export function fixtureSource(host: string, settleMs: number): Source {
+  return {
+    host,
+    settleMs,
+    live: async ({ now }) => {
+      const { data, details } = fixture(now);
+      return { data: onHost(host, liveData(data, details)), ownClosed: [] };
+    },
+    changes: async (ledger, _found, now, _config, gotIt) => ({ ...ledger, events: onHost(host, fixtureChanges(now)), gotIt: gotIt() }),
+    history: async (_config, now) => onHost(host, historyData(fixture(now).data)),
+    issues: async () => ({}),
+  };
 }
 
 // What the service sees in previews: this made-up GitHub, no Paseo projects or sessions to archive, and state kept in

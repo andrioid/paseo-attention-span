@@ -409,6 +409,8 @@ export interface Attention {
   assigned: NextUpIssue[];
   unclaimed: NextUpIssue[];
   unclaimedFrom?: UnclaimedSource;
+  // Key -> its effort's place in the field's order, where known, to order Next up across sources [NXT-02].
+  effortRanks?: Record<string, number>;
   // The projects Next up's issues are on, for its filter [NXT-03, NXT-12].
   projects?: ProjectInfo[];
   // Repo -> who reviewed or was asked on my PRs there, latest first, for the reviewer picker [PRS-12].
