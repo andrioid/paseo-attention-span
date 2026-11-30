@@ -209,7 +209,18 @@ export function createStore(dir: string, oldDir?: string) {
     await rename(oldDir, dir);
   }
 
-  async function loadConfig(): Promise<AttentionConfig> {
+  // Reads and saves of config.json go one at a time, in the order asked, so quick saves lose nothing of each other's, and a
+  // read that began before a save can't answer after it [FRESH-04].
+  let last: Promise<unknown> = Promise.resolve();
+  function inTurn<T>(work: () => Promise<T>): Promise<T> {
+    const turn = last.then(work);
+    last = turn.catch(() => {});
+    return turn;
+  }
+
+  const loadConfig = () => inTurn(readConfig);
+
+  async function readConfig(): Promise<AttentionConfig> {
     const parsed = AttentionConfig.safeParse(await readJson(config));
     if (!parsed.success) throw new Error(`${config} is invalid: ${parsed.error.message}`);
     return parsed.data;
@@ -263,9 +274,21 @@ export function createStore(dir: string, oldDir?: string) {
     return updateConfig((file) => ({ ...file, onlyQuestionsWait }));
   }
 
+  // A host switched on or off in settings [SRC-07]; the others switched off stay so.
+  function saveHost(host: string, on: boolean): Promise<AttentionConfig> {
+    return updateConfig((file) => {
+      const others = ((file.hostsOff ?? []) as string[]).filter((off) => !sameName(off.trim(), host));
+      return { ...file, hostsOff: on ? others : [...others, host] };
+    });
+  }
+
   // What the screen writes changes only its own keys; everything else in the file is kept as it is.
   // A file that doesn't read or parse is left alone.
-  async function updateConfig(change: (file: Record<string, unknown>) => Record<string, unknown>): Promise<AttentionConfig> {
+  function updateConfig(change: (file: Record<string, unknown>) => Record<string, unknown>): Promise<AttentionConfig> {
+    return inTurn(() => writeConfig(change));
+  }
+
+  async function writeConfig(change: (file: Record<string, unknown>) => Record<string, unknown>): Promise<AttentionConfig> {
     const raw = await readJson(config);
     const current = AttentionConfig.safeParse(raw);
     if (!current.success) throw new Error(`${config} is invalid: ${current.error.message}`);
@@ -296,6 +319,6 @@ export function createStore(dir: string, oldDir?: string) {
     await writeAtomically(state, JSON.stringify(saved, null, 2));
   }
 
-  return { moveOldFiles, loadConfig, saveCodeRepo, saveCoverage, saveNextUpSources, saveNextUpFields, saveFollowThreads, saveOnlyQuestionsWait, loadState, saveState };
+  return { moveOldFiles, loadConfig, saveCodeRepo, saveCoverage, saveNextUpSources, saveNextUpFields, saveFollowThreads, saveOnlyQuestionsWait, saveHost, loadState, saveState };
 }
 export type Store = ReturnType<typeof createStore>;
