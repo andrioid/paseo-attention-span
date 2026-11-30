@@ -693,6 +693,22 @@ describe("what GitHub answers", () => {
     github.hands.mockImplementation(async (ids) => new Map(ids.map((id) => [id, null])));
     expect(notedOn(await service.get("live"))).toEqual([`${REPO}#77`]);
   });
+
+  it("PRS-02: its commit date is the push, so a head that changed alone doesn't answer requested changes", async () => {
+    const { service, github, start, jump } = harness();
+    const { pr, commit } = builders(new Date(START));
+    const latestReviews = { nodes: [{ author: { login: "bob" }, state: "CHANGES_REQUESTED", submittedAt: at(0) }] };
+    let headRefOid = "a";
+    github.live.mockImplementation(async (_config, when) => {
+      const { data, details } = fixture(when);
+      return { data: { ...data, mine: { nodes: [pr(77, { headRefOid, reviewDecision: "CHANGES_REQUESTED", latestReviews, commits: commit("SUCCESS", 1) })] } }, details };
+    });
+    await start();
+    headRefOid = "b";
+    jump(MINUTE);
+    const view = await service.get("live");
+    expect(view.doing.find(({ id }) => id === "changes")?.items.map((item) => item.number)).toEqual([77]);
+  });
 });
 
 describe("load on GitHub", () => {
