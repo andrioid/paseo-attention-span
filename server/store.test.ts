@@ -132,6 +132,16 @@ describe("settings", () => {
       expect((await save()).hostsOff).toEqual(["git.example.com"]);
   });
 
+  it("SRC-07, FRESH-04: quick saves lose nothing of each other's, and a read asked for before one doesn't answer after it", async () => {
+    await mkdir(newDir(), { recursive: true });
+    await writeFile(join(newDir(), "config.json"), JSON.stringify({ hostsOff: ["GIT.example.com "], extra: 1 }));
+    const order: string[] = [];
+    const turns = [store.loadConfig(), store.saveHost("github.com", false), store.saveFollowThreads(true), store.saveHost("git.example.com", true), store.loadConfig()];
+    await Promise.all(turns.map((turn, at) => turn.then(() => order.push(String(at)))));
+    expect(order.join("")).toBe("01234");
+    expect(JSON.parse(await readFile(join(newDir(), "config.json"), "utf8"))).toEqual({ hostsOff: ["github.com"], followThreads: true, extra: 1 });
+  });
+
   it("NXT-04: choosing fields keeps a field's hand-written order, and None is saved as null", async () => {
     await mkdir(newDir(), { recursive: true });
     const effort = { field: "Effort", order: ["Tiny", "Large"] };

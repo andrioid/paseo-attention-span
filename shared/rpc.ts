@@ -3,7 +3,7 @@ import { z } from "zod";
 import { type AttentionView, FeedId, HistoryFilter, IssueCloseReason, type ItemDetails, type ProjectsAccess, type ReviewerChoices, type Target } from "./attention";
 import { type ArchiveOutcome, ArchiveTarget } from "./archive";
 import { SessionKind } from "./config";
-import { type ConfigStatus, type CoverageCheck, CoverageKind, type IssueField, type SetupStatus } from "./setup";
+import { type ConfigStatus, type CoverageCheck, CoverageKind, type HostSwitched, type IssueField, type SetupStatus } from "./setup";
 import type { FeedbackInfo } from "./feedback";
 import type { ReadyProvider } from "./providers";
 import type { UpdateNotice } from "./update";
@@ -55,8 +55,10 @@ export const dismissKept = defineRpc({ name: "attention.dismiss-kept", input: z.
 export const restoreDismissed = defineRpc({ name: "attention.restore-dismissed", input: z.object({ tab: z.enum(["doing", "waiting"]).optional() }), output: view });
 // Adds one entry to codeRepos in config.json [SES-07].
 export const setCodeRepo = defineRpc({ name: "config.set-code-repo", input: z.object({ issueRepo: z.string(), codeRepo: z.string() }), output: view });
-// What the setup checklist shows when nothing loads [SET-01].
+// What the setup checklist shows when nothing loads [SET-01], and settings' hosts.
 export const setupStatus = defineRpc({ name: "setup.status", input: z.object({}), output: z.custom<SetupStatus>() });
+// A host on or off, from settings or the checklist [SRC-07].
+export const setHost = defineRpc({ name: "config.set-host", input: z.object({ host: z.string(), on: z.boolean() }), output: z.custom<HostSwitched>() });
 // The settings screen: the orgs and repos in config.json, each checked on GitHub as it's added [SRC-02].
 export const getCoverage = defineRpc({ name: "config.coverage", input: z.object({}), output: z.custom<ConfigStatus>() });
 export const checkCoverage = defineRpc({ name: "config.check-coverage", input: z.object({ kind: CoverageKind, name: z.string() }), output: z.custom<CoverageCheck>() });

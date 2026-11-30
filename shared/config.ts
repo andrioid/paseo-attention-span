@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { sameName } from "./names";
+import { keySet, sameName } from "./names";
 
 // Session types, each with its own prompt template and profile lookup.
 export const SessionKind = z.enum(["review", "fix", "address", "rebase", "refresh", "start"]);
@@ -62,6 +62,9 @@ export const AttentionConfig = z.object({
     .default({ mine: false, orgs: [], repos: [] }),
 });
 export type AttentionConfig = z.infer<typeof AttentionConfig>;
+
+// The hosts switched off, for looking up [SRC-07].
+export const offHosts = ({ hostsOff }: Pick<AttentionConfig, "hostsOff">): Set<string> => keySet((hostsOff ?? []).map((host) => host.trim()));
 
 // Where Next up looks, one search each; `id` is what the chips I pick remember [NXT-09].
 export interface NextUpSource {

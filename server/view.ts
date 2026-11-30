@@ -23,6 +23,7 @@ export interface ViewMeta {
   // History's asks, less those kept open or just closed [ATT-24].
   closeAsks?: CloseAsk[];
   logins?: Record<string, string>;
+  everyHostOff?: boolean;
   revision: number;
 }
 

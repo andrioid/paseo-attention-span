@@ -13,6 +13,7 @@ functional:
     As a developer, I can:
       SRC-01: choose which GitHub organizations and repositories Attention Span covers; so that it works for any project.
       SRC-02: choose those organizations and repositories in the app, each checked on GitHub as I add it; so that I don't edit files on the daemon's machine and a typo shows right away.
+      SRC-07: see each host I'm signed in to with what it covers, and switch one off and on again in the app, with nothing from it shown or fetched meanwhile, everything chosen there kept, and a way to switch one on when all are off; so that I decide which hosts get my attention without signing out or losing settings.
   setup:
     As a developer, I can:
       SET-01: see what's missing and how to fix it when Attention Span can't load, along with what it covers and which projects and agent it will use; so that getting started doesn't end at an error.

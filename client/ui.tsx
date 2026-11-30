@@ -1,9 +1,10 @@
-import type { PluginScreenProps } from "@getpaseo/plugin/client";
+import { openExternalUrl, type PluginScreenProps } from "@getpaseo/plugin/client";
 import { copyText, Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { createContext, type ReactNode, type RefObject, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Animated, Dimensions, Easing, Image, Platform, Pressable, type PressableProps, type StyleProp, Text, View, type ViewStyle } from "react-native";
 import type { Chip } from "../shared/attention";
 import { HINT_GAP, type HintPlacement, hintPlacement } from "../shared/hint";
+import type { Help } from "../shared/hosts";
 import { ICONS, type IconName } from "./icons";
 
 // Shared look: theme colors only, tighter on compact layouts [REACH-01].
@@ -405,6 +406,25 @@ export function useCopy() {
       () => toast.show(done, { variant: "success" }),
       () => toast.error("Couldn't copy"),
     );
+}
+
+// Copies a command or opens a page: what gets a host's CLI ready [SET-01].
+export function useHelp() {
+  const copy = useCopy();
+  return (help: Help) => ("command" in help ? copy(help.command, `Copied ${help.command}`) : "url" in help ? void openExternalUrl(help.url) : undefined);
+}
+
+// A switch as Paseo's settings draw it, for a row that has more beside it.
+export function Switch({ label, value, onChange }: { label: string; value: boolean; onChange: (value: boolean) => void }) {
+  const { c, compact, dark } = useStyles();
+  const [width, height, thumb] = compact ? [44, 26, 22] : [34, 20, 16];
+  return (
+    <Pressable accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: value }} aria-checked={value} hitSlop={8} onPress={() => onChange(!value)}>
+      <View style={{ width, height, borderRadius: height / 2, padding: 2, alignItems: value ? "flex-end" : "flex-start", backgroundColor: value ? c.accent : tint(c.foreground, dark ? 0.2 : 0.1) }}>
+        <View style={{ width: thumb, height: thumb, borderRadius: thumb / 2, backgroundColor: "#ffffff" }} />
+      </View>
+    </Pressable>
+  );
 }
 
 // Choice chips for options and filters: tappable, filled when chosen. Next up's fact pills (Pill) aren't tappable, and lead

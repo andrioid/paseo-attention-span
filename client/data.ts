@@ -1,11 +1,13 @@
 import { useRpc } from "@getpaseo/plugin/client";
-import { type QueryClient, useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect } from "react";
-import { type AttentionView, type FeedId, newerView } from "../shared/attention";
-import { getAttention } from "../shared/rpc";
-import { VIEW_QUERY_KEY, viewQuery } from "./view-query";
+import type { AttentionView, FeedId } from "../shared/attention";
+import { getAttention, setHost, setupStatus } from "../shared/rpc";
+import type { HostTap } from "../shared/hosts";
+import { SETUP_QUERY_KEY, SWITCH_HOST_KEY, switchHostMutation } from "./host-switch";
+import { VIEW_QUERY_KEY, viewQuery, writeView } from "./view-query";
 
-export { VIEW_QUERY_KEY };
+export { VIEW_QUERY_KEY, writeView };
 const REFRESH_KEY = ["attention-span", "refresh"] as const;
 // History's weeks are the device's, so the server is told its time zone [HIS-01].
 const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -23,12 +25,6 @@ function pollInterval(view: AttentionView | undefined, now = Date.now()): number
   const every = view?.pending ? PENDING_MS : IDLE_MS;
   const due = view?.feeds.live.nextAt ? Date.parse(view.feeds.live.nextAt) + AFTER_DUE_MS - now : Infinity;
   return due > 0 ? Math.min(every, due) : every;
-}
-
-// Every write of the view: an action's answer, ⟳'s, a poll's, keeps whichever the server answered last, so one answered
-// before an action finished can't undo it, however late it arrives [FRESH-04].
-export function writeView(queryClient: QueryClient, view: AttentionView) {
-  queryClient.setQueryData<AttentionView>(VIEW_QUERY_KEY, (held) => newerView(held, view));
 }
 
 // The server owns the GitHub refresh schedule; the app only reads its cache [FRESH-01, GH-01].
@@ -60,4 +56,18 @@ export function useScreenOpened() {
       .then((view) => writeView(queryClient, view))
       .catch(() => {}); // the view's own poll answers
   }, []);
+}
+
+// The hosts and their sign-ins, asked anew each time what needs them opens, as that runs their CLIs [SET-01, GH-01].
+export function useSetup(enabled = true) {
+  const fetchSetup = useRpc(setupStatus);
+  return useQuery({ queryKey: SETUP_QUERY_KEY, queryFn: () => fetchSetup({}), enabled, staleTime: 0, refetchOnWindowFocus: false });
+}
+
+// Switches a host on or off, with the taps not answered yet [SRC-07].
+export function useHostSwitch() {
+  const send = useRpc(setHost);
+  const { mutateAsync } = useMutation(switchHostMutation(useQueryClient(), send));
+  const taps = useMutationState({ filters: { mutationKey: SWITCH_HOST_KEY, status: "pending" }, select: (mutation) => mutation.state.variables as HostTap });
+  return { switchHost: (host: string, on: boolean) => mutateAsync({ host, on }), taps };
 }

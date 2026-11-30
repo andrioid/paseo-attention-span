@@ -1,6 +1,5 @@
-import { type PluginScreenProps, useRpc } from "@getpaseo/plugin/client";
+import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
-import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { liftActive, type Section, type SectionId, SECTIONS, TAB_FEED, type TabId, type WaitingGroup, waitingKey } from "../shared/attention";
@@ -8,12 +7,11 @@ import { inProgressEntries, type StartedIssue, withInProgress } from "../shared/
 import { nextUpSources } from "../shared/config";
 import { ago, linkList } from "../shared/format";
 import { historyClear, isClear, nextUpClear, waitingClear } from "../shared/still";
-import * as rpc from "../shared/rpc";
 import { type FeedbackKind, themeName } from "../shared/feedback";
-import { blocks } from "../shared/setup";
+import { blocks } from "../shared/hosts";
 import { cleanSingle, unreadChanges, wrapItems } from "../shared/wrap-up";
 import { nudgeLead, tabCounts } from "../shared/item-view";
-import { useAttention, useScreenOpened } from "./data";
+import { useAttention, useScreenOpened, useSetup } from "./data";
 import type { IconName } from "./icons";
 import { type Actions, type Undoable, useItemActions } from "./item-actions";
 import { Card } from "./item-row";
@@ -93,9 +91,12 @@ function AttentionList({
   }, [newIssueAt]);
   const view = attention.data;
   // Only when something fails: is it setup, and what's missing [SET-01]?
-  const fetchSetup = useRpc(rpc.setupStatus);
   const failing = !!attention.error || !!view?.feeds.live.error;
-  const setup = useQuery({ queryKey: ["attention-span", "setup"], queryFn: () => fetchSetup({}), enabled: failing });
+  const setup = useSetup(failing);
+  // Switched off elsewhere, like in config.json, while something failed already: what's known is from before.
+  useEffect(() => {
+    if (view?.everyHostOff) void setup.refetch();
+  }, [view?.everyHostOff]);
   const [checking, setChecking] = useState(false);
 
   if (failing && setup.data && blocks(setup.data)) {
@@ -112,7 +113,8 @@ function AttentionList({
     );
   }
 
-  if (!view) {
+  // With every host off there's nothing for the tabs to show: the checklist says so, once it's known [SRC-07].
+  if (!view || (view.everyHostOff && !setup.error)) {
     return (
       <View style={[styles.screen, styles.content]}>
         {attention.error ? <Text style={styles.danger}>Couldn't load Attention Span: {(attention.error as Error).message}</Text> : <Loading text="Loading…" />}

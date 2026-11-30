@@ -433,6 +433,8 @@ export function fixturePort(store: Store, dir: string): Port {
   // A quiet day: GitHub has nothing for me, so the preview can show the empty tabs' scenes [ATT-18, HIS-08, WAI-04, NXT-13].
   // On while this file exists in the plugin's folder; the shooter creates it last.
   const quiet = () => existsSync(join(dir, "fixture-quiet"));
+  // Signed out of GitHub while this exists [SRC-07].
+  const signedOut = () => existsSync(join(dir, "fixture-signed-out"));
   return {
     sources: [
       gitHubSource(
@@ -448,7 +450,7 @@ export function fixturePort(store: Store, dir: string): Port {
           // Asked issues are as History found them [ATT-24].
           issues: async () => (quiet() ? {} : (fixture(new Date()).data.referenced ?? {})),
         },
-        fixtureActions,
+        { ...fixtureActions, cliStatus: async () => (signedOut() ? { found: true, login: null, error: "You are not logged into any GitHub hosts." } : fixtureAnswers.ghStatus()) },
         Date.now,
       ),
     ],
