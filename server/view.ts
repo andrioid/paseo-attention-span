@@ -6,7 +6,7 @@ import { keySet } from "../shared/names";
 import { workChip, workOf } from "../shared/work";
 import { type ChangeLedger, changeItems, EMPTY_LEDGER, handedKeys } from "./changes";
 import { historySince } from "./queries";
-import type { Dismissed } from "./store";
+import type { Dismissal, Dismissed } from "./store";
 
 export interface ViewMeta {
   feeds: Record<FeedId, FeedStatus>;
@@ -114,13 +114,19 @@ export function applyPending(attention: Attention | null, history: Item[], pendi
   return { attention: { ...attention, items, assigned, unclaimed }, history: [...done, ...history] };
 }
 
-// A card stays hidden while every change on it was dismissed, whatever led it then, and has nothing new since: no one else did
-// something on it, I added no words or push, and its reason is the one it was dismissed for, or its card's is [ATT-08].
+// Nothing new since it was dismissed: no one else did something on it, I added no words or push, and its reason is the same.
+export function hides(entry: Dismissal | undefined, { section, othersActivityAt, mineAt }: Omit<CardChange, "key">): boolean {
+  return !!entry && section === entry.section && othersActivityAt <= entry.at && !(entry.mine && mineAt && mineAt > entry.mine);
+}
+
+// A card stays hidden while every change on it was dismissed, whatever led it then, and has nothing new since, its reason being
+// its own then, or its card's as long as that has the same [ATT-08].
 export function isDismissed(item: Item, dismissed: Dismissed): boolean {
-  return changesOn(item).every(({ key, section, othersActivityAt, mineAt }) => {
-    const entry = dismissed[key];
-    if (!entry || othersActivityAt > entry.at || (entry.mine && mineAt && mineAt > entry.mine)) return false;
-    return section === (entry.own ?? entry.section) || (item.key === (entry.card ?? key) && item.section === entry.section);
+  return changesOn(item).every((change) => {
+    const entry = dismissed[change.key];
+    if (!entry) return false;
+    const { card = change.key, own = entry.section } = entry;
+    return hides({ ...entry, section: own }, change) || (item.key === card && hides(entry, { ...change, section: item.section }));
   });
 }
 

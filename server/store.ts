@@ -8,7 +8,7 @@ import type { KeptRow } from "../shared/archive";
 import { GITHUB_HOST, parseKey } from "../shared/identity";
 import type { OthersChange } from "../shared/changes";
 import { type ChangeLedger, EMPTY_LEDGER } from "./changes";
-import { onEveryChange, type Pending } from "./view";
+import { hides, isDismissed, onEveryChange, type Pending } from "./view";
 import { sameName } from "../shared/names";
 
 // Local files in ~/.config/paseo-attention-span/ [PRIV-01], or a folder chosen by environment variable.
@@ -28,14 +28,29 @@ export const CACHE_VERSION = 1;
 // words or push, and the change's own section where that's another [ATT-08]. An earlier version saved only a card's key, and
 // not which card it was.
 const dismissal = z.object({ at: z.string(), section: z.custom<SectionId>(), mine: z.string().optional(), card: z.string().optional(), own: z.custom<SectionId>().optional() });
+// As saved. `instead` is on an entry that's only there for an earlier version, which looks at a card's key alone and leaves
+// this out: the one it's in place of, if any.
+const savedDismissal = dismissal.extend({ instead: dismissal.nullable().optional() });
 export type Dismissal = z.infer<typeof dismissal>;
 export type Dismissed = Record<string, Dismissal>;
+
+// With an entry for each hidden card whose own one wouldn't hide all of it in an earlier version.
+function forEarlier(dismissed: Dismissed, items: Item[]): z.infer<typeof sourceFields.dismissed> {
+  const hidden = items.filter((item) => isDismissed(item, dismissed) && !hides(dismissed[item.key], item));
+  const made = hidden.map(({ key, othersActivityAt: at, section, mineAt: mine }) => [key, { at, section, ...(mine ? { mine } : {}), instead: dismissed[key] ?? null }]);
+  return { ...dismissed, ...Object.fromEntries(made) };
+}
+
+// Without those again.
+function fromEarlier(saved: z.infer<typeof sourceFields.dismissed>): Dismissed {
+  return Object.fromEntries(Object.entries(saved).flatMap(([key, { instead, ...entry }]) => (instead === null ? [] : [[key, instead ?? entry]])));
+}
 
 // What's kept for one source: what I did to its items, and its cached feeds. What it's keyed by is the source's own.
 const sourceFields = {
   // The login its cached feeds, pending changes and notes are from; a state from before this was saved has it in its live feed.
   account: z.string().optional().catch(undefined),
-  dismissed: z.record(z.string(), dismissal).default(() => ({})),
+  dismissed: z.record(z.string(), savedDismissal).default(() => ({})),
   // Item key -> what I just changed there, until a fetch shows it [FRESH-02].
   pending: z.record(z.string(), z.custom<Pending>((value) => typeof (value as Pending)?.at === "string" && !!(value as Pending)?.effect)).default(() => ({})).catch(() => ({})),
   // What others did to my work, kept until Got it or an archive and for History [HIS-06, HIS-07, ATT-22].
@@ -141,14 +156,14 @@ function upgraded(source: SourceState): SourceState {
 export function toMemory({ hosts, ...state }: State): Memory {
   const github = Object.fromEntries(Object.keys(sourceFields).map((field) => [field, state[field as keyof SourceState]])) as SourceState;
   github.account = accountOf(state);
-  github.dismissed = onEveryChange(state.dismissed, [...(state.live?.attention.items ?? []), ...(state.history?.items ?? [])]);
+  github.dismissed = onEveryChange(fromEarlier(state.dismissed), [...(state.live?.attention.items ?? []), ...(state.history?.items ?? [])]);
   const own = Object.fromEntries(Object.entries(state).filter(([field]) => !(field in sourceFields))) as Omit<Memory, "hosts">;
   return { ...own, hosts: Object.fromEntries(Object.entries({ ...hosts, [GITHUB_HOST]: github }).map(([host, source]) => [host, upgraded(source)])) };
 }
 
 export function toSaved({ hosts, ...own }: Memory): State {
   const { [GITHUB_HOST]: github, ...others } = hosts;
-  return { ...own, ...github, hosts: others };
+  return { ...own, ...github, dismissed: forEarlier(github.dismissed, github.live?.attention.items ?? []), hosts: others };
 }
 
 async function exists(path: string): Promise<boolean> {

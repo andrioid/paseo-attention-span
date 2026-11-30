@@ -125,6 +125,32 @@ describe("a dismissed change", () => {
     expect(shown(await h.refresh({ mine: [pr(A), pr(B)] }))).toEqual([A]);
   });
 
+  it.each([
+    ["an issue leads", [pr(A), pr(B)], [A, B], [pr(A, closes(I)), pr(B, closes(I))]],
+    ["are a stack", [pr(A, commented(1)), pr(B, commented(0.5))], [A, B], [pr(A, commented(1)), pr(B, { baseRefName: `branch-${A}`, ...commented(0.5) })]],
+  ])("ATT-08: those %s since stay dismissed in an earlier version, and here after it, unless taken back before", async (_what, apart, dismissed, together) => {
+    // It knows each card by its leader, and reads and saves these of an entry only.
+    const leader = together[0].closingIssuesReferences?.nodes.length ? I : A;
+    const earlier = async (h: OnGitHub) => {
+      const saved = JSON.parse(JSON.stringify(h.saved.at(-1)));
+      const { at, section, mine } = saved.dismissed[key(leader)] ?? {};
+      return onGitHub({ mine: together }, { state: { ...saved, dismissed: at ? { [key(leader)]: { at, section, mine } } : {} } });
+    };
+    const h = await onGitHub({ mine: apart });
+    for (const number of dismissed) await h.service.dismiss(key(number));
+    expect(shown(await h.refresh({ mine: together }))).toEqual([]);
+    const after = await earlier(h);
+    expect(shown(await now(after.service))).toEqual([]);
+    expect(shown(await after.refresh({ mine: together }))).toEqual([]);
+    // Here each is only what it was, after a restart too: news since its own brings it back, and taken back it's gone.
+    const restarted = () => onGitHub({ mine: together }, { state: JSON.parse(JSON.stringify(h.saved.at(-1))) });
+    expect(shown(await (await restarted()).refresh({ mine: [{ ...together[0], ...commented(0.7) }, together[1]] }))).toEqual([leader]);
+    const again = await restarted();
+    for (const number of dismissed) await again.service.undismiss(key(number));
+    expect(shown(await now(again.service))).toEqual([leader]);
+    expect(shown(await now((await earlier(again)).service))).toEqual([leader]);
+  });
+
   it("ATT-08: one an earlier version dismissed, by its leader alone, is dismissed with every change it had", async () => {
     const card = [pr(A, closes(I)), pr(B, closes(I))];
     const first = await onGitHub({ mine: card });
@@ -137,6 +163,9 @@ describe("a dismissed change", () => {
       expect(shown(await now(h.service))).toEqual([]);
       expect(shown(await h.refresh({ mine: card.map((of) => ({ ...of, ...closes(J) })) }))).toEqual([]);
       expect(shown(await h.service.undismiss(key(I)))).toEqual([J]);
+      const again = await onGitHub({ mine: card }, { state: from });
+      await again.service.restoreDismissed("doing");
+      expect(shown(await again.refresh({ mine: card }))).toEqual([I]);
     }
   });
 });
