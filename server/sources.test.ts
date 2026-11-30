@@ -506,6 +506,43 @@ describe("another account on a host", () => {
     expect([unknown.account, unknown.history, unknown.changes.events.length]).toEqual(["someone", stateBefore.history, stateBefore.changes.events.length]);
   });
 
+  // Someone else signs in on the other host while `change` is still on its way there.
+  async function actedAcross(change: Parameters<AttentionService["act"]>[2]) {
+    const h = await both();
+    const [theirs] = (await h.service.get(undefined, true)).closeAsks!.filter(({ key }) => key.startsWith(HOST));
+    const held = deferred();
+    const late = h.service.act(theirs.key, () => held.promise, change);
+    const history = (await h.source.history.getMockImplementation()!({} as never, new Date(START), "UTC"))!;
+    h.source.live.mockImplementation(as("someone"));
+    h.source.history.mockImplementation(async () => ({ ...history, viewer: { host: HOST, login: "someone" } }));
+    await h.service.get("live");
+    await settle();
+    const own = () => h.saved.at(-1)!.hosts[HOST];
+    return { ...h, key: theirs.key, held, late, own };
+  }
+
+  it("PRIV-01, FRESH-02: a change the last one's tap made late isn't the new one's, whose lists are fetched again", async () => {
+    const { service, source, held, late, own, advance } = await actedAcross({ kind: "finished" });
+    const calls = [source.live.mock.calls.length, source.history.mock.calls.length];
+    held.resolve();
+    expect(await late).toMatchObject({ pending: 0, logins: { [HOST]: "someone" } });
+    await service.setScopes([]); // saves
+    expect([own().pending, own().closedAsks]).toEqual([{}, {}]);
+    await advance(SETTLES);
+    expect([source.live.mock.calls.length, source.history.mock.calls.length]).toEqual(calls.map((count) => count + 1));
+  });
+
+  it("PRIV-01, ATT-14: an Undo the last one tapped late takes nothing back of the new one's", async () => {
+    const { service, key, held, late, own } = await actedAcross(null);
+    await service.act(key, async () => {}, { kind: "finished" });
+    const { pending, closedAsks } = structuredClone(own());
+    expect([Object.keys(pending), Object.keys(closedAsks)]).toEqual([[key], [key]]);
+    held.resolve();
+    expect((await late).history.some((item) => item.key === key)).toBe(true);
+    await service.setScopes([]); // saves
+    expect([own().pending, own().closedAsks]).toEqual([pending, closedAsks]);
+  });
+
   it("NXT-04: My repos are the new account's from the first refresh", async () => {
     const h = harness({ nextUp: { mine: true } });
     await h.start();

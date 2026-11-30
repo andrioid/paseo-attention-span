@@ -348,7 +348,14 @@ export class SourceFeeds {
   // A change from one tap [SAFE-01]. GitHub's search, say, takes seconds to show it, so its effect shows until a fetch can
   // [FRESH-02]; no change (Undo) clears it.
   async act(key: string, work: () => Promise<void>, change: Change): Promise<void> {
+    const { accounts } = this;
     await work();
+    // Another account's state by now: this was the last one's, so only a fetch may show or clear anything [PRIV-01].
+    if (accounts !== this.accounts) {
+      this.followUp("live");
+      this.followUp("history");
+      return;
+    }
     const before = this.state.pending[key];
     const wasClosed = key in this.state.closedAsks;
     const at = new Date(this.now()).toISOString();
