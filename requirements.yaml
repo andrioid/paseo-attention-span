@@ -7,13 +7,13 @@
 # roles:  optional map (kept before functional) of <role> -> who they are; names match the "As a <role>" headings.
 # yaml-language-server: $schema=./requirements.schema.json
 goals:
-  - stay in the flow with github and paseo
+  - stay in the flow with my work and paseo
 functional:
   sources:
     As a developer, I can:
       SRC-01: choose which GitHub organizations and repositories Attention Span covers; so that it works for any project.
       SRC-02: choose those organizations and repositories in the app, each checked on GitHub as I add it; so that I don't edit files on the daemon's machine and a typo shows right away.
-      SRC-07: see each host I'm signed in to with what it covers, and switch one off and on again in the app, with nothing from it shown or fetched meanwhile, everything chosen there kept, and a way to switch one on when all are off; so that I decide which hosts get my attention without signing out or losing settings.
+      SRC-07: see each provider my CLIs are signed in to, with its host and what it covers, and switch one off and on again in the app, with nothing from it shown or fetched meanwhile, everything chosen there kept, and a way to switch one on when all are off; so that I decide which hosts get my attention without signing out or losing settings.
   setup:
     As a developer, I can:
       SET-01: see what's missing and how to fix it when Attention Span can't load, along with what it covers and which projects and agent it will use; so that getting started doesn't end at an error.
@@ -55,7 +55,7 @@ functional:
       REV-02: see a pull request whose review was re-requested after I reviewed it marked "Review again", with its Review session given what I said last time and focused on the commits since my last review; so that a second look costs less than the first.
   own_pull_requests:
     As a developer, I can:
-      PRS-01: see my pull requests whose checks fail; so that I fix them before they block review or merge.
+      PRS-01: see my pull requests whose CI needs me; so that I fix it before it blocks review or merge.
       PRS-02: see my pull requests with requested changes or unresolved review comments; so that I finish ongoing work, since I can only handle so many tasks at once.
       PRS-03: see my pull requests that are ready to merge; so that finished work ships.
       PRS-04: merge a ready pull request once its checks pass against its current base; so that what merges was tested against what it merges into.
