@@ -115,9 +115,9 @@ export type OnGitHub = Awaited<ReturnType<typeof onGitHub>>;
 // What others did, as an earlier refresh saved it [HIS-07].
 export const noted: ChangeLedger = { ...EMPTY_LEDGER, events: fixtureChanges(new Date(START)) };
 
-// The service on a made-up GitHub (server/fixture.ts) and the `others`, from a saved `state`, with a clock that
+// The service on a made-up GitHub (server/fixture.ts) and the `others`, or on `sources` alone, from a saved `state`, with a clock that
 // moves only when told and saves kept in order.
-export function harness(config: Record<string, unknown> = {}, history?: GitHub["history"], { others = [], adapters = [], state = {} }: { others?: Source[]; adapters?: Port["adapters"]; state?: unknown } = {}) {
+export function harness(config: Record<string, unknown> = {}, history?: GitHub["history"], { others = [], adapters = [], state = {}, sources }: { others?: Source[]; adapters?: Port["adapters"]; state?: unknown; sources?: Source[] } = {}) {
   let now = START;
   let timers: { at: number; run: () => void }[] = [];
   const saved: State[] = [];
@@ -140,7 +140,7 @@ export function harness(config: Record<string, unknown> = {}, history?: GitHub["
   } as Partial<Store> as Store;
   const port: Port = {
     adapters,
-    sources: [gitHubSource(github, fixtureActions, () => now), ...others],
+    sources: sources ?? [gitHubSource(github, fixtureActions, () => now), ...others],
     paseo: {
       projectRepos: async () => [],
       archive: async () => ({ ok: true, kept: [], archivedAgents: [], archivedWorkspaces: [] }),
