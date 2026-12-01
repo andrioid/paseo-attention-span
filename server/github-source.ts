@@ -10,7 +10,7 @@ import type { Details, LiveResult } from "./github-types";
 import { probeAnswer, projectsFailure, projectsWarning } from "./projects";
 import { unclaimedSearches, type UnclaimedSearch } from "./queries";
 import { checkCoverage, coverageOnGitHub, GH, ghStatus, myOrgs } from "./setup";
-import type { Actions, LiveAsk, Source } from "./source";
+import { type Actions, type LiveAsk, OtherAccount, type Partly, type Source } from "./source";
 import { SETTLE_MS } from "./view";
 
 // Whether projects can be read is asked again at most this often, unless Settings asks [NXT-12].
@@ -55,15 +55,16 @@ export function gitHubSource(github: GitHub, actions: Actions, now: () => number
   }
 
   // The live searches, reading projects when they can, and what went wrong with them for Settings [NXT-12].
-  async function search({ config, now: at }: LiveAsk, unclaimed: UnclaimedSearch[]): Promise<{ data: LiveResult; details: Details }> {
+  async function search({ config, now: at }: LiveAsk, unclaimed: UnclaimedSearch[]): Promise<{ data: LiveResult; details: Details; said: Parameters<Partly>[] }> {
     const on = (await probe(false)).state === "on";
     // What goes wrong reading projects this refresh.
     const problems: string[] = [];
+    const said: Parameters<Partly>[] = [];
     const failed = (failure: string) => (projects = { access: { ...projectsFailure(failure), token: tokenSource() }, checkedAt: now() });
     try {
-      const found = await github.live(config, at, unclaimed, { on, problems, failed });
+      const found = await github.live(config, at, unclaimed, { on, problems, failed }, (...one) => said.push(one));
       if (on) warning = projectsWarning(problems);
-      return found;
+      return { ...found, said };
     } catch (error) {
       // Another search failing doesn't lose what went wrong with projects so far; it can't say they went well either.
       if (on && problems.length) warning = projectsWarning(problems);
@@ -81,16 +82,18 @@ export function gitHubSource(github: GitHub, actions: Actions, now: () => number
       // My repos needs my login [NXT-04]: asked once, unless the last fetch already says.
       const login = ask.config.nextUp.mine ? ask.login || (await github.login()) : null;
       const unclaimed = unclaimedSearches(ask.config, ask.projectRepos, login);
-      let { data, details } = await search(ask, unclaimed.searches);
+      let { data, details, said } = await search(ask, unclaimed.searches);
       // Signed in as someone else since: My repos are theirs now.
       const me = data.viewer.login;
-      if (login && !sameName(login, me)) ({ data, details } = await search(ask, unclaimedSearches(ask.config, ask.projectRepos, me).searches));
+      if (login && !sameName(login, me)) ({ data, details, said } = await search(ask, unclaimedSearches(ask.config, ask.projectRepos, me).searches));
+      if (login && !sameName(data.viewer.login, me)) throw new OtherAccount("gh changed accounts during the refresh.");
+      for (const one of said) ask.partly(...one);
       return { data: liveData(data, details), unclaimedFrom: unclaimed.from };
     },
-    hands: async (ids) => each(await github.hands(ids), hands),
-    reopenings: async (ids) => each(await github.reopenings(ids), reopening),
-    history: async (config, at, timeZone) => historyData(await github.history(config, at, timeZone)),
-    issues: async (refs) => referencedIssues(await github.issues(refs)),
+    hands: async (ids, missed) => each(await github.hands(ids, missed), hands),
+    reopenings: async (ids, missed) => each(await github.reopenings(ids, missed), reopening),
+    history: async (config, at, timeZone, partly) => historyData(await github.history(config, at, timeZone, partly)),
+    issues: async (refs, partly) => referencedIssues(await github.issues(refs, partly)),
     issueFields: (owners) => github.issueFields(owners),
     // What went wrong reading projects on the last refresh, while they're on, like boards an org's SSO hides, rides along for
     // Settings; a later probe that works doesn't clear it, only a refresh that reads them cleanly.

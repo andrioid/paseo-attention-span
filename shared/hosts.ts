@@ -1,3 +1,4 @@
+import type { FeedStatus } from "./attention";
 import type { ConfigStatus, HostStatus, HostSwitched, SetupStatus } from "./setup";
 
 // What settings' hosts and the setup checklist say and offer, decided here and drawn by client/coverage-settings.tsx and
@@ -52,6 +53,15 @@ export function hostLines(status: SetupStatus): ChecklistLine[] {
 
 export function checklistIntro(status: SetupStatus): string {
   return everyHostOff(status) && !status.config.error ? "Every host is switched off, so there's nothing to show." : "A few things are needed before it can show what's waiting on you.";
+}
+
+// The line above the lists after a refresh that didn't work in full, with each problem behind Details. `plain` is said
+// without a tap: why a feed never loaded, and what to do where I'm signed out.
+export function feedLine({ error, fetchedAt, problems = error ? [error] : [] }: FeedStatus, status?: SetupStatus): { text: string; problems: string[]; plain: string[] } | null {
+  if (problems.length === 0) return null;
+  const missing = (status?.hosts ?? []).flatMap((of) => (of.off ? [] : (need(of) ?? [])));
+  const todo = missing.map(({ title, help }) => `${title}${"command" in help ? `: run ${help.command}` : ""} on the machine that runs Paseo.`);
+  return { text: error ? "Couldn't update" : "Partly updated", problems, plain: error ? [...(fetchedAt ? [] : problems), ...todo] : [] };
 }
 
 export interface HostRow {

@@ -3,8 +3,12 @@ import { useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Platform, Text, View } from "react-native";
+import type { FeedStatus } from "../shared/attention";
+import { feedLine } from "../shared/hosts";
 import * as rpc from "../shared/rpc";
+import type { SetupStatus } from "../shared/setup";
 import type { UpdateNotice as Notice } from "../shared/update";
+import { ActionSheet } from "./sheet";
 import { Button, TablerIcon, useCopy, useStyles } from "./ui";
 
 const UPDATE_QUERY_KEY = ["attention-span", "update"] as const;
@@ -91,6 +95,28 @@ export function UpdateNotice() {
         <Button label="What's new" icon="github" onPress={() => void openExternalUrl(notice.notes)} />
         {busy ? null : <Button label="Not now" variant="ghost" accessibilityLabel={`Not now: hide until a version newer than ${notice.latest}`} busy={skipping} disabled={skipping} onPress={() => void notNow()} />}
       </View>
+    </View>
+  );
+}
+
+const LOG_COMMAND = "paseo plugin logs attention-span";
+
+// That the lists aren't all they should be, and behind Details, why.
+export function FeedLine({ feed, setup }: { feed: FeedStatus; setup?: SetupStatus }) {
+  const styles = useStyles();
+  const copy = useCopy();
+  const [open, setOpen] = useState(false);
+  const line = feedLine(feed, setup);
+  if (!line) return null;
+  const details = [...line.problems.map((problem) => <Text key={problem} selectable style={styles.text}>{problem}</Text>), <Text key="log" style={styles.muted}>The log says more. Run this on the machine that runs Paseo:</Text>];
+  return (
+    <View style={{ gap: 4 }} accessibilityLiveRegion="polite">
+      <View style={styles.row}>
+        <Text style={feed.error ? styles.danger : styles.muted}>{line.text}</Text>
+        <Button label="Details" variant="ghost" onPress={() => setOpen(true)} />
+      </View>
+      {line.plain.map((text) => <Text key={text} style={styles.danger}>{text}</Text>)}
+      {open ? <ActionSheet title={line.text} top={details} entries={[{ key: "log", icon: "copy", label: "Copy command", detail: LOG_COMMAND, onPress: () => copy(LOG_COMMAND, "Copied the log command") }]} bottom={null} onClose={() => setOpen(false)} /> : null}
     </View>
   );
 }

@@ -124,7 +124,7 @@ function prState(
     // again until none is [FRESH-01].
     checksRunning: pr.checking || anyPending || (required?.pending ?? 0) > 0,
     conflicts: !!pr.conflicts,
-    unknown: pr.checking || [pr.checks, pr.conflicts, pr.mergeBlocked, pr.behindBy, pr.decision].includes(undefined),
+    unknown: pr.checking || !!pr.unread || [pr.checks, pr.conflicts, pr.mergeBlocked, pr.behindBy, pr.decision].includes(undefined),
     mergeBlocked,
     approved,
     // Only what's recorded as owed: a pending request, even one whose reviewer I can't see, or a decision. Who has
@@ -169,7 +169,7 @@ const PR_CHIPS: ChipRule[] = [
   [({ pr }) => pr.decision === "changes_requested", chip("changes requested", "warn")],
   [({ s }) => s.threadsOnMe > 0, ({ s }) => chip(`${s.threadsOnMe} unresolved`, "warn")],
   // Why it has no Merge, where nothing else says [PRS-04].
-  [({ s, section }) => (section === "ready" || section === "needs_reviewer") && s.unknown, ({ pr }) => chip(pr.checking ? "checking if it can merge" : "can't tell if it can merge")],
+  [({ pr, s, section }) => (section === "ready" || section === "needs_reviewer") && s.unknown && !pr.unread, ({ pr }) => chip(pr.checking ? "checking if it can merge" : "can't tell if it can merge")],
   // One CI chip at most: failing, running, optional checks failing, or passed once ready on the current base [PRS-14].
   CI_FAILING,
   [({ s }) => s.ciPending, chip("CI running", "warn")],

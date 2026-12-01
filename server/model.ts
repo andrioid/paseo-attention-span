@@ -98,6 +98,8 @@ export interface Change extends ItemRef {
   checking: boolean;
   // Commits its head is behind its base; true where it's behind and the provider doesn't count.
   behindBy?: number | true;
+  // Some of what Merge depends on wasn't read, or is hidden from me: that's unknown, but its card doesn't say so.
+  unread?: boolean;
   // The provider says it may merge while behind. Otherwise it's updated first [PRS-04].
   mergesBehind?: boolean;
   // What its reviews come to: undecided while one is required, or none is.

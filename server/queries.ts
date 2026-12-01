@@ -249,7 +249,7 @@ export function assignmentsQuery(ids: string[]): string {
   const subject = `id number title url state repository { nameWithOwner } assignees(first: 10) { nodes { login } }
       timelineItems(itemTypes: [ASSIGNED_EVENT, UNASSIGNED_EVENT], last: 30) { nodes { __typename ... on AssignedEvent { ${ASSIGNMENT_EVENT} } ... on UnassignedEvent { ${ASSIGNMENT_EVENT} } } }`;
   const fields = ids.map((id, index) => `a${index}: node(id: ${JSON.stringify(id)}) { __typename ... on PullRequest { ${subject} } ... on Issue { ${subject} } }`);
-  return `query Assignments {\n${fields.join("\n")}\n}`;
+  return `query Assignments {\nviewer { login }\n${fields.join("\n")}\n}`;
 }
 
 // PRs Attention Span saw closed, by node id, a batch per request: only a state and a reopen event [HIS-07, GH-01].
@@ -261,7 +261,7 @@ export function reopenQuery(ids: string[]): string {
       }
     }`,
   );
-  return `query Reopened {\n${fields.join("\n")}\n}`;
+  return `query Reopened {\nviewer { login }\n${fields.join("\n")}\n}`;
 }
 
 // The issues my merged PRs close, a batch per request: whether each is still open, and the open PRs GitHub links to
@@ -275,7 +275,7 @@ export function referencedIssuesQuery(refs: IssueRef[]): string {
       } }
     }`,
   );
-  return `query Referenced {\n${fields.join("\n")}\n}`;
+  return `query Referenced {\nviewer { login }\n${fields.join("\n")}\n}`;
 }
 
 export function prKey(node: { repository: { nameWithOwner: string }; number: number }): string {
@@ -314,7 +314,7 @@ export function detailsQuery(prs: PullRequestNode[], orgs: string[], refs: Issue
     }`),
   );
   orgs.forEach((org, index) => fields.push(orgFields(`o${index}`, org)));
-  return { query: `query Details {\n${fields.join("\n")}\n}`, compares };
+  return { query: `query Details {\nviewer { login }\n${fields.join("\n")}\n}`, compares };
 }
 
 // An org's single-select issue fields with their options, in the org's order [NXT-02], and the colors it gave them [NXT-10].
@@ -329,7 +329,7 @@ export function projectStatusesQuery(ids: string[]): string {
   const fields = ids.map(
     (id, index) => `b${index}: node(id: ${JSON.stringify(id)}) { ... on ProjectV2 { field(name: "Status") { ... on ProjectV2SingleSelectField { options { name color } } } } }`,
   );
-  return `query ProjectStatuses {\n${fields.join("\n")}\n}`;
+  return `query ProjectStatuses {\nviewer { login }\n${fields.join("\n")}\n}`;
 }
 export type ProjectStatusesResult = Record<string, { field?: { options?: { name: string; color: GithubColor }[] } | null } | null>;
 
@@ -354,7 +354,7 @@ export const MERGE_STATE_BATCH = 5;
 // The merge state of up to MERGE_STATE_BATCH PRs, in one request, as m0, m1, … in the order given.
 export function mergeStateQuery(prs: PullRequestNode[]): string {
   const fields = prs.map((pr, index) => `m${index}: ${repository(pr.repository.nameWithOwner)} { pullRequest(number: ${pr.number}) { mergeStateStatus } }`);
-  return `query MergeState {\n${fields.join("\n")}\n}`;
+  return `query MergeState {\nviewer { login }\n${fields.join("\n")}\n}`;
 }
 
 export type CheckContext = { status?: string; conclusion?: string | null; state?: string; isRequired?: boolean };

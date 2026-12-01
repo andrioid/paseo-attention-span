@@ -1,5 +1,7 @@
 import type { ProjectsAccess } from "../shared/attention";
+import type { GraphqlFailure } from "./gh";
 import { missingProjectScope } from "./queries";
+import { OtherAccount } from "./source";
 
 // Projects are extra on Next up's issues [NXT-12]: these decide, from what GitHub answered, whether they can be read, and
 // keep anything that goes wrong with them from costing the search they ride on.
@@ -28,19 +30,20 @@ export function projectsWarning(problems: string[]): string | undefined {
 }
 
 // One of Next up's searches with projects, falling back to the same search without them whatever goes wrong: GitHub
-// failing it, or answering without its results. Boards the token can't see come back empty within an answer that has
+// failing it, or answering without all its results. Boards the token can't see come back empty within an answer that has
 // its results, which is kept. `failure` says what went wrong, for Settings.
 export async function searchWithProjects<T>(
-  withProjects: () => Promise<{ data: T | null; errors: string[] }>,
+  withProjects: () => Promise<{ data: T | null; errors: string[]; failures?: GraphqlFailure[] }>,
   without: () => Promise<T>,
-  hasResults: (data: T) => boolean,
+  hasResults: (data: T, failures: GraphqlFailure[]) => boolean,
 ): Promise<{ data: T; failure?: string; partly?: string }> {
   let failure: string;
   try {
-    const { data, errors } = await withProjects();
-    if (data && hasResults(data)) return errors.length ? { data, partly: errors.join("; ") } : { data };
+    const { data, errors, failures = [] } = await withProjects();
+    if (data && hasResults(data, failures)) return errors.length ? { data, partly: errors.join("; ") } : { data };
     failure = errors.join("; ") || "GitHub returned no results";
   } catch (error) {
+    if (error instanceof OtherAccount) throw error;
     failure = (error as Error).message;
   }
   return { data: await without(), failure };

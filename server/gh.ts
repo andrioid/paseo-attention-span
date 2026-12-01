@@ -65,7 +65,9 @@ export async function graphqlResult<T>(
   throw new Error(errors.join("; ") || stderr.trim() || `gh exited with ${code}`);
 }
 
-// Partial errors (e.g. a deleted branch in a compare) still return the data that resolved.
-export async function graphql<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
-  return (await graphqlResult<T>(query, variables)).data as T;
+// The data that resolved, whatever errors came beside it; `judge` hears them, and fails the call by throwing.
+export async function graphql<T>(query: string, variables: Record<string, unknown> = {}, { judge, ...options }: { judge?: (failures: GraphqlFailure[], data: T) => void; timeoutMs?: number } = {}): Promise<T> {
+  const { data, failures } = await graphqlResult<T>(query, variables, options);
+  judge?.(failures, data as T);
+  return data as T;
 }

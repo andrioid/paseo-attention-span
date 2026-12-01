@@ -15,3 +15,6 @@ export function uniqueKeys(keys: string[]): string[] {
 
 // Names for looking up, ignoring case: `keySet(keys).has(key.toLowerCase())`.
 export const keySet = (keys: Iterable<string>): Set<string> => new Set([...keys].map((key) => key.toLowerCase()));
+
+// Some of them by name, for a sentence.
+export const named = (names: string[]): string => (names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : names.join(", "));

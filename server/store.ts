@@ -61,6 +61,9 @@ function pendingForEarlier(pending: SourceState["pending"], items: Item[]): Sour
   return saved;
 }
 
+// What a cached feed's refresh went without, and whether nothing's in doubt by it: one saved as text alone is.
+const partly = z.array(z.object({ text: z.string(), settled: z.boolean().optional() }).or(z.string().transform((text) => ({ text })))).optional().catch(undefined);
+
 // What's kept for one source: what I did to its items, and its cached feeds. What it's keyed by is the source's own.
 const sourceFields = {
   // The login its cached feeds, pending changes and notes are from; a state from before this was saved has it in its live feed.
@@ -96,6 +99,7 @@ const sourceFields = {
   live: z
     .object({
       fetchedAt: z.string(),
+      partly,
       attention: z.custom<Attention>(
         (value) =>
           knownSections((value as Attention)?.items) && (value as Attention).unclaimed?.every?.((issue) => Array.isArray(issue.sources) && Array.isArray(issue.openPrs)),
@@ -106,6 +110,7 @@ const sourceFields = {
   history: z
     .object({
       fetchedAt: z.string(),
+      partly,
       items: z.custom<Item[]>(knownSections),
       // Open issues whose PRs of mine have all merged, to ask about closing [ATT-24].
       asks: z.array(z.custom<CloseAsk>((value) => typeof (value as CloseAsk)?.key === "string" && Array.isArray((value as CloseAsk)?.prs))).default([]).catch([]),

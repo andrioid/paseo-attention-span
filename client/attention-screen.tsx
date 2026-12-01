@@ -25,7 +25,7 @@ import { useSessions } from "./sessions";
 import { History } from "./history";
 import { WrapUp } from "./wrap-up";
 import { SetupChecklist } from "./setup";
-import { UpdateNotice } from "./update";
+import { FeedLine, UpdateNotice } from "./update";
 import { Avatar, Button, BUTTON_HINT_DELAY_MS, Hint, Loading, SectionHeader, SpinningIcon, StylesProvider, TablerIcon, tint, useCopy, useStyles } from "./ui";
 
 const SECTION_ICONS: Record<SectionId, IconName> = {
@@ -190,7 +190,7 @@ function AttentionList({
           ) : null}
         </View>
       </View>
-      {feed.error ? <Text style={styles.danger}>{feed.error}</Text> : null}
+      <FeedLine feed={feed} setup={failing ? setup.data : undefined} />
       <UpdateNotice />
 
       {act.undoable.map((row) => (

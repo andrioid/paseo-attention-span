@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { GH } from "../server/setup";
-import { checklistIntro, hostLines, hostRows } from "./hosts";
+import { checklistIntro, feedLine, hostLines, hostRows } from "./hosts";
+import { feed } from "./test-builders";
 import type { CliStatus, HostStatus, SetupStatus } from "./setup";
 
 const IN: CliStatus = { found: true, login: "me", error: null };
@@ -38,6 +39,24 @@ describe("settings' hosts", () => {
     expect(out.text).toMatch(/Run gh auth login .*not logged in/);
     expect(rows([github(NONE)])).toMatchObject([{ help: { label: "cli.github.com ↗", url: "https://cli.github.com" }, on: true, open: true, canAdd: false }]);
     expect(rows([github()])).toMatchObject([{ help: null, on: true, canAdd: true }]);
+  });
+});
+
+describe("the line above the lists", () => {
+  const error = "GitHub didn't answer";
+  const [failed, partly] = [feed({ error, problems: [error, "Couldn't look up acme/shop#1."] }), feed({ problems: ["Couldn't look up acme/shop#1."] })];
+
+  it("FRESH-01: says in short whether the last refresh failed or went without something, each problem behind Details; nothing when it worked", () => {
+    expect(feedLine(feed())).toBeNull();
+    expect(feedLine(failed)).toEqual({ text: "Couldn't update", problems: failed.problems, plain: [] });
+    expect(feedLine(partly)).toEqual({ text: "Partly updated", problems: partly.problems, plain: [] });
+  });
+
+  it("SET-01: says without a tap why a feed never loaded, and what to do where I'm signed out", () => {
+    expect(feedLine(feed({ error, fetchedAt: null }))?.plain).toEqual([error]);
+    expect(feedLine(failed, setup(github(OUT), forge()))?.plain.join()).toContain("run gh auth login");
+    expect(feedLine(failed, setup(github(NONE), forge()))?.plain.join()).toContain("Install the GitHub CLI");
+    expect(feedLine(failed, setup(github(), forge(true)))?.plain).toEqual([]);
   });
 });
 

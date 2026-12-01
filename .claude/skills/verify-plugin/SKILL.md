@@ -89,6 +89,7 @@ Never connect a browser, SDK client or script to the Paseo daemon that runs you 
    | `<layout>-setup-off.png` | The checklist then: "Every host is switched off", github.com's line with a grey ○ and Switch on, nothing red. The shooter presses it, and the tabs are back |
    | `<layout>-settings-signed-out.png` | Signed out of GitHub (the `fixture-signed-out` file): why, with Copy command below it and its switch on; `acme` can be removed, each Add is off |
 | `<layout>-setup.png` | The setup checklist, from a `config.json` that doesn't parse. The shooter restores it and presses Check again |
+   | `<layout>-update-partly.png`, `<layout>-update-failed.png` | "Partly updated" in grey, then "Couldn't update" in red, above the lists with Details; each `-details.png` is what that opens: the problems, then the log command with Copy command |
    | `<layout>-doing-wrap-archived.png` | Right after Archive session on the clean "Retry failed webhooks" (#183) row, never ⟳: the row is gone from Wrap up and Archive all clean counts one less [ATT-22, FRESH-04] |
    | `<layout>-doing-review-started.png` | Right after Review again on "Group order emails by customer" (#199), never ⟳: its card offers Open session in place of Review again [SES-10, FRESH-04] |
    | `<layout>-doing-claim-started.png` | Right after Claim & start on Next up's "Merge the two import commands" (#162), never ⟳: it's in Doing's In progress with Open session, and gone from Next up's Unclaimed [NXT-05, SES-11, FRESH-04]. The shooter unclaims it after |

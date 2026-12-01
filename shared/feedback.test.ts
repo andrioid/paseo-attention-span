@@ -22,6 +22,15 @@ describe("feedbackPrompt", () => {
     expect(prompt).toContain("Attention Span 1.4.0, phone (ios), dark theme, opened from the waiting tab, the last refresh failed: gh: not logged in.");
   });
 
+  it("FB-01: says what kind of problem a failed refresh had, never whose item, repository, organization, host or file", () => {
+    const said = (refreshError: string) => feedbackPrompt("problem", { ...input, refreshError });
+    for (const error of ["git.example.com: GitHub left something out of acme/shop#1, acme/shop#2.", "GitHub left something out of OPS-87.", "The 'acme' or `acme` \"shop\" repository", "Can't read /home/acme/shop/config.json: acme/shop"]) {
+      expect(said(error).replaceAll("andrioid/", "")).not.toMatch(/\bacme|shop\b|example\.com|OPS-87/);
+    }
+    expect(said("git.example.com: GitHub left something out of acme/shop#1.")).toContain("GitHub left something out of");
+    expect(said("GitHub didn't answer within 60 s")).toContain("the last refresh failed: GitHub didn't answer within 60 s");
+  });
+
   it("FB-01: posts only after approval, and keeps private details out", () => {
     const prompt = feedbackPrompt("idea", input);
     expect(prompt).toContain("Post it / Change something / Cancel");

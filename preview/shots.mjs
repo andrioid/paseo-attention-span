@@ -36,6 +36,7 @@ export const SCENARIOS = [
   { name: "settings", shots: ["settings-typo", "settings", "settings-next-up", "settings-org-picker", "settings-fields", "settings-fields-picked", "settings-general"] },
   { name: "settings-hosts", shots: ["settings-off", "setup-off", "settings-signed-out"] },
   { name: "setup", shots: ["setup"] },
+  { name: "update-line", shots: ["update-partly", "update-partly-details", "update-failed", "update-failed-details"] },
   // Each shot right after an action finishes, never after ⟳ [FRESH-04].
   { name: "wrap-archive", shots: ["doing-wrap-archived"] },
   { name: "review-start", shots: ["doing-review-started"] },

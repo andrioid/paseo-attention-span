@@ -69,13 +69,19 @@ const IDEA = `This is an idea. Cover: what they're trying to do; how they do it 
 Issue: a title in their words. Body: one short paragraph on why, then "Proposed requirement:" with one line in requirements.yaml's style (\`XXX-NN: <observable capability>; so that <value>.\`), then "Related: <IDs>". Put anything longer, like how they do it today, in a collapsed block.
 Discussion: the title as a question or proposal, 2–4 short paragraphs, ending with the open question.`;
 
+// A problem without what it names, as nobody's repositories, items, organizations, hosts or files belong in feedback.
+export const unnamed = (problem: string): string =>
+  problem
+    .replace(/(^|\W)(["'`]).*?\2(?!\w)/g, "$1…")
+    .replace(/\S*[/#]\S*|\b[A-Z][A-Z0-9_]+-\d+\b|\b[\w-]+(\.[\w-]+)+(?=: )/g, "…");
+
 export function feedbackPrompt(kind: FeedbackKind, input: FeedbackContext): string {
   const facts = [
     `Attention Span ${input.version ?? "(version unknown)"}`,
     `${input.device} (${input.platform})`,
     `${input.theme} theme`,
     `opened from the ${input.tab} tab`,
-    input.refreshError ? `the last refresh failed: ${input.refreshError}` : null,
+    input.refreshError ? `the last refresh failed: ${unnamed(input.refreshError)}` : null,
   ].filter(Boolean);
   const where = input.dir
     ? `The plugin's installed source is at ${input.dir}: read it there, and don't change anything in it.`

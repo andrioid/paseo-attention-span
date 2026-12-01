@@ -9,6 +9,13 @@ import type { IssueRef } from "./references";
 // does there. GitHub's is github-source.ts; the port lists them, and the service finds one by host. Each has its own feeds,
 // pending changes, notes and schedule (source-feeds.ts), so one that fails or answers late affects no other.
 
+// Answered for someone else than the rest of its refresh: the refresh fails [PRIV-01].
+export class OtherAccount extends Error {}
+
+// Hears what a refresh that worked went without, a short plain sentence each; the raw words go to the log.
+// `settled` when nothing that could need me, and no Merge, is in doubt, so the lists may still be calm.
+export type Partly = (sentence: string, settled?: boolean) => void;
+
 // What a live refresh asks with.
 export interface LiveAsk {
   config: AttentionConfig;
@@ -17,6 +24,7 @@ export interface LiveAsk {
   projectRepos: string[];
   // The account the last answer was from; null when there's been none.
   login: string | null;
+  partly: Partly;
 }
 
 export interface LiveFound {
@@ -63,13 +71,13 @@ export interface Source extends Actions {
   readonly settleMs: number;
   live(ask: LiveAsk): Promise<LiveFound>;
   // Who has these now and who changed hands, and which closed changes are open again, by the provider's own ids, for what
-  // others did to my work [HIS-07]. Null when it's gone or hidden; what couldn't be looked up is left out, to be asked again.
-  hands(ids: string[]): Promise<Map<string, Hands | null>>;
-  reopenings(ids: string[]): Promise<Map<string, Reopening | null>>;
+  // others did to my work [HIS-07]. Null when it's gone or hidden; what couldn't be looked up is left out, to be asked again; `missed` hears each.
+  hands(ids: string[], missed: (id: string) => void): Promise<Map<string, Hands | null>>;
+  reopenings(ids: string[], missed: (id: string) => void): Promise<Map<string, Reopening | null>>;
   // From the oldest week's Monday in the device's `timeZone` [HIS-01].
-  history(config: AttentionConfig, now: Date, timeZone: string): Promise<HistoryData>;
+  history(config: AttentionConfig, now: Date, timeZone: string, partly: Partly): Promise<HistoryData>;
   // The issues Wrap up asks to close, by key; what couldn't be looked up is left out [ATT-24].
-  issues(refs: IssueRef[]): Promise<Record<string, ReferencedIssue>>;
+  issues(refs: IssueRef[], partly: Partly): Promise<Record<string, ReferencedIssue>>;
   // Settings' Next up fields, GitHub's only: whether the login may read projects [NXT-12], and the single-select fields of
   // these orgs, merged by name [NXT-04].
   projectsAccess?(force: boolean): Promise<ProjectsAccess>;
