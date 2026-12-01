@@ -1,6 +1,6 @@
 import { sameName } from "../shared/names";
 import type { Context, MergeRequest } from "./gitlab-adapter";
-import { LISTS, ME, OPTIONAL } from "./gitlab-queries";
+import { lacking, LISTS, ME, OPTIONAL, SCHEMA, type Schema } from "./gitlab-queries";
 import { isHidden, nameOfList, weigh } from "./gitlab-left-out";
 import { type GitLabError, gitLabQuery, parsed, type RunGlab } from "./glab";
 import { log } from "./log";
@@ -29,8 +29,8 @@ export interface Ask {
   // One of LISTS and whose answer it is; fails without something I'd act on, or signed out, and `partly` hears what else it went without.
   list<T, More = unknown>(name: keyof typeof LISTS, partly: Partly, variables?: Record<string, unknown>): Promise<{ me: Me; list: T } & More>;
   // Each item's answer, asked by alias, `size` to a request: null where it's gone or hidden, left out where it couldn't be
-  // looked up, which `failed` says of those that were asked. `reserve` requests are left for others.
-  each<T, Node>(items: T[], size: number, query: (item: T, missing: ReadonlySet<string>) => string, reserve?: number): Promise<{ found: Map<T, Node | null>; me: Me | null; failed: T[] }>;
+  // looked up, which `failed` says of those that were asked. `reserve` requests are left for others, and `again` when it's sent again.
+  each<T, Node>(items: T[], size: number, query: (item: T, missing: ReadonlySet<string>) => string, reserve?: number, again?: number): Promise<{ found: Map<T, Node | null>; me: Me | null; failed: T[] }>;
   // One thing of the REST API, or its text; null when it can't be read, which `failed` hears unless it's hidden or gone.
   rest<T>(path: string, failed?: () => void): Promise<T | null>;
   text(path: string, failed?: () => void): Promise<string | null>;
@@ -54,16 +54,35 @@ export const fatal = (error: unknown): boolean => error instanceof OtherAccount 
 export class SignedOut extends Error {}
 
 export function gitLabAsk(run: RunGlab, host: string): Ask {
-  const known = { missing: new Set<string>(), account: null };
+  const known: Known = { missing: new Set(), account: null, learned: null };
   return asking(run, host, known, QUERY_TIMEOUT_MS, asking(run, host, known, TAPPED_TIMEOUT_MS));
+}
+
+interface Known {
+  missing: Set<string>;
+  account: string | null;
+  // What it lacks, found out once.
+  learned: Promise<unknown> | null;
 }
 
 // `known` is of the host, for all that's asked there, and `turn` of one refresh, whose account may be another than the last one's
 // [PRIV-01].
-function asking(run: RunGlab, host: string, known: { missing: Set<string>; account: string | null }, timeoutMs: number, tapped?: Ask, turn?: { left: number; account: string | null }): Ask {
-  const options = { optional: OPTIONAL, missing: known.missing, timeoutMs };
+function asking(run: RunGlab, host: string, known: Known, timeoutMs: number, tapped?: Ask, turn?: { left: number; account: string | null }): Ask {
   const signedOut = () => new SignedOut(`Signed out of ${host}. Run ${signIn(host)} on the machine that runs Paseo.`);
-  const query = async <T>(build: (missing: ReadonlySet<string>) => string, variables: Record<string, unknown> = {}) => {
+  // Where that can't be told, each query is refused what it lacks and sent again.
+  const learn = async () => {
+    take(1);
+    const { stdout } = await run(["api", "graphql", "--hostname", host, "--input", "-"], { input: JSON.stringify({ query: SCHEMA }), timeoutMs: TAPPED_TIMEOUT_MS });
+    for (const field of lacking(parsed<{ data?: Schema }>(stdout)?.data ?? {})) known.missing.add(field);
+  };
+  // Sent again only while more than `reserve` requests are left.
+  const query = async <T>(build: (missing: ReadonlySet<string>) => string, variables: Record<string, unknown> = {}, reserve = 0) => {
+    if (turn) await (known.learned ??= learn().catch((error) => {
+      known.learned = null;
+      if (fatal(error)) throw error;
+    }));
+    const may = () => ask.spare() > reserve && (take(1), true);
+    const options = { optional: OPTIONAL, missing: known.missing, timeoutMs, may };
     const answer = await gitLabQuery<{ currentUser: Me | null } & T>(run, host, build, variables, options).catch((error: Error) => {
       throw /\b401\b|invalid token/i.test(error.message) ? signedOut() : error;
     });
@@ -109,7 +128,7 @@ function asking(run: RunGlab, host: string, known: { missing: Set<string>; accou
       weighed.beside.forEach((said) => partly(...said));
       return { ...data, me: data.currentUser, list: data.list } as unknown as { me: Me; list: T } & More;
     },
-    async each<T, Node>(items: T[], size: number, build: (item: T, missing: ReadonlySet<string>) => string, reserve = 0) {
+    async each<T, Node>(items: T[], size: number, build: (item: T, missing: ReadonlySet<string>) => string, reserve = 0, again = reserve) {
       const found = new Map<T, Node | null>();
       const left: T[] = [];
       let me: Me | null = null;
@@ -117,7 +136,7 @@ function asking(run: RunGlab, host: string, known: { missing: Set<string>; accou
       take(batches);
       for (let at = 0; at < Math.min(items.length, size * batches); at += size) {
         const batch = items.slice(at, at + size);
-        const { data, errors } = await query<Record<string, Node | null>>((lacks) => `query { ${ME}\n${batch.map((item, index) => `a${index}: ${build(item, lacks)}`).join("\n")}\n}`);
+        const { data, errors } = await query<Record<string, Node | null>>((lacks) => `query { ${ME}\n${batch.map((item, index) => `a${index}: ${build(item, lacks)}`).join("\n")}\n}`, {}, again);
         // What's null to another account says nothing.
         const account: string | undefined = ask.account ?? me?.username;
         me = data.currentUser as Me;

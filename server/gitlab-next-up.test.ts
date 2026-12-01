@@ -6,7 +6,7 @@ import { nextUpSources } from "../shared/config";
 import { nextUpFilter } from "../shared/next-up-filter";
 import { gitLabHost } from "./gitlab-source";
 import type { RunGlab } from "./glab";
-import { at, doing, finished, harness, MINUTE, now, START } from "./test-harness";
+import { at, doing, finished, gitLabSchema, harness, MINUTE, now, START } from "./test-harness";
 
 // GitLab's issues to pick up and what it covers, from what GitLab answers to what the screen shows. GitLab and glab are made up.
 
@@ -27,7 +27,7 @@ const mentioned = (path: string, iid: number) =>
 function gitLab() {
   const site = {
     mine: [] as object[], reviews: [] as object[], todos: [] as object[], assigned: [] as object[], merged: [] as object[], closed: [] as object[],
-    places: {} as Record<string, object | null>, closers: {} as Record<string, object[]>, broken: null as string | null, slow: (_query: string): boolean => false, limited: "", now: START, all: 0, lacksType: false, me: "me", queries: [] as string[],
+    places: {} as Record<string, object | null>, closers: {} as Record<string, object[]>, broken: null as string | null, slow: (_query: string): boolean => false, limited: "", now: START, all: 0, lacks: [] as string[], schema: true, refused: 0, me: "me", queries: [] as string[],
   };
   const run: RunGlab = async (args, { input }) => {
     const answer = (body: unknown, code = 0) => ({ code, stdout: JSON.stringify(body), stderr: "" });
@@ -38,7 +38,10 @@ function gitLab() {
     if (!input) return answer({ message: "404 Not Found" }, 1);
     const { query } = JSON.parse(input) as { query: string };
     site.queries.push(query);
-    if (site.lacksType && /reference\(full: true\) type/.test(query)) return answer({ errors: [{ message: "Field 'type' doesn't exist on type 'Issue'" }] }, 1);
+    const schema = gitLabSchema(query, site.lacks);
+    if (schema) return site.schema ? answer({ data: schema }) : answer({ errors: [{ message: "Introspection isn't allowed" }] }, 1);
+    const lacks = site.lacks.map((field) => field.split(".")).filter(([, field]) => query.includes(field === "type" ? "reference(full: true) type" : field));
+    if (lacks.length) return (site.refused += 1), answer({ errors: lacks.map(([type, field]) => ({ message: `Field '${field}' doesn't exist on type '${type}'` })) }, 1);
     const currentUser = { username: site.me, webUrl: `https://gitlab.com/${site.me}` };
     if (/\ba0: /.test(query)) {
       if (site.slow(query)) return answer({ errors: [{ message: "Request timed out. Please try a less complex query or a smaller set of records." }] }, 1);
@@ -194,6 +197,20 @@ describe("where unclaimed issues on GitLab come from", () => {
       if (!slow) expect(view.unclaimed.length).toBeGreaterThan(30);
     }
   });
+
+  it.each([true, false])("GH-01: an older GitLab's first refresh is no more than 15 requests too, and where it says what it has (%s) none is refused; the next has everything", async (schema) => {
+    const { paths, site: of } = many(36);
+    Object.assign(of, { schema, lacks: ["Issue.type", "MergeRequest.mergeTrainsCount", "MergeRequest.awardEmoji", "Note.awardEmoji"], mine: [mr("acme/shop", 100)] });
+    const { run } = of;
+    // Without History's, and what it has, which either asks.
+    let live = 0;
+    of.run = (args, options) => (args[0] === "api" && !/__type|mrs:|closedAt moved|approvedBy: \$/.test(options.input ?? "") && (live += 1), run(args, options));
+    const h = await shown(of, { nextUp: { projects: paths } }, { state: { hosts: { "gitlab.com": { provider: "gitlab", account: "me" } } } });
+    expect(live).toBeLessThanOrEqual(15);
+    if (schema) expect(of.refused).toBe(0);
+    const view = await h.refresh();
+    expect([view.feeds.live.error, said(view), view.unclaimed.length, doing(view).length]).toEqual([null, "", 36, 1]);
+  });
 });
 
 it("PRIV-01, SAFE-01: signed in as someone else while it was stopped, a Claim on what's kept from before sends nothing, and their lists take its place", async () => {
@@ -299,7 +316,7 @@ describe("what a GitLab issue says on its card", () => {
   });
 
   it("NXT-15: a GitLab that doesn't say types still has its labels", async () => {
-    expect((await list([issue(P, 1, ["bug"], { type: undefined })], {}, { lacksType: true })).unclaimed[0].work?.name).toBe("bug");
+    expect((await list([issue(P, 1, ["bug"], { type: undefined })], {}, { lacks: ["Issue.type"] })).unclaimed[0].work?.name).toBe("bug");
   });
 
   it("NXT-10: the merge requests open for it, whoever's, on mine too, and nothing of those that ended", async () => {

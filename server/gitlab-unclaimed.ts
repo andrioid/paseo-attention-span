@@ -74,7 +74,7 @@ export async function unclaimedIssues(ask: Ask, places: Place[], last: LastRead,
   let me: Me | null = null;
   const read = async (part: Place[], fewer: boolean): Promise<Map<Place, Found | Mine | null>> => {
     try {
-      const answer = await ask.each<Place, Found | Mine>(part, size, (place, missing) => UNCLAIMED(place, missing, fewer));
+      const answer = await ask.each<Place, Found | Mine>(part, size, (place, missing) => UNCLAIMED(place, missing, fewer), 0, RESERVE);
       if (me && answer.me && !sameName(answer.me.username, me.username)) throw otherAccount(ask.host);
       me ??= answer.me;
       return answer.found;

@@ -137,6 +137,8 @@ export interface FinishedMergeRequest extends Brief {
   author: User | null;
   mergeUser: User | null;
   labels: Nodes<{ title: string }> | null;
+  // Where GitLab doesn't take which reviews to list.
+  reviewers?: Nodes<Pick<Reviewer, "username" | "mergeRequestInteraction">> | null;
   workItemRelations?: Nodes<{ workItem: { iid: string; project: { fullPath: string } | null } | null }> | null;
 }
 export interface DoneIssue extends Brief {
@@ -209,8 +211,10 @@ function discussions(node: Opening, at: Context): { threads: Thread[]; comments:
 
 const REVIEWS: Record<string, Review["state"]> = { APPROVED: "approved", REQUESTED_CHANGES: "changes_requested", REVIEWED: "commented", UNAPPROVED: "dismissed" };
 // Reviewers stay listed once they've reviewed; only these still owe one.
-const OWED = new Set(["UNREVIEWED", "REVIEW_STARTED"]);
-export const owes = ({ mergeRequestInteraction: is }: Pick<Reviewer, "mergeRequestInteraction">) => OWED.has(is?.reviewState ?? "");
+export const OWED = ["UNREVIEWED", "REVIEW_STARTED"];
+// A review that says something, as History has it.
+export const VERDICTS = ["APPROVED", "REQUESTED_CHANGES"];
+export const owes = ({ mergeRequestInteraction: is }: Pick<Reviewer, "mergeRequestInteraction">) => OWED.includes(is?.reviewState ?? "");
 
 // What I did, by the kind of GitLab's note on it.
 export const DID: Record<string, Review["state"]> = { approved: "approved", requested_changes: "changes_requested", reviewed: "commented" };

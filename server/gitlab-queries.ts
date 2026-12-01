@@ -1,3 +1,4 @@
+import { OWED, VERDICTS } from "./gitlab-adapter";
 import type { Place } from "./gitlab-unclaimed";
 
 // What GitLab is asked: a query per list for a live refresh and for History, and lookups by alias [GH-01]. GitLab counts what
@@ -22,8 +23,25 @@ export const OPTIONAL = [
   "WorkItem.closedBy",
   "WorkItem.movedToWorkItemUrl",
   "Issue.type",
+  "CurrentUser.reviewRequestedMergeRequests(reviewStates)",
 ] as const;
 type Optional = (typeof OPTIONAL)[number];
+
+// What GitLab has of those, asked once before the first refresh, so that they're found missing once. Not arguments, which it may
+// leave out of this as experimental.
+const TYPES = [...new Set(OPTIONAL.map((field) => field.split(".")[0]))];
+export const SCHEMA = `query { ${TYPES.map((type) => `${type}: __type(name: "${type}") { fields(includeDeprecated: true) { name } }`).join(" ")} }`;
+export type Schema = Record<string, { fields: { name: string }[] | null } | null>;
+// Of a type it doesn't know by that name, nothing is known.
+export const lacking = (schema: Schema): string[] =>
+  OPTIONAL.filter((field) => {
+    const [type, name] = field.split(".");
+    const fields = schema[type]?.fields;
+    return !!fields && !name.includes("(") && !fields.some((one) => one.name === name);
+  });
+
+// Who the merge requests I'm a reviewer on are asked of: in these states, where GitLab takes them.
+const inStates = (missing: ReadonlySet<string>, ...states: string[]) => (missing.has("CurrentUser.reviewRequestedMergeRequests(reviewStates)") ? "" : `reviewStates: [${states.join(", ")}], `);
 
 export const ME = "currentUser { username webUrl }";
 
@@ -79,8 +97,8 @@ const FINISHED = `id iid title webUrl mergedAt project { fullPath } author { ${W
 // Each list's query, with what it's asked with.
 export const LISTS = {
   mine: (missing: ReadonlySet<string>) => `query { ${ME} list: currentUser { mine: authoredMergeRequests(state: opened, first: 40, sort: UPDATED_DESC) { nodes { ${fragments(missing).change(true)} } } } }`,
-  // Reviewers stay listed once they've reviewed; which still owe one is in the answer.
-  reviews: (missing: ReadonlySet<string>) => `query { ${ME} list: currentUser { reviews: reviewRequestedMergeRequests(state: opened, first: 30, sort: UPDATED_DESC) { nodes { ${fragments(missing).change(false)} activity: ${ACTIVITY} } } } }`,
+  // Reviewers stay listed once they've reviewed, so only those owing one are asked for; an older GitLab's answer has who does.
+  reviews: (missing: ReadonlySet<string>) => `query { ${ME} list: currentUser { reviews: reviewRequestedMergeRequests(state: opened, ${inStates(missing, ...OWED)}first: 30, sort: UPDATED_DESC) { nodes { ${fragments(missing).change(false)} activity: ${ACTIVITY} } } } }`,
   // By when they changed, as GitLab takes when they closed only between two dates.
   ended: (missing: ReadonlySet<string>) => `query($since: Time!) { ${ME} list: currentUser {
     merged: authoredMergeRequests(state: merged, updatedAfter: $since, first: 50, sort: UPDATED_DESC) { nodes { ${fragments(missing).ended} } }
@@ -97,8 +115,11 @@ export const LISTS = {
   merged: (missing: ReadonlySet<string>) => `query($since: Time!) { ${ME} list: currentUser { mrs: authoredMergeRequests(state: merged, mergedAfter: $since, first: 100, sort: MERGED_AT_DESC) { nodes {
     ${FINISHED} sourceBranch description ${missing.has("MergeRequest.workItemRelations") ? "" : "workItemRelations(types: [CLOSES], first: 3) { nodes { workItem { iid project { fullPath } } } }"}
   } } } }`,
-  // Where I'm still a reviewer and my review is an approval or a request for changes.
-  reviewed: () => `query($since: Time!) { ${ME} list: currentUser { mrs: reviewRequestedMergeRequests(state: merged, reviewStates: [APPROVED, REQUESTED_CHANGES], mergedAfter: $since, first: 100, sort: MERGED_AT_DESC) { nodes { ${FINISHED} } } } }`,
+  // Where I'm still a reviewer and my review is an approval or a request for changes, which an older GitLab's answer has.
+  reviewed: (missing: ReadonlySet<string>) => {
+    const states = inStates(missing, ...VERDICTS);
+    return `query($since: Time!) { ${ME} list: currentUser { mrs: reviewRequestedMergeRequests(state: merged, ${states}mergedAfter: $since, first: ${states ? 100 : 50}, sort: MERGED_AT_DESC) { nodes { ${FINISHED} ${states ? "" : "reviewers(first: 20) { nodes { username mergeRequestInteraction { reviewState } } }"} } } } }`;
+  },
   // Where my approval stood, a reviewer or not.
   approved: () => `query($since: Time!, $logins: [String!]) { ${ME} list: mergeRequests(approvedBy: $logins, state: merged, mergedAfter: $since, first: 100, sort: MERGED_AT_DESC) { nodes { ${FINISHED} } } }`,
   closed: (missing: ReadonlySet<string>) => `query($since: Time!, $logins: [String!]) { ${ME} list: issues(assigneeUsernames: $logins, state: closed, closedAfter: $since, first: 100, sort: CLOSED_AT_DESC) { nodes { id iid title webUrl closedAt moved reference(full: true) ${missing.has("Issue.type") ? "" : "type"} labels(first: 20) { nodes { title } } } }

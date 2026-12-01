@@ -3,7 +3,7 @@ import type { AttentionView } from "../shared/attention";
 import { feedLine } from "../shared/hosts";
 import { actionUrl } from "../shared/item-view";
 import { isClear } from "../shared/still";
-import type { EndedMergeRequest, IssueThread, MergeRequest } from "./gitlab-adapter";
+import { type EndedMergeRequest, type IssueThread, listed, type MergeRequest } from "./gitlab-adapter";
 import { gitLabHost } from "./gitlab-source";
 import type { CliAnswer } from "./cli";
 import type { RunGlab } from "./glab";
@@ -46,7 +46,7 @@ const issueThread = (iid: number, fields: Partial<IssueThread> = {}): IssueThrea
 
 // What GitLab has: lists a test changes, the fields it's too old for, who it takes the token for, and who closed each.
 function gitLab(has: Partial<{ mine: MergeRequest[]; reviews: MergeRequest[]; merged: EndedMergeRequest[]; closed: EndedMergeRequest[]; todos: { createdAt: string; target: unknown }[]; issues: { iid: string }[] }> = {}) {
-  const site = { mine: [], reviews: [], merged: [], closed: [], todos: [], issues: [], me: "me" as string | null, origin: "https://gitlab.com", lacks: [] as [type: string, field: string][], closers: {} as Record<number, unknown>, broken: null as CliAnswer | null, partial: null as { asked: string; message: string; path: unknown[] } | null, leftOut: false, requests: [] as string[], written: [] as string[], ...has };
+  const site = { mine: [], reviews: [], merged: [], closed: [], todos: [], issues: [], me: "me" as string | null, origin: "https://gitlab.com", lacks: [] as [type: string, field: string][], refuses: "", closers: {} as Record<number, unknown>, broken: null as CliAnswer | null, partial: null as { asked: string; message: string; path: unknown[] } | null, leftOut: false, requests: [] as string[], written: [] as string[], ...has };
   const run: RunGlab = async (args, { input }) => {
     const host = args[args.indexOf("--hostname") + 1];
     const answer = (body: unknown, code = 0) => ({ code, stdout: JSON.stringify(body), stderr: "" });
@@ -60,13 +60,16 @@ function gitLab(has: Partial<{ mine: MergeRequest[]; reviews: MergeRequest[]; me
     if (lookup) return Number(lookup[1]) in site.closers ? answer({ closed_by: site.closers[Number(lookup[1])] }) : answer({ message: "500" }, 1);
     const { query, variables } = JSON.parse(input!) as { query: string; variables: Record<string, string[]> };
     if (!/^query\b/.test(query)) site.written.push(query);
+    if (site.refuses && query.includes("reviewStates")) return answer({ errors: [{ message: site.refuses }] }, 1);
+    const states = /reviewStates: \[(.*?)\]/.exec(query)?.[1].split(", ");
+    const owing = ({ reviewers }: MergeRequest) => !states || listed(reviewers).some((of) => of.username.toLowerCase() === "me" && states.includes(of.mergeRequestInteraction?.reviewState ?? ""));
     const lacking = site.lacks.filter(([, field]) => query.includes(field));
     if (lacking.length) return answer({ errors: lacking.map(([type, field]) => ({ message: `Field '${field}' doesn't exist on type '${type}'` })) }, 1);
     const currentUser = site.me && { username: site.me, webUrl: `${site.origin}/${site.me}` };
     const list = query.includes("mrs:") ? { mrs: nodes() } : query.includes("mergeRequests(approvedBy") ? nodes() : query.includes("issues(") ? nodes(...(variables.logins[0] === site.me ? site.issues : []))
       : query.includes("todos(") ? { todos: nodes(...site.todos) }
       : query.includes("state: merged") ? { merged: nodes(...site.merged), closed: nodes(...site.closed) }
-      : query.includes("reviewRequestedMergeRequests") ? { reviews: nodes(...site.reviews) } : { mine: site.leftOut ? null : nodes(...site.mine) };
+      : query.includes("reviewRequestedMergeRequests") ? { reviews: nodes(...site.reviews.filter(owing).slice(0, Number(/first: (\d+)/.exec(query)![1]))) } : { mine: site.leftOut ? null : nodes(...site.mine) };
     const { asked = null, ...error } = site.partial ?? {};
     return answer({ data: { currentUser, list: currentUser && list }, ...(asked !== null && query.includes(asked) ? { errors: [error] } : {}) });
   };
@@ -216,6 +219,19 @@ describe("reviews", () => {
     const { view } = await shown(gitLab({ reviews }));
     expect(ours(view).sort()).toEqual([key(1), key(2)]);
     expect(card(view, 1)).toMatchObject({ section: "review", person: { login: "bob", avatarUrl: "https://gitlab.com/uploads/-/system/user/avatar/1/avatar.png" } });
+  });
+
+  it("REV-01: those I've reviewed leave room for the ones I haven't", async () => {
+    const theirs = (iid: number, state: string) => mr(iid, { author: who("bob"), reviewers: nodes(reviewer("me", state)) });
+    const { view } = await shown(gitLab({ reviews: [...Array.from({ length: 40 }, (_, n) => theirs(n + 1, "APPROVED")), theirs(50, "UNREVIEWED")] }));
+    expect(ours(view)).toEqual([key(50)]);
+  });
+
+  // As graphql-ruby says it; not seen of a GitLab.
+  it.each(["Field 'reviewRequestedMergeRequests' doesn't accept argument 'reviewStates'", "Argument 'reviewStates' on Field 'reviewRequestedMergeRequests' has an invalid value ([UNREVIEWED, REVIEW_STARTED]). Expected type '[MergeRequestReviewState!]'."])("REV-01, HIS-01: a GitLab that can't tell them apart still lists them, and History: %s", async (refuses) => {
+    const site = gitLab({ reviews: ["APPROVED", "UNREVIEWED"].map((state, n) => mr(n + 1, { author: who("bob"), reviewers: nodes(reviewer("me", state)) })) });
+    const { view } = await shown(Object.assign(site, { refuses }));
+    expect([ours(view), view.feeds.live.error, view.feeds.history.error]).toEqual([[key(2)], null, null]);
   });
 
   it("WAI-01, PRS-12: mine waits on reviewers who owe a review, not on those who've given one", async () => {

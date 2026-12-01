@@ -45,7 +45,7 @@ function gitLab() {
     mine: [] as object[], reviews: [] as object[], closed: [] as object[], assigned: [] as object[], closedIssues: [] as object[],
     history: { merged: [] as { mergedAt: string }[], reviewed: [] as { mergedAt: string; state: string }[], approved: [] as { mergedAt: string }[], closed: [] as object[] },
     byId: {} as Record<string, object>, mrs: {} as Record<number, object>, issues: {} as Record<number, object>, rest: {} as Record<string, unknown>,
-    lacks: [] as [type: string, field: string][], broken: new Set<string>(), partial: null as string | null, down: false, takesMs: 0, requests: [] as string[],
+    lacks: [] as [type: string, field: string][], older: false, broken: new Set<string>(), partial: null as string | null, down: false, takesMs: 0, requests: [] as string[],
   };
   const run: RunGlab = async (args, { input, timeoutMs }) => {
     const answer = (body: unknown, code = 0) => ({ code, stdout: typeof body === "string" ? body : JSON.stringify(body), stderr: "" });
@@ -59,6 +59,7 @@ function gitLab() {
     if (!input) return path in site.rest ? answer(site.rest[path]) : answer({ message: "404" }, 1);
     const { query, variables = {} } = JSON.parse(input) as { query: string; variables: { since?: string; logins?: string[] } };
     if (!/^query\b/.test(query)) throw new Error("Not a query");
+    if (site.older && query.includes("reviewStates")) return answer({ errors: [{ message: "Field 'reviewRequestedMergeRequests' doesn't accept argument 'reviewStates'" }] }, 1);
     const lacking = site.lacks.filter(([, field]) => query.includes(field));
     if (lacking.length) return answer({ errors: lacking.map(([type, field]) => ({ message: `Field '${field}' doesn't exist on type '${type}'` })) }, 1);
     const unused = [...query.matchAll(/\$(\w+):/g)].find(([, name]) => query.split(`$${name}`).length < 3);
@@ -83,7 +84,7 @@ function gitLab() {
       const closing = { closedIssues: { workItems: query.includes("workItems(") ? nodes(...site.closedIssues) : null } };
       const list = query.includes("todos(") ? { todos: nodes() }
         : query.includes("mergeRequests(approvedBy") ? since(mineToo ? site.history.approved : [])
-        : states ? { mrs: since(site.history.reviewed.filter(({ state }) => states.includes(state))) }
+        : query.includes("mrs: reviewRequested") ? { mrs: since(site.history.reviewed.filter(({ state }) => !states || states.includes(state))) }
         : query.includes("mrs: authored") ? { mrs: since(site.history.merged) }
         : query.includes("state: merged") ? { merged: nodes(), closed: nodes(...site.closed) }
         : query.includes("issues(") ? (Object.assign(data, closing), nodes(...(mineToo ? (query.includes("state: closed, closedAfter: $since, first: 100") ? site.history.closed : site.assigned) : [])))
@@ -231,10 +232,10 @@ describe("History", () => {
     expect(of("#5")!.children.map(({ number }) => number)).toEqual([3]);
   });
 
-  it("HIS-02: others' merge requests I approved or asked changes on, once each; comments alone and approving my own don't count", async () => {
-    const site = gitLab();
+  it.each([false, true])("HIS-02: others' merge requests I approved or asked changes on, once each, with a GitLab that can't tell them apart too (%s); comments alone and approving my own don't count", async (older) => {
+    const site = Object.assign(gitLab(), { older });
     const theirs = (iid: number) => merged(iid, { author: who("bob"), mergeUser: who("bob") });
-    site.history.reviewed = ["APPROVED", "REQUESTED_CHANGES", "REVIEWED", "UNREVIEWED", "UNAPPROVED"].map((state, n) => ({ ...theirs(n + 1), state }));
+    site.history.reviewed = ["APPROVED", "REQUESTED_CHANGES", "REVIEWED", "UNREVIEWED", "UNAPPROVED"].map((state, n) => ({ ...theirs(n + 1), state, reviewers: nodes({ ...who("me"), mergeRequestInteraction: { reviewState: state } }) }));
     site.history.approved = [theirs(1), theirs(8), merged(9)];
     const { view } = await shown(site);
     expect(week(view, "reviewed")).toEqual(["!1", "!2", "!8"]);

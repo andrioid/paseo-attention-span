@@ -69,15 +69,21 @@ export interface GitLabAnswer<T> {
   errors: GitLabError[];
 }
 
+// Without the argument, or with one of its values unknown: in graphql-ruby's words, not seen of a GitLab.
+function refuses(message: string, optional: string): boolean {
+  const [, field, argument] = /\.(\w+)\((\w+)\)$/.exec(optional) ?? [];
+  return !!field && (message.startsWith(`Field '${field}' doesn't accept argument '${argument}'`) || message.startsWith(`Argument '${argument}' on Field '${field}' has an invalid value`));
+}
+
 // GitLab's answer to one query, on the host named and no other. Partial errors still return the data that resolved.
-// `missing` collects the optional fields (`optional`, as "Type.field") an older GitLab doesn't have; the query is sent again
-// without them, so it answers with less rather than not at all.
+// `missing` collects the optional fields (`optional`, as "Type.field", or "Type.field(argument)") an older GitLab doesn't have;
+// the query is sent again without them where it `may`, so it answers with less rather than not at all.
 export async function gitLabQuery<T>(
   run: RunGlab,
   host: string,
   build: (missing: ReadonlySet<string>) => string,
   variables: Record<string, unknown>,
-  { optional, missing, timeoutMs }: { optional: readonly string[]; missing: Set<string>; timeoutMs: number },
+  { optional, missing, timeoutMs, may }: { optional: readonly string[]; missing: Set<string>; timeoutMs: number; may: () => boolean },
 ): Promise<GitLabAnswer<T>> {
   for (;;) {
     const sent = new Set(missing);
@@ -85,9 +91,12 @@ export async function gitLabQuery<T>(
     const body = parsed<{ data?: T | null; errors?: GitLabError[]; message?: string }>(answer.stdout);
     if (body?.data) return { data: body.data, errors: body.errors ?? [] };
     const errors = (body?.errors ?? []).map(({ message }) => message);
-    const unknown = errors.flatMap((message) => /^Field '(\w+)' doesn't exist on type '(\w+)'/.exec(message)?.slice(1) ?? []);
-    const fields = unknown.flatMap((field, at) => (at % 2 ? [] : [`${unknown[at + 1]}.${field}`]));
+    const fields = errors.flatMap((message) => {
+      const [, field, type] = /^Field '(\w+)' doesn't exist on type '(\w+)'/.exec(message) ?? [];
+      return field ? [`${type}.${field}`] : (optional.find((one) => refuses(message, one)) ?? []);
+    });
     if (!fields.length || !fields.every((field) => optional.includes(field) && !sent.has(field))) throw new Error(errors.join("; ") || glabError(answer));
     for (const field of fields) missing.add(field);
+    if (!may()) throw new Error("GitLab is older than what was asked, and there were no requests left to ask again.");
   }
 }

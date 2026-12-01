@@ -1,6 +1,6 @@
 import { parseKey, repoOf, repoPlace } from "../shared/identity";
 import { named, sameName } from "../shared/names";
-import { closedIssue, type ClosedWorkItem, type DoneIssue, type FinishedMergeRequest, hands, type Held, listed, mergedChange, type Nodes, person, type ProjectIssues, projectIssues, reviewedChange, stateOf, type User } from "./gitlab-adapter";
+import { closedIssue, type ClosedWorkItem, type DoneIssue, type FinishedMergeRequest, hands, type Held, listed, mergedChange, type Nodes, person, type ProjectIssues, projectIssues, reviewedChange, stateOf, type User, VERDICTS } from "./gitlab-adapter";
 import { type Ask, contextOf, fatal, otherAccount } from "./gitlab-ask";
 import { covering } from "./gitlab-unclaimed";
 import { HANDS, ISSUES, STATE } from "./gitlab-queries";
@@ -112,7 +112,8 @@ export function gitLabHistory(asks: Ask, login: () => string | null): Source["hi
     const covered = covering(config);
     const merged = present(listed(mine.list.mrs).map((mr) => mergedChange(mr, at))).filter(covered);
     // An approval of my own isn't a review.
-    const reviews = [...listed(asked.list.mrs), ...listed(approved.list)].filter(({ author }) => !sameName(author?.username, me.username));
+    const verdict = ({ reviewers }: FinishedMergeRequest) => !reviewers || listed(reviewers).some(({ username, mergeRequestInteraction: is }) => sameName(username, me.username) && VERDICTS.includes(is?.reviewState ?? ""));
+    const reviews = [...listed(asked.list.mrs).filter(verdict), ...listed(approved.list)].filter(({ author }) => !sameName(author?.username, me.username));
     const by = new Map<string, Person | null>(closers(closed.closedIssues).map((item) => [item.id.replace("/WorkItem/", "/Issue/"), person(item.closedBy, at)]));
     const done = present(listed(closed.list).map((issue) => closedIssue(issue, by, at))).filter(covered);
     const doneKeys = new Set(done.map(({ key }) => key));
