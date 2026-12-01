@@ -99,12 +99,15 @@ export function chosenAt({ provider, covers }: Pick<HostStatus, "provider" | "co
 }
 
 // The checklist on what's covered: what's chosen, and the hosts where nothing is, which are covered whole.
-export function coverageTitle({ hosts, config }: SetupStatus): string {
+export function coverageTitle({ hosts: all, config }: SetupStatus): string {
+  const jira = all.filter(({ off, provider }) => !off && provider === "jira").map(({ host }) => host);
+  const hosts = all.filter(({ provider }) => provider !== "jira");
   const on = hosts.filter(({ off }) => !off).map((of) => ({ name: of.host === GITHUB_HOST ? "GitHub" : of.host, ...chosenAt(of, config) }));
   const whole = on.filter(({ orgs, repos }) => !orgs.length && !repos.length).map(({ name }) => name);
   const chosen = on.flatMap(({ name, orgs, repos }) => [...orgs, ...repos].map((of) => (name === "GitHub" ? of : `${of} on ${name}`))).join(", ");
   const rest = whole.length ? `everything on ${listed(whole)} that involves you` : "";
-  return `Covering ${[chosen, rest].filter(Boolean).join(", and ")}`;
+  const assigned = jira.length ? `issues assigned to you on ${listed(jira)}` : "";
+  return `Covering ${[chosen, rest, assigned].filter(Boolean).join(", and ")}`;
 }
 
 // …and on my Paseo projects on these hosts, whose items can start sessions there.
@@ -140,7 +143,8 @@ export interface HostRow {
 const some = (count: number, one: string, many: string) => (count ? [`${count} ${count === 1 ? one : many}`] : []);
 
 function coverage(of: HostStatus, config: Config): string {
-  const { orgs, repos } = chosenAt(of, config);
+  const { orgs, repos, nextUp } = chosenAt(of, config);
+  if (of.provider === "jira") return ["issues assigned to you", ...some(nextUp?.repos.length ?? 0, "project", "projects")].join(", ");
   const { org, orgs: many, repo, repos: several } = WORDS[of.provider].covers;
   return [...some(orgs.length, org, many), ...some(repos.length, repo, several)].join(", ") || "everything that involves you";
 }

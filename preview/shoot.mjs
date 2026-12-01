@@ -34,6 +34,8 @@ const signedOutPath = `${process.env.HOME}/.config/paseo-attention-span/fixture-
 // While one exists, the last refresh went without something, or failed.
 const [partlyPath, failingPath] = ["partly", "failing"].map((name) => `${process.env.HOME}/.config/paseo-attention-span/fixture-${name}`);
 // While this exists, glab is signed in to gitlab.com with work there, or with "down" in it, GitLab doesn't answer.
+// While this exists, twg is signed in to a Jira site.
+const jiraPath = `${process.env.HOME}/.config/paseo-attention-span/fixture-jira`;
 const gitLabPath = `${process.env.HOME}/.config/paseo-attention-span/fixture-gitlab`;
 const seconds = (since) => `${((Date.now() - since) / 1000).toFixed(1)}s`;
 
@@ -148,7 +150,7 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
   const start = async () => {
     await writeFile(configPath, originalConfig);
     await rm(quietPath, { force: true });
-    for (const path of [noStartedPath, signedOutPath, gitLabPath, partlyPath, failingPath]) await rm(path, { force: true });
+    for (const path of [noStartedPath, signedOutPath, gitLabPath, jiraPath, partlyPath, failingPath]) await rm(path, { force: true });
     // The container's daemon serves the web app and is the only host it knows.
     await page.goto("http://127.0.0.1:6767/", { waitUntil: "domcontentloaded" });
     await openAttention();
@@ -212,7 +214,7 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
     if ((await card.getByRole("button", { name: /, more$/ }).count()) !== 1) throw new Error(`"${title}" has no ${label}`);
     return card.getByRole("button", { name: label, exact: true }).first();
   };
-  const sheetOpen = () => page.getByText(/^Open (issue|PR|MR)( on (GitHub|GitLab))?$/).last();
+  const sheetOpen = () => page.getByText(/^Open (issue|PR|MR)( on (GitHub|GitLab|Jira))?$/).last();
   const openSheet = async (title) => {
     await page
       .getByRole("button", { name: `${title}, more` })
@@ -751,6 +753,63 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
           if (await add.isEditable()) throw new Error("something can be added while signed out");
         await top("settings-signed-out");
       } finally {
+        await start();
+      }
+    },
+    // Jira beside GitHub: its project chosen in Settings, then its issues [SRC-08].
+    jira: async () => {
+      const look = async (shown) => {
+        await tab("Doing");
+        await page.getByRole("button", { name: "Attention Span settings" }).click();
+        await page
+          .getByText(/Signed in as me with gh/)
+          .first()
+          .waitFor({ timeout: 15000 });
+        await page.getByRole("switch", { name: "acme.atlassian.net" }).waitFor({ state: shown ? "visible" : "detached", timeout: 15000 });
+        await settled();
+      };
+      const before = await config();
+      try {
+        await writeFile(jiraPath, "");
+        await look(true);
+        await page.getByRole("button", { name: "Open acme.atlassian.net" }).click();
+        const add = page.getByRole("textbox", { name: "Add a project" });
+        await add.fill("OPPS");
+        await add.press("Enter");
+        await page.getByText(/OPPS wasn't found on acme\.atlassian\.net/).waitFor({ timeout: 10000 });
+        await add.fill("ops");
+        await add.press("Enter");
+        await page.getByText("OPS", { exact: true }).waitFor({ timeout: 10000 });
+        await until(async () => (await config()).jira?.nextUp?.projects?.[0] === "OPS", "config.json to save Jira's project");
+        const saved = await config();
+        if (saved.orgs?.[0] !== "acme" || !saved.nextUp?.effort || "mine" in saved.jira.nextUp) throw new Error(`config.json after Jira's settings: ${JSON.stringify(saved)}`);
+        await settled();
+        await capture("jira-settings", async () => ({ ...fold(), y: Math.max(0, (await page.getByText("acme.atlassian.net", { exact: true }).last().boundingBox()).y - 24), height: 420 }));
+        await page.goto("http://127.0.0.1:6767/", { waitUntil: "domcontentloaded" });
+        await openAttention();
+        await tab("Next up");
+        await page.getByRole("button", { name: "Alerts page the wrong team, more" }).first().waitFor({ timeout: 15000 });
+        await shot("jira-next-up");
+        await openSheet("Alerts page the wrong team");
+        await page.getByText(/Nights and weekends/).waitFor({ timeout: 10000 });
+        await settled();
+        await modalShot("jira-next-up-sheet");
+        await closeModal();
+        await filter([]);
+        await modalShot("jira-next-up-filter");
+        await done();
+        await page.getByRole("button", { name: "Start Refunds skip the ledger" }).first().click();
+        await page.getByText(/Where does the code for acme\.atlassian\.net\/PAY live/).waitFor({ timeout: 10000 });
+        await settled();
+        await modalShot("jira-code-repo");
+        await page.getByRole("button", { name: "Cancel" }).last().click();
+        await tab("History");
+        await page.getByRole("button", { name: "Settle in euros, more" }).first().waitFor({ timeout: 15000 });
+        await shot("jira-history");
+      } finally {
+        await rm(jiraPath, { force: true });
+        await writeFile(configPath, JSON.stringify(before, null, 2));
+        await look(false);
         await start();
       }
     },

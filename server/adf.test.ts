@@ -1,0 +1,65 @@
+import { describe, expect, it } from "vitest";
+import { type Adf, markdown } from "./adf";
+
+const node = (type: string, content: Adf[] = [], attrs: Record<string, unknown> = {}): Adf => ({ type, content, attrs });
+const text = (said: string, ...marks: NonNullable<Adf["marks"]>): Adf => ({ type: "text", text: said, marks });
+const p = (...content: Adf[]) => node("paragraph", content);
+const item = (...content: Adf[]) => node("listItem", content);
+const says = (...content: Adf[]) => markdown(node("doc", content));
+
+describe("a Jira description, as a sheet and a prompt show it [ATT-06, SES-04]", () => {
+  it.each<[string, Adf[], string]>([
+    ["marks", [p(text("a "), text("b", { type: "strong" }), text(" "), text("c", { type: "em" }), text(" "), text("d*", { type: "code" }, { type: "strong" }))], "a **b** *c* `d*`"],
+    [
+      "a link, once where it's its own text",
+      [p(text("log", { type: "link", attrs: { href: "https://x.example" } }), text(" "), text("https://y.example", { type: "link", attrs: { href: "https://y.example" } }))],
+      "[log](https://x.example) https://y.example",
+    ],
+    ["paragraphs and a line break", [p(text("a"), node("hardBreak"), text("b")), p(), p(text("c"))], "a\nb\n\nc"],
+    ["nested lists, and one that starts elsewhere", [node("bulletList", [item(p(text("a")), node("orderedList", [item(p(text("b"))), item(p(text("c")))], { order: 3 }))])], "- a\n  3. b\n  4. c"],
+    ["tasks", [node("taskList", [node("taskItem", [text("done")], { state: "DONE" }), node("taskItem", [text("to do")], { state: "TODO" })])], "- [x] done\n- [ ] to do"],
+    ["code as it is", [node("codeBlock", [text("a\n  b")], { language: "sh" })], "```sh\na\n  b\n```"],
+    ["a panel and a quote", [node("panel", [p(text("a")), p(text("b"))]), node("blockquote", [p(text("c"))])], "> a\n> \n> b\n\n> c"],
+    [
+      "a table",
+      [
+        node("table", [
+          node("tableRow", [node("tableHeader", [p(text("h"))]), node("tableHeader", [p(text("i|j"))])]),
+          node("tableRow", [node("tableCell", [p(text("1")), p(text("2"))]), node("tableCell")]),
+        ]),
+      ],
+      "| h | i\\|j |\n| --- | --- |\n| 1 2 |  |",
+    ],
+    [
+      "who, when and how it's going",
+      [p(node("mention", [], { text: "@Kim" }), text(" "), node("date", [], { timestamp: "1796083200000" }), text(" "), node("status", [], { text: "BLOCKED" }))],
+      "@Kim 2026-12-01 BLOCKED",
+    ],
+    ["what's attached", [node("mediaSingle", [node("media", [], { alt: "login.png" })]), node("mediaGroup", [node("media")])], "(attachment: login.png)\n\n(attachment)"],
+    [
+      "what's folded away, and anything it doesn't know",
+      [node("expand", [p(text("a"))], { title: "More" }), node("layoutSection", [node("layoutColumn", [p(text("b"))])]), node("madeUpLater", [p(text("c"))])],
+      "**More**\n\na\n\nb\n\nc",
+    ],
+  ])("%s", (_what, content, expected) => {
+    expect(says(...content)).toBe(expected);
+  });
+
+  it.each<[string, Adf, string]>([
+    ["stars, brackets and tags", p(text("*a* [b](https://wrong.example) <c> `d`")), "\\*a\\* \\[b\\](https://wrong.example) \\<c> \\`d\\`"],
+    ["a name as it's spelled, and underscores around a word", p(text("max_retry_count _a_")), "max_retry_count \\_a\\_"],
+    ["what starts a line", node("doc", [p(text("# a")), p(text("- b")), p(text("1. c"), node("hardBreak"), text("> d")), p(text("-5 and #7"))]), "\\# a\n\n\\- b\n\n1\\. c\n\\> d\n\n-5 and #7"],
+    ["backticks in code", node("doc", [p(text("a`b", { type: "code" })), node("codeBlock", [text("```\n*x*\n```")])]), "``a`b``\n\n````\n```\n*x*\n```\n````"],
+    [
+      "a link with parentheses, and one that isn't to the web",
+      p(text("a", { type: "link", attrs: { href: "https://x.example/a_(b)" } }), text(" "), text("c", { type: "link", attrs: { href: "javascript:alert(1)" } })),
+      "[a](https://x.example/a_%28b%29) c",
+    ],
+  ])("what was typed stays that: %s", (_what, content, expected) => {
+    expect(markdown(content)).toBe(expected);
+  });
+
+  it("nothing, and text from before the format", () => {
+    expect([markdown(null), markdown(undefined), markdown(node("doc")), markdown(" plain ")]).toEqual(["", "", "", "plain"]);
+  });
+});

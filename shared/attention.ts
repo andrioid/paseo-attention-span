@@ -4,7 +4,7 @@ import { keySet, uniqueKeys } from "./names";
 import type { KeptRow } from "./archive";
 import type { NewIssueInfo } from "./new-issue";
 import type { AttentionConfig, MergeMethod, SessionKind } from "./config";
-import { GITHUB_HOST, type ProviderId, repoPlace } from "./identity";
+import { GITHUB_HOST, issueName, itemKey, type ProviderId, repoPlace } from "./identity";
 import type { Work } from "./work";
 import { wordsAt } from "./words";
 
@@ -241,7 +241,8 @@ export function checkoutPr(kind: SessionKind, target: Pick<Target, "number" | "h
 
 // The name of a session and its new workspace; a review says so, apart from work on my own PRs [SES-09].
 export function sessionTitle(kind: SessionKind, target: Pick<Target, "kind" | "repo" | "number" | "title">, hosts?: Hosts): string {
-  const item = `${target.kind === "pr" ? wordsAt(target.repo, hosts).pr : "Issue"} ${target.number}: ${target.title}`;
+  const name = target.kind === "issue" ? issueName(itemKey(target.repo, target.number, "-")) : null;
+  const item = `${name ?? `${target.kind === "pr" ? wordsAt(target.repo, hosts).pr : "Issue"} ${target.number}`}: ${target.title}`;
   return (kind === "review" ? `Review ${item}` : item).slice(0, 120);
 }
 
@@ -454,6 +455,8 @@ export interface ItemDetails {
   linked: { number: number; title: string; url: string; state: string }[];
   // Only asked for when the item offers Rerun: each PR in the stack with failing checks.
   failing: FailingChecks[];
+  // What it says, as Markdown, where a card doesn't lead to where that's read.
+  description?: string;
 }
 
 export interface FailingChecks {

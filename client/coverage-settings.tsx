@@ -100,6 +100,21 @@ function Coverage() {
       // Other orgs may have other fields.
       if (!next.fields) void queryClient.invalidateQueries({ queryKey: fieldsKey(host) });
     };
+    if (provider === "jira") {
+      const { repos: projects } = nextUp;
+      const choose = (repos: string[]) => keep({ nextUp: { ...nextUp, repos } }, () => saveNextUp({ host, ...nextUp, repos }));
+      return (
+        <Group
+          title="Next up"
+          caption={`Issues assigned to you are there from every project. ${projects.length ? "Unclaimed ones are suggested from these." : "Add a project to be suggested its unclaimed ones too."}`}
+        >
+          {projects.map((key) => (
+            <SettingsAction key={key} label={key} actionLabel="Remove" disabled={saving} onPress={() => void choose(projects.filter((other) => other !== key))} />
+          ))}
+          <AddRow at={{ host, provider }} kind="repo" placeholder="OPS" existing={projects} disabled={saving || !canAdd} onAdd={(key) => choose([...projects, key])} />
+        </Group>
+      );
+    }
     const persist = (next: Pick<Chosen, "orgs" | "repos">) => keep(next, () => save({ host, ...next }));
     const only = gitHub
       ? `${several ? "From GitHub, " : ""}Attention Span only shows pull requests and issues from the organizations and repositories above.`

@@ -42,7 +42,7 @@ export function repoPlace(repo: string): RepoPlace {
 
 // The provider a repository's host runs, for what's said without its source: its words in prompts and Paseo's name for it.
 // A host's name doesn't say, as GitLab runs on anyone's, so it's what the view says of the hosts listed; github.com needs none.
-export const PROVIDERS = ["github", "gitlab"] as const;
+export const PROVIDERS = ["github", "gitlab", "jira"] as const;
 export type ProviderId = (typeof PROVIDERS)[number];
 export type OtherProvider = Exclude<ProviderId, "github">;
 
@@ -53,12 +53,16 @@ export function providerOf(repo: string, hosts: Record<string, { provider: Provi
   throw new Error(`Attention Span doesn't work with ${host} yet.`);
 }
 
-const ISSUES_AT: Record<ProviderId, string> = { github: "issues", gitlab: "-/issues" };
+const ISSUE_PATHS: Record<ProviderId, (path: string, number: number) => string> = {
+  github: (path, number) => `${path}/issues/${number}`,
+  gitlab: (path, number) => `${path}/-/issues/${number}`,
+  jira: (path, number) => `browse/${path}-${number}`,
+};
 
 // An issue's page, for one known only by its key; none where the provider isn't known.
 export function issueUrl({ repo, number }: { repo: string; number: number }, provider: ProviderId | null): string | null {
   const { host, path } = repoPlace(repo);
-  return provider && `https://${host}/${path}/${ISSUES_AT[provider]}/${number}`;
+  return provider && `https://${host}/${ISSUE_PATHS[provider](path, number)}`;
 }
 
 export function itemKey(repo: string, number: number, sigil: Sigil = "#"): string {
@@ -76,6 +80,9 @@ export function issueName(key: string): string | null {
   const parsed = parseKey(key);
   return parsed?.sigil === "-" ? `${repoPlace(parsed.repo).path}-${parsed.number}` : null;
 }
+
+// Whether it's a project of issues only, which no code is in.
+export const isProject = (repo: string): boolean => issueName(itemKey(repo, 1, "-")) !== null;
 
 // The issues a text names like that, in order: an uppercase letter, then letters, digits or underscores, a hyphen and a number.
 // Not part of a longer name, like "CVE-2024-1234" or "_A-1".

@@ -1,0 +1,142 @@
+// Atlassian's document format, by its published schema (@atlaskit/adf-schema), as Markdown for prompts and sheets. Pure.
+
+export interface Adf {
+  type?: string;
+  text?: string;
+  content?: Adf[];
+  attrs?: Record<string, unknown>;
+  marks?: { type?: string; attrs?: { href?: string } }[];
+}
+
+const children = ({ content }: Adf): Adf[] => content ?? [];
+const text = (node: Adf, name: string): string => (typeof node.attrs?.[name] === "string" ? node.attrs[name] : "");
+const indented = (block: string, by: string) => block.replace(/\n(?=.)/g, `\n${by}`);
+
+const WRAPS = new Map([
+  ["strong", "**"],
+  ["em", "*"],
+  ["strike", "~~"],
+]);
+
+// What someone typed, so that Markdown doesn't read it as its own: their stars are stars, and their brackets no link. Underscores
+// within a word mean nothing to it, as in a name.
+const literal = (said: string) => said.replace(/[\\`*[\]<]|~~|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, "\\$&");
+// The same at the start of a line, for what would be a heading, quote or list there.
+const lineStarts = (block: string) => block.replace(/^(\s*)([#>+-]|\d+(?=[.)]))(?=[\s.)#>]|$)/gm, (_, space: string, mark: string) => (/\d/.test(mark) ? `${space}${mark}\\` : `${space}\\${mark}`));
+
+// Around text that has backticks of its own, more of them.
+const fence = (said: string, least: number) => "`".repeat(Math.max(least, ...(said.match(/`+/g) ?? []).map((run) => run.length + 1)));
+function code(said: string): string {
+  const ticks = fence(said, 1);
+  const pad = said.startsWith("`") || said.endsWith("`") ? " " : "";
+  return `${ticks}${pad}${said}${pad}${ticks}`;
+}
+
+// Only to the web and to mail.
+const address = (href: string | undefined) =>
+  href && /^(?:https?:|mailto:)/i.test(href) ? href.replace(/[\s()<>\\]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`) : undefined;
+
+// A run of text with its marks; code has no others within it.
+function marked({ text: said = "", marks = [] }: Adf): string {
+  const has = new Set(marks.map(({ type }) => type));
+  const wraps = [...WRAPS].flatMap(([mark, wrap]) => (has.has(mark) && said.trim() ? [wrap] : []));
+  const href = marks.find(({ type }) => type === "link")?.attrs?.href;
+  const to = address(href);
+  if (to && href === said) return to;
+  const shown = has.has("code") ? code(said) : wraps.reduce((inner, wrap) => `${wrap}${inner}${wrap}`, literal(said));
+  return to ? `[${shown}](${to})` : shown;
+}
+
+const day = (timestamp: string) => (Number.isFinite(Number(timestamp)) && timestamp ? new Date(Number(timestamp)).toISOString().slice(0, 10) : "");
+
+// What stands in a line.
+const INLINE = new Map<string, (node: Adf) => string>([
+  ["text", marked],
+  ["hardBreak", () => "\n"],
+  ["mention", (node) => literal(text(node, "text")) || "@someone"],
+  ["emoji", (node) => text(node, "text") || text(node, "shortName")],
+  ["status", (node) => literal(text(node, "text"))],
+  ["date", (node) => day(text(node, "timestamp"))],
+  ["inlineCard", (node) => text(node, "url")],
+  ["mediaInline", (node) => `(attachment${text(node, "alt") ? `: ${literal(text(node, "alt"))}` : ""})`],
+]);
+
+const line = (nodes: Adf[]): string => nodes.map((node) => INLINE.get(node.type ?? "")?.(node) ?? line(children(node))).join("");
+
+// A list's items, each with its blocks under its mark.
+const list = (node: Adf, mark: (item: Adf, at: number) => string): string =>
+  children(node)
+    .map((item, at) => `${mark(item, at)} ${indented(blocks(children(item)).join("\n"), "  ")}`)
+    .join("\n");
+const ticked = (item: Adf) => `- [${item.attrs?.state === "DONE" || item.attrs?.state === "DECIDED" ? "x" : " "}]`;
+
+function table(node: Adf): string {
+  const rows = children(node).map((row) =>
+    children(row).map((cell) =>
+      blocks(children(cell))
+        .join(" ")
+        .replace(/\s*\n\s*/g, " ")
+        .replace(/(?<!\\)\|/g, "\\|"),
+    ),
+  );
+  const row = (cells: string[]) => `| ${cells.join(" | ")} |`;
+  const [head = [], ...rest] = rows;
+  return [row(head), row(head.map(() => "---")), ...rest.map(row)].join("\n");
+}
+
+function codeBlock(node: Adf): string {
+  const said = children(node)
+    .map(({ text: run = "" }) => run)
+    .join("");
+  const ticks = fence(said, 3);
+  return `${ticks}${text(node, "language").replace(/[\s`]/g, "")}\n${said}\n${ticks}`;
+}
+
+const quoted = (node: Adf) => blocks(children(node)).join("\n\n").replace(/^/gm, "> ");
+
+// What stands on its own.
+const BLOCK = new Map<string, (node: Adf) => string>([
+  ["paragraph", (node) => lineStarts(line(children(node)))],
+  ["heading", (node) => `${"#".repeat(Math.min(6, Math.max(1, Number(node.attrs?.level) || 1)))} ${line(children(node))}`],
+  ["bulletList", (node) => list(node, () => "-")],
+  ["orderedList", (node) => list(node, (_, at) => `${(Number(node.attrs?.order) || 1) + at}.`)],
+  ["taskList", (node) => list(node, ticked)],
+  ["decisionList", (node) => list(node, ticked)],
+  ["codeBlock", codeBlock],
+  ["blockquote", quoted],
+  ["panel", quoted],
+  ["table", table],
+  ["rule", () => "---"],
+  ["blockCard", (node) => text(node, "url")],
+  ["embedCard", (node) => text(node, "url")],
+  ["media", (node) => `(attachment${text(node, "alt") ? `: ${literal(text(node, "alt"))}` : ""})`],
+]);
+
+// Neighbours in a line make one block; a container it doesn't know, like a layout, is what's in it, under its title.
+function blocks(nodes: Adf[]): string[] {
+  const found: string[] = [];
+  let run: Adf[] = [];
+  const end = () => {
+    if (run.length) found.push(line(run));
+    run = [];
+  };
+  for (const node of nodes) {
+    const type = node.type ?? "";
+    const block = BLOCK.get(type);
+    if (INLINE.has(type)) {
+      run.push(node);
+      continue;
+    }
+    end();
+    if (block) found.push(block(node));
+    else found.push(text(node, "title") ? `**${literal(text(node, "title"))}**` : "", ...blocks(children(node)));
+  }
+  end();
+  return found.filter((block) => block.trim());
+}
+
+// Plain text is as it came.
+export function markdown(document: Adf | string | null | undefined): string {
+  if (!document || typeof document === "string") return (document ?? "").trim();
+  return blocks([document]).join("\n\n").trim();
+}

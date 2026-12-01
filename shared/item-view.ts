@@ -26,6 +26,7 @@ import { nextUpSources, type SessionKind } from "./config";
 import { ago } from "./format";
 import { nextUpFilter } from "./next-up-filter";
 import { ACTION_SESSION } from "./prompts";
+import { isProject } from "./identity";
 import { shownName } from "./names";
 import { asksTeams, numberOf, rowOf, WORDS, type Words, wordsAt } from "./words";
 import { doingCount, finishText } from "./wrap-up";
@@ -141,7 +142,8 @@ export function openLabels(item: Pick<Item, "kind" | "repo" | "number">, pr?: Be
   const name = numberOf(item, hosts);
   const words = wordsAt(item.repo, hosts);
   const of = (name: string) => ({ label: `Copy link to ${name}`, done: `Copied link to ${name}` });
-  if (!pr || item.kind !== "issue") return { label: `Open ${item.kind === "issue" ? "issue" : words.pr} on ${words.provider}`, detail: `${item.repo}${name}`, copy: of(name) };
+  if (!pr || item.kind !== "issue")
+    return { label: `Open ${item.kind === "issue" ? "issue" : words.pr} on ${words.provider}`, detail: isProject(item.repo) ? name : `${item.repo}${name}`, copy: of(name) };
   const { number, repo = pr.key ? rowOf({ key: pr.key, number: pr.number }).repo : item.repo } = pr;
   const [prName, prWords] = [numberOf({ kind: "pr", repo, number }, hosts), wordsAt(repo, hosts)];
   // The repo is on the sheet's top line already, so each half says only its number; one in a stack, where it sits.

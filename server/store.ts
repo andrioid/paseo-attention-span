@@ -304,7 +304,10 @@ export function createStore(dir: string, oldDir?: string) {
     return updateConfig((file) => ({ ...file, ...(under ? { [under]: { ...partOf(file, under), ...change(partOf(file, under)) } } : change(file)) }));
   }
   const partOf = (file: Record<string, unknown>, key: string) => (file[key] && typeof file[key] === "object" ? (file[key] as Record<string, unknown>) : {});
-  const named = (provider: ProviderId, orgs: string[], repos: string[]) => ({ [COVERAGE_KEYS[provider].orgs]: orgs, [COVERAGE_KEYS[provider].repos]: repos });
+  const named = (provider: ProviderId, orgs: string[], repos: string[]) => {
+    const keys = COVERAGE_KEYS[provider];
+    return { ...(keys.orgs ? { [keys.orgs]: orgs } : {}), [keys.repos]: repos };
+  };
 
   // The orgs and repos chosen in settings, or on GitLab groups and projects [SRC-02].
   function saveCoverage(orgs: string[], repos: string[], provider: ProviderId = "github"): Promise<AttentionConfig> {
@@ -313,7 +316,7 @@ export function createStore(dir: string, oldDir?: string) {
 
   // Where Next up looks, chosen in settings [NXT-04]. The fields and the rest of nextUp are kept.
   function saveNextUpSources({ mine, orgs, repos }: Pick<AttentionConfig["nextUp"], "mine" | "orgs" | "repos">, provider: ProviderId = "github"): Promise<AttentionConfig> {
-    return updateAt(provider, (part) => ({ nextUp: { ...partOf(part, "nextUp"), mine, ...named(provider, orgs, repos) } }));
+    return updateAt(provider, (part) => ({ nextUp: { ...partOf(part, "nextUp"), ...(COVERAGE_KEYS[provider].orgs ? { mine } : {}), ...named(provider, orgs, repos) } }));
   }
 
   // Which fields Next up uses, from settings [NXT-04]: null turns one off, a role left out is kept as it is.
