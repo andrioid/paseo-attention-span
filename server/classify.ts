@@ -173,12 +173,12 @@ const PR_CHIPS: ChipRule[] = [
   [({ s }) => s.threadsOnMe > 0, ({ s }) => chip(`${s.threadsOnMe} unresolved`, "warn")],
   // Why it has no Merge, where nothing else says [PRS-04].
   [({ pr, s, section }) => (section === "ready" || section === "needs_reviewer") && s.unknown && !pr.unread, ({ pr }) => chip(pr.checking ? "checking if it can merge" : "can't tell if it can merge")],
-  // One CI chip at most: failing, a job to start by hand, running, optional checks failing, or passed once ready on the current base [PRS-14].
+  // One CI chip at most: failing, a job to start by hand, running, optional checks failing, or passed once ready on the current base, where something ran [PRS-14].
   CI_FAILING,
   MANUAL_JOB,
   [({ s }) => s.ciPending, chip("CI running", "warn")],
   [({ s }) => s.optionalFailing && !s.ciPending, chip("optional checks failing", "warn")],
-  [({ s, section }) => section === "ready" && !s.unknown && s.behindBy === 0 && !s.ciFailing && !s.ciPending && !s.optionalFailing, ({ s }) => chip(s.optionalPending ? "required checks passed" : "CI passed", "good")],
+  [({ pr, s, section }) => section === "ready" && !s.unknown && s.behindBy === 0 && !s.ciFailing && !s.ciPending && !s.optionalFailing && !pr.nothingRan, ({ s }) => chip(s.optionalPending ? "required checks passed" : "CI passed", "good")],
   CONFLICTS,
   BEHIND,
 ];

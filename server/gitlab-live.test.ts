@@ -155,11 +155,16 @@ describe("GitLab's verdict", () => {
 describe("pipelines", () => {
   it.each([
     ["SUCCESS", "CI passed"], ["FAILED", "CI failing"], ["CANCELED", "CI failing"], ["RUNNING", "CI running"], ["CREATED", "CI running"], ["SCHEDULED", "CI running"],
-    ["SKIPPED", "CI passed"], ["MANUAL", "CI passed"], [null, "CI passed"],
   ])("PRS-01, PRS-04: %s reads as “%s”", async (status, said) => {
     const { view } = await shown(gitLab({ mine: [mr(1, { headPipeline: status === null ? null : { status } })] }));
     expect(chips(view, 1)).toContain(said);
     expect(offered(view, 1).includes("merge")).toBe(said === "CI passed");
+  });
+
+  it.each(["SKIPPED", "MANUAL", null])("PRS-14, PRS-04: where nothing ran (%s) it merges, and no CI is said to have passed", async (status) => {
+    const { view } = await shown(gitLab({ mine: [mr(1, { headPipeline: status === null ? null : { status } })] }));
+    expect(chips(view, 1)).toEqual(["approved"]);
+    expect(offered(view, 1)).toEqual(["merge"]);
   });
 
   // A pipeline waiting for a job to be started by hand, with GitLab's verdict.

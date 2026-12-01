@@ -87,6 +87,10 @@ describe("ready to merge and behind base", () => {
     const [item] = run({ mine: [pr(1, { reviewDecision: "APPROVED" })] }, { behind: { [key(1)]: 0 } }).items;
     expect(item).toMatchObject({ section: "ready", actions: ["merge"], target: { mergeMethod: "squash" } });
     expect(chips(item)).toEqual(["approved", "CI passed"]);
+    // With no checks too, on GitHub.
+    const bare = pr(1, { reviewDecision: "APPROVED" });
+    bare.commits.nodes[0].commit.statusCheckRollup = null;
+    expect(chips(run({ mine: [bare] }, { behind: { [key(1)]: 0 } }).items[0])).toEqual(["approved", "CI passed"]);
   });
 
   it("PRS-10: an approved PR waiting on CI offers Auto-merge where the repo allows it", () => {

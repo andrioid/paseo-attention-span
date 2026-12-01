@@ -89,6 +89,8 @@ export interface Change extends ItemRef {
   pushedAt?: string;
   // Every check on its last commit, required or not.
   checks?: "passing" | "pending" | "failing" | "none";
+  // Nothing ran, or was seen to: "none" isn't said to have passed. Unknown on GitHub.
+  nothingRan?: boolean;
   // The checks the repository requires, as far as they've reported. Unknown: every check counts [PRS-14].
   requiredChecks?: { required: number; failing: number; pending: number };
   // Its pipeline has stopped for a job to be started by hand, and the provider won't merge it before; its page. None on GitHub.

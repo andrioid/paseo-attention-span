@@ -287,6 +287,7 @@ export function change(mr: MergeRequest, at: Context): Change | null {
   if (!mr.project) return null;
   const { threads, comments } = discussions(mr, at);
   const again = askedAgain(mr, at);
+  const checks = mr.headPipeline ? CHECKS[mr.headPipeline.status] : "none";
   return {
     ...ref(mr, mr.project.fullPath, "!", at),
     id: mr.id,
@@ -306,7 +307,8 @@ export function change(mr: MergeRequest, at: Context): Change | null {
     autoMergeAllowed: !!mr.availableAutoMergeStrategies?.includes("merge_when_checks_pass"),
     autoMerge: mr.autoMergeEnabled,
     lastCommitAt: listed(mr.commits)[0]?.committedDate ?? undefined,
-    checks: mr.headPipeline ? CHECKS[mr.headPipeline.status] : "none",
+    checks,
+    nothingRan: checks === "none",
     ...(mr.headPipeline?.status === "MANUAL" && PIPELINE_BLOCKS.has(mr.detailedMergeStatus ?? "") ? { manualJob: { url: mr.headPipeline.path ? new URL(mr.headPipeline.path, at.origin).href : mr.webUrl } } : {}),
     ...verdict(mr),
     ...(mr.mergeError ? { mergeError: mr.mergeError } : {}),
