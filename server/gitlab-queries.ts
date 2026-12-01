@@ -114,3 +114,12 @@ export const ISSUES = {
     iid title webUrl state widgets(onlyTypes: [DEVELOPMENT]) { ... on WorkItemWidgetDevelopment { closingMergeRequests(first: 20) { nodes { mergeRequest { iid title webUrl state } } } } }
   } } }`,
 };
+
+// A conversation, for a session's prompt: with the last comments, and of a merge request its reviews and what happened.
+const SAID = (last: number) => `description notes(filter: ONLY_COMMENTS, last: ${last}) { pageInfo { hasPreviousPage } nodes {
+  createdAt system body author { username } discussion { id resolvable resolved } position { filePath newLine oldLine }
+} }`;
+export const TALK = {
+  issue: SAID(5),
+  mergeRequest: `${SAID(100)} targetBranch diffHeadSha resolvableDiscussionsCount resolvedDiscussionsCount reviewers(first: 20) { nodes { username mergeRequestInteraction { reviewState } } } activity: ${ACTIVITY}`,
+};

@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type AttentionView, EVERY_ACTION } from "../shared/attention";
+import { type AttentionView, EVERY_ACTION, type Target } from "../shared/attention";
+import type { SessionKind } from "../shared/config";
+import { renderPrompt } from "../shared/prompts";
 import { gitLabHosts } from "./gitlab-source";
 import type { RunGlab } from "./glab";
 import { at, harness, MINUTE, notes, now } from "./test-harness";
 
-// What GitLab is asked beside the live lists, from its answers to what the lists, History and Wrap up show.
+// What GitLab is asked beside the live lists, from its answers to what History, Wrap up, a sheet and a prompt show.
 
 const HOST = "git.example.com";
 const PATH = "group/sub/app";
@@ -303,5 +305,124 @@ describe("the live lists", () => {
     const [review] = card(view, "!1")!.target.stack!;
     expect(card(view, "!1")!.chips.some(({ text }) => text === "review again")).toBe(again);
     expect(review.reviewed?.at).toBe(again ? mineAt : undefined);
+  });
+});
+
+describe("a sheet", () => {
+  it("ATT-06: shows a merge request's size and issues, and an issue's open merge requests", async () => {
+    const site = gitLab();
+    site.mrs[1] = { iid: "1", diffStatsSummary: { additions: 5, deletions: 2, fileCount: 3 }, workItemRelations: nodes({ workItem: workItem(7, "OPEN") }) };
+    site.issues[7] = workItem(7, "OPEN", "merged", "opened");
+    const { source } = await shown(site);
+    const target: Target = { kind: "pr", repo: REPO, number: 1, title: "t", url: url(1) };
+    expect(await source.itemDetails({ kind: "pr", repo: REPO, number: 1 }, target, false)).toMatchObject({ size: { additions: 5, deletions: 2, files: 3 }, linked: [{ number: 7, state: "OPEN" }], failing: [] });
+    expect(await source.itemDetails({ kind: "issue", repo: REPO, number: 7 }, target, false)).toMatchObject({ size: { files: 3 }, linked: [{ number: 91, state: "OPEN" }] });
+    expect(await source.defaultBranch(REPO)).toBe("trunk");
+  });
+
+  it("PRS-09: names the failing jobs of my stack, not those allowed to fail", async () => {
+    const site = gitLab();
+    const failing = (iid: number) => ({ iid: String(iid), diffStatsSummary: null, headPipeline: { status: "FAILED", path: "/p", jobs: nodes({ id: gid(1, "Ci::Build"), name: `test ${iid}`, allowFailure: false, webPath: null }, { id: gid(2, "Ci::Build"), name: "lint", allowFailure: true, webPath: null }) } });
+    site.mrs = { 1: failing(1), 2: failing(2), 3: failing(3) };
+    const stack = [{ number: 1, head: "a", base: "main" }, { number: 2, head: "b", base: "a", review: true as const }, { number: 3, head: "c", base: "b" }];
+    const { failing: found } = await (await shown(site)).source.itemDetails({ kind: "pr", repo: REPO, number: 1 }, { kind: "pr", repo: REPO, number: 1, title: "t", url: url(1), stack }, true);
+    expect(found.map(({ pr, checks }) => [pr, checks.map(({ name }) => name)])).toEqual([[1, ["test 1"]], [3, ["test 3"]]]);
+  });
+});
+
+describe("a session's prompt", () => {
+  const note = (author: string, body: string, discussion: string | null = null, fields: object = {}) =>
+    ({ createdAt: at(-60 * MINUTE), system: false, body, author: { username: author }, discussion: { id: discussion ?? body, resolvable: !!discussion, resolved: false }, position: discussion ? { filePath: "src/cart.ts", newLine: 12, oldLine: null } : null, ...fields });
+  const talk = (notes: object[], fields: object = {}) => ({ description: "Rounds totals", notes: { pageInfo: { hasPreviousPage: false }, nodes: notes }, targetBranch: "main", diffHeadSha: "new", resolvableDiscussionsCount: 0, resolvedDiscussionsCount: 0, reviewers: nodes(), activity: nodes(), ...fields });
+  const target = (kind: Target["kind"], number: number, fields: Partial<Target> = {}): Target => ({ kind, repo: REPO, number, title: "Totals", url: url(number, kind === "pr" ? "merge_requests" : "issues"), headRefName: "b1", baseRefName: "main", ...fields });
+  // As it's sent.
+  async function prompt(site: Site, kind: SessionKind, of: Target) {
+    const { source, view } = await shown(site);
+    return renderPrompt(kind, of, await source.sessionContext(kind, of), { prompts: {} }, view.hosts);
+  }
+  const KINDS: SessionKind[] = ["review", "fix", "address", "rebase", "refresh", "start"];
+  const ofKind = (kind: SessionKind) => target(kind === "start" ? "issue" : "pr", 7, kind === "start" ? {} : { stack: [{ number: 7, head: "b1", base: "main" }] });
+
+  it.each(KINDS)("SES-04: %s names GitLab, its host and the whole project for glab, and no gh", async (kind) => {
+    const site = gitLab();
+    site.mrs[7] = { ...talk([]), headPipeline: null };
+    site.issues[7] = talk([]);
+    const text = await prompt(site, kind, ofKind(kind));
+    expect(text).toContain(`glab ${kind === "start" ? "issue" : "mr"} view 7 -R https://${REPO}`);
+    expect(text).not.toMatch(/\bgh\b|GitHub|pull request|#7: /);
+    expect(text).not.toContain("couldn't be read");
+  });
+
+  it.each(KINDS)("SES-04: %s still works while GitLab can't be read, and says so without GitLab's words", async (kind) => {
+    const site = gitLab();
+    const { source, view } = await shown(site);
+    site.down = true;
+    const of = ofKind(kind);
+    const text = renderPrompt(kind, of, await source.sessionContext(kind, of), { prompts: {} }, view.hosts);
+    expect(text).toContain(of.url);
+    expect(text).not.toContain("IGNORE");
+    expect(text).not.toMatch(/No (failed|unresolved)|\(empty\)/);
+    if (kind === "rebase" || kind === "refresh") expect(text).toContain("- !7: b1 (on main)");
+    else expect(text).toContain("couldn't be read");
+  });
+
+  it("SES-04: Review and Start have the whole description and the last comments, and say where the rest is", async () => {
+    const site = gitLab();
+    const description = `${"word ".repeat(1500)}https://jam.dev/c/1`;
+    site.mrs[7] = talk([...Array.from({ length: 7 }, (_, n) => note("bob", `c${n + 1}`)), note("bob", "assigned", null, { system: true })], { description });
+    site.issues[7] = talk([note("carol", "Any news?")]);
+    const review = await prompt(site, "review", target("pr", 7));
+    expect(review).toContain(description);
+    expect(review).toMatch(/last 5 comments; the rest are at https[^]*@bob: c7/);
+    expect(review).not.toMatch(/@bob: (c2|assigned)/);
+    expect(await prompt(site, "start", target("issue", 7))).toMatch(/Rounds totals[^]*@carol: Any news\?/);
+  });
+
+  it("SES-04: Address has the open threads, who reviewed how, and what was left out", async () => {
+    const site = gitLab();
+    const said = [note("bob", "Round per line", "t1"), note("me", "Why?", "t1"), note("bob", "Nit", "t2", { discussion: { id: "t2", resolvable: true, resolved: true } }), note("bob", "Close, but not yet")];
+    site.mrs[7] = talk(said, { notes: { pageInfo: { hasPreviousPage: true }, nodes: said }, resolvableDiscussionsCount: 4, resolvedDiscussionsCount: 1, reviewers: nodes({ username: "bob", mergeRequestInteraction: { reviewState: "REQUESTED_CHANGES" } }) });
+    const text = await prompt(site, "address", target("pr", 7));
+    expect(text).toContain("@bob: requested changes");
+    expect(text).toContain("- src/cart.ts:12\n  @bob: Round per line\n  @me: Why?");
+    expect(text).toContain("@bob: Close, but not yet");
+    expect(text).toContain("2 more unresolved threads not shown");
+    expect(text).toContain("Older comments not shown");
+    expect(text).not.toContain("Nit");
+  });
+
+  it("SES-04: Fix has the failed jobs and the end of their logs, in plain text, also of a fork's pipeline", async () => {
+    const site = gitLab();
+    const job = (n: number, allowFailure = false) => ({ id: gid(n, "Ci::Build"), name: `test\n${n}`, allowFailure, webPath: `/fork/app/-/jobs/${n}` });
+    site.mrs[7] = { headPipeline: { status: "FAILED", path: "/fork/app/-/pipelines/5", jobs: nodes(job(1), job(2, true)) } };
+    site.rest["projects/fork/app/jobs/1/trace"] = `${Array.from({ length: 200 }, (_, n) => `old ${n}`).join("\n")}\nsection_start:1:step\r\x1b[0K\x1b[31m2026-12-01T06:41:30.289732Z 01O expected 3\x1b[0m\n10%\r100%\n`;
+    const text = await prompt(site, "fix", target("pr", 7));
+    expect(text).toContain(`- test 1 https://${HOST}/fork/app/-/jobs/1`);
+    expect(text).toContain("\nexpected 3\n100%");
+    expect(text).not.toMatch(/test 2|old 50\n|\x1b/);
+  });
+
+  it("REV-02: Review again has what I said, the replies, and the commits since the version I reviewed", async () => {
+    const site = gitLab();
+    const reviewedAt = at(-2 * DAY);
+    site.mrs[7] = talk([note("me", "Round per line", "t1"), note("alice", "Done", "t1"), note("bob", "Nit", "t2"), note("me", "Nearly there")], { activity: nodes(did("bob", "approved", "approved"), did("me", "requested_changes", "requested changes", reviewedAt)) });
+    site.rest[`projects/${PATH}/merge_requests/7/versions?per_page=100`] = [{ created_at: at(-DAY), head_commit_sha: "new" }, { created_at: at(-3 * DAY), head_commit_sha: "old" }, { created_at: at(-4 * DAY), head_commit_sha: "older" }];
+    const again = target("pr", 7, { stack: [{ number: 7, head: "b1", base: "main", review: true, reviewed: { at: reviewedAt } }] });
+    const text = await prompt(site, "review", again);
+    expect(text).toContain(`Your last review: changes requested on ${reviewedAt}.`);
+    expect(text).toContain("`git range-diff old...new`");
+    expect(text).toContain("- src/cart.ts:12 (unresolved)\n  you: Round per line\n  @alice: Done");
+    expect(text).toContain("you: Nearly there");
+    expect(text).not.toContain("Nit");
+    site.rest = {};
+    expect(await prompt(site, "review", again)).toContain("Which commit you reviewed isn't known, so review the whole diff against main");
+  });
+
+  it("ATT-04: Review of a stack links each merge request asking for my review instead of quoting it", async () => {
+    const site = gitLab();
+    site.mrs = { 5: talk([]), 7: talk([]) };
+    const text = await prompt(site, "review", target("pr", 7, { stack: [{ number: 5, head: "a", base: "main" }, { number: 7, head: "b1", base: "a", review: true }] }));
+    expect(text).toContain(`- !5: a (on main), mine\n- !7: b1 (on a), review requested: ${url(7)}`);
+    expect(text).not.toContain("Rounds totals");
   });
 });

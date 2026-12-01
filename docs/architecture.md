@@ -252,7 +252,7 @@ The view is one list. Each tab keeps its order across sources: Doing and History
 - **Which.** `glab auth status --all --output json`, 10 s at most. A host glab has in its config but was never signed in to here isn't listed; one that was stays, with its last lists and the reason, until it's switched off. With no glab and no such host, GitLab isn't mentioned. A host whose name in glab has a port isn't listed, as `glab api` takes none. glab asks one host after another, so one that hangs fails the check for all: what's listed or saved stays, and a host signed in to meanwhile waits.
 - **Account.** `glab auth status --hostname <host>`, which no other host holds up, when Settings or the checklist opens. glab keeps tokens in the system's keyring where there is one; a daemon that can't open it sees no token, so the row says signed out and that a keyring may be why [SET-01].
 - **Read only.** GitLab tells a token its own scopes, at `personal_access_tokens/self` for an access token and `oauth/token/info` for a browser sign-in; neither answers with the token. `read_api` without `api` is said beside the account. A fine-grained token's scopes don't say, so nothing is.
-- **Not there yet**, and left unknown rather than guessed: a sheet's details, a session's context, every action (`supports` is empty; Wrap up asks about closing issues only once they can be closed), coverage, Next up's fields and unclaimed issues.
+- **Not there yet**, and left unknown rather than guessed: every action (`supports` is empty; Wrap up asks about closing issues only once they can be closed), coverage, Next up's fields and unclaimed issues.
 
 ### Live
 
@@ -321,6 +321,7 @@ One GraphQL request per list, in parallel (`server/gitlab-queries.ts`), made int
 - **Issues closed by others** [HIS-07]: `WorkItem.closedBy`, as an issue doesn't say; a work item has its issue's number and id. One moved elsewhere isn't closed. GitLab has no reason for a close.
 - **Close #12?** [ATT-24]: issues by project and number, 4 projects of 20 to a request, at most 100, with the state of the merge requests that close each. Where GitLab doesn't say those, it isn't asked about. Closing keywords are GitLab's default pattern (`gitLabClosingRefs`); a self-managed GitLab may have its own, which isn't read.
 - **History**: four requests from `historySince`, then the issues above: mine merged (100), issues assigned to me closed (100), and others' merged that I reviewed [HIS-02]: where I'm a reviewer in the state `APPROVED` or `REQUESTED_CHANGES`, and where my approval stands, a reviewer or not (100 each). Missing: an approval I or a push took back, changes I asked for where I was then taken off the reviewers, and either where I was asked again and it merged before I answered. A comment is never enough.
+- **Details and prompts** (`server/gitlab-context.ts`): one request for a sheet; for a prompt one per merge request or issue it's on, with the last 100 comments (an issue's last 5), plus up to two job logs for Fix and the versions for Review again, where the commit I reviewed is the newest pushed by then. A child pipeline's jobs aren't read. Every prompt says the host, the project and the `glab` command for it. When GitLab can't be read the prompt says so in our words, without GitLab's or glab's.
 
 ### History
 

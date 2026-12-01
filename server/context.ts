@@ -62,7 +62,7 @@ export async function sessionContext(kind: SessionKind, target: Target): Promise
   return join(talk, since);
 }
 
-const join = (...parts: string[]) => parts.filter(Boolean).join("\n\n");
+export const join = (...parts: string[]) => parts.filter(Boolean).join("\n\n");
 
 const MY_REVIEWS = 5;
 const MY_THREADS = 100;
@@ -139,13 +139,13 @@ async function lastReview(repo: string, stacked: StackPr, named: boolean): Promi
 // How to find the commits since the one I reviewed: they follow it, perhaps with the base merged in, or the branch was
 // rebased or force-pushed past it. The
 // rebase case compares the two versions from where they meet, as the base may have moved too, a stack's parent with it.
-function sinceSteps(reviewed: string | undefined, head: string, base: string): string {
-  if (!reviewed) return `GitHub no longer has the commit you reviewed, so review the whole diff against ${base} and say you couldn't narrow it down.`;
+export function sinceSteps(reviewed: string | undefined, head: string, base: string, { gone, pr } = { gone: "GitHub no longer has the commit you reviewed", pr: "PR" }): string {
+  if (!reviewed) return `${gone}, so review the whole diff against ${base} and say you couldn't narrow it down.`;
   if (reviewed === head) return `No commits since: the head is still ${head}. What's new is in the replies below.`;
   return [
     `You reviewed commit ${reviewed}; the head is now ${head}.`,
     `- \`git fetch origin ${reviewed} ${head}\``,
-    `- If \`git merge-base --is-ancestor ${reviewed} ${head}\`: the new commits are \`git log ${reviewed}..${head}\`, their changes \`git diff ${reviewed}..${head}\`. If one of them merges ${base} in, what came with it isn't the PR's: review the author's own commits (\`git log --first-parent --no-merges ${reviewed}..${head}\`, each with \`git show\`) and the merge's conflict resolutions (\`git show --remerge-diff <merge>\`) instead of the whole diff.`,
+    `- If \`git merge-base --is-ancestor ${reviewed} ${head}\`: the new commits are \`git log ${reviewed}..${head}\`, their changes \`git diff ${reviewed}..${head}\`. If one of them merges ${base} in, what came with it isn't the ${pr}'s: review the author's own commits (\`git log --first-parent --no-merges ${reviewed}..${head}\`, each with \`git show\`) and the merge's conflict resolutions (\`git show --remerge-diff <merge>\`) instead of the whole diff.`,
     `- Otherwise the branch was rebased or force-pushed: compare the two versions with \`git range-diff ${reviewed}...${head}\`. Commits that came with ${base} or a rebased parent show up too, as added, dropped or matched; leave those out.`,
     `- If ${reviewed} can't be fetched, review the whole diff against ${base} and say you couldn't narrow it down.`,
   ].join("\n");
@@ -185,7 +185,7 @@ async function failingChecks(ref: string[], repo: string): Promise<string> {
 }
 
 // What one page of a review query leaves out, with where to read the rest.
-const notShown = (count: number, what: string, url: string) => (count > 0 ? `${count} ${what} not shown, see ${url}` : "");
+export const notShown = (count: number, what: string, url: string) => (count > 0 ? `${count} ${what} not shown, see ${url}` : "");
 
 const THREADS = 100;
 const THREAD_COMMENTS = 20;
