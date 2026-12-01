@@ -79,8 +79,8 @@ describe("pushes a source doesn't date", () => {
   // Changes requested after its last commit, on head `headCommit`.
   const change = (headCommit: string, fields: Partial<Change> = {}) => changeModel(P, mine, { headCommit, lastCommitAt: at(-MINUTE), decision: "changes_requested", ...asked(0), ...fields });
   // Where it's shown after a refresh of the other host, a minute after the last, finding it so.
-  async function section(h: Both, seen: Change, viewer = mine) {
-    h.source.live.mockImplementationOnce(async ({ now: when }) => found(when, (data) => ({ viewer: { ...data.viewer, login: viewer.login }, mine: [seen] })));
+  async function section(h: Both, seen: Change | null, viewer = mine) {
+    h.source.live.mockImplementationOnce(async ({ now: when }) => found(when, (data) => ({ viewer: { ...data.viewer, login: viewer.login }, mine: seen ? [seen] : [] })));
     h.jump(MINUTE);
     const { doing, waiting } = await h.service.get("live");
     return [...doing, ...waiting].flatMap(({ items }) => items).find((item) => item.key === P)?.section;
@@ -100,6 +100,43 @@ describe("pushes a source doesn't date", () => {
     await section(h, change("a"));
     expect(await section(h, change("b", { ...asked(80 * MINUTE), lastCommitAt: at(90 * MINUTE) }))).toBe("wait_reviewer");
     expect(await section(h, change("c", { pushedAt: at(-2 * MINUTE) }))).toBe("changes");
+  });
+
+  const DAY = 24 * 60 * MINUTE;
+  it.each([
+    ["another head, which is a push", "b", 5 * DAY, "wait_reviewer"],
+    ["the head it had, which isn't", "a", 5 * DAY, "changes"],
+    ["another head, long after it's remembered", "b", 90 * DAY, "changes"],
+  ])("PRS-02: one that leaves the list comes back, also after a restart, with %s", async (_what, head, away, shown) => {
+    const h = await both();
+    expect(await section(h, change("a"))).toBe("changes");
+    expect(await section(h, null)).toBeUndefined();
+    const again = await restarted(h);
+    again.publish(); // both answer again
+    expect(await section(again, null)).toBeUndefined();
+    again.jump(away);
+    expect(await section(again, null)).toBeUndefined();
+    expect(await section(again, change(head))).toBe(shown);
+  });
+
+  it("PRS-02: one listed all along is noticed however long the server was down, and one answered by a push stays so while it's away", async () => {
+    const h = await both();
+    await section(h, change("a"));
+    h.jump(90 * DAY);
+    expect(await section(h, change("b"))).toBe("wait_reviewer");
+    await section(h, null);
+    expect(await section(h, change("b"))).toBe("wait_reviewer");
+  });
+
+  it("PRS-02, PRIV-01: one an earlier version last saw, off the list since, is remembered, and another account's isn't", async () => {
+    const before = { state: { hosts: { [HOST]: { account: "me", heads: { [P]: { head: "a" } } } } } };
+    const [h, other] = [await both(before), await both(before)];
+    await section(h, null);
+    expect(await section(h, change("b"))).toBe("wait_reviewer");
+    const someone = personAt("someone", HOST);
+    other.source.history.mockImplementation(never); // not to say who I am
+    await section(other, null, someone);
+    expect(await section(other, { ...change("b"), author: someone }, someone)).toBe("changes");
   });
 
   it("ATT-08: a new head on a change asking for my review brings it back after I dismissed it", async () => {

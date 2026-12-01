@@ -262,26 +262,33 @@ export class SourceFeeds {
       ...(askOff.length ? { askOff } : {}),
     };
     this.fetched({ live: { fetchedAt: now.toISOString(), attention, ...went() } });
-    const { mentionDays, historyWeeks } = this.service.config();
     // With the issues leading them from elsewhere, each member where it's from.
     const across = this.service.grouped().filter((item) => memberKeys(item).some((key) => hostOfKey(key) === this.host) && memberKeys(item).some((key) => hostOfKey(key) !== this.host));
-    const groups = rememberGroups(this.state.groups, [...attention.items, ...across], now, Math.max(mentionDays, historyWeeks * 7 + 7));
+    const groups = rememberGroups(this.state.groups, [...attention.items, ...across], now, this.keepDays);
     this.state.groups = across.length ? Object.fromEntries(Object.entries(groups).filter(([key]) => hostOfKey(key) === this.host)) : groups;
     this.followMerges();
   }
 
+  // How long what isn't listed any more is remembered: long enough for History.
+  private get keepDays(): number {
+    const { mentionDays, historyWeeks } = this.service.config();
+    return Math.max(mentionDays, historyWeeks * 7 + 7);
+  }
+
   // When each open change was pushed, where the source doesn't know: its last commit's date or when its head was first seen
-  // to have changed, whichever is later, as an amend or a rebase can keep the commit's date [PRS-02]. Only what's listed now
-  // is remembered.
+  // to have changed, whichever is later, as an amend or a rebase can keep the commit's date [PRS-02]. One not listed for
+  // a while is remembered too, as it may come back with another head.
   private withPushes(data: LiveData, now: Date): LiveData {
     const { heads = {} } = this.state;
-    const seen: typeof heads = {};
+    const at = now.toISOString();
+    const since = new Date(now.getTime() - this.keepDays * 86_400_000).toISOString();
+    const seen: typeof heads = Object.fromEntries(Object.entries(heads).map(([key, head]) => [key, { at, ...head }] as const).filter(([, head]) => head.at >= since));
     const withPush = (change: ChangeFacts): ChangeFacts => {
-      if (change.pushedAt) return change;
+      if (change.pushedAt) return delete seen[change.key], change;
       const { key, headCommit: head, lastCommitAt = "" } = change;
       const before = heads[key];
-      const pushedAt = before && before.head !== head ? now.toISOString() : before?.pushedAt;
-      seen[key] = { head, pushedAt };
+      const pushedAt = before && before.head !== head ? at : before?.pushedAt;
+      seen[key] = { head, pushedAt, at };
       return pushedAt && pushedAt > lastCommitAt ? { ...change, pushedAt } : change;
     };
     const { mine, reviews } = data;
@@ -295,7 +302,7 @@ export class SourceFeeds {
   // two lookups run together [GH-01]. Kept long enough for History.
   private async nextChanges(data: LiveData, now: Date, partly: Partly): Promise<ChangeLedger> {
     const ledger = this.state.changes;
-    const { mentionDays, historyWeeks } = this.service.config();
+    const { mentionDays } = this.service.config();
     const unseen: string[] = [];
     const missed = (id: string) => void unseen.push([...data.mine, ...data.ended].find((of) => of.id === id)?.key ?? ledger.tracked[id]?.key ?? ledger.assigned?.[id] ?? id);
     const [lookups, reopens] = await Promise.all([this.source.hands(changeCandidates(ledger, data), missed), this.source.reopenings(reopenCandidates(ledger, data), missed)]);
@@ -303,7 +310,7 @@ export class SourceFeeds {
     // A Got it tapped, or an archive acknowledging, while the lookups ran still counts, and decides too, so a handover
     // cleared meanwhile survives its work coming back.
     const { gotIt } = this.state.changes;
-    const next = withGotIt(nextLedger({ ...ledger, gotIt }, data, lookups, now, mentionDays, Math.max(mentionDays, historyWeeks * 7 + 7), reopens), gotIt);
+    const next = withGotIt(nextLedger({ ...ledger, gotIt }, data, lookups, now, mentionDays, this.keepDays, reopens), gotIt);
     return this.service.port.ledger?.(next, now) ?? next;
   }
 
