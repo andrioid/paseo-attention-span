@@ -235,6 +235,7 @@ interface SheetHandlers {
 
 // What the card already knows on top, then every action, then what's fetched when it opens, so nothing jumps as it loads [ATT-06, GH-01].
 function ItemSheet({ item, waitChips, sessions, actions, ...handlers }: { item: Item; waitChips: Chip[]; sessions: AgentSummary[]; actions: Actions } & SheetHandlers) {
+  const styles = useStyles();
   const details = useDetails(itemDetailsQueries(item, actions.fetchDetails));
   const arrived = useArrived(details.target.isLoading);
   const elsewhere = !!targetUrl(item);
@@ -255,6 +256,7 @@ function ItemSheet({ item, waitChips, sessions, actions, ...handlers }: { item: 
         <>
           {/* Number first, as on the card; the sheet always names the owner, even of my own repos [ATT-20]. */}
           <PlaceMeta place={{ ...item, viewer: null }} facts={meta} chips={[...waitChips, ...stackMetaChips(item, targetRow)]} />
+          {item.problem ? <Text style={styles.danger}>{`${wordsAt(item.target.repo, hosts).provider} says: ${item.problem}`}</Text> : null}
           {item.person ? <PersonQuote person={item.person} expanded /> : null}
           {item.waitingOn ? <WaitingOnLine people={item.waitingOn} reason={item.wait?.reason} expanded /> : null}
           {item.children.length > 0 ? <StackLine rows={[...item.children, ...(item.related ?? [])]} links target={targetRow?.key} /> : null}

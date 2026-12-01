@@ -7,7 +7,7 @@ import { realPort } from "./server/port";
 import { configStatus, setupStatus } from "./server/setup-status";
 import { AttentionService, type Change } from "./server/service";
 import { contextText } from "./server/session-context";
-import type { Able } from "./server/source";
+import type { Able, Source } from "./server/source";
 import { createStore, DIR, OLD_DIR } from "./server/store";
 import { fixtureUpdates, paseoUpdates, UpdateCheck } from "./server/update";
 import type { AttentionView, Chip, SourceAction, Target } from "./shared/attention";
@@ -28,8 +28,8 @@ export default function contribute(server: PluginServerContext) {
 
   // A change at the source `target` is on, answered with the list after it; what it does to the card shows right away
   // [FRESH-02]. A preview's does nothing and succeeds, so its shots can show what follows, as Claim & start's.
-  const act = <A extends SourceAction>(key: string, target: Pick<Target, "repo"> & Partial<Target>, does: A, work: (source: Able<A>) => Promise<void>, change: Change) =>
-    ready(() => attention.act(key, async () => work(attention.source(target.repo, does)), change, target)).then(shown);
+  const act = <A extends SourceAction>(key: string, target: Pick<Target, "repo"> & Partial<Target>, does: A, work: (source: Able<A>) => Promise<void>, change: Change | ((source: Source) => Change)) =>
+    ready(() => attention.act(key, async () => work(attention.source(target.repo, does)), typeof change === "function" ? change(attention.source(target.repo)) : change, target)).then(shown);
   // Merge, Update branch and auto-merge go ahead only on the head I saw, so a target without one is refused [PRS-04].
   const seen = (target: Target): Target => {
     if (!target.headRefOid) throw new Error(`Attention Span doesn't know the latest commit of ${itemKey(target.repo, target.number)}. Refresh and try again.`);
@@ -94,7 +94,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(rpc.setUnclaimedByRepo, ({ on }) => ready(() => attention.setUnclaimedByRepo(on)).then(shown));
   server.handle(rpc.setNewIssueChoice, ({ repo, profileId }) => ready(() => attention.setNewIssueChoice(repo, profileId)).then(shown));
   server.handle(rpc.projectsAccess, () => ready(() => attention.projectsAccess(true)));
-  server.handle(rpc.updateBranch, ({ key, target }) => act(key, target, "updateBranch", (at) => at.updateBranch(seen(target)), chip("updating")));
+  server.handle(rpc.updateBranch, ({ key, target }) => act(key, target, "updateBranch", (at) => at.updateBranch(seen(target)), (at) => (at.followsUpdates ? { kind: "fetched" } : chip("updating"))));
   server.handle(rpc.mergePullRequest, ({ key, target }) => act(key, target, "merge", (at) => at.merge(seen(target)), { kind: "finished" }));
   server.handle(rpc.closePullRequest, ({ key, target, comment }) => act(key, target, "close", (at) => at.close(target, comment), { kind: "gone" }));
   server.handle(rpc.reopenPullRequest, ({ key, target }) => act(key, target, "reopen", (at) => at.reopen(target), null));

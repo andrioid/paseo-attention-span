@@ -172,6 +172,7 @@ function gitLabSource(run: RunGlab, host: string, login: () => string | null): S
     provider: "gitlab",
     cli: cli(host),
     settleMs: SETTLE_MS,
+    followsUpdates: true,
     live: gitLabLive(ask, login),
     hands: (ids) => lookUpHands(ask, ids),
     reopenings: (ids) => lookUpReopenings(ask, ids),

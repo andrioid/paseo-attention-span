@@ -87,8 +87,9 @@ const sourceFields = {
     .default(() => EMPTY_LEDGER)
     .catch(() => EMPTY_LEDGER),
   // Key -> an open change's head when last seen, when it was first seen to differ from the one before, and when it was last
-  // seen (not in an earlier version's), where the source doesn't know when it's pushed. None on GitHub.
-  heads: z.record(z.string(), z.object({ head: z.string(), pushedAt: z.string().optional(), at: z.string().optional() })).optional().catch(undefined),
+  // seen (not in an earlier version's), where the source doesn't know when it's pushed, with what went wrong there, and from an
+  // earlier head. None on GitHub.
+  heads: z.record(z.string(), z.object({ head: z.string(), pushedAt: z.string().optional(), at: z.string().optional(), error: z.string().optional(), old: z.string().optional() })).optional().catch(undefined),
   // Key -> the keys of the stack or issue group it was last seen in, and when, so Wrap up still knows a merged PR's open
   // siblings after History lists it on its own [ATT-22, ATT-04].
   groups: z.record(z.string(), z.object({ keys: z.array(z.string()), at: z.string() })).default(() => ({})).catch(() => ({})) satisfies z.ZodType<RememberedGroups>,

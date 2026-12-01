@@ -267,6 +267,8 @@ export interface Item {
   // Whom it waits on: in Waiting, and on my PRs in Doing whom I asked that hasn't reviewed yet [WAI-02, PRS-15].
   waitingOn?: WaitingOn[];
   wait?: Wait;
+  // Why its provider couldn't merge or rebase what its actions apply to, in its words.
+  problem?: string;
   actions: ActionId[];
   // Linked PRs under an issue, or the PRs above the bottom of a stack.
   children: SubRow[];

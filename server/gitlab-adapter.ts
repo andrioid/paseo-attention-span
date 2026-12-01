@@ -325,6 +325,7 @@ export function change(mr: MergeRequest, at: Context): Change | null {
     ...(mr.headPipeline?.status === "MANUAL" && PIPELINE_BLOCKS.has(mr.detailedMergeStatus ?? "") ? { manualJob: { url: mr.headPipeline.path ? new URL(mr.headPipeline.path, at.origin).href : mr.webUrl } } : {}),
     ...verdict(mr),
     cannot: cannot(mr),
+    ...(mr.rebaseInProgress ? { rebasing: true } : {}),
     ...(mr.mergeError ? { mergeError: mr.mergeError } : {}),
     decision: decision(mr),
     requested: listed(mr.reviewers).filter(owes).map((reviewer) => person(reviewer, at)),

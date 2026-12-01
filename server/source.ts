@@ -109,6 +109,8 @@ export interface Source extends Partial<Changes>, Partial<Coverage>, Asks {
   readonly cli: HostCli;
   // Whether settings chooses what it covers; only config.json's `orgs`, `repos` and `nextUp` do so far, which are GitHub's.
   readonly covers?: boolean;
+  // Its updateBranch is done once it answers, or left to what a fetch says of it: nothing is shown on its own.
+  readonly followsUpdates?: boolean;
   // How long a change takes to show: a fetch begun this long after one shows it [FRESH-02].
   readonly settleMs: number;
   live(ask: LiveAsk): Promise<LiveFound>;

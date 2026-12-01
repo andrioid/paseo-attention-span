@@ -38,8 +38,12 @@ function hearing() {
 // Why an extra live refresh is wanted, and from when on a refresh would do.
 type Want = { why: "turn" | "checks" | "opened"; at: number };
 
-// What a change does to the lists: an effect, Finished (merged or closed, so off the lists and maybe into History), or nothing.
-export type Change = Effect | { kind: "finished"; notPlanned?: boolean } | null;
+// An action that shows what's fetched after it waits no longer than this for that.
+const FETCHED_MS = 10_000;
+
+// What a change does to the lists: an effect, Finished (merged or closed, so off the lists and maybe into History), only what's
+// fetched after it, whether it worked or not, or nothing.
+export type Change = Effect | { kind: "finished"; notPlanned?: boolean } | { kind: "fetched" } | null;
 
 interface Feed {
   inFlight: Promise<void> | null;
@@ -285,11 +289,15 @@ export class SourceFeeds {
     const seen: typeof heads = Object.fromEntries(Object.entries(heads).map(([key, head]) => [key, { at, ...head }] as const).filter(([, head]) => head.at >= since));
     const withPush = (change: ChangeFacts): ChangeFacts => {
       if (change.pushedAt) return delete seen[change.key], change;
-      const { key, headCommit: head, lastCommitAt = "" } = change;
+      const { key, headCommit: head, lastCommitAt = "", mergeError, ...rest } = change;
       const before = heads[key];
-      const pushedAt = before && before.head !== head ? at : before?.pushedAt;
-      seen[key] = { head, pushedAt, at };
-      return pushedAt && pushedAt > lastCommitAt ? { ...change, pushedAt } : change;
+      const moved = !!before && before.head !== head;
+      const pushedAt = moved ? at : before?.pushedAt;
+      // What went wrong at an earlier head isn't this one's, unless it's said anew.
+      const old = mergeError && !change.rebasing && mergeError === (moved ? before.error : before?.old) ? mergeError : undefined;
+      seen[key] = { head, pushedAt, at, ...(mergeError ? { error: mergeError } : {}), ...(old ? { old } : {}) };
+      const known = old ? { ...rest, key, headCommit: head, lastCommitAt: change.lastCommitAt } : change;
+      return pushedAt && pushedAt > lastCommitAt ? { ...known, pushedAt } : known;
     };
     const { mine, reviews } = data;
     const pushed = { ...data, mine: mine.map(withPush), reviews: reviews.map(withPush) };
@@ -428,7 +436,13 @@ export class SourceFeeds {
   // so its effect shows until a fetch can [FRESH-02]; no change (Undo) clears it.
   async act(key: string, card: string, work: () => Promise<void>, change: Change): Promise<void> {
     const { accounts } = this;
-    await work();
+    const fetched = change?.kind === "fetched";
+    try {
+      await work();
+    } catch (error) {
+      if (fetched) await this.fetchNow();
+      throw error;
+    }
     // Another account's state by now, or the host is gone: only a fetch may show or clear anything [PRIV-01].
     if (this.stopped || accounts !== this.accounts) {
       this.followUp("live");
@@ -438,8 +452,8 @@ export class SourceFeeds {
     const before = this.state.pending[key];
     const wasClosed = key in this.state.closedAsks;
     const at = new Date(this.now()).toISOString();
-    if (change) this.state.pending[key] = { at, card, effect: change.kind === "finished" ? this.finished(key, card, at, change.notPlanned) : change };
-    else delete this.state.pending[key];
+    if (change && change.kind !== "fetched") this.state.pending[key] = { at, card, effect: change.kind === "finished" ? this.finished(key, card, at, change.notPlanned) : change };
+    else if (!change) delete this.state.pending[key];
     // History's search only finds closed issues assigned to me, so one Wrap up asked to close is kept here, its merged PRs
     // under it, for its week and its sessions' row; Undo forgets it [ATT-24, HIS-01].
     const effect = this.state.pending[key]?.effect;
@@ -448,8 +462,16 @@ export class SourceFeeds {
     await this.service.save();
     // Undo of a close brings back its ask once History is fetched, even after the close stopped pending [ATT-24].
     const history = change?.kind === "finished" || before?.effect.kind === "done" || (!change && wasClosed);
+    if (fetched) await this.fetchNow();
     this.followUp("live");
     if (history) this.followUp("history");
+  }
+
+  private async fetchNow(): Promise<void> {
+    if (this.stopped || !this.service.port.backgroundRefreshes) return;
+    let cancel = () => {};
+    await Promise.race([this.refresh("live", true).catch(() => {}), new Promise<void>((resolve) => (cancel = this.service.port.setTimer(resolve, FETCHED_MS)))]);
+    cancel();
   }
 
   // Into History if it's mine: a PR in my lists, or an issue assigned to me [HIS-01]. Else just off the lists.

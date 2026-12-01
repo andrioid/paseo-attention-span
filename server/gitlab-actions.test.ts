@@ -101,7 +101,9 @@ async function plugin() {
   vi.doMock("./port", async (original) => {
     const port = await original<typeof Ports>();
     const { gitLabHost } = await import("./gitlab-source");
-    return { ...port, realPort: (store: Store) => ({ ...port.realPort({ ...store, saveState: async () => {} }), adapters: [gitLabHost(glab)] }) };
+    // Read once, as a file isn't read on made-up time.
+    const kept = (store: Store, config = store.loadConfig()) => ({ ...store, loadConfig: () => config, saveState: async () => {} });
+    return { ...port, realPort: (store: Store) => ({ ...port.realPort(kept(store)), adapters: [gitLabHost(glab)] }) };
   });
   const handlers = new Map<string, Handler>();
   const { default: contribute } = await import("../index.server");
@@ -172,7 +174,7 @@ describe("👍", () => {
 });
 
 // Each change to a merge request, as the app asks for it.
-const changes: [name: string, input: object][] = [["pr.ready", { ready: true }], ["pr.request-reviewers", { reviewers: ["bob"], on: true }], ["pr.close", { comment: "No" }], ["pr.reopen", {}], ["checks.rerun", { failing: [{ pr: 1, checks: [], runs: [{ id: 70, attempt: 1 }] }] }]];
+const changes: [name: string, input: object][] = [["pr.ready", { ready: true }], ["pr.request-reviewers", { reviewers: ["bob"], on: true }], ["pr.close", { comment: "No" }], ["pr.reopen", {}], ["pr.update-branch", {}], ["checks.rerun", { failing: [{ pr: 1, checks: [], runs: [{ id: 70, attempt: 1 }] }] }]];
 
 describe("every change to a merge request", () => {
   const elsewhere: [string, Partial<Target>][] = [
@@ -369,5 +371,116 @@ describe("Rerun failed jobs", () => {
     site.write = () => ({ body: { data: { done: { errors: ["Pipeline is archived"] } } } });
     await expect(rerun()).rejects.toThrow("GitLab says: Pipeline is archived");
     expect(chips(await app.get())).not.toContain("rerunning");
+  });
+});
+
+describe("Update branch", () => {
+  const rest = `projects/${encodeURIComponent(PATH)}/merge_requests/1`;
+  const behind = (fields: object = {}) => mr(1, { detailedMergeStatus: "NEED_REBASE", divergedFromTargetBranch: true, shouldBeRebased: true, ...fields });
+  const FAILED = "Rebase failed: Rebase locally, resolve all conflicts, then push the branch.";
+  // GitLab at each read of it, the last one from then on: before the write, then each time it's followed.
+  function answering(...states: object[]) {
+    const read = { state: "opened", sha: sha("a"), rebase_in_progress: false, merge_error: null, diverged_commits_count: 3 };
+    let at = 0;
+    site.rest[rest] = () => ({ ...read, ...states[Math.min(at++, states.length - 1)] });
+  }
+  // Presses it, with time going on as far as it takes; answers the view or the failure, and how long that took.
+  async function update({ ask, get }: Awaited<ReturnType<typeof plugin>>, seen = sha("a")) {
+    const target = { ...card(await get())!.target, headRefOid: seen };
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const began = Date.now();
+    let took = -1;
+    const pressed = ask("pr.update-branch", { key: key(1), target }).finally(() => (took = (Date.now() - began) / 1000));
+    const done = pressed.then((view) => ({ view, error: null }), (error: Error) => ({ view: null, error: error.message }));
+    for (let second = 0; second < 90 && took < 0; second++) await vi.advanceTimersByTimeAsync(1000);
+    return { ...(await done), took };
+  }
+
+  it("UPS-03, FRESH-04: rebases once, on the head I saw, and is done when GitLab says so, with what it says then on the card", async () => {
+    site.mine = [behind()];
+    answering({}, { rebase_in_progress: true }, {}, { sha: sha("b") });
+    const app = await plugin();
+    expect(offered(await app.view())).toEqual(["update"]);
+    site.write = () => ((site.mine = [mr(1, { diffHeadSha: sha("b"), detailedMergeStatus: "CI_STILL_RUNNING", headPipeline: { status: "RUNNING" } })]), { body: { rebase_in_progress: true } });
+    const { view } = await update(app);
+    expect(site.sent).toEqual([{ what: `PUT ${rest}/rebase`, with: {} }]);
+    expect(offered(view!)).not.toContain("update");
+    expect(chips(view!)).toContain("CI running");
+    expect(view!.pending).toBe(0); // nothing shown but what GitLab says
+  });
+
+  it.each<[string, object[]]>([
+    ["", [{}, { rebase_in_progress: true }, { merge_error: FAILED }]],
+    [", as it did before", [{ merge_error: FAILED }, { rebase_in_progress: true, merge_error: FAILED }, { merge_error: FAILED }]],
+  ])("UPS-03: fails with GitLab's own reason%s, which the card keeps saying", async (_again, states) => {
+    site.mine = [behind()];
+    answering(...states);
+    const app = await plugin();
+    site.write = () => ((site.mine = [behind({ mergeError: FAILED })]), { body: { rebase_in_progress: true } });
+    expect((await update(app)).error).toBe(`GitLab says: ${FAILED}`);
+    const view = await app.get();
+    expect(card(view)).toMatchObject({ problem: FAILED, actions: ["update"] });
+    expect(card(view)!.chips.find(({ hint }) => hint === FAILED)).toMatchObject({ tone: "bad" });
+  });
+
+  it("UPS-03: a reason from before isn't this rebase's where it worked", async () => {
+    site.mine = [behind()];
+    answering({ merge_error: FAILED }, { rebase_in_progress: true, merge_error: FAILED }, { merge_error: FAILED, diverged_commits_count: 0 });
+    expect((await update(await plugin())).error).toBeNull();
+  });
+
+  it("UPS-03, FRESH-01: one that goes on past half a minute settles as what GitLab says, rebasing, until it's done", async () => {
+    site.mine = [behind()];
+    answering({}, { rebase_in_progress: true });
+    const app = await plugin();
+    site.write = () => ((site.mine = [behind({ rebaseInProgress: true })]), { body: { rebase_in_progress: true } });
+    const { view, took } = await update(app);
+    expect(took).toBeGreaterThanOrEqual(25);
+    expect(took).toBeLessThanOrEqual(40);
+    expect(chips(view!)).toContain("rebasing");
+    expect(chips(view!).join()).not.toContain("checking");
+    expect(offered(view!)).toEqual([]);
+    // Fetched again as while CI runs.
+    site.mine = [mr(1, { diffHeadSha: sha("b") })];
+    await vi.advanceTimersByTimeAsync(11 * 60_000);
+    expect(chips(await app.get())).not.toContain("rebasing");
+    expect(site.reads.filter((read) => read.startsWith(rest)).length).toBeLessThanOrEqual(17);
+  });
+
+  it.each<[string, () => void, RegExp]>([
+    ["its head isn't the one I saw", () => answering({ sha: sha("c") }), /commits you haven't seen/],
+    ["it's merged by now", () => answering({ state: "merged" }), /GitLab says it's merged/],
+    ["it's being rebased", () => answering({ rebase_in_progress: true }), /rebasing it already/],
+    ["it can't be read", () => void delete site.rest[rest], /couldn't be read/],
+  ])("PRS-04: sends nothing where %s", async (_why, so, says) => {
+    site.mine = [behind()];
+    so();
+    expect((await update(await plugin())).error).toMatch(says);
+    expect(site.sent).toEqual([]);
+  });
+
+  it("UPS-03: where GitLab refuses it's said, and it isn't offered where I may not push", async () => {
+    site.mine = [behind(), mr(2, { ...behind({ userPermissions: { canMerge: true, pushToSourceBranch: false } }), iid: "2", id: "gid://gitlab/MergeRequest/2", sourceBranch: "b2" })];
+    answering({});
+    const app = await plugin();
+    expect([offered(await app.view()), offered(await app.get(), 2)]).toEqual([["update"], []]);
+    site.write = () => refused(403, "Cannot push to source branch");
+    expect((await update(app)).error).toMatch(/You don't have permission.*Cannot push to source branch/);
+  });
+
+  it("UPS-03: what went wrong shows until GitLab drops it or the head changes", async () => {
+    site.mine = [behind({ mergeError: FAILED })];
+    const { view } = await plugin();
+    const problem = async () => card(await view())?.problem;
+    expect(await problem()).toBe(FAILED);
+    site.mine = [behind({ mergeError: FAILED, diffHeadSha: sha("b") })];
+    expect([await problem(), await problem()]).toEqual([undefined, undefined]);
+    site.mine = [behind({ mergeError: FAILED, diffHeadSha: sha("b"), rebaseInProgress: true })];
+    expect(await problem()).toBeUndefined();
+    // Tried again, and it failed again.
+    site.mine = [behind({ mergeError: FAILED, diffHeadSha: sha("b") })];
+    expect(await problem()).toBe(FAILED);
+    site.mine = [behind({ diffHeadSha: sha("b") })];
+    expect(await problem()).toBeUndefined();
   });
 });

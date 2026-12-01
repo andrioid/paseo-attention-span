@@ -300,7 +300,9 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
           return change(item.key, "Got it", () => gotIt({ ids: [id], on: true }), `Cleared the note on “${item.title}”`, () => gotIt({ ids: [id], on: false }));
         }
         if (session) return void startWithDefaults(item.key, session, target);
-        if (action === "update") change(item.key, "Update", () => update({ key: item.key, target }), `Updating ${pr} ${target.number} with ${target.baseRefName}`);
+        // Failed, what the provider says of it is on the card by then.
+        const updating = () => update({ key: item.key, target }).catch((error) => (void queryClient.invalidateQueries({ queryKey: VIEW_QUERY_KEY }), Promise.reject(error)));
+        if (action === "update") change(item.key, "Update", updating, `Updating ${pr} ${target.number} with ${target.baseRefName}`);
         // [PRS-11]
         if (action === "ready")
           change(item.key, "Ready for review", () => setReady({ key: item.key, target, ready: true }), `${pr} ${target.number} is ready for review`, () => setReady({ key: item.key, target, ready: false }));

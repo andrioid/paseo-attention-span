@@ -50,6 +50,7 @@ interface Part {
   wait?: Item["wait"];
   othersActivityAt: string;
   mineAt?: string;
+  problem?: string;
 }
 
 const EPOCH = "1970-01-01T00:00:00Z";
@@ -165,6 +166,10 @@ const CI_FAILING: ChipRule = [({ s }) => s.ciFailing, chip("CI failing", "bad")]
 const MANUAL_JOB: ChipRule = [({ s }) => s.manualJob && !s.ciFailing, chip("manual job to start", "warn")];
 const CONFLICTS: ChipRule = [({ s }) => s.conflicts, chip("conflicts", "bad")];
 const BEHIND: ChipRule = [({ s }) => !!s.behindBy, ({ s, base }) => behindChip(s.behindBy, base)];
+const REBASING: ChipRule = [({ pr }) => !!pr.rebasing, chip("rebasing")];
+// What its provider last tried itself and couldn't, in its words, until it tries again.
+const problemOf = (pr: Change) => (pr.rebasing ? undefined : pr.mergeError);
+const PROBLEM: ChipRule = [({ pr }) => !!problemOf(pr), ({ pr }) => ({ ...chip("couldn't merge or rebase", "bad"), hint: problemOf(pr) })];
 const PR_CHIPS: ChipRule[] = [
   [({ pr, s }) => pr.draft && s.stale, ({ pr, now }) => chip(`untouched ${ago(pr.updatedAt, now)}`, "warn")],
   [({ pr, s }) => s.approved && !pr.draft, chip("approved", "good")],
@@ -172,8 +177,10 @@ const PR_CHIPS: ChipRule[] = [
   [({ s }) => s.autoMerge, chip("auto-merge on", "good")],
   [({ pr }) => pr.decision === "changes_requested", chip("changes requested", "warn")],
   [({ s }) => s.threadsOnMe > 0, ({ s }) => chip(`${s.threadsOnMe} unresolved`, "warn")],
+  REBASING,
+  PROBLEM,
   // Why it has no Merge, where nothing else says [PRS-04].
-  [({ pr, s, section }) => (section === "ready" || section === "needs_reviewer") && s.unknown && !pr.unread, ({ pr }) => chip(pr.checking ? "checking if it can merge" : "can't tell if it can merge")],
+  [({ pr, s, section }) => !pr.rebasing && (section === "ready" || section === "needs_reviewer") && s.unknown && !pr.unread, ({ pr }) => chip(pr.checking ? "checking if it can merge" : "can't tell if it can merge")],
   // One CI chip at most: failing, a job to start by hand, running, optional checks failing, or passed once ready on the current base, where something ran [PRS-14].
   CI_FAILING,
   MANUAL_JOB,
@@ -187,6 +194,8 @@ const SUB_CHIPS: ChipRule[] = [
   [({ s }) => s.approved, chip("approved", "good")],
   // Only mine are mine to ask someone on [PRS-12].
   [({ pr, s, own }) => !!own && !pr.draft && !s.asked, chip("no reviewer", "warn")],
+  REBASING,
+  PROBLEM,
   CI_FAILING,
   MANUAL_JOB,
   CONFLICTS,
@@ -268,7 +277,8 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
     };
     // Every PR of mine has a section; the tests check that a rule always holds.
     const section = pick(PR_RULES, flags) ?? "wait_review";
-    const allowed = (action: ActionId) => !bottom.cannot?.some((not) => not === ACTION_NEEDS[action]);
+    // What's being rebased isn't rebased again meanwhile.
+    const allowed = (action: ActionId) => !bottom.cannot?.some((not) => not === ACTION_NEEDS[action]) && !(bottom.rebasing && (action === "update" || action === "rebase"));
     const actions = (PR_RULES[section]?.actions?.(flags) ?? []).filter(allowed);
     const tooLong = daysSince(waitingSince, now) >= config.waitingTooLongDays;
     const rulesBlocked = rulesBlock(flags);
@@ -308,6 +318,7 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
       waitingOn: waitingOn.length > 0 ? waitingOn : undefined,
       othersActivityAt: latest(...stack.map((pr) => state(pr).othersActivityAt), waiting?.since, answer?.since),
       mineAt: latest(waitingSince, ...stack.map((pr) => state(pr).commentedAt)),
+      problem: problemOf(bottom),
     };
   };
 
@@ -354,6 +365,7 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
       // Whom my PRs wait on stays, even where reviewing the rest of the stack leads, so they're in Waiting too [PRS-15].
       waitingOn: lead.waitingOn ?? other?.waitingOn,
       wait: lead.wait ?? other?.wait,
+      problem: lead.problem ?? other?.problem,
       chips: [...lead.chips, ...(stack.length > 1 ? [chip(`stack of ${stack.length}`)] : [])],
       othersActivityAt: latest(lead.othersActivityAt, other?.othersActivityAt),
       mineAt: latest(lead.mineAt, other?.mineAt),
@@ -412,6 +424,7 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
       person: unit.person,
       waitingOn: unit.waitingOn,
       wait: unit.wait,
+      ...(unit.problem ? { problem: unit.problem } : {}),
       actions: unit.actions,
       children: stack.slice(1).map((pr, i) => subRow(pr, i + 1, stack)),
       // Actions on GitHub act on my PRs, from my bottom one; Review checks out the top of the stack [ATT-04].
@@ -502,6 +515,7 @@ export function underIssue(lead: ItemRef, cards: { card: Item; rows: SubRow[] }[
     // A reply on the issue is mine first, but its PRs still wait on whom I asked, in Waiting too; not too long while I owe
     // that reply [PRS-15, ATT-11].
     wait: own && work.wait ? { reason: work.wait.reason, since: work.wait.since } : work.wait,
+    ...(work.problem ? { problem: work.problem } : {}),
     actions: own?.actions ?? work.actions,
     children: cards.flatMap(({ rows }) => rows),
     target: work.target,

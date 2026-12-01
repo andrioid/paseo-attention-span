@@ -15,6 +15,10 @@ import type { Changes } from "./source";
 // A merge is done while GitLab is waited for.
 const WRITE_TIMEOUT_MS = 30_000;
 
+// GitLab rebases behind its answer: it's followed this long, asked this often.
+const FOLLOW_MS = 30_000;
+const POLL_MS = 2_000;
+
 // GitLab's ids of what can be reacted to.
 const REACTABLE = /^gid:\/\/gitlab\/(?:\w*Note|MergeRequest|Issue)\/\d+$/;
 
@@ -33,8 +37,9 @@ function reason(body: { message?: unknown; error?: unknown; error_description?: 
 export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliStatus>) {
   const { host } = ask;
   // Why GitLab wouldn't, in its words, and plainly where it's the token or a permission.
-  async function refusal(words: string): Promise<Error> {
-    if (!DENIED.test(words)) return new Error(`GitLab says: ${words}`);
+  async function refusal(answer: CliAnswer, said: string): Promise<Error> {
+    const words = said || glabError(answer);
+    if (!DENIED.test(`${words} ${answer.stderr}`)) return new Error(`GitLab says: ${words}`);
     const { login, warning } = await status();
     if (warning) return new Error(`glab's token for ${host} can read but not write. Run ${signIn(host)} with one that can, on the machine that runs Paseo.`);
     return new Error(login ? `You don't have permission for that on ${host}. GitLab says: ${words}` : `Signed out of ${host}. Run ${signIn(host)} on the machine that runs Paseo.`);
@@ -44,7 +49,7 @@ export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliS
   async function send<T>(method: "POST" | "PUT", path: string, body: object): Promise<T | null> {
     const answer = await run(["api", "--hostname", host, "--method", method, "--header", "Content-Type: application/json", "--input", "-", path], { input: JSON.stringify(body), timeoutMs: WRITE_TIMEOUT_MS });
     const said = parsed<T & { message?: unknown }>(answer.stdout);
-    if (answer.code !== 0) throw await refusal(reason(said) || glabError(answer));
+    if (answer.code !== 0) throw await refusal(answer, reason(said));
     return said;
   }
 
@@ -55,7 +60,7 @@ export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliS
     const body = parsed<{ data?: Record<string, (T & { errors: string[] | null }) | null> | null; errors?: GitLabError[]; message?: string; error_description?: string }>(answer.stdout);
     const payloads = Object.values(body?.data ?? {});
     const errors = [...(body?.errors ?? []).map(({ message }) => message), ...payloads.flatMap((payload) => payload?.errors ?? [])].filter((error) => !done.test(error));
-    if (!payloads.length || payloads.includes(null) || errors.length) throw await refusal([...new Set(errors)].join("; ") || reason(body) || glabError(answer));
+    if (!payloads.length || payloads.includes(null) || errors.length) throw await refusal(answer, [...new Set(errors)].join("; ") || reason(body));
     return body!.data as Payloads<T>;
   }
 
@@ -95,6 +100,30 @@ export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliS
         { ...mergeRequest(target), draft: !ready },
       );
       if (done.mergeRequest?.draft !== !ready) throw new Error(`GitLab left it ${ready ? "a draft" : "ready"}.`);
+    },
+
+    // GitLab's rebase onto the target, on the head I saw: it takes no sha, so that's compared with one read just before [UPS-03,
+    // PRS-04]. Done once GitLab says so, and failed with its reason. One that takes longer is left to what lists say of it.
+    async updateBranch(target: Target) {
+      const path = restOf(target);
+      const read = () => ask.rest<{ state: string; sha: string | null; rebase_in_progress?: boolean; merge_error?: string | null; diverged_commits_count?: number }>(`${path}?include_rebase_in_progress=true&include_diverged_commits_count=true`);
+      const before = await read();
+      if (!before) throw new Error(`${target.key ?? path} couldn't be read on ${host}.`);
+      if (before.state !== "opened") throw new Error(`GitLab says it's ${before.state}.`);
+      if (!before.sha || before.sha !== target.headRefOid) throw new Error("It has commits you haven't seen. Refresh and try again.");
+      if (before.rebase_in_progress) throw new Error("GitLab is rebasing it already.");
+      await send("PUT", `${path}/rebase`, {});
+      let ran = false;
+      for (const until = Date.now() + FOLLOW_MS; Date.now() < until; ) {
+        await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+        const now = await read();
+        if (now?.rebase_in_progress) ran = true;
+        if (!now || now.rebase_in_progress) continue;
+        const moved = now.sha !== before.sha || now.diverged_commits_count === 0;
+        // One from before is GitLab's word on this rebase only once that has run and left the branch where it was.
+        if (now.merge_error && (now.merge_error !== before.merge_error || (ran && !moved))) throw new Error(`GitLab says: ${now.merge_error}`);
+        if (moved) return;
+      }
     },
 
     // Close a stale draft; comment only when I wrote one [PRS-07].
