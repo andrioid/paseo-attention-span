@@ -167,7 +167,7 @@ function gitLabLive(ask: Ask, login: () => string | null): Source["live"] {
 function gitLabSource(run: RunGlab, host: string, login: () => string | null): Source {
   const ask = gitLabAsk(run, host);
   return {
-    ...gitLabActions(run, host, () => cliStatus(run, host)),
+    ...gitLabActions(run, ask.tapped, () => cliStatus(run, host)),
     host,
     provider: "gitlab",
     cli: cli(host),

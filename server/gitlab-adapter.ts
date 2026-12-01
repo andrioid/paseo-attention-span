@@ -203,7 +203,7 @@ function discussions(node: Opening, at: Context): { threads: Thread[]; comments:
 const REVIEWS: Record<string, Review["state"]> = { APPROVED: "approved", REQUESTED_CHANGES: "changes_requested", REVIEWED: "commented", UNAPPROVED: "dismissed" };
 // Reviewers stay listed once they've reviewed; only these still owe one.
 const OWED = new Set(["UNREVIEWED", "REVIEW_STARTED"]);
-const owes = ({ mergeRequestInteraction: is }: Reviewer) => OWED.has(is?.reviewState ?? "");
+export const owes = ({ mergeRequestInteraction: is }: Pick<Reviewer, "mergeRequestInteraction">) => OWED.has(is?.reviewState ?? "");
 
 // What I did, by the kind of GitLab's note on it.
 export const DID: Record<string, Review["state"]> = { approved: "approved", requested_changes: "changes_requested", reviewed: "commented" };

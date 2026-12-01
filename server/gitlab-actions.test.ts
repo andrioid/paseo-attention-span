@@ -2,7 +2,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AttentionView, Item, Target } from "../shared/attention";
+import type { AttentionView, Item, ReviewerChoices, Target } from "../shared/attention";
+import { actionDetail } from "../shared/item-view";
 import type { CliAnswer } from "./cli";
 import type * as Ports from "./port";
 import type { Store } from "./store";
@@ -170,7 +171,7 @@ describe("👍", () => {
 });
 
 // Each change to a merge request, as the app asks for it.
-const changes: [name: string, input: object][] = [["pr.ready", { ready: true }]];
+const changes: [name: string, input: object][] = [["pr.ready", { ready: true }], ["pr.request-reviewers", { reviewers: ["bob"], on: true }]];
 
 describe("every change to a merge request", () => {
   const elsewhere: [string, Partial<Target>][] = [
@@ -205,5 +206,68 @@ describe("Ready for review", () => {
     expect([offered(await view(), 1), offered(await view(), 2)]).toEqual([["ready"], []]);
     await expect(ask("pr.ready", { key: key(1), target: card(await get())!.target, ready: true })).rejects.toThrow("left it a draft");
     expect(chips(await get())).not.toContain("ready for review");
+  });
+});
+
+describe("Request review", () => {
+  const reviewer = (id: number, username: string, reviewState: string) => ({ id: `gid://gitlab/User/${id}`, ...who(username), mergeRequestInteraction: { reviewState } });
+  // Whom a merge request of mine has asked, and who did what before; GitLab does as it's told.
+  function asked(...reviewers: ReturnType<typeof reviewer>[]) {
+    const has = { reviewers, did: [] as object[], keeps: (names: string[]) => names };
+    site.mine = [mr(1, { approved: false })];
+    site.found = (query) => (query.includes("mergeRequest(iid: \"1\")") ? { mergeRequest: { reviewers: nodes(...has.reviewers), activity: nodes(...has.did) } } : null);
+    site.write = ({ what, with: { names = [] } }) => {
+      const after = has.keeps(names as string[]).map((name) => ({ username: name }));
+      return { body: { data: { ...(what.includes("SetReviewers") ? { set: { errors: [], mergeRequest: { reviewers: nodes(...has.reviewers, ...after) } } } : {}), ...(what.includes("Rereview") ? { again0: { errors: [] } } : {}) } } };
+    };
+    return has;
+  }
+  const request = async ({ ask, get }: Awaited<ReturnType<typeof plugin>>, reviewers: string[], on = true) => ask("pr.request-reviewers", { key: key(1), target: card(await get())!.target, reviewers, on });
+
+  it("PRS-12, REV-02: asks who wasn't yet, and again who reviewed, in one write that keeps the rest", async () => {
+    asked(reviewer(2, "Bob", "REVIEWED"), reviewer(3, "carol", "UNREVIEWED"));
+    const app = await plugin();
+    expect(chips(await request(app, ["bob", "carol", "dave"]))).toContain("review requested");
+    expect(site.sent).toEqual([{ what: "mergeRequestSetReviewers mergeRequestReviewerRereview", with: { path: PATH, iid: "1", names: ["dave"], u0: "gid://gitlab/User/2" } }]);
+  });
+
+  it("ATT-14: Undo takes off whom I asked, but not who has reviewed, whose review would go with it", async () => {
+    const has = asked();
+    const app = await plugin();
+    await request(app, ["dave"]);
+    has.reviewers = [reviewer(4, "dave", "UNREVIEWED")];
+    site.write = () => ({ body: { data: { set: { errors: [], mergeRequest: { reviewers: nodes() } } } } });
+    expect(chips(await request(app, ["dave"], false))).not.toContain("review requested");
+    expect(site.sent.at(-1)).toMatchObject({ what: "mergeRequestSetReviewers", with: { names: ["dave"] } });
+    has.did = [{ body: "approved", createdAt: ago(9), author: who("dave"), systemNoteMetadata: { action: "approved" } }];
+    site.sent = [];
+    await expect(request(app, ["dave"], false)).rejects.toThrow("can't take back asking dave");
+    expect(site.sent).toEqual([]);
+  });
+
+  it("PRS-12: someone GitLab left out without a word isn't said to be asked", async () => {
+    asked().keeps = () => [];
+    const app = await plugin();
+    await expect(request(app, ["dave"])).rejects.toThrow(/didn't ask dave.*takes one reviewer/);
+    expect(chips(await app.get())).not.toContain("review requested");
+  });
+
+  it.each(["acme/team", "dave\"}", ""])("PRS-12: %j isn't someone, so nothing is sent", async (name) => {
+    asked();
+    const app = await plugin();
+    await expect(request(app, [name])).rejects.toThrow("only people can be asked");
+    expect(site.sent).toEqual([]);
+  });
+
+  it("PRS-12: the picker offers people, the project's members who can review among them, and isn't offered where I may not ask", async () => {
+    const member = (username: string, access_level = 30, state = "active") => ({ username, state, access_level, avatar_url: null });
+    site.rest[`projects/${encodeURIComponent(PATH)}/members/all`] = () => [member("bob"), member("me"), member("guest", 10), member("gone", 30, "blocked"), member("project_12_bot_x")];
+    site.mine = [mr(1, { approved: false }), mr(2, { approved: false, userPermissions: { canMerge: true, updateMergeRequest: false } })];
+    const { ask, view } = await plugin();
+    const { target } = card(await view())!;
+    const choices = (await ask("pr.reviewer-choices", { target })) as unknown as ReviewerChoices;
+    expect([choices.suggested, choices.teams, choices.members!.map(({ login }) => login)]).toEqual([[], [], ["bob"]]);
+    expect(actionDetail("request_review", card(await view())!, await view())).toBe("Pick people to review !1");
+    expect([offered(await view(), 1).includes("request_review"), offered(await view(), 2).includes("request_review")]).toEqual([true, false]);
   });
 });

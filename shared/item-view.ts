@@ -6,7 +6,7 @@ import { nextUpSources, type SessionKind } from "./config";
 import { ago } from "./format";
 import { nextUpFilter } from "./next-up-filter";
 import { ACTION_SESSION } from "./prompts";
-import { numberOf, rowOf, wordsAt } from "./words";
+import { asksTeams, numberOf, rowOf, wordsAt } from "./words";
 import { doingCount, finishText } from "./wrap-up";
 
 // A session's state, as a chip on its card: needing me beats working [ATT-07].
@@ -86,7 +86,7 @@ export function actionDetail(action: Exclude<ActionId, "rerun">, item: Item, vie
     rebase: `An agent rebases ${stacked ? "the stack" : pr} onto ${base}. It pushes only if there were no conflicts`,
     refresh: `An agent rebases the draft onto ${base} and says what it still needs`,
     ready: `Takes ${pr} out of draft${asksReviewers(item, viewer) ? ", then asks who should review it" : ""}`,
-    request_review: `Pick people or teams to review ${pr}`,
+    request_review: `Pick people${asksTeams(target.repo, viewer?.hosts) ? " or teams" : ""} to review ${pr}`,
     automerge: `${provider} merges ${pr} into ${base}${byMethod(target)} once checks pass`,
     merge: `Merges ${pr} into ${base}${byMethod(target)} now`,
     close: `Closes ${pr}. A comment is posted only if you write one`,

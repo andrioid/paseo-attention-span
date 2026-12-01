@@ -161,7 +161,9 @@ export interface ReviewerChoices {
   // Who reviewed or was asked on my other PRs in the repo.
   recent: Reviewer[];
   teams: Reviewer[];
-  // Why teams are missing, when GitHub wouldn't list them.
+  // Who's in the project, where the provider suggests nobody.
+  members?: Reviewer[];
+  // Why some are missing, when the provider wouldn't list them.
   teamsNote?: string;
 }
 

@@ -23,7 +23,7 @@ export const ME = "currentUser { username webUrl }";
 
 const WHO = "username avatarUrl bot";
 // GitLab's own notes on who did what, each with which kind it is, the last of them.
-const ACTIVITY = `notes(filter: ONLY_ACTIVITY, last: 100) { nodes { body createdAt author { ${WHO} } systemNoteMetadata { action } } }`;
+export const ACTIVITY = `notes(filter: ONLY_ACTIVITY, last: 100) { nodes { body createdAt author { ${WHO} } systemNoteMetadata { action } } }`;
 
 const saysCloser = (missing: ReadonlySet<string>) => !missing.has("CurrentUser.workItems") && !missing.has("WorkItem.closedBy");
 

@@ -29,6 +29,9 @@ const unlisted = (host: string): Words => ({ provider: host, change: "change", C
 // What an issue can be closed as, the usual first; none where it's just closed [NXT-11].
 export const closeReasons = (repo: string, hosts?: Hosts): IssueCloseReason[] => (providerAt(repo, hosts) === "github" ? ["completed", "not_planned"] : []);
 
+// Whether teams can be asked to review, beside people [PRS-12].
+export const asksTeams = (repo: string, hosts?: Hosts): boolean => providerAt(repo, hosts) === "github";
+
 // " as not planned"; nothing where no reason was given.
 export const asReason = (reason?: IssueCloseReason): string => (reason ? ` as ${reason === "not_planned" ? "not planned" : "completed"}` : "");
 

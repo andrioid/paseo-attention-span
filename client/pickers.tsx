@@ -8,7 +8,7 @@ import type { AttentionConfig } from "../shared/config";
 import { ago } from "../shared/format";
 import { GITHUB_HOST, repoPlace } from "../shared/identity";
 import { renderPrompt } from "../shared/prompts";
-import { wordsAt } from "../shared/words";
+import { asksTeams, wordsAt } from "../shared/words";
 import * as rpc from "../shared/rpc";
 import type { OptionsChoice, OptionsSpec } from "./item-actions";
 import { branchWorkspaces, findCheckout, listProfiles, noProjectMessage, projectsOn, resolveAgentConfig, useStartRpcs } from "./sessions";
@@ -72,7 +72,8 @@ export function ReviewerSheet({
   onClose: () => void;
 }) {
   const styles = useStyles();
-  const words = wordsAt(item.target.repo, usePlaces().hosts);
+  const { hosts } = usePlaces();
+  const words = wordsAt(item.target.repo, hosts);
   const fetchReviewers = useRpc(rpc.reviewerChoices);
   const choices = useQuery({ queryKey: ["attention-span", "reviewers", item.target.repo, item.target.number], queryFn: () => fetchReviewers({ target: item.target }), staleTime: 60_000 });
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
@@ -87,6 +88,7 @@ export function ReviewerSheet({
     { title: `Suggested by ${words.provider}`, list: once(choices.data?.suggested ?? []) },
     { title: `Recent on your ${words.prs} here`, list: once(choices.data?.recent ?? []) },
     { title: "Teams", list: once(choices.data?.teams ?? []) },
+    { title: "In the project", list: once(choices.data?.members ?? []) },
   ];
   const add = () => {
     const login = text.trim().replace(/^@/, "");
@@ -118,7 +120,7 @@ export function ReviewerSheet({
       <View style={styles.row}>
         <TextInput
           style={[styles.input, { flex: 1 }]}
-          placeholder="Login, or org/team"
+          placeholder={asksTeams(item.target.repo, hosts) ? "Login, or org/team" : "Username"}
           placeholderTextColor={styles.c.foregroundMuted}
           value={text}
           onChangeText={setText}

@@ -1,7 +1,10 @@
-import type { Target } from "../shared/attention";
+import type { Reviewer, ReviewerChoices, Target } from "../shared/attention";
 import { itemKey, repoPlace } from "../shared/identity";
+import { sameName } from "../shared/names";
 import type { CliStatus } from "../shared/setup";
-import { signIn } from "./gitlab-ask";
+import { type Activity, DID, listed, type Nodes, owes } from "./gitlab-adapter";
+import { type Ask, signIn } from "./gitlab-ask";
+import { ACTIVITY } from "./gitlab-queries";
 import { type GitLabError, glabError, parsed, type RunGlab } from "./glab";
 import type { CliAnswer } from "./cli";
 import type { Changes } from "./source";
@@ -27,7 +30,8 @@ function reason(body: { message?: unknown; error?: unknown; error_description?: 
 }
 
 // `status` is what glab says of its sign-in there.
-export function gitLabActions(run: RunGlab, host: string, status: () => Promise<CliStatus>) {
+export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliStatus>) {
+  const { host } = ask;
   // Why GitLab wouldn't, in its words, and plainly where it's the token or a permission.
   async function refusal(words: string): Promise<Error> {
     if (!DENIED.test(words)) return new Error(`GitLab says: ${words}`);
@@ -55,6 +59,14 @@ export function gitLabActions(run: RunGlab, host: string, status: () => Promise<
     return { path, iid: String(number) };
   }
 
+  // What a merge request has now, asked just before it's changed.
+  async function now<T>({ path, iid }: { path: string; iid: string }, fields: string): Promise<T> {
+    const { found } = await ask.each<string, { mergeRequest: T | null } | null>([iid], 1, () => `project(fullPath: ${JSON.stringify(path)}) { mergeRequest(iid: "${iid}") { ${fields} } }`);
+    const read = found.get(iid)?.mergeRequest;
+    if (!read) throw new Error(`${path}!${iid} couldn't be read on ${host}.`);
+    return read;
+  }
+
   return {
     // Ready for review, or back to draft for Undo [PRS-11].
     async setReady(target: Target, ready: boolean) {
@@ -63,6 +75,48 @@ export function gitLabActions(run: RunGlab, host: string, status: () => Promise<
         { ...mergeRequest(target), draft: !ready },
       );
       if (done.mergeRequest?.draft !== !ready) throw new Error(`GitLab left it ${ready ? "a draft" : "ready"}.`);
+    },
+
+    // Who may be asked: the project's members, as GitLab has no suggestions of its own [PRS-12].
+    async reviewerChoices(target: Target, recent: Reviewer[], login: string | null): Promise<ReviewerChoices> {
+      const { path } = mergeRequest(target);
+      const found = await ask.rest<{ username: string; avatar_url?: string | null; state?: string; access_level?: number }[]>(`projects/${encodeURIComponent(path)}/members/all?per_page=100`);
+      // Guests can't review, and a project's own tokens are members named like this.
+      const people = (Array.isArray(found) ? found : []).filter((one) => one.state === "active" && (one.access_level ?? 0) >= 20 && !sameName(one.username, login) && !/^(project|group)_\d+_bot/.test(one.username));
+      const members = people.map((one): Reviewer => ({ login: one.username, avatarUrl: one.avatar_url ?? undefined, team: false }));
+      return { suggested: [], recent, teams: [], members, ...(found ? {} : { teamsNote: "The project's members couldn't be read" }) };
+    },
+
+    // Asks people to review, keeping who's already asked, and again those who reviewed; or takes them off for Undo, which
+    // would take off a review too, so not who reviewed [PRS-12, ATT-14].
+    async requestReviewers(target: Target, reviewers: string[], on: boolean) {
+      const at = mergeRequest(target);
+      const team = reviewers.find((name) => !/^[\w.-]+$/.test(name));
+      if (team !== undefined) throw new Error(`${team} isn't someone on ${host}: only people can be asked.`);
+      type Reviews = Nodes<{ id: string; username: string; mergeRequestInteraction: { reviewState?: string | null } | null }>;
+      const { reviewers: of, activity } = await now<{ reviewers: Reviews | null; activity: Nodes<Activity> | null }>(at, `reviewers(first: 100) { nodes { id username mergeRequestInteraction { reviewState } } } activity: ${ACTIVITY}`);
+      const asked = listed(of);
+      const named = (name: string) => asked.find(({ username }) => sameName(username, name));
+      if (!on) {
+        const reviewed = reviewers.find((name) => (named(name) && !owes(named(name)!)) || listed(activity).some(({ author, systemNoteMetadata: is }) => sameName(author?.username, name) && (is?.action ?? "") in DID));
+        if (reviewed) throw new Error(`GitLab can't take back asking ${reviewed}, who has reviewed it.`);
+      }
+      const again = on ? reviewers.flatMap((name) => (named(name) && !owes(named(name)!) ? [named(name)!] : [])) : [];
+      const names = reviewers.filter((name) => !!named(name) !== on);
+      if (!again.every(({ id }) => /^gid:\/\/gitlab\/User\/\d+$/.test(id))) throw new Error(`Couldn't tell who's who on ${host}.`);
+      if (!again.length && !names.length) return; // it's so already
+      const set = names.length ? [`set: mergeRequestSetReviewers(input: { projectPath: $path, iid: $iid, reviewerUsernames: $names, operationMode: ${on ? "APPEND" : "REMOVE"} }) { errors mergeRequest { reviewers(first: 100) { nodes { username } } } }`] : [];
+      const rereviews = again.map((_, n) => `again${n}: mergeRequestReviewerRereview(input: { projectPath: $path, iid: $iid, userId: $u${n} }) { errors }`);
+      const declared = ["$path: ID!", "$iid: String!", ...(set.length ? ["$names: [String!]!"] : []), ...again.map((_, n) => `$u${n}: UserID!`)].join(", ");
+      const done = await mutate<{ mergeRequest?: { reviewers: Nodes<{ username: string }> | null } | null }>(`mutation(${declared}) { ${[...set, ...rereviews].join(" ")} }`, {
+        ...at,
+        ...(set.length ? { names } : {}),
+        ...Object.fromEntries(again.map(({ id }, n) => [`u${n}`, id])),
+      });
+      // A project may take one reviewer only, and a name may be nobody's: GitLab leaves them out without a word.
+      const after = listed(done.set?.mergeRequest?.reviewers);
+      const left = names.filter((name) => after.some(({ username }) => sameName(username, name)) !== on);
+      if (left.length) throw new Error(on ? `GitLab didn't ask ${left.join(", ")}. Either nobody there has that name, or this project takes one reviewer.` : `GitLab kept ${left.join(", ")}.`);
     },
 
     // 👍, or taken back for Undo [MEN-07]. One that's there already, or gone, is as it was asked.
