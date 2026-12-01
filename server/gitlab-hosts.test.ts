@@ -97,6 +97,7 @@ describe("GitLab's host", () => {
     ["isn't installed", (on) => void (on.glab.missing = true)],
     ["isn't signed in there", (on) => void (on.glab.hosts = [signedIn("old.example.com")])],
     ["was turned away there", (on) => void (on.glab.hosts = [failed("gitlab.com", "401 Unauthorized")])],
+    ["has no token for it", (on) => void (on.glab.hosts = [failed("gitlab.com", "no token found", "none")])],
   ])("SET-01: where glab %s and never was, GitLab isn't mentioned", async (_how, change) => {
     quiet();
     const on = machine();
@@ -173,6 +174,7 @@ describe("a glab that can't tell", () => {
     ["times out", new Error("GitLab didn't answer within 10 s")],
     ["answers with something else", { code: 1, stdout: "", stderr: "panic:\n  nil" }],
     ["answers with no JSON", { code: 0, stdout: "Logged in", stderr: "" }],
+    ["can't reach it", json({ hosts: [failed(SELF, "dial tcp: connection refused")] }, 1)],
   ];
   it.each(ways)("SRC-01: one that %s changes nothing once a host is listed, neither while running nor after a restart", async (_how, broken) => {
     quiet();

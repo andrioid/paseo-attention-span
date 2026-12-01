@@ -44,6 +44,9 @@ async function authStatus(run: RunGlab, host: string): Promise<AuthStatus | unde
   throw new Error(message ?? (answer.code ? glabError(answer) : "glab auth status didn't answer in JSON"));
 }
 
+// No token, or one that's turned away.
+const signedOut = ({ token_source, error }: AuthStatus) => token_source === "none" || /\b401\b|unauthorized|invalid token/i.test(error ?? "");
+
 // glab keeps tokens in the system's keyring where there is one, which a daemon started without my session can't open.
 const KEYRING_HINT = "If glab works in your terminal, its token seems to be in a keyring the daemon can't reach.";
 
@@ -204,6 +207,8 @@ export function gitLabHost(run: RunGlab): Adapter {
           if (known) return undefined;
           throw error;
         });
+        // Short of being signed out, why it couldn't be reached is worth saying of one that was never listed.
+        if (!known && status?.state === "error" && !signedOut(status)) throw new Error(status.error ?? `${host} couldn't be reached`);
         if (status?.user) logins.set(host, status.user);
         return known || status?.state === "success" ? [host] : [];
       } catch (error) {
