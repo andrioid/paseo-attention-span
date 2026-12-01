@@ -40,8 +40,6 @@ export function repoPlace(repo: string): RepoPlace {
   return parts.length > 2 || parts[0].includes(".") ? { host: parts[0], path: parts.slice(1).join("/") } : { host: GITHUB_HOST, path: repo };
 }
 
-export const onGitHub = (repo: string): boolean => repoPlace(repo).host === GITHUB_HOST;
-
 // The provider a repository's host runs, for what's said without its source: its words in prompts and Paseo's name for it.
 // A host's name doesn't say, as GitLab runs on anyone's, so it's what the view says of the hosts listed; github.com needs none.
 export type ProviderId = "github" | "gitlab";
