@@ -439,8 +439,9 @@ export interface ItemDetails {
 
 export interface FailingChecks {
   pr: number;
-  // Checks from GitHub Actions can be rerun; other status checks can't.
+  // On GitHub, checks from GitHub Actions can be rerun; other status checks can't.
   checks: { name: string; rerunnable: boolean }[];
+  // What's rerun: GitHub's workflow runs, or GitLab's pipeline.
   runs: { id: number; attempt: number }[];
 }
 

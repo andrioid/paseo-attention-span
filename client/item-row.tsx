@@ -9,7 +9,7 @@ import { failingList, groupLabel, rerunHistory, summarizeRerun } from "../shared
 import { ago } from "../shared/format";
 import { noteBusy } from "../shared/got-it";
 import { actionLabel, alsoWaitingOn, asksReviewers, byMethod, cardStack, cardWhen, copiesLink, rerunState, sessionSignal, type SheetStep, sheetPlan, soleStep, stackMetaChips, targetUrl, waitChips, waitedSince } from "../shared/item-view";
-import { numberOf, wordsAt } from "../shared/words";
+import { numberOf, type Words, wordsAt } from "../shared/words";
 import { CardList, CardRow } from "./card";
 import { PlaceMeta } from "./entity";
 import type { IconName } from "./icons";
@@ -46,12 +46,12 @@ const ACTION_ICONS: Record<ActionId, IconName> = {
 
 // Rerun failed jobs as a sheet line: which checks failed and whether they were rerun before, flaky or real? [PRS-09]
 // It can be pressed before the checks are in: the sheet closes, and the rerun goes ahead once they are.
-function rerunEntry(label: string, details: SheetDetails | undefined, rerun: (failing?: FailingChecks[]) => void): SheetEntry {
+function rerunEntry(label: string, words: Words, details: SheetDetails | undefined, rerun: (failing?: FailingChecks[]) => void): SheetEntry {
   const base = { key: "rerun", icon: ACTION_ICONS.rerun, label, live: true };
-  const line = rerunState(details);
-  if (line.state === "ready") return { ...base, detailNode: <RerunDetail failing={line.failing} arrived={!!details?.arrived} />, hint: failingList(line.failing), onPress: () => rerun(line.failing) };
-  if (line.state === "checking") return { ...base, detail: line.detail, onPress: () => rerun() };
-  return { ...base, detail: line.detail, ...(line.state === "elsewhere" ? { hint: failingList(line.failing) } : {}), disabled: true, onPress: () => {} };
+  const line = rerunState(details, words);
+  if (line.state === "ready") return { ...base, detailNode: <RerunDetail failing={line.failing} words={words} note={line.note} arrived={!!details?.arrived} />, hint: [failingList(line.failing, words), line.note].filter(Boolean).join("\n"), onPress: () => rerun(line.failing) };
+  if (line.state === "checking") return { ...base, detail: [line.detail, line.note].filter(Boolean).join(" "), onPress: () => rerun() };
+  return { ...base, detail: line.detail, ...(line.state === "elsewhere" ? { hint: failingList(line.failing, words) } : {}), disabled: true, onPress: () => {} };
 }
 
 // What an item's sheet has fetched, as its lines need it; `arrived` once it came in while the sheet was open.
@@ -64,7 +64,7 @@ interface SheetDetails {
 // "7 failed · lint, e2e ×3, unit ×2 · ↻ rerun once": the count and names quiet, as the card's red already says CI failed; checks
 // that can't rerun dimmer; the history amber once rerun, a hint it may not be flaky. One line on desktop, where the names give way
 // and the hint has them all; two on phones, which can't point at a hint [PRS-09].
-function RerunDetail({ failing, arrived }: { failing: FailingChecks[]; arrived: boolean }) {
+function RerunDetail({ failing, words, note, arrived }: { failing: FailingChecks[]; words: Words; note?: string; arrived: boolean }) {
   const styles = useStyles();
   const summary = summarizeRerun(failing);
   const strong = useStrongText();
@@ -74,7 +74,7 @@ function RerunDetail({ failing, arrived }: { failing: FailingChecks[]; arrived: 
   const names = summary.prs.map(({ pr, groups }, index) => (
     <Text key={pr}>
       {index > 0 ? " · " : null}
-      {stack ? <Text style={strong}>#{pr} </Text> : null}
+      {stack ? <Text style={strong}>{words.sigil.pr}{pr} </Text> : null}
       {groups.map((group, at) => (
         <Text key={`${group.name}-${group.rerunnable}`} style={group.rerunnable ? null : dimmer}>
           {at > 0 ? ", " : null}
@@ -102,6 +102,7 @@ function RerunDetail({ failing, arrived }: { failing: FailingChecks[]; arrived: 
           <Text style={line}> · {history}</Text>
         </View>
       )}
+      {note ? <Text style={line}>{note}</Text> : null}
     </FadeIn>
   );
 }
@@ -291,7 +292,7 @@ function sheetEntry(step: SheetStep, item: Item, actions: Actions, { onPerform, 
     case "ask":
       return { key: step.action, icon: "agent", label: `${step.label}…`, detail: step.detail, onPress: withOptions(step.label, step.session) };
     case "rerun":
-      return rerunEntry(step.label, details, (failing) => close(() => actions.rerun(item, failing))());
+      return rerunEntry(step.label, wordsAt(item.target.repo, actions.viewer?.hosts), details, (failing) => close(() => actions.rerun(item, failing))());
     case "action":
       return { key: step.action, icon: ACTION_ICONS[step.action], label: step.label, detail: step.detail, housekeeping: step.housekeeping, onPress: () => onPerform(step.action) };
     case "github":

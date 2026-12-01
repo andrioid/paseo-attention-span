@@ -37,19 +37,28 @@ type Pipeline = { status: string; path: string | null; jobs: Nodes<Job> | null }
 const project = (path: string, rest: string) => `project(fullPath: ${JSON.stringify(path)}) { ${rest} }`;
 // Only of the last commit's own pipeline, as GitLab runs child pipelines apart.
 const JOBS = "headPipeline { status path jobs(statuses: [FAILED], retried: false, first: 100) { nodes { id name allowFailure webPath } } }";
+// With what Rerun says and needs: one that was canceled counts in a pipeline that was, and how often each ran before.
+const RERUN = "headPipeline { id status retryable userPermissions { updatePipeline } jobs(statuses: [FAILED, CANCELED], retried: false, first: 100) { nodes { id name status allowFailure webPath } } before: jobs(retried: true, first: 100) { nodes { name } } }";
+interface Rerun extends Omit<Pipeline, "jobs"> {
+  id?: string;
+  retryable?: boolean | null;
+  userPermissions?: { updatePipeline: boolean } | null;
+  jobs: Nodes<Job & { status?: string }> | null;
+  before?: Nodes<{ name: string }> | null;
+}
 // A job that's allowed to fail holds nothing up.
-const failedJobs = (pipeline: Pipeline) => listed(pipeline.jobs).filter(({ allowFailure }) => !allowFailure);
+const failedJobs = <J extends Job>(pipeline: { jobs: Nodes<J> | null }) => listed(pipeline.jobs).filter(({ allowFailure }) => !allowFailure);
 
 type DetailsNode = {
   mergeRequest?: {
     iid: string;
     diffStatsSummary: { additions: number; deletions: number; fileCount: number } | null;
     workItemRelations?: Nodes<{ workItem: Linked | null }> | null;
-    headPipeline?: Pipeline | null;
+    headPipeline?: Rerun | null;
   } | null;
 } & Partial<ProjectIssues>;
 
-// Usually one request. Rerunning isn't done on GitLab yet, so nothing is said to be.
+// Usually one request.
 export async function gitLabDetails(ask: Ask, subject: Subject, target: Target | undefined, checks: boolean): Promise<ItemDetails> {
   const pr = target?.kind === "pr" ? target : undefined;
   const mine = pr && checks ? ownStack(pr).map(({ number }) => number) : [];
@@ -62,7 +71,7 @@ export async function gitLabDetails(ask: Ask, subject: Subject, target: Target |
     const mr = mrs.get(key);
     if (!mr) return ISSUES.query({ path: repoPlace(subject.repo).path, numbers: [subject.number] });
     const linked = missing.has("MergeRequest.workItemRelations") ? "" : "workItemRelations(types: [CLOSES], first: 5) { nodes { workItem { iid title webUrl state } } }";
-    return project(mr.path, `mergeRequest(iid: "${mr.number}") { iid diffStatsSummary { additions deletions fileCount } ${linked} ${checks ? JOBS : ""} }`);
+    return project(mr.path, `mergeRequest(iid: "${mr.number}") { iid diffStatsSummary { additions deletions fileCount } ${linked} ${checks ? RERUN : ""} }`);
   });
   const answer = (repo: string, number: number) => found.get(asked(repo, number))?.mergeRequest;
 
@@ -77,8 +86,12 @@ export async function gitLabDetails(ask: Ask, subject: Subject, target: Target |
         : closers.flatMap(({ mergeRequest: mr }) => (mr && stateOf(mr.state) === "open" ? [link({ ...mr, state: "OPEN" })] : [])),
     failing: mine.flatMap((number): FailingChecks[] => {
       const pipeline = answer(pr!.repo, number)?.headPipeline;
-      const failed = pipeline ? failedJobs(pipeline) : [];
-      return failed.length ? [{ pr: number, checks: failed.map(({ name }) => ({ name, rerunnable: false })), runs: [] }] : [];
+      const failed = pipeline ? failedJobs(pipeline).filter(({ status }) => status !== "CANCELED" || pipeline.status === "CANCELED") : [];
+      if (!pipeline || !failed.length) return [];
+      // Its pipeline is retried as one, jobs allowed to fail included.
+      const id = pipeline.retryable && pipeline.userPermissions?.updatePipeline ? Number(/^gid:\/\/gitlab\/Ci::Pipeline\/(\d+)$/.exec(pipeline.id ?? "")?.[1]) : 0;
+      const before = Math.max(...failed.map(({ name }) => listed(pipeline.before).filter((job) => job.name === name).length));
+      return [{ pr: number, checks: failed.map(({ name }) => ({ name, rerunnable: !!id })), runs: id ? [{ id, attempt: before + 1 }] : [] }];
     }),
   };
 }

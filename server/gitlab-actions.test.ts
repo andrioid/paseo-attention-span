@@ -2,8 +2,9 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type AttentionView, can, type Item, type ReviewerChoices, type Target } from "../shared/attention";
-import { actionDetail } from "../shared/item-view";
+import { type AttentionView, can, type FailingChecks, type Item, type ItemDetails, type ReviewerChoices, type Target } from "../shared/attention";
+import { actionDetail, rerunState } from "../shared/item-view";
+import { WORDS } from "../shared/words";
 import type { CliAnswer } from "./cli";
 import type * as Ports from "./port";
 import type { Store } from "./store";
@@ -171,7 +172,7 @@ describe("👍", () => {
 });
 
 // Each change to a merge request, as the app asks for it.
-const changes: [name: string, input: object][] = [["pr.ready", { ready: true }], ["pr.request-reviewers", { reviewers: ["bob"], on: true }], ["pr.close", { comment: "No" }], ["pr.reopen", {}]];
+const changes: [name: string, input: object][] = [["pr.ready", { ready: true }], ["pr.request-reviewers", { reviewers: ["bob"], on: true }], ["pr.close", { comment: "No" }], ["pr.reopen", {}], ["checks.rerun", { failing: [{ pr: 1, checks: [], runs: [{ id: 70, attempt: 1 }] }] }]];
 
 describe("every change to a merge request", () => {
   const elsewhere: [string, Partial<Target>][] = [
@@ -310,5 +311,63 @@ describe("Close", () => {
   it("PRS-07: isn't offered where I may not change it", async () => {
     site.mine = [stale({ userPermissions: { canMerge: true, updateMergeRequest: false } })];
     expect(offered(await (await plugin()).view())).toEqual(["refresh"]);
+  });
+});
+
+describe("Rerun failed jobs", () => {
+  const pipelineId = (id: number) => `gid://gitlab/Ci::Pipeline/${id}`;
+  const job = (name: string, allowFailure = false, status = "FAILED") => ({ id: "gid://gitlab/Ci::Build/1", name, status, allowFailure, webPath: null });
+  // The failing pipeline of each merge request of mine.
+  function failing(...iids: number[]) {
+    const pipelines: Record<string, object> = Object.fromEntries(iids.map((iid) => [iid, { id: pipelineId(70 + iid), status: "FAILED", path: "/p", retryable: true, userPermissions: { updatePipeline: true }, jobs: nodes(job("unit"), job("lint", true), job("e2e", false, "CANCELED")), before: nodes({ name: "unit" }, { name: "unit" }, { name: "lint" }) }]));
+    site.mine = iids.map((iid) => mr(iid, { headPipeline: { status: "FAILED" }, detailedMergeStatus: "CI_MUST_PASS", ...(iid > 1 ? { targetBranch: `b${iid - 1}` } : {}) }));
+    site.found = (query) => {
+      const iid = /mergeRequest\(iid: "(\d+)"\)/.exec(query)?.[1];
+      return iid ? { mergeRequest: { iid, diffStatsSummary: null, headPipeline: pipelines[iid] } } : null;
+    };
+    return pipelines;
+  }
+  async function sheet({ ask, get }: Awaited<ReturnType<typeof plugin>>) {
+    const { target } = card(await get())!;
+    const details = (await ask("item.details", { subject: { kind: "pr", repo: REPO, number: 1 }, target, checks: true })) as unknown as ItemDetails;
+    return { line: rerunState({ data: details, isLoading: false }, WORDS.gitlab), rerun: (of: FailingChecks[] = details.failing) => ask("checks.rerun", { key: key(1), target, failing: of }) };
+  }
+
+  it("PRS-09: says which failed, how often they ran, and that jobs allowed to fail restart; retries each merge request's pipeline of mine once", async () => {
+    failing(1, 2);
+    const { line, rerun } = await sheet(await plugin());
+    expect(line).toMatchObject({ state: "ready", note: expect.stringContaining("allowed to fail") });
+    expect((line as { failing: FailingChecks[] }).failing.map(({ pr, checks, runs }) => [pr, checks.map(({ name }) => name), runs[0].attempt])).toEqual([[1, ["unit"], 3], [2, ["unit"], 3]]);
+    expect(chips(await rerun())).toContain("rerunning");
+    expect(site.sent).toEqual([71, 72].map((id) => ({ what: "pipelineRetry", with: { id: pipelineId(id) } })));
+  });
+
+  it("PRS-09: a canceled pipeline's jobs can be rerun", async () => {
+    Object.assign(failing(1)[1], { status: "CANCELED" });
+    expect((await sheet(await plugin())).line).toMatchObject({ state: "ready", failing: [{ checks: [{ name: "unit" }, { name: "e2e" }] }] });
+  });
+
+  it.each([{ retryable: false }, { userPermissions: { updatePipeline: false } }])("PRS-09: can't be pressed where GitLab says %j", async (so) => {
+    Object.assign(failing(1)[1], so);
+    expect((await sheet(await plugin())).line).toMatchObject({ state: "elsewhere", detail: "1 failed, none in a pipeline you can retry, so none can be rerun here" });
+  });
+
+  it("PRS-09, SAFE-01: sends nothing for a pipeline that isn't the latest of mine shown", async () => {
+    const pipelines = failing(1);
+    const { rerun } = await sheet(await plugin());
+    const run = (pr: number, id: number) => [{ pr, checks: [], runs: [{ id, attempt: 1 }] }];
+    for (const of of [run(9, 71), run(1, "71/x" as never), []]) await expect(rerun(of)).rejects.toThrow("aren't pipelines of");
+    Object.assign(pipelines[1], { id: pipelineId(80) });
+    await expect(rerun()).rejects.toThrow("another pipeline by now");
+    expect(site.sent).toEqual([]);
+  });
+
+  it("PRS-09: where GitLab refuses, it's said in its words, and nothing is shown as rerunning", async () => {
+    failing(1);
+    const app = await plugin();
+    const { rerun } = await sheet(app);
+    site.write = () => ({ body: { data: { done: { errors: ["Pipeline is archived"] } } } });
+    await expect(rerun()).rejects.toThrow("GitLab says: Pipeline is archived");
+    expect(chips(await app.get())).not.toContain("rerunning");
   });
 });

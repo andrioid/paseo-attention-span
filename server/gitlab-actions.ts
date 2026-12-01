@@ -1,4 +1,4 @@
-import type { Reviewer, ReviewerChoices, Target } from "../shared/attention";
+import { type FailingChecks, ownStack, type Reviewer, type ReviewerChoices, type Target } from "../shared/attention";
 import { itemKey, repoPlace } from "../shared/identity";
 import { sameName } from "../shared/names";
 import type { CliStatus } from "../shared/setup";
@@ -76,13 +76,16 @@ export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliS
     if (after?.state !== state) throw new Error(`GitLab left it ${after?.state ?? "as it was"}.`);
   }
 
-  // What a merge request has now, asked just before it's changed.
-  async function now<T>({ path, iid }: { path: string; iid: string }, fields: string): Promise<T> {
-    const { found } = await ask.each<string, { mergeRequest: T | null } | null>([iid], 1, () => `project(fullPath: ${JSON.stringify(path)}) { mergeRequest(iid: "${iid}") { ${fields} } }`);
-    const read = found.get(iid)?.mergeRequest;
-    if (!read) throw new Error(`${path}!${iid} couldn't be read on ${host}.`);
-    return read;
+  // What merge requests have now, asked just before they're changed.
+  async function eachNow<T>(path: string, iids: string[], fields: string): Promise<T[]> {
+    const { found } = await ask.each<string, { mergeRequest: T | null } | null>(iids, 5, (iid) => `project(fullPath: ${JSON.stringify(path)}) { mergeRequest(iid: "${iid}") { ${fields} } }`);
+    return iids.map((iid) => {
+      const read = found.get(iid)?.mergeRequest;
+      if (!read) throw new Error(`${path}!${iid} couldn't be read on ${host}.`);
+      return read;
+    });
   }
+  const now = async <T>({ path, iid }: { path: string; iid: string }, fields: string) => (await eachNow<T>(path, [iid], fields))[0];
 
   return {
     // Ready for review, or back to draft for Undo [PRS-11].
@@ -143,6 +146,18 @@ export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliS
       const after = listed(done.set?.mergeRequest?.reviewers);
       const left = names.filter((name) => after.some(({ username }) => sameName(username, name)) !== on);
       if (left.length) throw new Error(on ? `GitLab didn't ask ${left.join(", ")}. Either nobody there has that name, or this project takes one reviewer.` : `GitLab kept ${left.join(", ")}.`);
+    },
+
+    // Retries the pipeline of each merge request of mine the sheet showed failing, only while it's still the one shown [PRS-09].
+    async rerunFailed(target: Target, failing: FailingChecks[]) {
+      const { path } = mergeRequest(target);
+      const own = [target.number, ...ownStack(target).map(({ number }) => number)];
+      const wanted = failing.flatMap(({ pr, runs }) => runs.map(({ id }) => ({ iid: String(pr), pipeline: `gid://gitlab/Ci::Pipeline/${id}`, mine: own.includes(pr) && Number.isSafeInteger(id) })));
+      if (!wanted.length || !wanted.every(({ mine }) => mine)) throw new Error(`Those aren't pipelines of ${itemKey(target.repo, target.number, "!")}.`);
+      const read = await eachNow<{ headPipeline: { id: string } | null }>(path, wanted.map(({ iid }) => iid), "headPipeline { id }");
+      const newer = wanted.find(({ pipeline }, n) => read[n].headPipeline?.id !== pipeline);
+      if (newer) throw new Error(`!${newer.iid} has another pipeline by now. Refresh and try again.`);
+      for (const { pipeline } of wanted) await mutate("mutation($id: CiPipelineID!) { done: pipelineRetry(input: { id: $id }) { errors } }", { id: pipeline });
     },
 
     // 👍, or taken back for Undo [MEN-07]. One that's there already, or gone, is as it was asked.

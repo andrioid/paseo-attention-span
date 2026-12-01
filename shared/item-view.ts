@@ -6,7 +6,7 @@ import { nextUpSources, type SessionKind } from "./config";
 import { ago } from "./format";
 import { nextUpFilter } from "./next-up-filter";
 import { ACTION_SESSION } from "./prompts";
-import { asksTeams, numberOf, rowOf, wordsAt } from "./words";
+import { asksTeams, numberOf, rowOf, WORDS, type Words, wordsAt } from "./words";
 import { doingCount, finishText } from "./wrap-up";
 
 // A session's state, as a chip on its card: needing me beats working [ATT-07].
@@ -189,18 +189,19 @@ export function soleStep(steps: SheetStep[]): SheetStep | undefined {
 // Rerun's line before it's pressed: still checking, nothing it can rerun and why, or the failing checks to rerun [PRS-09].
 // Checking can be pressed: the sheet closes, and the rerun goes ahead once the checks are in.
 export type RerunState =
-  | { state: "checking" | "unknown" | "none"; detail: string }
+  | { state: "checking" | "unknown" | "none"; detail: string; note?: string }
   | { state: "elsewhere"; detail: string; failing: FailingChecks[] }
-  | { state: "ready"; failing: FailingChecks[] };
+  // With what else is restarted.
+  | { state: "ready"; failing: FailingChecks[]; note?: string };
 
-export function rerunState(details: { data?: { failing: FailingChecks[] }; isLoading: boolean } | undefined): RerunState {
-  if (!details || details.isLoading) return { state: "checking", detail: "Checking which checks failed…" };
+export function rerunState(details: { data?: { failing: FailingChecks[] }; isLoading: boolean } | undefined, { ci }: Words = WORDS.github): RerunState {
+  if (!details || details.isLoading) return { state: "checking", detail: "Checking which checks failed…", note: ci.note };
   const failing = details.data?.failing;
   if (!failing) return { state: "unknown", detail: "Couldn't find the failing checks" };
   const summary = summarizeRerun(failing);
   if (summary.failed === 0) return { state: "none", detail: "No failed checks on the latest commit" };
-  if (summary.runIds.length === 0) return { state: "elsewhere", detail: `${summary.failed} failed, none in GitHub Actions, so none can be rerun here`, failing };
-  return { state: "ready", failing };
+  if (summary.runIds.length === 0) return { state: "elsewhere", detail: `${summary.failed} failed, ${ci.none}, so none can be rerun here`, failing };
+  return { state: "ready", failing, note: ci.note };
 }
 
 // What a wait counts from, in words: my question, my tag, or my last push or reply [WAI-01].

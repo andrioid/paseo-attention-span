@@ -16,15 +16,17 @@ export interface Words {
   prs: string;
   // What its number follows.
   sigil: { pr: string; issue: string };
+  // What runs its checks; of failed ones, that none are there or one isn't, and so can't be rerun; and what else a rerun restarts.
+  ci: { name: string; none: string; not: string; note?: string };
 }
 
 export const WORDS: Record<ProviderId, Words> = {
-  github: { provider: "GitHub", change: "pull request", Change: "Pull request", changes: "pull requests", pr: "PR", aPr: "a PR", prs: "PRs", sigil: { pr: "#", issue: "#" } },
-  gitlab: { provider: "GitLab", change: "merge request", Change: "Merge request", changes: "merge requests", pr: "MR", aPr: "an MR", prs: "MRs", sigil: { pr: "!", issue: "#" } },
+  github: { provider: "GitHub", change: "pull request", Change: "Pull request", changes: "pull requests", pr: "PR", aPr: "a PR", prs: "PRs", sigil: { pr: "#", issue: "#" }, ci: { name: "GitHub Actions", none: "none in GitHub Actions", not: "not GitHub Actions" } },
+  gitlab: { provider: "GitLab", change: "merge request", Change: "Merge request", changes: "merge requests", pr: "MR", aPr: "an MR", prs: "MRs", sigil: { pr: "!", issue: "#" }, ci: { name: "GitLab CI", none: "none in a pipeline you can retry", not: "in no pipeline you can retry", note: "Jobs allowed to fail restart too" } },
 };
 
 // A host that isn't listed, like an old session's, may run anything.
-const unlisted = (host: string): Words => ({ provider: host, change: "change", Change: "Change", changes: "changes", pr: "change", aPr: "a change", prs: "changes", sigil: { pr: "#", issue: "#" } });
+const unlisted = (host: string): Words => ({ provider: host, change: "change", Change: "Change", changes: "changes", pr: "change", aPr: "a change", prs: "changes", sigil: { pr: "#", issue: "#" }, ci: { name: "CI", none: "none that can be retried", not: "not one to retry" } });
 
 // What an issue can be closed as, the usual first; none where it's just closed [NXT-11].
 export const closeReasons = (repo: string, hosts?: Hosts): IssueCloseReason[] => (providerAt(repo, hosts) === "github" ? ["completed", "not_planned"] : []);

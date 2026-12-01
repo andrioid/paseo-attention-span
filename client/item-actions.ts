@@ -316,7 +316,7 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
           "Rerun",
           async () => {
             const failing = known ?? (await fetchTarget(queryClient, itemDetailsQueries(item, fetchDetails))).failing;
-            if (summarizeRerun(failing).runIds.length === 0) throw new Error("no failed GitHub Actions jobs to rerun");
+            if (summarizeRerun(failing).runIds.length === 0) throw new Error(`no failed ${wordsAt(item.target.repo, hosts).ci.name} jobs to rerun`);
             return rerunFailed({ key: item.key, target: item.target, failing });
           },
           `Rerunning the failed jobs of ${prOf(item)} ${item.target.number}`,
