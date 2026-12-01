@@ -13,7 +13,7 @@ describe("a Jira description, as a sheet and a prompt show it [ATT-06, SES-04]",
     [
       "a link, once where it's its own text",
       [p(text("log", { type: "link", attrs: { href: "https://x.example" } }), text(" "), text("https://y.example", { type: "link", attrs: { href: "https://y.example" } }))],
-      "[log](https://x.example) https://y.example",
+      "[log](https://x.example) <https://y.example>",
     ],
     ["paragraphs and a line break", [p(text("a"), node("hardBreak"), text("b")), p(), p(text("c"))], "a\nb\n\nc"],
     ["nested lists, and one that starts elsewhere", [node("bulletList", [item(p(text("a")), node("orderedList", [item(p(text("b"))), item(p(text("c")))], { order: 3 }))])], "- a\n  3. b\n  4. c"],
@@ -46,7 +46,7 @@ describe("a Jira description, as a sheet and a prompt show it [ATT-06, SES-04]",
   });
 
   it.each<[string, Adf, string]>([
-    ["stars, brackets and tags", p(text("*a* [b](https://wrong.example) <c> `d`")), "\\*a\\* \\[b\\](https://wrong.example) \\<c> \\`d\\`"],
+    ["stars, brackets and tags", p(text("*a* [b](https://wrong.example) <c> `d`")), "\\*a\\* \\[b\\](<https://wrong.example>) \\<c> \\`d\\`"],
     ["a name as it's spelled, and underscores around a word", p(text("max_retry_count _a_")), "max_retry_count \\_a\\_"],
     ["what starts a line", node("doc", [p(text("# a")), p(text("- b")), p(text("1. c"), node("hardBreak"), text("> d")), p(text("-5 and #7"))]), "\\# a\n\n\\- b\n\n1\\. c\n\\> d\n\n-5 and #7"],
     ["backticks in code", node("doc", [p(text("a`b", { type: "code" })), node("codeBlock", [text("```\n*x*\n```")])]), "``a`b``\n\n````\n```\n*x*\n```\n````"],
@@ -62,14 +62,24 @@ describe("a Jira description, as a sheet and a prompt show it [ATT-06, SES-04]",
         node("blockCard", [], { url: "mailto:[open](file:///tmp/report.txt)" }),
         node("embedCard", [], { url: "file:///[a](b)" }),
       ]),
-      "https://x.example/a\n\nmailto:%5Bopen%5D%28file:///tmp/report.txt%29\n\nfile:///\\[a\\](b)",
+      "<https://x.example/a>\n\n<mailto:%5Bopen%5D%28file:///tmp/report.txt%29>\n\nfile\\:///\\[a\\](b)",
     ],
-    ["a link shown by its own address", p(text("https://x.example/[a](b)", { type: "link", attrs: { href: "https://x.example/[a](b)" } })), "https://x.example/%5Ba%5D%28b%29"],
+    [
+      "an emoji's name, and an address to neither the web nor mail",
+      p(node("emoji", [], { shortName: "[a](b)" }), text(" ftp://x.example ftp"), text("://y.example ftp:", { type: "strong" }), text("//z.example")),
+      "\\[a\\](b) ftp\\://x.example ftp**\\://y.example ftp:**//z.example",
+    ],
+    [
+      "rules, underlined titles, entities and tables",
+      node("doc", [p(text("---")), p(text("Title"), node("hardBreak"), text("===")), p(text("&copy; R&D A & B https://x.example/?a=1&b=2_c")), p(text(">a | b"))]),
+      "\\---\n\nTitle\n\\===\n\n\\&copy; R&D A & B <https://x.example/?a=1&b=2_c>\n\n\\>a \\| b",
+    ],
+    ["a link shown by its own address", p(text("https://x.example/[a](b)", { type: "link", attrs: { href: "https://x.example/[a](b)" } })), "<https://x.example/%5Ba%5D%28b%29>"],
   ])("what was typed stays that: %s", (_what, content, expected) => {
     expect(markdown(content)).toBe(expected);
   });
 
   it("nothing, and text from before the format", () => {
-    expect([markdown(null), markdown(undefined), markdown(node("doc")), markdown(" plain ")]).toEqual(["", "", "", "plain"]);
+    expect([markdown(null), markdown(undefined), markdown(node("doc")), markdown(" plain [a](b) ")]).toEqual(["", "", "", "plain \\[a\\](b)"]);
   });
 });
