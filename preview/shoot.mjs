@@ -31,6 +31,8 @@ const quietPath = `${process.env.HOME}/.config/paseo-attention-span/fixture-quie
 const noStartedPath = `${process.env.HOME}/.config/paseo-attention-span/fixture-no-started`;
 // While this exists, gh is signed out [SRC-07].
 const signedOutPath = `${process.env.HOME}/.config/paseo-attention-span/fixture-signed-out`;
+// While one exists, the last refresh went without something, or failed.
+const [partlyPath, failingPath] = ["partly", "failing"].map((name) => `${process.env.HOME}/.config/paseo-attention-span/fixture-${name}`);
 const seconds = (since) => `${((Date.now() - since) / 1000).toFixed(1)}s`;
 
 const browser = await chromium.launch({ executablePath: "/usr/bin/chromium", args: ["--no-sandbox"] });
@@ -134,7 +136,7 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
   const start = async () => {
     await writeFile(configPath, originalConfig);
     await rm(quietPath, { force: true });
-    for (const path of [noStartedPath, signedOutPath]) await rm(path, { force: true });
+    for (const path of [noStartedPath, signedOutPath, partlyPath, failingPath]) await rm(path, { force: true });
     // The container's daemon serves the web app and is the only host it knows.
     await page.goto("http://127.0.0.1:6767/", { waitUntil: "domcontentloaded" });
     await openAttention();
@@ -703,6 +705,26 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
       await page.getByRole("button", { name: "Check again" }).click();
       await page.getByRole("tab", { name: /Doing/ }).first().waitFor({ timeout: 15000 });
       await settled();
+    },
+    // The line above the lists, and what's behind Details.
+    "update-line": async () => {
+      try {
+        for (const [path, text, name] of [[partlyPath, "Partly updated", "update-partly"], [failingPath, "Couldn't update", "update-failed"]]) {
+          await writeFile(path, "");
+          await tab("Doing");
+          await page.getByRole("button", { name: "Refresh now" }).click();
+          await page.locator(`text="${text}" >> visible=true`).first().waitFor({ timeout: 10000 });
+          await settled();
+          await capture(name, { ...fold(), height: 400 });
+          await page.getByRole("button", { name: "Details", exact: true }).click();
+          await page.getByText("Copy command", { exact: true }).waitFor({ timeout: 10000 });
+          await settled();
+          await modalShot(`${name}-details`);
+          await closeModal();
+        }
+      } finally {
+        await start();
+      }
     },
     // Archive session on a clean row: the row is gone as soon as the archive is done, with no ⟳ [ATT-22, FRESH-04].
     "wrap-archive": async () => {

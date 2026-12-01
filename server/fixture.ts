@@ -442,7 +442,12 @@ export function fixturePort(store: Store, dir: string): Port {
           login: async () => "me",
           // Previews can always read projects [NXT-12].
           probeProjects: async () => ({ data: { viewer: { projectsV2: { nodes: [] } } }, errors: [], failures: [] }),
-          live: async (_config, now) => (dismissedKept.clear(), fixtureNow(now, quiet())),
+          live: async (_config, now, _unclaimed, _projects, partly) => {
+            // The last refresh failed, or went without something, while these exist.
+            if (existsSync(join(dir, "fixture-failing"))) throw new Error("GitHub didn't answer within 60 s");
+            if (existsSync(join(dir, "fixture-partly"))) for (const one of [`Couldn't tell how far it's behind: ${REPO}#103.`, "Something in your review requests is no longer on GitHub."]) partly?.(one);
+            return dismissedKept.clear(), fixtureNow(now, quiet());
+          },
           hands: async () => new Map(),
           reopenings: async () => new Map(),
           history: async (_config, now) => fixtureNow(now, quiet()).data,

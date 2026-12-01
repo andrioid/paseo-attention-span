@@ -238,7 +238,7 @@ export function readDetails(
     const of = unread.filter((alias) => alias[0] === kind);
     if (of.length) partly(sentence(named(of.map((alias) => name(alias, Number(alias.slice(1)))))));
   };
-  say("c", (names) => `Couldn't tell how far behind: ${names}.`, (alias) => compares[alias]);
+  say("c", (names) => `Couldn't tell how far it's behind: ${names}.`, (alias) => compares[alias]);
   say("r", (names) => `Couldn't tell which checks are required: ${names}.`, (alias) => compares[alias]);
   say("i", (names) => `Couldn't look up ${names}.`, (_alias, index) => itemKey(refs[index].repo, refs[index].number));
   say("o", (names) => `Couldn't read the issue fields of ${names}.`, (_alias, index) => orgs[index]);
