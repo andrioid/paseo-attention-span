@@ -1,3 +1,4 @@
+import type { SourceAction } from "../shared/attention";
 import { itemKey, repoOf } from "../shared/identity";
 import { sameName } from "../shared/names";
 import { asksQuestion, gitLabTags, plainText } from "./markdown";
@@ -91,7 +92,7 @@ export interface MergeRequest extends MergeRequestThread {
   mergeTrainsCount?: number | null;
   approved: boolean | null;
   approvedBy: Nodes<User> | null;
-  userPermissions: { canMerge: boolean } | null;
+  userPermissions: { canMerge: boolean; updateMergeRequest?: boolean; pushToSourceBranch?: boolean } | null;
   workItemRelations?: Nodes<{ workItem: { iid: string; title: string; webUrl: string; state: string; project: { fullPath: string } | null } | null }> | null;
 }
 export interface EndedMergeRequest extends Brief {
@@ -255,14 +256,15 @@ const CHECKS: Record<string, Change["checks"]> = {
 const PIPELINE_BLOCKS = new Set(["CI_MUST_PASS", "CI_STILL_RUNNING"]);
 const CHECKING = new Set(["UNCHECKED", "CHECKING", "PREPARING", "APPROVALS_SYNCING"]);
 
+const trains = (mr: MergeRequest) => typeof mr.mergeTrainsCount === "number" || !!mr.project?.ciCdSettings?.mergeTrainsEnabled;
+
 // GitLab's own verdict, passed on: only its MERGEABLE merges, behind its target or not. NEED_REBASE is updated first. Any other
 // value, one that's new too, blocks. Where a merge train is on, merging would join it, which isn't done yet.
 function verdict(mr: MergeRequest): Pick<Change, "checking" | "mergeBlocked" | "conflicts" | "behindBy" | "mergesBehind"> {
   const status = mr.detailedMergeStatus ?? undefined;
   const checking = mr.rebaseInProgress || CHECKING.has(status ?? "");
   const rebase = status === "NEED_REBASE";
-  const trains = typeof mr.mergeTrainsCount === "number" || !!mr.project?.ciCdSettings?.mergeTrainsEnabled;
-  const never = mr.userPermissions?.canMerge === false || trains;
+  const never = mr.userPermissions?.canMerge === false || trains(mr);
   return {
     checking,
     mergeBlocked: never ? true : checking || !status || !mr.userPermissions ? undefined : status !== "MERGEABLE" && !rebase,
@@ -271,6 +273,16 @@ function verdict(mr: MergeRequest): Pick<Change, "checking" | "mergeBlocked" | "
     // Until it's merged GitLab names one thing in the way, so a rebase it needs may be behind another.
     mergesBehind: status === "MERGEABLE" || (!rebase && mr.shouldBeRebased === false),
   };
+}
+
+// What GitLab says I may not do to it, and merging where that would join a train.
+function cannot(mr: MergeRequest): SourceAction[] {
+  const may = mr.userPermissions;
+  return [
+    ...(may?.canMerge === false || trains(mr) ? (["merge", "setAutoMerge"] as const) : []),
+    ...(may?.updateMergeRequest === false ? (["setReady", "requestReviewers", "close"] as const) : []),
+    ...(may?.pushToSourceBranch === false ? (["updateBranch"] as const) : []),
+  ];
 }
 
 // Changes asked for come first: an approval beside them doesn't take them back. Approved is what GitLab's GraphQL API says: where
@@ -312,6 +324,7 @@ export function change(mr: MergeRequest, at: Context): Change | null {
     nothingRan: checks === "none",
     ...(mr.headPipeline?.status === "MANUAL" && PIPELINE_BLOCKS.has(mr.detailedMergeStatus ?? "") ? { manualJob: { url: mr.headPipeline.path ? new URL(mr.headPipeline.path, at.origin).href : mr.webUrl } } : {}),
     ...verdict(mr),
+    cannot: cannot(mr),
     ...(mr.mergeError ? { mergeError: mr.mergeError } : {}),
     decision: decision(mr),
     requested: listed(mr.reviewers).filter(owes).map((reviewer) => person(reviewer, at)),

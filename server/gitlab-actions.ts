@@ -1,3 +1,5 @@
+import type { Target } from "../shared/attention";
+import { itemKey, repoPlace } from "../shared/identity";
 import type { CliStatus } from "../shared/setup";
 import { signIn } from "./gitlab-ask";
 import { type GitLabError, glabError, parsed, type RunGlab } from "./glab";
@@ -45,7 +47,24 @@ export function gitLabActions(run: RunGlab, host: string, status: () => Promise<
     return body!.data as Payloads<T>;
   }
 
+  // Where a merge request is: only of this host, under its own key.
+  function mergeRequest({ kind, key, repo, number }: Target) {
+    const { host: on, path } = repoPlace(repo);
+    const own = itemKey(repo, number, "!");
+    if (kind !== "pr" || on !== host || !/^[\w.-]+(\/[\w.-]+)+$/.test(path) || !Number.isSafeInteger(number) || number < 1 || (key ?? own) !== own) throw new Error(`${itemKey(repo, number)} is not a merge request on ${host}.`);
+    return { path, iid: String(number) };
+  }
+
   return {
+    // Ready for review, or back to draft for Undo [PRS-11].
+    async setReady(target: Target, ready: boolean) {
+      const { done } = await mutate<{ mergeRequest: { draft: boolean } | null }>(
+        "mutation($path: ID!, $iid: String!, $draft: Boolean!) { done: mergeRequestSetDraft(input: { projectPath: $path, iid: $iid, draft: $draft }) { errors mergeRequest { draft } } }",
+        { ...mergeRequest(target), draft: !ready },
+      );
+      if (done.mergeRequest?.draft !== !ready) throw new Error(`GitLab left it ${ready ? "a draft" : "ready"}.`);
+    },
+
     // 👍, or taken back for Undo [MEN-07]. One that's there already, or gone, is as it was asked.
     async react(subjectIds: string[], on: boolean) {
       if (!subjectIds.length || !subjectIds.every((id) => REACTABLE.test(id))) throw new Error(`That's not a comment on ${host}.`);

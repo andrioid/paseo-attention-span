@@ -60,7 +60,7 @@ function fragments(missing: ReadonlySet<string>) {
       conflicts detailedMergeStatus divergedFromTargetBranch shouldBeRebased rebaseInProgress mergeError autoMergeEnabled
       ${has("MergeRequest.availableAutoMergeStrategies", "availableAutoMergeStrategies")} ${has("MergeRequest.mergeTrainsCount", "mergeTrainsCount")}
       approved approvedBy(first: 20) { nodes { ${WHO} } }
-      userPermissions { canMerge }
+      userPermissions { canMerge updateMergeRequest pushToSourceBranch }
       ${has("MergeRequest.workItemRelations", "workItemRelations(types: [CLOSES], first: 5) { nodes { workItem { iid title webUrl state project { fullPath } } } }")}`,
     ended: `id iid title webUrl sourceBranch mergedAt closedAt project { fullPath } mergeUser { ${WHO} } assignees(first: 10) { nodes { ${WHO} } }`,
   };

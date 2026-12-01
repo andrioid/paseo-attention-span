@@ -1,4 +1,5 @@
 import {
+  ACTION_NEEDS,
   type ActionId,
   baseItem,
   type Attention,
@@ -267,7 +268,8 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
     };
     // Every PR of mine has a section; the tests check that a rule always holds.
     const section = pick(PR_RULES, flags) ?? "wait_review";
-    const actions = PR_RULES[section]?.actions?.(flags) ?? [];
+    const allowed = (action: ActionId) => !bottom.cannot?.some((not) => not === ACTION_NEEDS[action]);
+    const actions = (PR_RULES[section]?.actions?.(flags) ?? []).filter(allowed);
     const tooLong = daysSince(waitingSince, now) >= config.waitingTooLongDays;
     const rulesBlocked = rulesBlock(flags);
     // Who it waits on, only from what's recorded: who I asked, and while it waits for the reviewer after my reply, who

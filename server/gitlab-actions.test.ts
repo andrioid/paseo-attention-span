@@ -168,3 +168,42 @@ describe("👍", () => {
     expect(chips(await get())).not.toContain("acknowledged");
   });
 });
+
+// Each change to a merge request, as the app asks for it.
+const changes: [name: string, input: object][] = [["pr.ready", { ready: true }]];
+
+describe("every change to a merge request", () => {
+  const elsewhere: [string, Partial<Target>][] = [
+    ["an issue", { kind: "issue" }], ["another's key", { key: `${REPO}#1` }], ["a path with no project", { repo: `${HOST}/app?x=1/y` }], ["no number", { number: "1/../2" as never }], ["number 0", { number: 0 }],
+  ];
+  it.each(changes.flatMap(([name, input]) => elsewhere.map(([what, at]) => [name, what, input, at] as const)))("SAFE-01: %s sends nothing for %s", async (name, _what, input, at) => {
+    site.mine = [mr(1)];
+    const { ask, target } = await plugin();
+    await expect(ask(name, { key: key(1), target: { ...(await target()), ...at }, ...input })).rejects.toThrow("not a merge request");
+    expect(site.sent).toEqual([]);
+  });
+});
+
+describe("Ready for review", () => {
+  const set = (draft: boolean) => ({ body: { data: { done: { errors: [], mergeRequest: { draft } } } } });
+
+  it("PRS-11, ATT-14: takes it out of draft, and Undo puts it back", async () => {
+    site.mine = [mr(1, { draft: true, detailedMergeStatus: "DRAFT_STATUS" })];
+    site.write = ({ with: { draft } }) => set(draft as boolean);
+    const { ask, view } = await plugin();
+    const { actions, target } = card(await view())!;
+    expect(actions).toEqual(["ready"]);
+    expect(chips(await ask("pr.ready", { key: key(1), target, ready: true }))).toContain("ready for review");
+    expect(chips(await ask("pr.ready", { key: key(1), target, ready: false }))).not.toContain("ready for review");
+    expect(site.sent).toEqual([true, false].map((ready) => ({ what: "mergeRequestSetDraft", with: { path: PATH, iid: "1", draft: !ready } })));
+  });
+
+  it("PRS-11: isn't offered where I may not change it, nor said to be done where GitLab left it a draft", async () => {
+    site.mine = [mr(1, { draft: true }), mr(2, { draft: true, userPermissions: { canMerge: true, updateMergeRequest: false } })];
+    site.write = () => set(true);
+    const { ask, view, get } = await plugin();
+    expect([offered(await view(), 1), offered(await view(), 2)]).toEqual([["ready"], []]);
+    await expect(ask("pr.ready", { key: key(1), target: card(await get())!.target, ready: true })).rejects.toThrow("left it a draft");
+    expect(chips(await get())).not.toContain("ready for review");
+  });
+});
