@@ -184,8 +184,8 @@ describe("signed in as someone else halfway through a refresh", () => {
   it("PRIV-01, NXT-12: so does a search with projects, though one without them is mine again", async () => {
     const probe = { data: { viewer: { projectsV2: nodes() } } };
     answer = ({ asked }) => (asked === "ProjectsProbe" ? probe : {});
-    const h = await onGh();
-    answer = ({ query }) => (query.includes("projectItems") ? other : {});
+    const h = await onGh({ repos: [REPO] });
+    answer = ({ asked, query }) => (asked === "unclaimed" && query.includes("projectItems") ? other : {});
     expect((await h.refresh()).feeds.live.error).toContain("gh changed accounts");
     expect(await h.service.projectsAccess()).toMatchObject({ state: "on" });
   });
