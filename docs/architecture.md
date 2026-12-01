@@ -246,7 +246,7 @@ The view is one list. Each tab keeps its order across sources: Doing and History
 
 One GraphQL request per search, sent in parallel (`server/fetch.ts`; the service reaches its sources, Paseo, its files and the clock only through `server/port.ts`, and previews pass a fixture port). GitHub runs the searches in one request one after another, so a combined request took about 5 seconds where parallel ones take about 2.
 
-- `is:pr is:open author:@me` (also asks for the viewer's login, and whether auto-merge is on and allowed)
+- `is:pr is:open author:@me` (also asks whether auto-merge is on and allowed)
 - `is:pr is:open user-review-requested:@me` (personal requests only)
 - `is:open mentions:@me updated:>=<30 days ago>` (fetching the description, recent comments, review-thread comments, their IDs for 👍, and `viewerHasReacted`)
 - `is:issue is:open assignee:@me`
@@ -272,6 +272,8 @@ Then, only for PRs whose assignees changed to someone else and issues that left 
 | Lookups | Any: what couldn't be read is left out and asked again |
 
 **A `gh` that doesn't answer** within 60 s fails the refresh when it was asked a search or the details, so a later one can start; a lookup is left out. Projects have their own, shorter limits. What no refresh waits on has none.
+
+**Whose an answer is.** Every one of these requests also asks `viewer { login }`, which takes no request more. All of a refresh's answers must be one account's, the lookups' too, or it fails, as `gh` can be signed in as someone else halfway through [PRIV-01].
 
 A live refresh is 10 requests and about 87 points, of the 5,000 GitHub allows per hour. Points depend on how much a query asks for, not how many requests carry it; my PRs (34) and review requests (20) cost the most.
 

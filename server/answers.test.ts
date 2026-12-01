@@ -51,9 +51,9 @@ const TIMEOUT = { message: "Something went wrong while executing your query." };
 const HIDDEN = { type: "FORBIDDEN", message: "Resource protected by organization SAML enforcement." };
 
 // The service on gh, refreshed only as a test says.
-async function onGh() {
+async function onGh(config = {}) {
   const real = gitHub({ graphql, graphqlResult });
-  const h = harness({ refreshMinutes: 600 }, real.history);
+  const h = harness({ refreshMinutes: 600, ...config }, real.history);
   for (const name of ["login", "live", "hands", "reopenings", "issues", "probeProjects"] as const) h.github[name].mockImplementation(real[name] as never);
   await h.start();
   return { ...h, view: await now(h.service), refresh: (feed: "live" | "history" = "live") => (h.jump(MINUTE), h.service.get(feed)) };
@@ -102,6 +102,52 @@ describe("a gh that never answers", () => {
     await settle();
     expect(refreshed).toHaveBeenCalled();
     expect((await now(h.service)).feeds.live).toMatchObject({ refreshing: false, error: null });
+  });
+});
+
+describe("signed in as someone else halfway through a refresh", () => {
+  const other = { data: { viewer: { login: "other", id: "U_other" } } };
+
+  it.each(["reviews", "mentions", "Details", "MergeState", "Assignments", "Reopened"])("PRIV-01: %s answered for them fails it, and the last lists stay", async (request) => {
+    // A PR of mine someone else has, to look up, and one closed, to be seen reopened.
+    const handed = pr(3, { assignees: nodes({ login: "bob" }) });
+    const closed = { ...pr(4), merged: false, mergedAt: null, closedAt: at(-MINUTE), mergedBy: null, timelineItems: nodes({ createdAt: at(-MINUTE), actor: { login: "bob" } }) };
+    let found: Record<string, unknown> = { ended: nodes(closed) };
+    const asked = (ask: string) => (found[ask] ? { data: { [ask]: found[ask] } } : {});
+    answer = (ask) => asked(ask.asked);
+    const h = await onGh();
+    found = { mine: nodes(...LISTS.mine, handed) };
+    answer = (ask) => (ask.asked === request ? other : asked(ask.asked));
+    const view = await h.refresh();
+    expect(view.feeds.live.error).toContain("gh changed accounts");
+    expect(listed(view, "mine")).toEqual([1, 2]);
+    expect(view.login).toBe("me");
+  });
+
+  it("PRIV-01, NXT-04: so does a third account, when My repos are searched again for another", async () => {
+    const h = await onGh({ nextUp: { mine: true } });
+    let searched = 0;
+    answer = ({ asked }) => {
+      if (asked === "mine") searched += 1;
+      return searched > 1 ? { data: { viewer: { login: "third", id: "U_third" } } } : other;
+    };
+    const view = await h.refresh();
+    expect(view.feeds.live.error).toContain("gh changed accounts");
+    expect(listed(view, "mine")).toEqual([1, 2]);
+  });
+
+  it("PRIV-01: so do History's lookups", async () => {
+    answer = ({ asked }) => (asked === "Referenced" ? other : asked === "merged" ? { data: { merged: nodes({ ...merged, body: "Closes #900" }) } } : {});
+    expect((await onGh()).view.feeds.history.error).toContain("gh changed accounts");
+  });
+
+  it("GH-01: telling costs no request, as each answer says whose it is", async () => {
+    const h = await onGh();
+    let requests = 0;
+    answer = () => ((requests += 1), {});
+    await h.refresh();
+    // 9 searches, the details and my PRs' merge states.
+    expect(requests).toBeLessThanOrEqual(11);
   });
 });
 

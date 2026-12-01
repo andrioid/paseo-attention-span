@@ -1,5 +1,6 @@
 import type { GithubColor } from "../shared/attention";
 import { type AttentionConfig, nextUpField } from "../shared/config";
+import { sameName } from "../shared/names";
 import type { IssueField } from "../shared/setup";
 import type { graphql, GraphqlFailure, graphqlResult, Tolerates } from "./gh";
 import { issueBoardIds } from "./github-adapter";
@@ -83,19 +84,49 @@ const SEARCH: Asking = { timeoutMs: ANSWER_TIMEOUT_MS, tolerates: ({ type }, dat
 const DETAILS: Asking = { timeoutMs: ANSWER_TIMEOUT_MS, tolerates: ({ type }) => type === "FORBIDDEN" || type === "NOT_FOUND" };
 
 export function gitHub(gh: Gh): GitHub {
+  // Whose the last live answer is, for the lookups after it [PRIV-01].
+  let account: string | undefined;
   return {
     login: async () => (await gh.graphql<{ viewer: { login: string } }>("{ viewer { login } }", {}, { timeoutMs: ANSWER_TIMEOUT_MS })).viewer.login,
     // Given PROBE_TIMEOUT_MS, so a stuck gh can't hold up the refresh waiting on it.
     probeProjects: () => gh.graphqlResult<{ viewer: { projectsV2: unknown } | null }>(PROJECTS_PROBE, {}, { timeoutMs: PROBE_TIMEOUT_MS }).catch((error: Error) => error),
-    live: (config, now, unclaimed, projects) => searchLive(gh, config, now, unclaimed, projects),
+    live: async (config, now, unclaimed, projects) => {
+      const found = await searchLive(oneAccount(gh), config, now, unclaimed, projects);
+      account = found.data.viewer.login;
+      return found;
+    },
     hands: (ids) =>
-      lookupBatches(gh, ids, "a", assignmentsQuery, { size: ASSIGNMENT_BATCH, problem: (message) => console.error("Couldn't look up who changed my work:", message) }),
+      lookupBatches(oneAccount(gh, account), ids, "a", assignmentsQuery, { size: ASSIGNMENT_BATCH, problem: (message) => console.error("Couldn't look up who changed my work:", message) }),
     reopenings: (ids) =>
-      lookupBatches(gh, ids, "a", reopenQuery, { size: ASSIGNMENT_BATCH, problem: (message) => console.error("Couldn't check whether a closed PR reopened:", message) }),
-    history: (config, now, timeZone) => searchHistory(gh, config, now, timeZone),
+      lookupBatches(oneAccount(gh, account), ids, "a", reopenQuery, { size: ASSIGNMENT_BATCH, problem: (message) => console.error("Couldn't check whether a closed PR reopened:", message) }),
+    history: (config, now, timeZone) => searchHistory(oneAccount(gh), config, now, timeZone),
     issueFields: (owners) => issueFields(gh, owners),
-    issues: (refs) => lookUpIssues(gh, refs),
+    issues: (refs) => lookUpIssues(oneAccount(gh, account), refs),
   };
+}
+
+class OtherAccount extends Error {
+  constructor() {
+    super("gh changed accounts during the refresh.");
+  }
+}
+
+// gh for one refresh: every answer that says whose it is must be `login`'s, else the first one's, or it fails [PRIV-01].
+function oneAccount(gh: Gh, login?: string): Gh {
+  const check = <T>(data: T): T => {
+    const by = (data as { viewer?: { login?: string } } | null)?.viewer?.login;
+    login ??= by;
+    if (by && !sameName(by, login)) throw new OtherAccount();
+    return data;
+  };
+  return {
+    graphql: async (...ask) => check(await gh.graphql(...ask)),
+    graphqlResult: async (...ask) => {
+      const answer = await gh.graphqlResult(...ask);
+      check(answer.data);
+      return answer;
+    },
+  } as Gh;
 }
 
 // One request per search, in parallel. The details request starts once the searches it needs are back [GH-01].
@@ -105,20 +136,20 @@ export async function searchLive(gh: Gh, config: AttentionConfig, now: Date, unc
   // whatever goes wrong with them (the scope gone since the check, an org's SSO, no results at all), the search runs again
   // without them and Settings says why. Boards the token can't see come back empty and are left out.
   const pickable = async <K extends "assigned" | "unclaimed">(name: K, query: string): Promise<Pick<LiveResult, K>> => {
-    const plain = () => gh.graphql<Pick<LiveResult, K>>(searchQuery([name]), { [name]: query }, SEARCH);
+    const plain = () => gh.graphql<Pick<LiveResult, K>>(searchQuery([name], true), { [name]: query }, SEARCH);
     if (!projects.on) return plain();
     // An error about its boards costs the boards, unless GitHub leaves out the whole issue with them.
     const costsNoIssue = (failure: GraphqlFailure, result: Pick<LiveResult, K>) =>
       failure.path?.includes("projectItems") ? !!result[name].nodes[Number(failure.path[2])] : SEARCH.tolerates(failure, result);
     // Bounded, so a stuck request falls back rather than hold up the refresh.
-    const withProjects = () => gh.graphqlResult<Pick<LiveResult, K>>(searchQuery([name], false, { projects: true }), { [name]: query }, { timeoutMs: PROJECTS_SEARCH_TIMEOUT_MS });
+    const withProjects = () => gh.graphqlResult<Pick<LiveResult, K>>(searchQuery([name], true, { projects: true }), { [name]: query }, { timeoutMs: PROJECTS_SEARCH_TIMEOUT_MS });
     const { data, failure, partly } = await searchWithProjects(withProjects, plain, (result, failures) => !!result[name] && failures.every((failure) => costsNoIssue(failure, result)));
     for (const problem of [partly, failure]) if (problem) (projects.problems.push(problem), console.error(`Next up's ${name} search with projects:`, problem));
     if (failure) projects.failed(failure);
     return data;
   };
   const search = (name: keyof typeof all): Promise<Partial<LiveResult>> =>
-    name === "assigned" ? pickable(name, all[name]) : gh.graphql<Partial<LiveResult>>(searchQuery([name], name === "mine"), { [name]: all[name] }, SEARCH);
+    name === "assigned" ? pickable(name, all[name]) : gh.graphql<Partial<LiveResult>>(searchQuery([name], true), { [name]: all[name] }, SEARCH);
   // One per Next up source [NXT-09].
   const searchUnclaimed = async (): Promise<Partial<LiveResult>> => {
     const results = await Promise.all(unclaimed.map(async ({ source, query }) => ({ source, nodes: (await pickable("unclaimed", query)).unclaimed.nodes })));
@@ -150,11 +181,11 @@ async function details(gh: Gh, config: AttentionConfig, data: Pick<LiveResult, "
   const refs = toLookUp([...data.mine.nodes, ...data.reviews.nodes].filter((pr) => pr?.repository));
   const mergeState = mergeStates(gh, data.mine.nodes.filter((pr) => pr?.repository));
   const statuses = projects ? projectStatuses(gh, issueBoardIds(issues), problems) : Promise.resolve({});
-  if (prs.length === 0 && orgs.length === 0 && refs.length === 0) return { ...readDetails({}, [], {}), mergeState: await mergeState, projectStatuses: await statuses };
   const { query, compares } = detailsQuery(prs, orgs as string[], refs);
   // A reference to a repo I can't see fails only its own field.
-  const result = await gh.graphql<Record<string, DetailsField>>(query, {}, DETAILS);
-  return { ...readDetails(result, orgs as string[], compares), mergeState: await mergeState, projectStatuses: await statuses };
+  const asked = prs.length === 0 && orgs.length === 0 && refs.length === 0 ? {} : gh.graphql<Record<string, DetailsField>>(query, {}, DETAILS);
+  const [result, states, boards] = await Promise.all([asked, mergeState, statuses]);
+  return { ...readDetails(result, orgs as string[], compares), mergeState: states, projectStatuses: boards };
 }
 
 type DetailsField = {
@@ -252,6 +283,7 @@ export async function lookupBatches<T, N>(
         return failed ? [] : [[item, data?.[alias] ?? null]];
       });
     } catch (error) {
+      if (error instanceof OtherAccount) throw error;
       problem?.((error as Error).message);
       return [];
     }

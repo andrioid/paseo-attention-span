@@ -85,6 +85,7 @@ export function gitHubSource(github: GitHub, actions: Actions, now: () => number
       // Signed in as someone else since: My repos are theirs now.
       const me = data.viewer.login;
       if (login && !sameName(login, me)) ({ data, details } = await search(ask, unclaimedSearches(ask.config, ask.projectRepos, me).searches));
+      if (login && !sameName(data.viewer.login, me)) throw new Error("gh changed accounts during the refresh.");
       return { data: liveData(data, details), unclaimedFrom: unclaimed.from };
     },
     hands: async (ids) => each(await github.hands(ids), hands),
