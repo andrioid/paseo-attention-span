@@ -222,12 +222,13 @@ export class AttentionService {
   }
 
   // Switched on or off in settings or the checklist [SRC-07]. Off, it's gone with the answer; on, it's fetched first, and
-  // History catches up behind.
+  // History catches up behind. A host beside GitHub that doesn't answer is waited for no longer than LATE_MS.
   async setHost(host: string, on: boolean): Promise<HostSwitched> {
     const source = this.known.find((known) => known.host === host);
     if (!source) throw new Error(`Attention Span doesn't work with ${host} yet.`);
     this.configure(await this.port.store.saveHost(host, on));
-    const [status] = await Promise.all([this.hostStatus(source), on ? this.at(host)?.refresh("live").catch(() => {}) : null]);
+    const fetched = on ? this.at(host)?.refresh("live").catch(() => {}) : null;
+    const [status] = await Promise.all([this.hostStatus(source), this.port.sources.includes(source) || !fetched ? fetched : this.together([Promise.resolve(true), fetched.then(() => true)])]);
     return { view: this.view(), host: status };
   }
 

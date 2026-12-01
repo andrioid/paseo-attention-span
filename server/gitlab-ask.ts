@@ -7,6 +7,8 @@ import { type GitLabError, gitLabQuery, parsed, type RunGlab } from "./glab";
 
 // A list of fifty busy merge requests took 18 s.
 const QUERY_TIMEOUT_MS = 60_000;
+// What a tap waits for, a sheet or a session's context, took well under 2 s.
+const TAPPED_TIMEOUT_MS = 10_000;
 // What's looked up one by one is asked in at most this many requests at a time; the rest waits for the next time [GH-01].
 const BATCHES = 5;
 
@@ -29,6 +31,8 @@ export interface Ask {
   text(path: string): Promise<string | null>;
   // The account lookups are for, once a list said.
   account: string | null;
+  // The same for what a tap waits for, which gives up sooner.
+  tapped: Ask;
 }
 
 export const contextOf = (host: string, me: Me): Context => ({ host, me: me.username, origin: new URL(me.webUrl).origin });
@@ -38,8 +42,13 @@ const HIDDEN = /does not exist or you don't have permission/;
 const unread = (errors: GitLabError[]) => errors.filter(({ message }) => !HIDDEN.test(message));
 
 export function gitLabAsk(run: RunGlab, host: string): Ask {
-  const missing = new Set<string>();
-  const options = { optional: OPTIONAL, missing, timeoutMs: QUERY_TIMEOUT_MS };
+  const known = { missing: new Set<string>(), account: null };
+  return asking(run, host, known, QUERY_TIMEOUT_MS, asking(run, host, known, TAPPED_TIMEOUT_MS));
+}
+
+// `known` is what the host's lists said, for all that's asked there.
+function asking(run: RunGlab, host: string, known: { missing: Set<string>; account: string | null }, timeoutMs: number, tapped?: Ask): Ask {
+  const options = { optional: OPTIONAL, missing: known.missing, timeoutMs };
   const signedOut = () => new Error(`Signed out of ${host}. Run ${signIn(host)} on the machine that runs Paseo.`);
   const query = async <T>(build: (missing: ReadonlySet<string>) => string, variables: Record<string, unknown> = {}) => {
     const answer = await gitLabQuery<{ currentUser: Me | null } & T>(run, host, build, variables, options).catch((error: Error) => {
@@ -50,13 +59,21 @@ export function gitLabAsk(run: RunGlab, host: string): Ask {
     return answer;
   };
   const text = async (path: string) => {
-    const answer = await run(["api", "--hostname", host, path], { timeoutMs: QUERY_TIMEOUT_MS }).catch(() => null);
+    const answer = await run(["api", "--hostname", host, path], { timeoutMs }).catch(() => null);
     return answer?.code === 0 ? answer.stdout : null;
   };
 
   const ask: Ask = {
     host,
-    account: null,
+    get account() {
+      return known.account;
+    },
+    set account(login) {
+      known.account = login;
+    },
+    get tapped() {
+      return tapped ?? ask;
+    },
     text,
     rest: async <T>(path: string) => parsed<T>((await text(path)) ?? ""),
     async list<T, More>(name: keyof typeof LISTS, variables: Record<string, unknown> = {}) {
