@@ -740,6 +740,21 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
         await page.getByRole("button", { name: "Got it", exact: true }).first().click();
         await page.getByText(/^Attention Span now shows your work/).waitFor({ state: "detached", timeout: 10000 });
         await settled();
+        for (const [how, text, shot] of [["partly", "Partly updated", "partly"], ["waiting", "Waiting to update", "limited"]]) {
+          await writeFile(gitLabPath, how);
+          await page.getByRole("button", { name: "Refresh now" }).click();
+          await page.locator(`text="${text}" >> visible=true`).first().waitFor({ timeout: 10000 });
+          await settled();
+          await capture(`gitlab-${shot}`, { ...fold(), height: 400 });
+          await page.getByRole("button", { name: "Details", exact: true }).click();
+          await page.getByText("Copy command", { exact: true }).waitFor({ timeout: 10000 });
+          await settled();
+          await modalShot(`gitlab-${shot}-details`);
+          await closeModal();
+        }
+        await writeFile(gitLabPath, "");
+        await page.getByRole("button", { name: "Refresh now" }).click();
+        await page.locator('text="Waiting to update"').first().waitFor({ state: "detached", timeout: 10000 });
         await bandShot("gitlab-doing", "Waiting for your reply", "Answered");
         await bandShot("gitlab-review", "Review requested", "CI failing");
         await bandShot("gitlab-ci", "CI failing", "Ready to merge");

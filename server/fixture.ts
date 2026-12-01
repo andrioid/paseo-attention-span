@@ -7,7 +7,7 @@ import { subAgentsOf } from "../shared/linked-sessions";
 import type { OthersChange } from "../shared/changes";
 import type { CliStatus, CoverageCheck, CoverageKind, IssueField } from "../shared/setup";
 import { GITHUB_HOST } from "../shared/identity";
-import { sameName } from "../shared/names";
+import { cantTellBehind, sameName } from "../shared/names";
 import type { Actor, Comment, Details, IssueNode, MentionNode, PickableNode, PullRequestNode, SearchResult } from "./github-types";
 import { fixtureGitLab } from "./fixture-gitlab";
 import { type GitHubActions, gitHubSource } from "./github-source";
@@ -437,9 +437,9 @@ export function fixturePort(store: Store, dir: string): Port {
   const quiet = () => existsSync(join(dir, "fixture-quiet"));
   // Signed out of GitHub while this exists [SRC-07].
   const signedOut = () => existsSync(join(dir, "fixture-signed-out"));
-  // Signed in to GitLab too while this exists, or with "down" in it, GitLab doesn't answer, and with "out" it's signed out of: only its own shots show it.
+  // Signed in to GitLab too while this exists, or with "down" in it, GitLab doesn't answer, with "out" it's signed out of, and with "partly" or "waiting" that's how its refresh went: only its own shots show it.
   const glab = join(dir, "fixture-gitlab");
-  const gitLab = fixtureGitLab({ ...fixtureActions, reopen: did }, async () => (readFileSync(glab, "utf8") === "out" ? { found: true, login: null, error: "it isn't signed in to gitlab.com" } : fixtureAnswers.ghStatus()));
+  const gitLab = fixtureGitLab({ ...fixtureActions, reopen: did }, async () => (readFileSync(glab, "utf8") === "out" ? { found: true, login: null, error: "it isn't signed in to gitlab.com" } : fixtureAnswers.ghStatus()), () => readFileSync(glab, "utf8"));
   return {
     adapters: [
       {
@@ -461,7 +461,7 @@ export function fixturePort(store: Store, dir: string): Port {
           live: async (_config, now, _unclaimed, _projects, partly) => {
             // The last refresh failed, or went without something, while these exist.
             if (existsSync(join(dir, "fixture-failing"))) throw new Error("GitHub didn't answer within 60 s");
-            if (existsSync(join(dir, "fixture-partly"))) for (const one of [`Couldn't tell how far it's behind: ${REPO}#103.`, "Something in your review requests is no longer on GitHub."]) partly?.(one);
+            if (existsSync(join(dir, "fixture-partly"))) for (const one of [cantTellBehind([`${REPO}#103`]), "Something in your review requests is no longer on GitHub."]) partly?.(one);
             return dismissedKept.clear(), fixtureNow(now, quiet());
           },
           hands: async () => new Map(),

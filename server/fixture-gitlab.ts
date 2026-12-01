@@ -1,6 +1,6 @@
-import { sameName } from "../shared/names";
+import { cantTellBehind, sameName } from "../shared/names";
 import type { Change, Conversation, HistoryData, Issue, ItemRef, LiveData, Person } from "./model";
-import type { Asks, Changes, Source } from "./source";
+import { type Asks, type Changes, type Source, Waiting } from "./source";
 
 // Made-up GitLab data for previews, beside fixture.ts's GitHub, with a project of the same path and one person of the same
 // login as there [ATT-05, WAI-01].
@@ -90,6 +90,7 @@ function live(now: Date): LiveData {
       change("acme/platform/billing", 35, "Send invoices in batches", { requested: [who("bob")], decision: "undecided" }),
       change("acme/shop", 37, "Move the exporter off cron", { checks: "failing", requested: [who("carol")] }),
       change("acme/platform/billing", 39, "Charge in the ledger's currency", { checks: "none", decision: "approved", mergeBlocked: true, manualJob: { url: `https://${HOST}/acme/platform/billing/-/pipelines/8` } }),
+      change("acme/platform/billing", 49, "Round payouts down", { checks: "none", nothingRan: true, mergeBlocked: true, requested: [who("bob")], decision: "approved", pipelineMissing: { url: `https://${HOST}/acme/platform/billing/-/merge_requests/49/pipelines` } }),
       // A stack whose upper change fails, so the card shows its rows.
       change("ops/infra/runner", 9, "Pin the runner image", { requested: [who("carol")] }),
       change("ops/infra/runner", 10, "Read the image from the registry", { base: "branch-9", checks: "failing", requested: [who("carol")] }),
@@ -116,7 +117,7 @@ function history(now: Date): HistoryData {
 const GROUPS = ["acme", "acme/platform", "ops"];
 const PROJECTS = ["acme/shop", "acme/platform/billing", "ops/infra/runner"];
 
-export const fixtureGitLab = (does: Asks & Partial<Changes>, cliStatus: Asks["cliStatus"]): Source => ({
+export const fixtureGitLab = (does: Asks & Partial<Changes>, cliStatus: Asks["cliStatus"], went?: () => string): Source => ({
   ...does,
   cliStatus,
   covers: true,
@@ -137,7 +138,12 @@ export const fixtureGitLab = (does: Asks & Partial<Changes>, cliStatus: Asks["cl
   provider: "gitlab",
   cli: { name: "glab", title: "GitLab CLI", site: "GitLab", signIn: `glab auth login --hostname ${HOST}`, install: "https://gitlab.com/gitlab-org/cli" },
   settleMs: 5_000,
-  live: async ({ now }) => ({ data: live(now), unclaimedFrom: "config" }),
+  live: async ({ now, partly }) => {
+    const gone = went?.();
+    if (gone === "waiting") throw new Waiting(`GitLab takes no requests for the next 26 s, as there were too many.`, now.getTime() + 26_000);
+    if (gone === "partly") partly(cantTellBehind([`${HOST}/acme/platform/billing!41`, `${HOST}/acme/platform/billing!43`])), partly("GitLab took too long to list the unclaimed issues of ops.", true);
+    return { data: live(now), unclaimedFrom: "config" };
+  },
   hands: async () => new Map(),
   reopenings: async () => new Map(),
   history: async (_config, now) => history(now),
