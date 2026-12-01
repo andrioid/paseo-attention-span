@@ -36,6 +36,8 @@ export interface ReviewThread {
 }
 
 export interface PullRequestNode {
+  // Its checks couldn't be read: no rollup isn't no checks.
+  checksUnread?: true;
   id: string;
   number: number;
   title: string;
@@ -245,8 +247,7 @@ export interface Details {
   // "owner/name#number" -> the checks the repo requires on my PR's last commit, as far as they've reported [PRS-14].
   checks: Record<string, RequiredChecks>;
   // "owner/name#number" -> my PR's merge state, asked a few PRs at a time: asked about more, GitHub says BLOCKED [PRS-13].
-  // Null where that isn't known and search's answer doesn't say.
-  mergeState: Record<string, MergeStateStatus | null>;
+  mergeState: Record<string, MergeStateStatus>;
 }
 
 export type MergeStateStatus = "BEHIND" | "BLOCKED" | "CLEAN" | "DIRTY" | "DRAFT" | "HAS_HOOKS" | "UNKNOWN" | "UNSTABLE";

@@ -89,9 +89,10 @@ function logErrors(what: string, failures: GraphqlFailure[]): void {
 // A search's answer. One with something left out that I'd act on fails the refresh, so the last list stays [FRESH-01].
 function found<T extends object>(gh: Gh, names: readonly SearchName[], variables: Record<string, string>, partly: Partly): Promise<T> {
   const judge = (failures: GraphqlFailure[], data: T) => {
-    const { missing, beside } = weigh(data, failures);
+    const { missing, beside, unread } = weigh(data, failures);
     logErrors(names.join(", "), failures);
     if (missing.length) throw new Error(missing.join(" "));
+    for (const pr of unread) (pr as PullRequestNode).checksUnread = true;
     beside.forEach(partly);
   };
   return gh.graphql<T>(searchQuery(names, true), variables, { judge, timeoutMs: ANSWER_TIMEOUT_MS });
@@ -302,8 +303,7 @@ async function lookUpIssues(gh: Gh, refs: IssueRef[], partly: Partly): Promise<R
 }
 
 // My PRs' merge state, a few per request in parallel, as GitHub only works it out for a few at a time; search's answer
-// for more is BLOCKED for all [PRS-13]. A request that fails leaves its PRs to search's answer, or unknown where that says
-// BLOCKED only for that.
+// for more is BLOCKED for all [PRS-13]. A request that fails leaves its PRs to search's answer.
 async function mergeStates(gh: Gh, prs: PullRequestNode[], partly: Partly): Promise<Details["mergeState"]> {
   const missed: PullRequestNode[] = [];
   const found = await lookupBatches<PullRequestNode, { pullRequest: { mergeStateStatus?: MergeStateStatus } | null }>(gh, prs, "m", mergeStateQuery, {
@@ -313,8 +313,7 @@ async function mergeStates(gh: Gh, prs: PullRequestNode[], partly: Partly): Prom
     problem: (message) => console.error("Couldn't check whether my PRs can merge:", message),
   });
   if (missed.length) partly(`Couldn't tell whether it can merge: ${named(missed.map(prKey))}.`);
-  const unknown = missed.filter((pr) => prs.length > MERGE_STATE_BATCH && pr.mergeStateStatus === "BLOCKED").map((pr) => [prKey(pr), null]);
-  return Object.fromEntries([...unknown, ...[...found].flatMap(([pr, node]) => (node?.pullRequest?.mergeStateStatus ? [[prKey(pr), node.pullRequest.mergeStateStatus]] : []))]);
+  return Object.fromEntries([...found].flatMap(([pr, node]) => (node?.pullRequest?.mergeStateStatus ? [[prKey(pr), node.pullRequest.mergeStateStatus]] : [])));
 }
 
 // Nodes asked for `size` to a request, `atOnce` requests at a time, each aliased `prefix` and its index in the batch

@@ -266,13 +266,14 @@ Then, only for PRs whose assignees changed to someone else and issues that left 
 | Left out | Then |
 |---|---|
 | In a search: a list, an item, or a fact of one, at the error's path or, where it has none, anywhere | Fails |
-| In a search: checks null at, beneath or without a path, even of a PR that may have none | Fails: failing CI must never look ready to merge |
+| In a search: checks null at or beneath a path, even of a PR that may have none | Fails: failing CI must never look ready to merge |
+| In a search: checks null beside an error without a path | Unknown, of each PR that has none: no Merge or Auto-merge, no chip; partly updated |
 | In a search: an item `NOT_FOUND`; a reviewer, labels or type; nothing | Shows without, partly updated |
 | How far a PR is behind | Unknown: no Merge or Auto-merge, no chip; partly updated |
 | Which checks a PR requires | Every check counts; partly updated |
 | An issue a PR's description closes, an org's issue fields | Its PRs aren't grouped under it, Next up's order is the default; partly updated |
 | A branch, repository or org `NOT_FOUND` in the details (deleted, or the owner's a person) | Goes on, silently |
-| A PR's merge state | Search's answer, or unknown where that says blocked of more PRs than GitHub works out at once; partly updated |
+| A PR's merge state | Search's answer; partly updated |
 | Boards, in Next up's searches or their statuses | Goes on without them, as Settings says. An issue gone with its boards is asked for again without projects |
 | Lookups | Left out and asked again, every one of a request's when the error doesn't say which. Only `NOT_FOUND` of the thing itself means it's gone |
 | All of the details, or any answer at all | Fails |

@@ -139,11 +139,12 @@ function change(pr: PullRequestNode, details: Details, me: string): Change {
     lastCommitAt: commit?.committedDate,
     // GitHub doesn't say when it was pushed; the commit's date is taken for it.
     pushedAt: commit?.committedDate ?? pr.createdAt,
-    checks: checksOf(commit?.statusCheckRollup?.state),
+    checks: pr.checksUnread ? undefined : checksOf(commit?.statusCheckRollup?.state),
+    unread: pr.checksUnread || details.behind[prKey(pr)] === null,
     requiredChecks: details.checks[prKey(pr)],
     conflicts: pr.mergeable === "CONFLICTING",
     // Asked a few PRs at a time where we could; search's answer is BLOCKED for all once there are more than a few [PRS-13].
-    mergeBlocked: details.mergeState[prKey(pr)] === null ? undefined : (details.mergeState[prKey(pr)] ?? pr.mergeStateStatus) === "BLOCKED",
+    mergeBlocked: (details.mergeState[prKey(pr)] ?? pr.mergeStateStatus) === "BLOCKED",
     checking: false,
     behindBy: details.behind[prKey(pr)] === null ? undefined : (details.behind[prKey(pr)] ?? 0),
     mergesBehind: false,

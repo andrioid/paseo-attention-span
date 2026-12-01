@@ -312,12 +312,20 @@ describe("an answer with an error", () => {
   it("PRS-04: one that leaves out my PR's checks never makes failing CI ready to merge", async () => {
     const h = await onGh();
     const unchecked = { ...pr(1, { reviewDecision: "APPROVED" }), commits: nodes({ commit: { committedDate: at(-MINUTE), statusCheckRollup: null } }) };
-    for (const path of [undefined, [...first("mine"), "commits"]]) {
-      answer = ({ asked }) => (asked === "mine" ? { data: { mine: nodes(unchecked) }, errors: [{ ...TIMEOUT, path }] } : {});
-      const shown = card(await h.refresh(), 1);
-      expect(shown.chips.map(({ text }) => text)).toContain("CI failing");
-      expect(shown.actions).not.toContain("merge");
+    const left = (error: Failure): typeof answer => ({ asked }) => (asked === "mine" ? { data: { mine: nodes({ ...unchecked, repository: { nameWithOwner: REPO, autoMergeAllowed: true } }, pr(2)) }, errors: [error] } : {});
+    answer = left({ ...TIMEOUT, path: [...first("mine"), "commits"] });
+    const shown = card(await h.refresh(), 1);
+    expect(shown.chips.map(({ text }) => text)).toContain("CI failing");
+    expect(shown.actions).not.toContain("merge");
+    // One that doesn't say where may come every time, also where it has none: only its Merge goes, and no chip says so.
+    for (const error of [TIMEOUT, { type: "RESOURCE_LIMITS_EXCEEDED", message: "limits" }]) {
+      answer = left(error);
+      const view = await h.refresh();
+      expect(view.feeds.live).toMatchObject({ error: null, problems: [expect.stringContaining(`${REPO}#1`)] });
+      expect([card(view, 1).actions, card(view, 1).chips.map(({ text }) => text)]).toEqual([[], ["approved"]]);
     }
+    answer = left({ ...TIMEOUT, type: "INSUFFICIENT_SCOPES" });
+    expect(card(await h.refresh(), 1).actions).toContain("merge");
   });
 
   // A PR of mine that's ready to merge, with `c0` as how far it's behind.
@@ -353,12 +361,12 @@ describe("an answer with an error", () => {
     expect(card(view, 1).chips.map(({ text }) => text)).toEqual(expect.arrayContaining(["CI failing", "4 behind main"]));
   });
 
-  it("PRS-13, PRS-04: with more PRs than GitHub works out at once, one whose merge state couldn't be asked isn't called blocked by rules", async () => {
+  it("PRS-13: with more PRs than GitHub works out at once, those whose merge state couldn't be asked stay blocked as search says, partly updated", async () => {
     const blocked = [1, 2, 3, 4, 5, 6].map((number) => pr(number, { reviewDecision: "APPROVED", mergeStateStatus: "BLOCKED" }));
     answer = ({ asked }) => (asked === "mine" ? { data: { mine: nodes(...blocked) } } : asked === "MergeState" ? { errors: [TIMEOUT] } : {});
     const { view } = await onGh();
-    expect(listed(view, "mine")).toEqual([1, 2, 3, 4, 5, 6]);
-    expect(cards(view).flatMap(({ actions }) => actions)).not.toContain("merge");
+    expect(view.waiting.flatMap(({ items }) => items.map(({ number }) => number)).sort()).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(view.feeds.live.problems?.join()).toContain(`${REPO}#1`);
   });
 
   describe("with projects", () => {

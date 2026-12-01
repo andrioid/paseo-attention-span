@@ -1,4 +1,5 @@
 import type { GraphqlFailure } from "./gh";
+import { named } from "../shared/names";
 import { prKey, type SearchName } from "./queries";
 
 // What the errors beside a search's answer left out of it. Pure. A refresh fails over an item or a fact I'd act on; what's
@@ -6,7 +7,7 @@ import { prKey, type SearchName } from "./queries";
 
 type Path = (string | number)[];
 
-// Never null in a whole answer, but for checks, which a PR without any lacks: those an error may have taken count as taken.
+// Never null in a whole answer, but for checks, which a PR without any lacks: those an error may have taken count as taken, or unknown.
 const FACTS = new Set(["statusCheckRollup", "repository", "commits", "assignees", "reviewRequests", "latestReviews", "reviewThreads", "comments", "timelineItems", "closingIssuesReferences", "nodes"]);
 // Nothing is decided by these: a reviewer I can't see still counts as asked.
 const EXTRAS = new Set<string | number>(["requestedReviewer", "labels", "issueType", "projectItems"]);
@@ -42,8 +43,9 @@ function nulls(value: unknown, path: Path): Path[] {
 }
 
 // What's missing, as the refresh fails over it, and what's only worth saying; a sentence each.
-export function weigh(data: object, failures: GraphqlFailure[]): { missing: string[]; beside: string[] } {
-  const [missing, beside] = [new Set<string>(), new Set<string>()];
+// `unread` are the pull requests whose checks an error that says no place may have taken.
+export function weigh(data: object, failures: GraphqlFailure[]): { missing: string[]; beside: string[]; unread: object[] } {
+  const [missing, beside, unread] = [new Set<string>(), new Set<string>(), new Map<object, string>()];
   const hidden = new Set(failures.filter(({ type, path }) => path && (type === "FORBIDDEN" || type === "NOT_FOUND")).map(({ path }) => reach(data, path!).path.join()));
   for (const { type, path = [] } of failures) {
     const at = reach(data, path);
@@ -54,9 +56,13 @@ export function weigh(data: object, failures: GraphqlFailure[]): { missing: stri
     } else {
       // A scope my sign-in lacks takes only the field it guards, which would be null at the path.
       const taken = at.value === null ? (EXTRAS.has(at.path.at(-1)!) ? [] : [at.path]) : nulls(at.value, at.path).filter((one) => !hidden.has(one.join()) && (type !== "INSUFFICIENT_SCOPES" || one.at(-1) !== "statusCheckRollup"));
-      for (const one of taken) missing.add(`GitHub left something out of ${nameOf(data, one)}.`);
+      for (const one of taken) {
+        if (path.length === 0 && one.at(-1) === "statusCheckRollup") unread.set(reach(data, one.slice(0, 3)).value as object, nameOf(data, one));
+        else missing.add(`GitHub left something out of ${nameOf(data, one)}.`);
+      }
       if (taken.length === 0) beside.add(`GitHub reported a problem with ${nameOf(data, path)}.`);
     }
   }
-  return { missing: [...missing], beside: [...beside] };
+  if (unread.size) beside.add(`Couldn't read the checks of ${named([...unread.values()])}.`);
+  return { missing: [...missing], beside: [...beside], unread: [...unread.keys()] };
 }
