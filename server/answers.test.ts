@@ -385,6 +385,58 @@ describe("an answer with an error", () => {
     expect(listed(view, "reviews")).toEqual([11, 12]);
   });
 
+  // An answer whose item of `list` has null at the dotted place, and says so there.
+  const nulled = (list: string, place: string): typeof answer => ({ asked }) => {
+    if (asked !== list) return {};
+    const path = [...first(list), ...place.split(".").map((step) => (/^\d+$/.test(step) ? Number(step) : step))];
+    const item = structuredClone({ ...(LISTS[list]?.[0] ?? { ...merged, id: "X" }), reviewThreads: nodes({ isResolved: false, opener: nodes(null), comments: nodes() }), labels: nodes({ name: "l" }), issueFieldValues: nodes({ name: "v", field: null }), reviewRequests: nodes({ requestedReviewer: null }) }) as object;
+    const holder = path.slice(3, -1).reduce<object>((of, step) => ((of as Record<string | number, object>)[step] ??= {}), item);
+    (holder as Record<string | number, null>)[path.at(-1)!] = null;
+    return { data: { [list]: nodes(item, ...(LISTS[list] ?? []).slice(1)) }, errors: [{ ...TIMEOUT, path }] };
+  };
+
+  it.each([
+    ["mine", ["author", "title", "body", "reviewRequests.nodes.0.requestedReviewer", "labels", "reviewThreads.nodes.0.opener", "reviewThreads.nodes.0.opener.nodes.0"]],
+    ["reviews", ["author", "mergeable", "reviewDecision", "commits.nodes.0.commit.statusCheckRollup"]],
+    ["assigned", ["title", "issueFieldValues", "issueFieldValues.nodes", "issueFieldValues.nodes.0", "issueType", "labels.nodes", "labels.nodes.0", "closedByPullRequestsReferences"]],
+    ["merged", ["mergedBy", "body", "labels.nodes"]],
+  ])("FRESH-01: one that nulls what decides nothing in %s shows the rest, partly updated", async (list, places) => {
+    for (const place of places) {
+      answer = nulled(list, place);
+      const { view } = await onGh();
+      expect([place, view.feeds[feedOf(list)].error, !!view.feeds[feedOf(list)].problems]).toEqual([place, null, true]);
+      expect(listed(view, list)).toEqual(lists.find(([name]) => name === list)![1]);
+    }
+  });
+
+  const facts = "id number url repository createdAt commits assignees reviewRequests latestReviews reviewThreads comments closingIssuesReferences";
+  it.each([
+    ["mine", `${facts} isDraft updatedAt baseRefName headRefName headRefOid isCrossRepository mergeable mergeStateStatus reviewDecision autoMergeRequest repository.squashMergeAllowed repository.mergeCommitAllowed commits.nodes commits.nodes.0 commits.nodes.0.commit commits.nodes.0.commit.statusCheckRollup reviewThreads.nodes.0.comments`],
+    ["reviews", `${facts} isDraft`],
+    ["mentions", "body"],
+    ["opened", "bodyHTML"],
+    ["ended", "merged mergedBy timelineItems"],
+    ["merged", "mergedAt"],
+  ])("FRESH-01, PRS-04: one that nulls a fact in %s fails the refresh", async (list, places) => {
+    const h = await onGh();
+    for (const place of places.split(" ")) {
+      answer = nulled(list, place);
+      const { error } = (await h.refresh(feedOf(list))).feeds[feedOf(list)];
+      expect([place, error]).toEqual([place, expect.stringContaining("left something out")]);
+    }
+  });
+
+  it("PRS-04, PRS-12: one that doesn't say where may have taken a review decision, so it isn't taken as undecided", async () => {
+    const asksNobody = pr(6, { reviewDecision: null });
+    answer = ({ asked }) => (asked === "mine" ? { data: { mine: nodes(asksNobody) } } : {});
+    const h = await onGh();
+    expect(card(h.view, 6).actions).toContain("merge");
+    answer = ({ asked }) => (asked === "mine" ? { data: { mine: nodes(asksNobody) }, errors: [TIMEOUT] } : {});
+    const view = await h.refresh();
+    expect(view.feeds.live.error).toBeNull();
+    expect(card(view, 6).actions).toEqual(["request_review"]);
+  });
+
   it("PRS-04: one that leaves out my PR's checks never makes failing CI ready to merge", async () => {
     const h = await onGh();
     const unchecked = { ...pr(1, { reviewDecision: "APPROVED" }), commits: nodes({ commit: { committedDate: at(-MINUTE), statusCheckRollup: null } }) };

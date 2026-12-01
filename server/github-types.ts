@@ -36,8 +36,8 @@ export interface ReviewThread {
 }
 
 export interface PullRequestNode {
-  // Its checks couldn't be read: no rollup isn't no checks.
-  checksUnread?: true;
+  // May not have been read in full: no rollup isn't no checks, no review decision isn't undecided.
+  unread?: true;
   id: string;
   number: number;
   title: string;

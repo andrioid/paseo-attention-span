@@ -96,7 +96,7 @@ function found<T extends object>(gh: Gh, names: readonly SearchName[], variables
     const { missing, beside, unread } = weigh(data, failures);
     logErrors(names.join(", "), failures);
     if (missing.length) throw new Error(missing.join(" "));
-    for (const pr of unread) (pr as PullRequestNode).checksUnread = true;
+    for (const pr of unread) (pr as PullRequestNode).unread = true;
     beside.forEach(partly);
   };
   return gh.graphql<T>(searchQuery(names, true), variables, { judge, timeoutMs });

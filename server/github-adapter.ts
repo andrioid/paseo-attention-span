@@ -35,7 +35,10 @@ type Node = { number: number; title: string; url: string; repository: { nameWith
 // Search returns empty objects for result types a fragment doesn't cover.
 const compact = <T>(nodes: (T | null | undefined)[]) => nodes.filter((node): node is T => !!node && Object.keys(node).length > 0);
 
-const ref = (node: Node): ItemRef => ({ key: prKey(node), repo: node.repository.nameWithOwner, number: node.number, title: node.title, url: node.url });
+// Those of a connection that decides nothing, which an error may have taken.
+const extras = <T>(connection: { nodes: T[] } | null | undefined) => compact(connection?.nodes ?? []);
+
+const ref = (node: Node): ItemRef => ({ key: prKey(node), repo: node.repository.nameWithOwner, number: node.number, title: node.title ?? "", url: node.url });
 
 const KINDS: Record<string, Person["kind"]> = { Bot: "bot", Team: "team" };
 const kindOf = (typename: string | undefined): Person["kind"] => (typename ? (KINDS[typename] ?? "person") : undefined);
@@ -83,7 +86,7 @@ function message(comment: Comment, me: string, threadUrl: string): Message {
     body: comment.body,
     createdAt: comment.createdAt,
     url: comment.url,
-    reacted: comment.reactionGroups?.some((group) => group.viewerHasReacted),
+    reacted: comment.reactionGroups?.some((group) => group?.viewerHasReacted),
     asks: comment.bodyHTML === undefined ? undefined : asksQuestion(comment.bodyHTML),
     tags: comment.bodyHTML === undefined ? undefined : tagsOf(comment.bodyHTML, threadUrl),
     mention: comment.body === undefined ? undefined : mentionOf(comment.body, me),
@@ -93,7 +96,7 @@ function message(comment: Comment, me: string, threadUrl: string): Message {
 // A thread whose opener wasn't asked for apart is taken as opened by the first of its comments.
 const thread = (node: ReviewThread, me: string, url: string): Thread => ({
   resolved: node.isResolved,
-  openedBy: person((node.opener?.nodes[0] ?? node.comments.nodes[0])?.author),
+  openedBy: person((extras(node.opener)[0] ?? node.comments.nodes[0])?.author),
   messages: node.comments.nodes.map((comment) => message(comment, me, url)),
 });
 
@@ -139,8 +142,8 @@ function change(pr: PullRequestNode, details: Details, me: string): Change {
     lastCommitAt: commit?.committedDate,
     // GitHub doesn't say when it was pushed; the commit's date is taken for it.
     pushedAt: commit?.committedDate ?? pr.createdAt,
-    checks: pr.checksUnread ? undefined : checksOf(commit?.statusCheckRollup?.state),
-    unread: pr.checksUnread || details.behind[prKey(pr)] === null,
+    checks: pr.unread && !commit?.statusCheckRollup ? undefined : checksOf(commit?.statusCheckRollup?.state),
+    unread: pr.unread || details.behind[prKey(pr)] === null,
     requiredChecks: details.checks[prKey(pr)],
     conflicts: pr.mergeable === "CONFLICTING",
     // Asked a few PRs at a time where we could; search's answer is BLOCKED for all once there are more than a few [PRS-13].
@@ -148,7 +151,7 @@ function change(pr: PullRequestNode, details: Details, me: string): Change {
     checking: false,
     behindBy: details.behind[prKey(pr)] === null ? undefined : (details.behind[prKey(pr)] ?? 0),
     mergesBehind: false,
-    decision: pr.reviewDecision === "APPROVED" ? "approved" : pr.reviewDecision === "CHANGES_REQUESTED" ? "changes_requested" : "undecided",
+    decision: pr.reviewDecision === "APPROVED" ? "approved" : pr.reviewDecision === "CHANGES_REQUESTED" ? "changes_requested" : pr.unread && !pr.reviewDecision ? undefined : "undecided",
     requested: pr.reviewRequests.nodes.map((request) => requested(request.requestedReviewer)),
     reviews: pr.latestReviews.nodes.map(review),
     threads: pr.reviewThreads.nodes.map((node) => thread(node, me, pr.url)),
@@ -196,8 +199,8 @@ function issue(node: PickableNode, details: Details): Issue {
     id: node.id,
     createdAt: node.createdAt,
     type: node.issueType?.name,
-    labels: node.labels?.nodes.map((label) => label.name) ?? [],
-    fields: node.issueFieldValues.nodes.flatMap(({ name: value, field }) => {
+    labels: extras(node.labels).map((label) => label.name),
+    fields: extras(node.issueFieldValues).flatMap(({ name: value, field }) => {
       if (!field) return [];
       const colors = ofOrg(details.fieldColors, field.name);
       // Gray is what GitHub gives an option nobody colored.
@@ -206,7 +209,7 @@ function issue(node: PickableNode, details: Details): Issue {
     }),
     defaultBranch: node.repository.defaultBranchRef?.name,
     sources: node.sources ?? [],
-    openChanges: (node.closedByPullRequestsReferences?.nodes ?? []).filter((pr) => pr?.state === "OPEN").map((pr) => ({ number: pr.number, url: pr.url, author: person(pr.author) })),
+    openChanges: extras(node.closedByPullRequestsReferences).filter((pr) => pr.state === "OPEN").map((pr) => ({ number: pr.number, url: pr.url, author: person(pr.author) })),
     boards: boards(node),
   };
 }
@@ -302,7 +305,7 @@ export function liveData(data: LiveResult, details: Details): LiveData {
 }
 
 export function historyData(data: HistoryResult): HistoryData {
-  const labels = (node: { labels?: { nodes: { name: string }[] } }) => node.labels?.nodes.map((label) => label.name) ?? [];
+  const labels = (node: { labels?: { nodes: { name: string }[] } }) => extras(node.labels).map((label) => label.name);
   return {
     viewer: person(data.viewer) ?? undefined,
     merged: compact(data.merged.nodes).map((pr) => ({

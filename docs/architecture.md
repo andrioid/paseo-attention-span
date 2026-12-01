@@ -267,8 +267,8 @@ Then, only for PRs whose assignees changed to someone else and issues that left 
 |---|---|
 | In a search: a list, an item, or a fact of one, at the error's path or, where it has none, anywhere | Fails |
 | In a search: checks null at or beneath a path, even of a PR that may have none | Fails: failing CI must never look ready to merge |
-| In a search: checks null beside an error without a path | Unknown, of each PR that has none: no Merge or Auto-merge, no chip; partly updated |
-| In a search: an item `NOT_FOUND`; a reviewer, labels or type; nothing | Shows without, partly updated |
+| In a search: my PR's checks or review decision null beside an error without a path | Unknown, of each PR that has none: no Merge or Auto-merge, no chip; partly updated |
+| In a search: an item `NOT_FOUND`; a field that decides nothing (title, author, who's asked, labels, fields, reactions); nothing | Shows without, partly updated |
 | How far a PR is behind | Unknown: no Merge or Auto-merge, no chip; partly updated |
 | Which checks a PR requires | Every check counts; partly updated |
 | An issue a PR's description closes, an org's issue fields | Its PRs aren't grouped under it, Next up's order is the default; partly updated |

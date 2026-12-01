@@ -7,10 +7,23 @@ import { prKey, type SearchName } from "./queries";
 
 type Path = (string | number)[];
 
-// Never null in a whole answer, but for checks, which a PR without any lacks: those an error may have taken count as taken, or unknown.
-const FACTS = new Set(["statusCheckRollup", "repository", "commits", "assignees", "reviewRequests", "latestReviews", "reviewThreads", "comments", "timelineItems", "closingIssuesReferences", "nodes"]);
-// Nothing is decided by these: a reviewer I can't see still counts as asked.
-const EXTRAS = new Set<string | number>(["requestedReviewer", "labels", "issueType", "projectItems"]);
+// Facts wherever they're null: never so in a whole answer.
+const FACTS = new Set(["id", "number", "url", "repository", "nameWithOwner", "createdAt", "commits", "assignees", "reviewRequests", "latestReviews", "reviewThreads", "comments", "timelineItems", "closingIssuesReferences", "nodes"]);
+// What decides nothing: without it a card shows less, or more than it should, but nothing that's on me goes and nothing is
+// offered. A reviewer I can't see still counts as asked.
+const EXTRAS = new Set<string | number>(["author", "opener", "requestedReviewer", "labels", "issueType", "issueFieldValues", "projectItems", "reactionGroups", "closedByPullRequestsReferences", "defaultBranchRef"]);
+// Facts only where an error is of them, by list, as a whole answer may lack some: null reads as not a draft, not in
+// conflict, not from a fork, undecided, merged by someone else or as no words of mine, and so on.
+const PULL = ["isDraft", "updatedAt", "baseRefName", "headRefName", "isCrossRepository"];
+const THREAD = ["body", "bodyHTML"];
+const CLOSED = ["merged", "mergedAt", "closedAt", "mergedBy", "actor"];
+const OWN = ["headRefOid", "mergeable", "mergeStateStatus", "reviewDecision", "autoMergeRequest", "squashMergeAllowed", "mergeCommitAllowed", "statusCheckRollup", "state", "submittedAt"];
+const AT: Partial<Record<string | number, string[]>> = {
+  ...{ mine: [...PULL, ...OWN], reviews: PULL, mentions: THREAD, involved: THREAD, asked: THREAD, opened: THREAD },
+  ...{ ended: CLOSED, closedIssues: CLOSED, merged: ["mergedAt"], reviewed: ["mergedAt"], closed: ["closedAt"] },
+};
+// Of my pull requests, what an error that says no place may have taken, though one may have none.
+const DOUBTFUL = new Set<string | number>(["statusCheckRollup", "reviewDecision"]);
 const NAMES: Record<SearchName, string> = {
   ...{ mine: "your pull requests", reviews: "your review requests", mentions: "your mentions", involved: "threads you're in" },
   ...{ asked: "your issues", opened: "your issues", assigned: "issues assigned to you", unclaimed: "unclaimed issues", ended: "your closed pull requests" },
@@ -34,16 +47,23 @@ function reach(data: unknown, path: Path): { path: Path; value: unknown } {
   return { path, value };
 }
 
-// What's null at or beneath `value` that a whole answer would have.
-function nulls(value: unknown, path: Path): Path[] {
+const isFact = (path: Path): boolean => {
+  const key = path.at(-1) ?? "";
+  if (path.length < 2 || typeof key === "number" || FACTS.has(key)) return true;
+  // A review's own commit only says what it was of.
+  return key === "commit" ? path.includes("commits") : false;
+};
+
+// The facts null at or beneath `value`, and with `doubtful`, what may be.
+function nulls(value: unknown, path: Path, doubtful: boolean): Path[] {
   const key = path.at(-1) ?? "";
   if (EXTRAS.has(key)) return [];
-  if (value === null) return path.length < 2 || typeof key === "number" || FACTS.has(key) ? [path] : [];
-  return typeof value === "object" ? Object.entries(value as object).flatMap(([step, inner]) => nulls(inner, [...path, Array.isArray(value) ? Number(step) : step])) : [];
+  if (value === null) return isFact(path) || (path[0] === "mine" && (key === "statusCheckRollup" || (doubtful && DOUBTFUL.has(key)))) ? [path] : [];
+  return typeof value === "object" ? Object.entries(value as object).flatMap(([step, inner]) => nulls(inner, [...path, Array.isArray(value) ? Number(step) : step], doubtful)) : [];
 }
 
 // What's missing, as the refresh fails over it, and what's only worth saying; a sentence each.
-// `unread` are the pull requests whose checks an error that says no place may have taken.
+// `unread` are the pull requests whose checks or review decision an error that says no place may have taken.
 export function weigh(data: object, failures: GraphqlFailure[]): { missing: string[]; beside: string[]; unread: object[] } {
   const [missing, beside, unread] = [new Set<string>(), new Set<string>(), new Map<object, string>()];
   const hidden = new Set(failures.filter(({ type, path }) => path && (type === "FORBIDDEN" || type === "NOT_FOUND")).map(({ path }) => reach(data, path!).path.join()));
@@ -55,14 +75,16 @@ export function weigh(data: object, failures: GraphqlFailure[]): { missing: stri
       beside.add(`Something in ${nameOf(data, at.path)} is no longer on GitHub.`);
     } else {
       // A scope my sign-in lacks takes only the field it guards, which would be null at the path.
-      const taken = at.value === null ? (EXTRAS.has(at.path.at(-1)!) ? [] : [at.path]) : nulls(at.value, at.path).filter((one) => !hidden.has(one.join()) && (type !== "INSUFFICIENT_SCOPES" || one.at(-1) !== "statusCheckRollup"));
+      const doubtful = path.length === 0 && type !== "INSUFFICIENT_SCOPES";
+      const here = at.path.some((step) => EXTRAS.has(step)) || !(isFact(at.path) || AT[at.path[0]]?.includes(String(at.path.at(-1)))) ? [] : [at.path];
+      const taken = at.value === null ? here : nulls(at.value, at.path, doubtful).filter((one) => !hidden.has(one.join()) && (type !== "INSUFFICIENT_SCOPES" || !DOUBTFUL.has(one.at(-1)!)));
       for (const one of taken) {
-        if (path.length === 0 && one.at(-1) === "statusCheckRollup") unread.set(reach(data, one.slice(0, 3)).value as object, nameOf(data, one));
+        if (path.length === 0 && DOUBTFUL.has(one.at(-1)!)) unread.set(reach(data, one.slice(0, 3)).value as object, nameOf(data, one));
         else missing.add(`GitHub left something out of ${nameOf(data, one)}.`);
       }
       if (taken.length === 0) beside.add(`GitHub reported a problem with ${nameOf(data, path)}.`);
     }
   }
-  if (unread.size) beside.add(`Couldn't read the checks of ${named([...unread.values()])}.`);
+  if (unread.size) beside.add(`May not have read all of: ${named([...unread.values()])}.`);
   return { missing: [...missing], beside: [...beside], unread: [...unread.keys()] };
 }
