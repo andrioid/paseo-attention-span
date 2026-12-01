@@ -1,0 +1,170 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AttentionView, Item, Target } from "../shared/attention";
+import type { CliAnswer } from "./cli";
+import type * as Ports from "./port";
+import type { Store } from "./store";
+
+// What's done on GitLab, from the app's request to what glab is run with, what the app is answered, and what the cards offer.
+// GitLab and glab are made up.
+
+const HOST = "git.example.com";
+const PATH = "group/sub/app";
+const REPO = `${HOST}/${PATH}`;
+const key = (iid: number) => `${REPO}!${iid}`;
+const url = (iid: number) => `https://${HOST}/${PATH}/-/merge_requests/${iid}`;
+const sha = (of: string) => of.repeat(40);
+const nodes = <T>(...found: T[]) => ({ nodes: found });
+const who = (username: string) => ({ username, avatarUrl: null, bot: false });
+const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+const note = (id: number, author: string, body: string, fields: object = {}) =>
+  ({ id: `gid://gitlab/Note/${id}`, url: `${url(1)}#note_${id}`, createdAt: ago(2), system: false, body, bodyHtml: `<p><a class="gfm gfm-project_member" data-user="7" data-original="@me">@me</a> ${body}</p>`, author: who(author), discussion: { id: String(id), resolvable: false, resolved: false }, awardEmoji: nodes(), ...fields });
+
+// A merge request of mine that GitLab would merge, unless `fields` says otherwise.
+const mr = (iid: number, fields: object = {}) => ({
+  id: `gid://gitlab/MergeRequest/${iid}`, iid: String(iid), title: `Change ${iid}`, webUrl: url(iid), state: "opened", draft: false, createdAt: ago(50), updatedAt: ago(1), description: "", descriptionHtml: "",
+  author: who("me"), notes: nodes(), awardEmoji: nodes(), project: { fullPath: PATH, repository: { rootRef: "main" }, squashReadOnly: false }, sourceBranch: `b${iid}`, targetBranch: "main", diffHeadSha: sha("a"),
+  sourceProjectId: 1, targetProjectId: 1, assignees: nodes(), commits: nodes({ committedDate: ago(48) }), headPipeline: { status: "SUCCESS" }, conflicts: false, detailedMergeStatus: "MERGEABLE",
+  divergedFromTargetBranch: false, shouldBeRebased: false, rebaseInProgress: false, mergeError: null as string | null, autoMergeEnabled: false, availableAutoMergeStrategies: [], mergeTrainsCount: null, approved: true, approvedBy: nodes(),
+  userPermissions: { canMerge: true, updateMergeRequest: true, pushToSourceBranch: true }, squashOnMerge: false, reviewers: nodes(), workItemRelations: nodes(), ...fields,
+});
+
+interface Sent {
+  // A REST write's "PUT projects/…", or what a mutation changes.
+  what: string;
+  with: Record<string, unknown>;
+}
+type Answer = { body?: unknown; code?: number; stderr?: string };
+const gitLab = () => ({
+  mine: [] as object[], todos: [] as object[],
+  // What a write is answered, what a read of one thing is, and the scopes glab's token has.
+  write: (_sent: Sent): Answer => ({}),
+  rest: {} as Record<string, () => unknown>,
+  found: (_query: string): object | null => null,
+  scopes: ["api"], signedIn: true,
+  sent: [] as Sent[], reads: [] as string[],
+});
+let site = gitLab();
+
+// A refused request, as glab prints it.
+const refused = (status: number, message: unknown): Answer => ({ code: 1, body: { message }, stderr: `glab: ${JSON.stringify(message)} (HTTP ${status})` });
+const said = ({ body = {}, code = 0, stderr = "" }: Answer): CliAnswer => ({ code, stdout: typeof body === "string" ? body : JSON.stringify(body), stderr });
+
+async function glab(args: string[], { input }: { input?: string }): Promise<CliAnswer> {
+  if (args[0] === "config") return said({ body: `${HOST}\n` });
+  if (args[0] === "auth") return said({ body: { hosts: [{ host: HOST, ...(site.signedIn ? { state: "success", user: "me" } : { state: "error", error: "401 Unauthorized" }) }] } });
+  if (args[0] !== "api" || args[args.indexOf("--hostname") + 1] !== HOST) throw new Error(`Not asked of ${HOST}: ${args.join(" ")}`);
+  const method = args.includes("--method") ? args[args.indexOf("--method") + 1] : "GET";
+  const path = args.at(-1)!;
+  if (method !== "GET") {
+    const sent = { what: `${method} ${path}`, with: JSON.parse(input!) as Sent["with"] };
+    site.sent.push(sent);
+    return said(site.write(sent));
+  }
+  if (!input) {
+    site.reads.push(path);
+    if (path === "personal_access_tokens/self") return said({ body: { scopes: site.scopes } });
+    const answer = site.rest[path.split("?")[0]]?.();
+    return answer === undefined ? said(refused(404, "404 Not found")) : said({ body: answer });
+  }
+  const { query, variables } = JSON.parse(input) as { query: string; variables: Record<string, unknown> };
+  if (query.startsWith("mutation")) {
+    const fields = [...query.matchAll(/(\w+): (\w+)\(input/g)];
+    const sent = { what: fields.map(([, , name]) => name).join(" "), with: variables };
+    site.sent.push(sent);
+    const answer = site.write(sent);
+    return said(answer.body ? answer : { body: { data: Object.fromEntries(fields.map(([, alias]) => [alias, { errors: [] }])) } });
+  }
+  site.reads.push(query);
+  const currentUser = { username: "me", webUrl: `https://${HOST}/me` };
+  if (/\ba0: /.test(query)) return said({ body: { data: { currentUser, ...Object.fromEntries([...query.matchAll(/(a\d+): (.*)/g)].map(([, alias, asked]) => [alias, site.found(asked)])) } } });
+  const list = query.includes("mrs:") ? { mrs: nodes() } : query.includes("mergeRequests(approvedBy") || query.includes("issues(") ? nodes() : query.includes("todos(") ? { todos: nodes(...site.todos) }
+    : query.includes("state: merged") ? { merged: nodes(), closed: nodes() } : query.includes("reviewRequested") ? { reviews: nodes() } : { mine: nodes(...site.mine) };
+  return said({ body: { data: { currentUser, list } } });
+}
+
+type Handler = (input: unknown, context: unknown) => Promise<AttentionView>;
+let stop = () => {};
+let dir = "";
+
+// The plugin with GitLab alone, its lists in.
+async function plugin() {
+  vi.resetModules();
+  dir = mkdtempSync(join(tmpdir(), "attention-span-"));
+  writeFileSync(join(dir, "config.json"), JSON.stringify({ hostsOff: ["github.com"] }));
+  vi.stubEnv("PASEO_ATTENTION_SPAN_DIR", dir);
+  vi.stubEnv("PASEO_ATTENTION_SPAN_FIXTURE", "");
+  vi.doMock("./port", async (original) => {
+    const port = await original<typeof Ports>();
+    const { gitLabHost } = await import("./gitlab-source");
+    return { ...port, realPort: (store: Store) => ({ ...port.realPort({ ...store, saveState: async () => {} }), adapters: [gitLabHost(glab)] }) };
+  });
+  const handlers = new Map<string, Handler>();
+  const { default: contribute } = await import("../index.server");
+  stop = contribute({ handle: (rpc: { name: string }, handler: Handler) => void handlers.set(rpc.name, handler), on: () => {} } as never) as () => void;
+  const ask = async (name: string, input: object) => handlers.get(name)!(input, { paseo: {} });
+  const view = () => ask("attention.get", { refresh: "live" });
+  await vi.waitFor(async () => expect((await view()).feeds.live.fetchedAt).not.toBeNull());
+  site.reads = [];
+  return { ask, view, get: () => ask("attention.get", { cached: true }), target: async (iid = 1) => card(await view(), iid)!.target };
+}
+const card = (view: AttentionView, iid = 1): Item | undefined => [...view.doing, ...view.waiting].flatMap(({ items }) => items).find((item) => item.key === key(iid));
+const chips = (view: AttentionView, iid = 1) => card(view, iid)?.chips.map(({ text }) => text) ?? [];
+const offered = (view: AttentionView, iid = 1) => card(view, iid)?.actions ?? [];
+
+beforeEach(() => {
+  site = gitLab();
+  vi.spyOn(console, "error").mockImplementation(() => {});
+});
+afterEach(() => {
+  stop();
+  rmSync(dir, { recursive: true, force: true });
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
+
+describe("👍", () => {
+  const asked = (...notes: object[]) => [{ createdAt: ago(1), target: { __typename: "MergeRequest", ...mr(1, { author: who("bob"), notes: nodes(...notes) }) } }];
+  const react = (ids: string[], on = true): [string, object] => ["comment.react", { key: key(1), target: { key: key(1), repo: REPO }, subjectIds: ids, on }];
+
+  it("MEN-07, ATT-14: reacts to the comments picked, shows it, and Undo takes it back", async () => {
+    site.todos = asked(note(7, "bob", "could you look?"), note(8, "bob", "or this?"));
+    const { ask, view } = await plugin();
+    const ids = card(await view())!.person!.comments!.map(({ id }) => id);
+    expect(offered(await view())).toContain("acknowledge");
+    expect(chips(await ask(...react(ids)))).toContain("acknowledged");
+    expect(site.sent).toEqual([{ what: "awardEmojiAdd awardEmojiAdd", with: { s0: "gid://gitlab/Note/7", s1: "gid://gitlab/Note/8" } }]);
+    expect(chips(await ask(...react(ids, false)))).not.toContain("acknowledged");
+    expect(site.sent.at(-1)).toMatchObject({ what: "awardEmojiRemove awardEmojiRemove" });
+  });
+
+  it("MEN-07: isn't offered for an issue's description, where a reaction can't be read and wouldn't clear it", async () => {
+    const issue = { __typename: "Issue", id: "gid://gitlab/Issue/5", iid: "5", title: "Issue 5", webUrl: url(5), createdAt: ago(3), updatedAt: ago(1), state: "opened", reference: `${PATH}#5`, description: "@me", descriptionHtml: note(1, "bob", "?").bodyHtml, author: who("bob"), notes: nodes() };
+    site.todos = [{ createdAt: ago(1), target: issue }];
+    const { view } = await plugin();
+    expect((await view()).doing.flatMap(({ items }) => items).find((item) => item.key === `${REPO}#5`)!.actions).toEqual(["reply"]);
+  });
+
+  it.each(["gid://gitlab/User/1", "gid://gitlab/Note/1/../2", "7", "", "gid://gitlab/Note/1\n--method DELETE"])("SAFE-01: nothing is sent for %j, which isn't a comment", async (id) => {
+    const { ask } = await plugin();
+    await expect(ask(...react(["gid://gitlab/Note/1", id]))).rejects.toThrow("not a comment");
+    expect(site.sent).toEqual([]);
+  });
+
+  it.each<[string, () => void, RegExp]>([
+    ["refuses", () => void (site.write = () => ({ body: { data: { r0: { errors: ["Awardable is locked"] } } } })), /GitLab says: Awardable is locked/],
+    ["is signed in with a token that only reads", () => void ((site.scopes = ["read_api"]), (site.write = () => ({ body: { errors: [{ message: "The resource that you are attempting to access does not exist or you don't have permission to perform this action" }] }, code: 1 }))), /token for git\.example\.com can read but not write.*glab auth login --hostname git\.example\.com/],
+    ["doesn't let me", () => void (site.write = () => ({ body: { data: { r0: null }, errors: [{ message: "The resource that you are attempting to access does not exist or you don't have permission to perform this action" }] }, code: 1 })), /You don't have permission for that on git\.example\.com/],
+    ["signed me out", () => void ((site.signedIn = false), (site.write = () => refused(401, "401 Unauthorized"))), /Signed out of git\.example\.com/],
+    ["fails", () => void (site.write = () => ({ body: "<html>", code: 1, stderr: "\n   ERROR  \n  502 Bad Gateway \n" })), /GitLab says: 502 Bad Gateway/],
+  ])("SAFE-01, FRESH-02: where GitLab %s, that's said and nothing is shown as done", async (_how, so, says) => {
+    site.todos = asked(note(7, "bob", "could you look?"));
+    const { ask, get } = await plugin();
+    so();
+    await expect(ask(...react(["gid://gitlab/Note/7"]))).rejects.toThrow(says);
+    expect(chips(await get())).not.toContain("acknowledged");
+  });
+});

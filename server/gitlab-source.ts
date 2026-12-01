@@ -2,6 +2,7 @@ import { GITHUB_HOST, repoPlace } from "../shared/identity";
 import { sameName } from "../shared/names";
 import type { CliStatus, HostCli } from "../shared/setup";
 import { type AssignedIssue, asksMe, assigned, change, type ClosedWorkItem, type Context, conversation, ended, endedIssue, type EndedMergeRequest, involved, type IssueThread, listed, type MergeRequest, type MergeRequestThread, type Nodes, person, type User } from "./gitlab-adapter";
+import { gitLabActions } from "./gitlab-actions";
 import { type Ask, contextOf, gitLabAsk, signIn } from "./gitlab-ask";
 import { gitLabContext, gitLabDefaultBranch, gitLabDetails } from "./gitlab-context";
 import { closers as closersOf, gitLabHistory, lookUpHands, lookUpIssues, lookUpReopenings, present, refsOf } from "./gitlab-lookups";
@@ -166,6 +167,7 @@ function gitLabLive(ask: Ask, login: () => string | null): Source["live"] {
 function gitLabSource(run: RunGlab, host: string, login: () => string | null): Source {
   const ask = gitLabAsk(run, host);
   return {
+    ...gitLabActions(run, host, () => cliStatus(run, host)),
     host,
     provider: "gitlab",
     cli: cli(host),

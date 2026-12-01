@@ -167,7 +167,8 @@ function message({ id, author, body, html, createdAt, url, awardEmoji }: Written
   const tags = html === null || html === undefined ? undefined : gitLabTags(html);
   const text = plainText(body ?? "");
   return {
-    id,
+    // Only where a reaction shows, as 👍 elsewhere wouldn't clear it: not on an issue's description.
+    id: awardEmoji ? id : undefined,
     author: person(author, at),
     body: body ?? "",
     createdAt,

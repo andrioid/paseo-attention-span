@@ -3,7 +3,7 @@ import type { Context } from "./gitlab-adapter";
 import { LISTS, ME, OPTIONAL } from "./gitlab-queries";
 import { type GitLabError, gitLabQuery, parsed, type RunGlab } from "./glab";
 
-// One host's GitLab, asked as glab's account there. Everything here only reads.
+// One host's GitLab, asked as glab's account there. Everything here only reads; what's done there is in gitlab-actions.ts.
 
 // A list of fifty busy merge requests took 18 s.
 const QUERY_TIMEOUT_MS = 60_000;

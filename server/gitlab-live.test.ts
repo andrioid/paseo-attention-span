@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { ACTION_NEEDS, type AttentionView } from "../shared/attention";
-import { actionUrl } from "../shared/item-view";
+import type { AttentionView } from "../shared/attention";
+import { actionUrl, issueOffers } from "../shared/item-view";
 import type { EndedMergeRequest, IssueThread, MergeRequest } from "./gitlab-adapter";
 import { gitLabHost } from "./gitlab-source";
 import type { CliAnswer } from "./cli";
@@ -309,21 +309,14 @@ describe("mentions", () => {
 });
 
 describe("what can't be done on GitLab yet", () => {
-  it("SAFE-01: isn't offered on its cards, and is refused when asked for, with nothing sent", async () => {
-    const site = gitLab({
-      mine: [mr(1), mr(2, { detailedMergeStatus: "NEED_REBASE", divergedFromTargetBranch: true, shouldBeRebased: true }), mr(3, { draft: true, detailedMergeStatus: "DRAFT_STATUS" }), mr(4, { headPipeline: { status: "FAILED" } }), mr(5, { approved: false })],
-      todos: [{ createdAt: at(-60 * MINUTE), target: { __typename: "MergeRequest", ...mr(6, { author: who("bob"), notes: nodes(note("bob", "@me ?")) }) } }],
-    });
-    const changes = (view: AttentionView) => [1, 2, 3, 4, 5, 6].flatMap((iid) => offered(view, iid)).filter((action) => ACTION_NEEDS[action]);
-    expect(changes((await shown(site)).view)).toEqual(expect.arrayContaining(["merge", "update", "request_review", "acknowledge"]));
+  it("SAFE-01, NXT-07, NXT-11: claiming and closing an issue isn't offered, and is refused when asked for, with nothing sent", async () => {
+    const site = gitLab({ issues: [{ id: "gid://gitlab/Issue/8", iid: "8", title: "Issue 8", webUrl: url(8, "issues"), createdAt: at(-DAY), reference: "group/sub/app#8", labels: nodes() } as never] });
     const { service, view } = await shown(site, {}, true);
-    expect(ours(view)).toHaveLength(6);
-    expect(changes(view)).toEqual([]);
-    const { target } = card(view, 1)!;
-    for (const [action, does] of [["merge", /can't merge on gitlab\.com/], ["close", /can't close a change on gitlab\.com/], ["updateBranch", /can't update a branch on gitlab\.com/]] as const)
-      await expect(service.act(key(1), () => service.source(target.repo, action)[action](target), { kind: "finished" }, target)).rejects.toThrow(does);
+    const issue = view.assigned.find(({ key: of }) => of === `${REPO}#8`)!;
+    expect(issueOffers(issue, false, view)).toMatchObject({ unclaims: false, closes: false });
+    for (const [action, does] of [["claim", /can't claim or unclaim an issue on gitlab\.com/], ["closeIssue", /can't close or reopen an issue on gitlab\.com/]] as const)
+      expect(() => service.source(issue.repo, action)).toThrow(does);
     expect(site.written).toEqual([]);
-    expect(card(await now(service), 1)).toBeDefined();
   });
 });
 
