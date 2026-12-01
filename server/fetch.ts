@@ -246,7 +246,7 @@ async function details(gh: Gh, config: AttentionConfig, data: Pick<LiveResult, "
   let failures: GraphqlFailure[] = [];
   const judge = (all: GraphqlFailure[]) => logErrors("my pull requests' details", (failures = all).filter(({ type }) => type !== "NOT_FOUND"));
   const asked = prs.length === 0 && orgs.length === 0 && refs.length === 0 ? {} : gh.graphql<Record<string, DetailsField>>(query, {}, { judge, timeoutMs: ANSWER_TIMEOUT_MS });
-  const unchecked = new Set(prs.filter((pr) => !pr.commits.nodes[0]?.commit.statusCheckRollup).map(prKey));
+  const unchecked = new Set(prs.filter((pr) => !pr.commits?.nodes[0]?.commit.statusCheckRollup).map(prKey));
   const [result, states, boards] = await Promise.all([asked, mergeState, statuses]);
   return { ...readDetails(result, orgs as string[], compares, { failures, partly, refs, unchecked }), mergeState: states, projectStatuses: boards };
 }
@@ -277,6 +277,8 @@ export function readDetails(
   };
   // By each field's own error, or any that doesn't say whose it is.
   const unread = Object.keys(result).filter((alias) => isRead[alias.replace(/\d+$/, "")]?.(result[alias], alias) === false && failed.some(({ path }) => !path || path[0] === alias));
+  // Hidden from me, unless that's only whether a check is required: unknown too, and not said.
+  const hidden = Object.keys(result).filter((alias) => isRead[alias.replace(/\d+$/, "")]?.(result[alias], alias) === false && failures.some(({ type, path }) => type === "FORBIDDEN" && path?.[0] === alias && !path.includes("isRequired")));
   const say = (kind: string, sentence: (names: string) => string, name: (alias: string, index: number) => string) => {
     const of = unread.filter((alias) => alias[0] === kind);
     if (of.length) partly(sentence(named(of.map((alias) => name(alias, Number(alias.slice(1)))))));
@@ -290,7 +292,8 @@ export function readDetails(
   for (const [alias, value] of Object.entries(result)) {
     const org = /^o\d+$/.test(alias) ? orgs[Number(alias.slice(1))].toLowerCase() : null;
     const behindBy = value?.ref?.compare?.behindBy;
-    if (alias[0] === "c" && unread.includes(alias)) found.behind[compares[alias]] = null;
+    if (alias[0] === "c" && [...unread, ...hidden].includes(alias)) found.behind[compares[alias]] = null;
+    if (alias[0] === "r" && hidden.includes(alias)) found.checks[compares[alias]] = null;
     if (typeof behindBy === "number") found.behind[compares[alias]] = behindBy;
     const contexts = value?.pullRequest?.commits.nodes[0]?.commit.statusCheckRollup?.contexts.nodes;
     // One GitHub won't say is required leaves that unknown of all, so every check counts.

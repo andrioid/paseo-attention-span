@@ -536,11 +536,11 @@ describe("an answer with an error", () => {
       expect(card(view, 5).actions).toEqual([]);
       expect(card(view, 5).chips.map(({ text }) => text)).toEqual(["approved"]);
     }
-    // A deleted branch, or a repository I can't see, isn't a failure, nor in the log.
+    // A deleted branch isn't a failure, and neither it nor a repository I can't see is in the log.
     vi.mocked(console.error).mockClear();
     answer = ready(null, [{ ...HIDDEN, path: ["c0"] }]);
     expect((await h.refresh()).feeds.live.problems).toBeUndefined();
-    answer = ready({ ref: null }, [{ type: "NOT_FOUND", message: "No such branch", path: ["c0", "ref"] }, { ...HIDDEN, path: ["r0"] }]);
+    answer = ready({ ref: null }, [{ type: "NOT_FOUND", message: "No such branch", path: ["c0", "ref"] }]);
     const view = await h.refresh();
     expect(card(view, 5).actions).toContain("merge");
     expect([view.feeds.live.problems, vi.mocked(console.error).mock.calls]).toEqual([undefined, []]);
@@ -566,6 +566,35 @@ describe("an answer with an error", () => {
       const said = (await h.refresh()).feeds.live.problems?.join() ?? "";
       expect(said.includes("required")).toBe(saying);
     }
+  });
+
+  it("PRS-04: checks or a behind count hidden from me are unknown: no Merge, no Auto-merge, no chip, and nothing said", async () => {
+    const rollup = ["commits", "nodes", 0, "commit", "statusCheckRollup"];
+    const hide = (list: string | null, path: (string | number)[], details: object, state: string | null): typeof answer => ({ asked }) => {
+      const mine = { ...pr(5, { reviewDecision: "APPROVED", repository: { nameWithOwner: REPO, autoMergeAllowed: true } }, state as "SUCCESS") };
+      const errors = [{ ...HIDDEN, path }];
+      if (asked === "mine") return { data: { mine: nodes(mine) }, errors: list ? errors : undefined };
+      return asked === "Details" ? { data: { c0: { ref: { compare: { behindBy: 0 } } }, r0: null, ...details }, errors: list ? undefined : errors } : {};
+    };
+    const cases: [typeof answer, string[]][] = [
+      [hide("mine", [...first("mine"), ...rollup], {}, null), ["approved"]],
+      [hide(null, ["r0", "pullRequest", ...rollup], {}, "SUCCESS"), ["approved"]],
+      [hide(null, ["r0"], {}, "PENDING"), ["approved", "CI running"]],
+      [hide(null, ["c0"], { c0: null }, "SUCCESS"), ["approved"]],
+    ];
+    const h = await onGh();
+    for (const [hidden, chips] of cases) {
+      answer = hidden;
+      const view = await h.refresh();
+      expect([card(view, 5).actions, card(view, 5).chips.map(({ text }) => text), view.feeds.live.error, view.feeds.live.problems]).toEqual([[], chips, null, undefined]);
+      expect(isClear({ ...view, doing: [] })).toBe(true);
+    }
+    // Whether each is required alone isn't: every check counts.
+    answer = hide(null, ["r0", "pullRequest", ...rollup, "contexts", "nodes", 0, "isRequired"], {}, "SUCCESS");
+    expect(card(await h.refresh(), 5).actions).toContain("merge");
+    // One hidden in the details is still where search's checks put it.
+    answer = hide(null, ["r0"], {}, "FAILURE");
+    expect(card(await h.refresh(), 5).section).toBe("ci");
   });
 
   it("PRS-14: one in the rest of the details costs only what it's of", async () => {

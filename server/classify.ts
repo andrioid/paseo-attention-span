@@ -124,7 +124,7 @@ function prState(
     // again until none is [FRESH-01].
     checksRunning: pr.checking || anyPending || (required?.pending ?? 0) > 0,
     conflicts: !!pr.conflicts,
-    unknown: pr.checking || [pr.checks, pr.conflicts, pr.mergeBlocked, pr.behindBy, pr.decision].includes(undefined),
+    unknown: pr.checking || !!pr.unread || [pr.checks, pr.conflicts, pr.mergeBlocked, pr.behindBy, pr.decision].includes(undefined),
     mergeBlocked,
     approved,
     // Only what's recorded as owed: a pending request, even one whose reviewer I can't see, or a decision. Who has

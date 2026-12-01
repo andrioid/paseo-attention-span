@@ -63,13 +63,16 @@ function nulls(value: unknown, path: Path, doubtful: boolean): Path[] {
 }
 
 // What's missing, as the refresh fails over it, and what's only worth saying; a sentence each.
-// `unread` are the pull requests whose checks or review decision an error that says no place may have taken.
+// `unread` are the pull requests whose checks or review decision an error that says no place may have taken, or that are hidden.
 export function weigh(data: object, failures: GraphqlFailure[]): { missing: string[]; beside: string[]; unread: object[] } {
-  const [missing, beside, unread] = [new Set<string>(), new Set<string>(), new Map<object, string>()];
+  const [missing, beside, unread, unseen] = [new Set<string>(), new Set<string>(), new Map<object, string>(), new Set<object>()];
   const hidden = new Set(failures.filter(({ type, path }) => path && (type === "FORBIDDEN" || type === "NOT_FOUND")).map(({ path }) => reach(data, path!).path.join()));
   for (const { type, path = [] } of failures) {
     const at = reach(data, path);
     if (type === "FORBIDDEN") {
+      // Checks hidden from me aren't none, and nothing to say.
+      const pr = path[0] === "mine" && path.includes("commits") && at.value === null ? reach(data, path.slice(0, 3)).value : null;
+      if (pr) unseen.add(pr);
       if (Object.values(data).some((value) => !value)) missing.add(`GitHub won't show ${nameOf(data, path)}.`);
     } else if (at.value === null && type === "NOT_FOUND" && at.path.length === 3) {
       beside.add(`Something in ${nameOf(data, at.path)} is no longer on GitHub.`);
@@ -86,5 +89,5 @@ export function weigh(data: object, failures: GraphqlFailure[]): { missing: stri
     }
   }
   if (unread.size) beside.add(`May not have read all of: ${named([...unread.values()])}.`);
-  return { missing: [...missing], beside: [...beside], unread: [...unread.keys()] };
+  return { missing: [...missing], beside: [...beside], unread: [...unread.keys(), ...unseen] };
 }

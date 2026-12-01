@@ -245,7 +245,8 @@ export interface Details {
   // "owner/name#number" -> the open issue my PRs' descriptions refer to; PRs and closed issues are left out [ATT-03].
   issues: Record<string, LinkedIssue>;
   // "owner/name#number" -> the checks the repo requires on my PR's last commit, as far as they've reported [PRS-14].
-  checks: Record<string, RequiredChecks>;
+  // Null where its checks are hidden from me.
+  checks: Record<string, RequiredChecks | null>;
   // "owner/name#number" -> my PR's merge state, asked a few PRs at a time: asked about more, GitHub says BLOCKED [PRS-13].
   mergeState: Record<string, MergeStateStatus>;
 }

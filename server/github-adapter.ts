@@ -120,7 +120,7 @@ function checksOf(state: string | undefined): Change["checks"] {
 const closing = (body: string | undefined, repo: string) => closingRefs(body, repo).map(refKey);
 
 function change(pr: PullRequestNode, details: Details, me: string): Change {
-  const commit = pr.commits.nodes[0]?.commit;
+  const commit = pr.commits?.nodes[0]?.commit;
   const { repository } = pr;
   return {
     ...ref(pr),
@@ -143,8 +143,8 @@ function change(pr: PullRequestNode, details: Details, me: string): Change {
     // GitHub doesn't say when it was pushed; the commit's date is taken for it.
     pushedAt: commit?.committedDate ?? pr.createdAt,
     checks: pr.unread && !commit?.statusCheckRollup ? undefined : checksOf(commit?.statusCheckRollup?.state),
-    unread: pr.unread || details.behind[prKey(pr)] === null,
-    requiredChecks: details.checks[prKey(pr)],
+    unread: pr.unread || details.behind[prKey(pr)] === null || details.checks[prKey(pr)] === null,
+    requiredChecks: details.checks[prKey(pr)] ?? undefined,
     conflicts: pr.mergeable === "CONFLICTING",
     // Asked a few PRs at a time where we could; search's answer is BLOCKED for all once there are more than a few [PRS-13].
     mergeBlocked: (details.mergeState[prKey(pr)] ?? pr.mergeStateStatus) === "BLOCKED",
