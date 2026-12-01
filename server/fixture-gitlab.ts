@@ -1,5 +1,5 @@
 import type { Change, Conversation, HistoryData, ItemRef, LiveData, Person } from "./model";
-import type { Asks, Source } from "./source";
+import type { Asks, Changes, Source } from "./source";
 
 // Made-up GitLab data for previews, beside fixture.ts's GitHub, with a project of the same path and one person of the same
 // login as there [ATT-05, WAI-01].
@@ -65,12 +65,21 @@ function live(now: Date): LiveData {
   const { ago, who, ref, change, talk } = on(now);
   const none = { mentions: [], involved: [], assigned: [], unclaimed: [], ended: [], endedIssues: [], issues: {}, boardStatuses: {} };
   const issue = (path: string, number: number, title: string) => ({ ...ref(path, number, title, "#"), createdAt: ago(9), labels: ["bug"], fields: [], sources: [], openChanges: [] });
+  const ready = { decision: "approved", behindBy: 0, merging: { squash: false } } as const;
   return {
     ...none,
     viewer: who("me"),
     mine: [
       change("acme/shop", 31, "Cache the tax tables", { decision: "changes_requested", reviews: [{ by: who("bob"), state: "changes_requested", at: ago(1) }], behindBy: true }),
       change("acme/platform/billing", 33, "Split the billing worker", { draft: true }),
+      change("acme/platform/billing", 34, "Try the ledger in memory", { draft: true, updatedAt: ago(40) }),
+      // Ready: merged behind its target, updated first, being rebased, failed to, and with CI running.
+      change("acme/platform/billing", 41, "Post payouts nightly", { ...ready, behindBy: true, mergesBehind: true, merging: { squash: true, fixed: true } }),
+      change("acme/platform/billing", 43, "Show tax per line", { ...ready, behindBy: true }),
+      change("acme/platform/billing", 45, "Drop the old exporter", { ...ready, behindBy: true, checking: true, rebasing: true, mergeBlocked: undefined }),
+      change("ops/infra/runner", 12, "Cache the toolchain", { ...ready, behindBy: true, mergeError: "Rebase failed: Rebase locally, resolve all conflicts, then push the branch." }),
+      change("ops/infra/runner", 14, "Start runners on demand", { ...ready, checks: "pending", autoMergeAllowed: true }),
+      change("acme/platform/billing", 47, "Name the invoice fields", { behindBy: 0 }),
       change("acme/platform/billing", 35, "Send invoices in batches", { requested: [who("bob")], decision: "undecided" }),
       change("acme/shop", 37, "Move the exporter off cron", { checks: "failing", requested: [who("carol")] }),
       change("acme/platform/billing", 39, "Charge in the ledger's currency", { checks: "none", decision: "approved", mergeBlocked: true, manualJob: { url: `https://${HOST}/acme/platform/billing/-/pipelines/8` } }),
@@ -91,8 +100,15 @@ function history(now: Date): HistoryData {
   return { ...none, viewer: who("me"), merged: [merged("acme/shop", 28, "Load the tax tables once")], reviewed: [{ ...ref("acme/platform/billing", 11, "Store invoice totals"), author: who("bob"), mergedAt: ago(0.3), mergedBy: who("bob"), labels: [] }] };
 }
 
-export const fixtureGitLab = (asks: Asks): Source => ({
-  ...asks,
+export const fixtureGitLab = (does: Asks & Partial<Changes>): Source => ({
+  ...does,
+  // All its failing jobs are in one pipeline, and it has people to ask rather than teams.
+  itemDetails: async (subject, target, checks) => {
+    const details = await does.itemDetails(subject, target, checks);
+    return { ...details, failing: details.failing.map((of) => ({ ...of, checks: of.checks.filter(({ rerunnable }) => rerunnable) })) };
+  },
+  reviewerChoices: async (_target, recent) => ({ suggested: [], recent, teams: [], members: ["bob", "carol", "dave"].map((login) => ({ login, team: false })) }),
+  followsUpdates: true,
   host: HOST,
   provider: "gitlab",
   cli: { name: "glab", title: "GitLab CLI", site: "GitLab", signIn: `glab auth login --hostname ${HOST}`, install: "https://gitlab.com/gitlab-org/cli" },

@@ -725,6 +725,13 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
         await bandShot("gitlab-doing", "Waiting for your reply", "Answered");
         await bandShot("gitlab-review", "Review requested", "CI failing");
         await bandShot("gitlab-ci", "CI failing", "Ready to merge");
+        await bandShot("gitlab-ready", "Post payouts nightly", "Needs upstream");
+        await (await cardButton("Post payouts nightly", "Merge")).click();
+        await settled();
+        await bandShot("gitlab-merge-confirm", "Post payouts nightly", "Show tax per line");
+        await page.getByRole("button", { name: "Cancel" }).click();
+        await sheet("Doing", "Move the exporter off cron", "gitlab-rerun-sheet")();
+        await sheet("Doing", "Cache the toolchain", "gitlab-problem-sheet")();
         await bandShot("gitlab-in-progress", "In progress", "Enjoying Attention Span");
         await sheet("Waiting", "Pin the runner image", "gitlab-sheet")();
         await tab("Waiting");

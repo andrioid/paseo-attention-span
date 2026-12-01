@@ -439,7 +439,8 @@ export function fixturePort(store: Store, dir: string): Port {
   const signedOut = () => existsSync(join(dir, "fixture-signed-out"));
   // Signed in to GitLab too while this exists, or with "down" in it, GitLab doesn't answer: only its own shots show it.
   const glab = join(dir, "fixture-gitlab");
-  const gitLab = fixtureGitLab(fixtureAsks);
+  const { claim: _claim, unclaim: _unclaim, closeIssue: _close, reopenIssue: _reopen, myOrgs: _orgs, checkCoverage: _check, ...changes } = fixtureActions;
+  const gitLab = fixtureGitLab({ ...changes, reopen: did });
   return {
     adapters: [
       {

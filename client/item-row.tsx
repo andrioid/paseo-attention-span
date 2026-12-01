@@ -89,20 +89,22 @@ function RerunDetail({ failing, words, note, arrived }: { failing: FailingChecks
   const line = [styles.muted, { lineHeight: LINE_HEIGHT }];
   return (
     <FadeIn active={arrived}>
-      {styles.compact ? (
-        <Text style={line} numberOfLines={2}>
-          {summary.failed} failed · {names} · {history}
-        </Text>
-      ) : (
-        <View style={{ flexDirection: "row", minWidth: 0 }}>
-          <Text style={line}>{summary.failed} failed · </Text>
-          <Text style={[line, { flexShrink: 1 }]} numberOfLines={1}>
-            {names}
+      <View>
+        {styles.compact ? (
+          <Text style={line} numberOfLines={2}>
+            {summary.failed} failed · {names} · {history}
           </Text>
-          <Text style={line}> · {history}</Text>
-        </View>
-      )}
-      {note ? <Text style={line}>{note}</Text> : null}
+        ) : (
+          <View style={{ flexDirection: "row", minWidth: 0 }}>
+            <Text style={line}>{summary.failed} failed · </Text>
+            <Text style={[line, { flexShrink: 1 }]} numberOfLines={1}>
+              {names}
+            </Text>
+            <Text style={line}> · {history}</Text>
+          </View>
+        )}
+        {note ? <Text style={line}>{note}</Text> : null}
+      </View>
     </FadeIn>
   );
 }
