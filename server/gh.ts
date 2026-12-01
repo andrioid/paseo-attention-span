@@ -65,7 +65,13 @@ export async function graphqlResult<T>(
   throw new Error(errors.join("; ") || stderr.trim() || `gh exited with ${code}`);
 }
 
-// Partial errors (e.g. a deleted branch in a compare) still return the data that resolved.
-export async function graphql<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
-  return (await graphqlResult<T>(query, variables)).data as T;
+// Whether an error beside `data` only means something's hidden from me, or not there.
+export type Tolerates = (failure: GraphqlFailure, data: object) => boolean;
+
+// The data that resolved, whatever errors came beside it. With `tolerates`, any it doesn't fails the call.
+export async function graphql<T>(query: string, variables: Record<string, unknown> = {}, { tolerates }: { tolerates?: Tolerates } = {}): Promise<T> {
+  const { data, failures } = await graphqlResult<T>(query, variables);
+  const failed = tolerates ? failures.filter((failure) => !tolerates(failure, data as object)) : [];
+  if (failed.length) throw new Error([...new Set(failed.map(({ message }) => message))].join("; "));
+  return data as T;
 }

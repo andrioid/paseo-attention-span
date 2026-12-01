@@ -1,0 +1,147 @@
+import { EventEmitter } from "node:events";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AttentionView } from "../shared/attention";
+import { gitHub } from "./fetch";
+import { bob, builders, REPO } from "./fixture";
+import { graphql, graphqlResult } from "./gh";
+import { at, harness, MINUTE, now, START } from "./test-harness";
+
+// What GitHub leaves out of an answer, from what gh prints to what the view then shows.
+
+type Failure = { message: string; type?: string; path?: (string | number)[] };
+// `asked` is the search, or the request's name where it has none.
+type Ask = { asked: string; query: string };
+// What GitHub answers besides `data`'s usual; null when gh never does.
+type Answer = { data?: Record<string, unknown>; errors?: Failure[] } | null;
+let answer: (ask: Ask, data: Record<string, unknown>) => Answer = () => ({});
+
+vi.mock("node:child_process", async (original) => ({
+  ...(await original<object>()),
+  spawn: () => {
+    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), kill: () => {}, stdin: { end: (input: string) => void reply(input) } });
+    const reply = (input: string) => {
+      const { query, variables } = JSON.parse(input) as { query: string; variables: object };
+      const asked = Object.keys(variables)[0] ?? query.match(/query (\w+)/)?.[1] ?? "login";
+      const found = answer({ asked, query }, usual(query, Object.keys(variables)));
+      if (!found) return;
+      const body = { data: { ...usual(query, Object.keys(variables)), ...found.data }, errors: found.errors };
+      child.stdout.emit("data", JSON.stringify(body));
+      child.emit("close", found.errors ? 1 : 0);
+    };
+    return child;
+  },
+}));
+
+const { pr, pickable } = builders(new Date(START));
+const nodes = <T>(...found: T[]) => ({ nodes: found });
+const merged = { number: 31, title: "Done", url: "u", body: "", mergedAt: at(-60 * MINUTE), mergedBy: { login: "me" }, repository: { nameWithOwner: REPO }, closingIssuesReferences: nodes() };
+const LISTS: Record<string, unknown[]> = {
+  mine: [pr(1, { reviewDecision: "APPROVED" }, "FAILURE"), pr(2)],
+  reviews: [pr(11, { author: bob }), pr(12, { author: bob })],
+  assigned: [{ ...pickable(21, {}), id: "I_21" }, { ...pickable(22, {}), id: "I_22" }],
+  merged: [merged, { ...merged, number: 32 }],
+};
+function usual(query: string, names: string[]): Record<string, unknown> {
+  if (query.includes("ProjectsProbe")) return { viewer: { projectsV2: null } };
+  return { ...(query.includes("viewer {") ? { viewer: { login: "me", id: "U_me" } } : {}), ...Object.fromEntries(names.map((name) => [name, nodes(...(LISTS[name] ?? []))])) };
+}
+const without = (list: string) => ({ [list]: nodes(null, ...LISTS[list].slice(1)) });
+const first = (list: string) => [list, "nodes", 0];
+const TIMEOUT = { message: "Something went wrong while executing your query." };
+const HIDDEN = { type: "FORBIDDEN", message: "Resource protected by organization SAML enforcement." };
+
+// The service on gh, refreshed only as a test says.
+async function onGh() {
+  const real = gitHub({ graphql, graphqlResult });
+  const h = harness({ refreshMinutes: 600 }, real.history);
+  for (const name of ["login", "live", "hands", "reopenings", "issues", "probeProjects"] as const) h.github[name].mockImplementation(real[name] as never);
+  await h.start();
+  return { ...h, view: await now(h.service), refresh: (feed: "live" | "history" = "live") => (h.jump(MINUTE), h.service.get(feed)) };
+}
+const cards = (view: AttentionView) => view.doing.flatMap(({ items }) => items);
+const card = (view: AttentionView, number: number) => cards(view).find((item) => item.number === number)!;
+// What's listed of each search's.
+function listed(view: AttentionView, list: string): number[] {
+  const all = list === "assigned" ? view.assigned : list === "merged" ? view.history : cards(view).filter(({ section }) => (section === "review") === (list === "reviews"));
+  return all.map(({ number }) => number).sort();
+}
+const feedOf = (list: string) => (list === "merged" ? "history" : "live");
+
+beforeEach(() => {
+  answer = () => ({});
+  vi.spyOn(console, "error").mockImplementation(() => {});
+});
+afterEach(() => void vi.restoreAllMocks());
+
+describe("an answer with an error", () => {
+  const lists = Object.entries({ mine: [1, 2], reviews: [11, 12], assigned: [21, 22], merged: [31, 32] });
+
+  it.each(lists)("FRESH-01: one that leaves something out of %s fails the refresh and is said, and the last list stays", async (list, all) => {
+    const h = await onGh();
+    expect(listed(h.view, list)).toEqual(all);
+    answer = ({ asked }) => (asked === list ? { data: without(list), errors: [{ ...TIMEOUT, path: first(list) }] } : {});
+    const view = await h.refresh(feedOf(list));
+    expect(view.feeds[feedOf(list)].error).toContain(TIMEOUT.message);
+    expect(listed(view, list)).toEqual(all);
+  });
+
+  it.each(lists)("FRESH-01: what's hidden from me of %s is left out, and the rest is shown", async (list, all) => {
+    answer = ({ asked }) => (asked === list ? { data: without(list), errors: [{ ...HIDDEN, path: first(list) }] } : {});
+    const { view } = await onGh();
+    expect(view.feeds[feedOf(list)].error).toBeNull();
+    expect(listed(view, list)).toEqual(all.slice(1));
+  });
+
+  it("FRESH-01: a list hidden whole fails the refresh, saying so", async () => {
+    const h = await onGh();
+    answer = ({ asked }) => (asked === "reviews" ? { data: { reviews: null }, errors: [{ ...HIDDEN, path: ["reviews"] }] } : {});
+    const view = await h.refresh();
+    expect(view.feeds.live.error).toContain(HIDDEN.message);
+    expect(listed(view, "reviews")).toEqual([11, 12]);
+  });
+
+  it("PRS-04: one that leaves out my PR's checks never makes failing CI ready to merge", async () => {
+    const h = await onGh();
+    const unchecked = { ...pr(1, { reviewDecision: "APPROVED" }), commits: nodes({ commit: { committedDate: at(-MINUTE), statusCheckRollup: null } }) };
+    answer = ({ asked }) => (asked === "mine" ? { data: { mine: nodes(unchecked) }, errors: [{ ...TIMEOUT, path: [...first("mine"), "commits"] }] } : {});
+    const shown = card(await h.refresh(), 1);
+    expect(shown.chips.map(({ text }) => text)).toContain("CI failing");
+    expect(shown.actions).not.toContain("merge");
+  });
+
+  it("UPS-07: one in the details request fails the refresh, unless it's of something hidden or not there", async () => {
+    const h = await onGh();
+    let errors: Failure[] = [{ ...TIMEOUT, path: ["c1", "ref", "compare"] }];
+    // A check it won't say is required.
+    const checks = { pullRequest: { commits: nodes({ commit: { statusCheckRollup: { contexts: nodes(null, { isRequired: true, status: "COMPLETED", conclusion: "SUCCESS" }) } } }) } };
+    answer = ({ asked }) => (asked === "Details" ? { data: { c1: { ref: null }, r0: checks }, errors } : {});
+    expect((await h.refresh()).feeds.live.error).toContain(TIMEOUT.message);
+    errors = [{ type: "NOT_FOUND", message: "No such branch", path: ["c1", "ref"] }, { ...HIDDEN, path: ["r0", "pullRequest"] }];
+    const view = await h.refresh();
+    expect(view.feeds.live.error).toBeNull();
+    expect(card(view, 1).chips.map(({ text }) => text)).toContain("CI failing");
+  });
+
+  describe("with projects", () => {
+    const boards = (error: Failure, data: object): typeof answer => ({ asked, query }) =>
+      asked === "ProjectsProbe" ? { data: { viewer: { projectsV2: nodes() } } } : query.includes("projectItems") ? { data: { ...data }, errors: [error] } : {};
+
+    it("NXT-12: one about boards costs no issue, even where GitHub leaves out the issue with them", async () => {
+      answer = boards({ ...TIMEOUT, path: [...first("assigned"), "projectItems"] }, without("assigned"));
+      const { view } = await onGh();
+      expect(view.feeds.live.error).toBeNull();
+      expect(listed(view, "assigned")).toEqual([21, 22]);
+    });
+
+    it("NXT-12, FRESH-01: one about an issue itself is asked again without, and fails the refresh if it's still there", async () => {
+      const h = await onGh();
+      h.jump(60 * MINUTE); // the probe is asked again
+      answer = boards({ ...TIMEOUT, path: first("assigned") }, without("assigned"));
+      expect(listed(await h.refresh(), "assigned")).toEqual([21, 22]);
+      answer = ({ asked }) => (asked === "assigned" ? { data: without("assigned"), errors: [{ ...TIMEOUT, path: first("assigned") }] } : {});
+      const view = await h.refresh();
+      expect(view.feeds.live.error).toContain(TIMEOUT.message);
+      expect(listed(view, "assigned")).toEqual([21, 22]);
+    });
+  });
+});

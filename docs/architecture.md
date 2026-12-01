@@ -261,6 +261,16 @@ Once my PRs, the PRs asking for my review and both issue searches are back, one 
 
 Then, only for PRs whose assignees changed to someone else and issues that left my assigned search, one request per 20 asks for their last 30 assign and unassign events (`assignmentsQuery`) [HIS-07]; and, at the same time, one per 20 for tracked closed PRs that left the closed search asks their state and last reopen event (`reopenQuery`) [HIS-07]; usually none.
 
+**Errors beside an answer** fail the refresh, which says them and keeps the last list, unless they only mean something's hidden from me or not there:
+
+| Request | Goes on with |
+|---|---|
+| Live and History searches | `FORBIDDEN` (SAML, OAuth app restrictions), unless it hides a whole list. What's hidden is left out, and checks GitHub hides count as none |
+| Next up's searches with projects | The same, and any error about boards that leaves the issue in. Anything else is asked again without projects, which then decides |
+| Details | `FORBIDDEN` and `NOT_FOUND` (a deleted branch, a repository I can't see, an owner that's a person). Where GitHub won't say whether one of a PR's checks is required, every check counts |
+| Merge states, boards' statuses | Any: what couldn't be read is left to search's answer, or out of the filter |
+| Lookups | Any: what couldn't be read is left out and asked again |
+
 A live refresh is 10 requests and about 87 points, of the 5,000 GitHub allows per hour. Points depend on how much a query asks for, not how many requests carry it; my PRs (34) and review requests (20) cost the most.
 
 ### History

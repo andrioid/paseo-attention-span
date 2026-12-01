@@ -1,7 +1,7 @@
 import type { GithubColor } from "../shared/attention";
 import { type AttentionConfig, nextUpField } from "../shared/config";
 import type { IssueField } from "../shared/setup";
-import type { graphql, graphqlResult } from "./gh";
+import type { graphql, GraphqlFailure, graphqlResult, Tolerates } from "./gh";
 import { issueBoardIds } from "./github-adapter";
 import type { AssignmentSubject, Details, HistoryResult, LinkedIssue, LiveResult, MergeStateStatus, PullRequestNode, ReferencedIssue, ReopenSubject } from "./github-types";
 import { searchWithProjects } from "./projects";
@@ -73,6 +73,12 @@ const BOARDS_PER_REQUEST = 50;
 // Batches of boards asked at once, so many boards don't burst requests [GH-01].
 const BOARD_BATCHES_AT_ONCE = 2;
 
+// The errors beside an answer a refresh goes on with, as they only mean something's hidden from me or not there; any other
+// fails it, so the last list stays. In a search, what an org's SAML or OAuth restrictions hide, unless that's the whole list;
+// in the details request also a branch, repository or org that isn't there.
+const SEARCH: { tolerates: Tolerates } = { tolerates: ({ type }, data) => type === "FORBIDDEN" && Object.values(data).every(Boolean) };
+const DETAILS: { tolerates: Tolerates } = { tolerates: ({ type }) => type === "FORBIDDEN" || type === "NOT_FOUND" };
+
 export function gitHub(gh: Gh): GitHub {
   return {
     login: async () => (await gh.graphql<{ viewer: { login: string } }>("{ viewer { login } }")).viewer.login,
@@ -96,17 +102,20 @@ export async function searchLive(gh: Gh, config: AttentionConfig, now: Date, unc
   // whatever goes wrong with them (the scope gone since the check, an org's SSO, no results at all), the search runs again
   // without them and Settings says why. Boards the token can't see come back empty and are left out.
   const pickable = async <K extends "assigned" | "unclaimed">(name: K, query: string): Promise<Pick<LiveResult, K>> => {
-    const plain = () => gh.graphql<Pick<LiveResult, K>>(searchQuery([name]), { [name]: query });
+    const plain = () => gh.graphql<Pick<LiveResult, K>>(searchQuery([name]), { [name]: query }, SEARCH);
     if (!projects.on) return plain();
+    // An error about its boards costs the boards, unless GitHub leaves out the whole issue with them.
+    const costsNoIssue = (failure: GraphqlFailure, result: Pick<LiveResult, K>) =>
+      failure.path?.includes("projectItems") ? !!result[name].nodes[Number(failure.path[2])] : SEARCH.tolerates(failure, result);
     // Bounded, so a stuck request falls back rather than hold up the refresh.
     const withProjects = () => gh.graphqlResult<Pick<LiveResult, K>>(searchQuery([name], false, { projects: true }), { [name]: query }, { timeoutMs: PROJECTS_SEARCH_TIMEOUT_MS });
-    const { data, failure, partly } = await searchWithProjects(withProjects, plain, (result) => !!result[name]);
+    const { data, failure, partly } = await searchWithProjects(withProjects, plain, (result, failures) => !!result[name] && failures.every((failure) => costsNoIssue(failure, result)));
     for (const problem of [partly, failure]) if (problem) (projects.problems.push(problem), console.error(`Next up's ${name} search with projects:`, problem));
     if (failure) projects.failed(failure);
     return data;
   };
   const search = (name: keyof typeof all): Promise<Partial<LiveResult>> =>
-    name === "assigned" ? pickable(name, all[name]) : gh.graphql<Partial<LiveResult>>(searchQuery([name], name === "mine"), { [name]: all[name] });
+    name === "assigned" ? pickable(name, all[name]) : gh.graphql<Partial<LiveResult>>(searchQuery([name], name === "mine"), { [name]: all[name] }, SEARCH);
   // One per Next up source [NXT-09].
   const searchUnclaimed = async (): Promise<Partial<LiveResult>> => {
     const results = await Promise.all(unclaimed.map(async ({ source, query }) => ({ source, nodes: (await pickable("unclaimed", query)).unclaimed.nodes })));
@@ -141,7 +150,7 @@ async function details(gh: Gh, config: AttentionConfig, data: Pick<LiveResult, "
   if (prs.length === 0 && orgs.length === 0 && refs.length === 0) return { ...readDetails({}, [], {}), mergeState: await mergeState, projectStatuses: await statuses };
   const { query, compares } = detailsQuery(prs, orgs as string[], refs);
   // A reference to a repo I can't see fails only its own field.
-  const result = await gh.graphql<Record<string, DetailsField>>(query);
+  const result = await gh.graphql<Record<string, DetailsField>>(query, {}, DETAILS);
   return { ...readDetails(result, orgs as string[], compares), mergeState: await mergeState, projectStatuses: await statuses };
 }
 
@@ -161,7 +170,8 @@ export function readDetails(result: Record<string, DetailsField>, orgs: string[]
     const behindBy = value?.ref?.compare?.behindBy;
     if (typeof behindBy === "number") found.behind[compares[alias]] = behindBy;
     const contexts = value?.pullRequest?.commits.nodes[0]?.commit.statusCheckRollup?.contexts.nodes;
-    if (contexts) found.checks[compares[alias]] = requiredChecks(contexts);
+    // One GitHub won't say is required leaves that unknown of all, so every check counts.
+    if (contexts?.every(Boolean)) found.checks[compares[alias]] = requiredChecks(contexts);
     for (const field of value?.issueFields?.nodes ?? []) {
       if (!org || !field.name || !field.options) continue;
       (found.fieldOptions[org] ??= {})[field.name] = field.options.map((o) => o.name);
@@ -190,7 +200,7 @@ export async function projectStatuses(gh: Gh, ids: string[], problems: string[])
 // History's searches, then whether the issues my merged PRs close are still open, so Wrap up can offer to close one
 // whose work is done [HIS-01, ATT-24]. A lookup that fails only leaves those out until the next fetch.
 async function searchHistory(gh: Gh, config: AttentionConfig, now: Date, timeZone: string): Promise<HistoryResult> {
-  const data = await gh.graphql<HistoryResult>(searchQuery(HISTORY_SEARCHES, true), variables(config, HISTORY_SEARCHES, now, timeZone));
+  const data = await gh.graphql<HistoryResult>(searchQuery(HISTORY_SEARCHES, true), variables(config, HISTORY_SEARCHES, now, timeZone), SEARCH);
   // Search answers {} for what isn't a PR or issue.
   const refs = mergedToLookUp(data.merged.nodes.filter((pr) => pr?.repository), data.closed.nodes.filter((issue) => issue?.repository));
   if (refs.length === 0) return data;
