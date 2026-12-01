@@ -33,6 +33,35 @@ function reason(body: { message?: unknown; error?: unknown; error_description?: 
   return typeof said === "string" ? said : "";
 }
 
+// All GitLab says of a merge it won't do, and what its verdict then says of why, in plain words after "GitLab says".
+const WONT = /^405 Method Not Allowed$/;
+const WHY: Record<string, string> = {
+  conflict: "it has conflicts",
+  draft_status: "it's a draft",
+  need_rebase: "it has to be rebased first",
+  ci_must_pass: "its pipeline has to pass first",
+  ci_still_running: "its pipeline is still running",
+  discussions_not_resolved: "its threads have to be resolved first",
+  not_approved: "it isn't approved yet",
+  requested_changes: "a reviewer asked for changes",
+  merge_request_blocked: "another merge request blocks it",
+  blocked_status: "another merge request blocks it",
+  status_checks_must_pass: "its external status checks have to pass first",
+  external_status_checks: "its external status checks have to pass first",
+  jira_association_missing: "its title or description has to name a Jira issue",
+  security_policy_violations: "it breaks a security policy",
+  security_policies_violations: "it breaks a security policy",
+  merge_time: "it may not be merged until later",
+  locked_paths: "it changes paths that are locked",
+  locked_lfs_files: "it changes files that are locked",
+  title_regex: "its title isn't as the project requires",
+  commits_status: "it has no commits to merge, or its branch is gone",
+  unchecked: "it's still checking whether it can merge",
+  checking: "it's still checking whether it can merge",
+  preparing: "it's still preparing it",
+  approvals_syncing: "it's still counting its approvals",
+};
+
 // `status` is what glab says of its sign-in there.
 export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliStatus>) {
   const { host } = ask;
@@ -46,10 +75,13 @@ export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliS
   }
 
   // A request that changes something, answered with what it's on afterwards; null where GitLab answers with nothing.
-  async function send<T>(method: "POST" | "PUT", path: string, body: object): Promise<T | null> {
+  async function send<T>(method: "POST" | "PUT", path: string, body: object, refusing?: (said: string) => void): Promise<T | null> {
     const answer = await run(["api", "--hostname", host, "--method", method, "--header", "Content-Type: application/json", "--input", "-", path], { input: JSON.stringify(body), timeoutMs: WRITE_TIMEOUT_MS });
     const said = parsed<T & { message?: unknown }>(answer.stdout);
-    if (answer.code !== 0) throw await refusal(answer, reason(said));
+    if (answer.code !== 0) {
+      refusing?.(reason(said));
+      throw await refusal(answer, reason(said));
+    }
     return said;
   }
 
@@ -62,6 +94,19 @@ export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliS
     const errors = [...(body?.errors ?? []).map(({ message }) => message), ...payloads.flatMap((payload) => payload?.errors ?? [])].filter((error) => !done.test(error));
     if (!payloads.length || payloads.includes(null) || errors.length) throw await refusal(answer, [...new Set(errors)].join("; ") || reason(body));
     return body!.data as Payloads<T>;
+  }
+
+  // Merges it, or sets it to. Refused in so few words, why is read once; where that doesn't say either, the refusal is all there is.
+  async function merging<T>(target: Target, body: object): Promise<T | null> {
+    const path = restOf(target);
+    let words = "";
+    try {
+      return await send<T>("PUT", `${path}/merge`, body, (said) => (words = said));
+    } catch (error) {
+      const now = WONT.test(words) ? await ask.rest<{ state?: string; detailed_merge_status?: string }>(path) : null;
+      const why = now?.state === "merged" || now?.state === "closed" ? `it's already ${now.state}` : WHY[now?.detailed_merge_status ?? ""];
+      throw why ? new Error(`GitLab says ${why}.`) : error;
+    }
   }
 
   // Where a merge request or an issue is: only of this host, under its own key.
@@ -159,16 +204,15 @@ export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliS
 
     // With the project's method, and squashed as GitLab would: nothing of that is chosen here [PRS-04].
     async merge(target: Target) {
-      const after = await send<{ state?: string; merge_error?: string | null }>("PUT", `${restOf(target)}/merge`, { sha: seen(target) });
+      const after = await merging<{ state?: string; merge_error?: string | null }>(target, { sha: seen(target) });
       if (after?.state !== "merged") throw new Error(after?.merge_error ? `GitLab says: ${after.merge_error}` : `GitLab left it ${after?.state ?? "as it was"}.`);
     },
 
     // Merges once checks pass, on the head I saw; or not any more. Both names of it, as one that doesn't know either would merge
     // at once. GitLab merges at once too when they've passed by then [PRS-10].
     async setAutoMerge(target: Target, on: boolean) {
-      const path = restOf(target);
-      if (!on) return void (await send("POST", `${path}/cancel_merge_when_pipeline_succeeds`, {}));
-      const after = await send<{ state?: string; merge_when_pipeline_succeeds?: boolean; merge_error?: string | null }>("PUT", `${path}/merge`, { sha: seen(target), auto_merge: true, merge_when_pipeline_succeeds: true });
+      if (!on) return void (await send("POST", `${restOf(target)}/cancel_merge_when_pipeline_succeeds`, {}));
+      const after = await merging<{ state?: string; merge_when_pipeline_succeeds?: boolean; merge_error?: string | null }>(target, { sha: seen(target), auto_merge: true, merge_when_pipeline_succeeds: true });
       if (!after?.merge_when_pipeline_succeeds && after?.state !== "merged") throw new Error(after?.merge_error ? `GitLab says: ${after.merge_error}` : "GitLab didn't turn it on.");
     },
 

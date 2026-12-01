@@ -537,6 +537,20 @@ describe("Auto-merge", () => {
 describe("Merge", () => {
   const rest = `projects/${encodeURIComponent(PATH)}/merge_requests/1`;
 
+  it.each<[string, object | undefined, RegExp]>([
+    ["has conflicts", { state: "opened", detailed_merge_status: "conflict" }, /^GitLab says it has conflicts\.$/], ["is a draft", { state: "opened", detailed_merge_status: "draft_status" }, /^GitLab says it's a draft\.$/],
+    ["was merged meanwhile", { state: "merged", detailed_merge_status: "not_open" }, /^GitLab says it's already merged\.$/], ["was closed meanwhile", { state: "closed", detailed_merge_status: "not_open" }, /^GitLab says it's already closed\.$/],
+    ["is said to be mergeable", { state: "opened", detailed_merge_status: "mergeable" }, /405 Method Not Allowed/], ["is something new", { state: "opened", detailed_merge_status: "moon_phase" }, /405 Method Not Allowed/], ["can't be read", undefined, /405 Method Not Allowed/],
+  ])("PRS-04, GH-01: refused with no more than 405, one that %s says so, after no more than one read", async (_what, now, says) => {
+    site.mine = [mr(1)];
+    site.write = () => refused(405, "405 Method Not Allowed");
+    site.rest[rest] = () => now;
+    const { ask, get } = await plugin();
+    await expect(ask("pr.merge", { key: key(1), target: card(await get())!.target })).rejects.toThrow(says);
+    expect(site.reads.filter((path) => path.startsWith(rest)).length).toBeLessThanOrEqual(1);
+    expect(offered(await get())).toEqual(["merge"]);
+  });
+
   it.each([false, true])("PRS-04, HIS-01: merges once, on the head I saw, choosing nothing else (behind its target: %s), and it's finished", async (divergedFromTargetBranch) => {
     site.mine = [mr(1, { divergedFromTargetBranch })];
     site.write = () => ({ body: { state: "merged" } });
