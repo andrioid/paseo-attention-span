@@ -1,0 +1,6 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 200,
+  "embeddedLanguageFormatting": "off",
+  "ignorePatterns": [".claude/**", "**/*.{md,json,jsonc,yaml,yml,html,css,svg}"]
+}
