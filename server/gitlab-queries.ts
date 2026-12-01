@@ -1,4 +1,4 @@
-// What GitLab is asked: a query per list for a live refresh and lookups by alias [GH-01]. GitLab counts what
+// What GitLab is asked: a query per list for a live refresh and for History, and lookups by alias [GH-01]. GitLab counts what
 // a query could return against a limit of 250; the dearest of these is about 200.
 
 // Fields a GitLab that's older, or without a paid plan's code, may not have: it answers without them. Who hasn't reviewed, the
@@ -67,6 +67,8 @@ function fragments(missing: ReadonlySet<string>) {
   };
 }
 
+const FINISHED = `id iid title webUrl mergedAt project { fullPath } author { ${WHO} } mergeUser { ${WHO} } labels(first: 20) { nodes { title } }`;
+
 // Each list's query, with what it's asked with.
 export const LISTS = {
   mine: (missing: ReadonlySet<string>) => `query { ${ME} list: currentUser { mine: authoredMergeRequests(state: opened, first: 50, sort: UPDATED_DESC) { nodes { ${fragments(missing).change} } } } }`,
@@ -83,6 +85,17 @@ export const LISTS = {
   } } } }`,
   assigned: (missing: ReadonlySet<string>) => `query($logins: [String!]${saysCloser(missing) ? ", $since: Time!" : ""}) { ${ME} list: issues(assigneeUsernames: $logins, state: opened, first: 50, sort: UPDATED_DESC) { nodes { id iid title webUrl createdAt reference(full: true) labels(first: 20) { nodes { title } } } }
     ${closedBy(missing, 50)} }`,
+
+  // History's, each from `since`, which has a time of day.
+  merged: (missing: ReadonlySet<string>) => `query($since: Time!) { ${ME} list: currentUser { mrs: authoredMergeRequests(state: merged, mergedAfter: $since, first: 100, sort: MERGED_AT_DESC) { nodes {
+    ${FINISHED} sourceBranch description ${missing.has("MergeRequest.workItemRelations") ? "" : "workItemRelations(types: [CLOSES], first: 3) { nodes { workItem { iid project { fullPath } } } }"}
+  } } } }`,
+  // Where I'm still a reviewer and my review is an approval or a request for changes.
+  reviewed: () => `query($since: Time!) { ${ME} list: currentUser { mrs: reviewRequestedMergeRequests(state: merged, reviewStates: [APPROVED, REQUESTED_CHANGES], mergedAfter: $since, first: 100, sort: MERGED_AT_DESC) { nodes { ${FINISHED} } } } }`,
+  // Where my approval stood, a reviewer or not.
+  approved: () => `query($since: Time!, $logins: [String!]) { ${ME} list: mergeRequests(approvedBy: $logins, state: merged, mergedAfter: $since, first: 100, sort: MERGED_AT_DESC) { nodes { ${FINISHED} } } }`,
+  closed: (missing: ReadonlySet<string>) => `query($since: Time!, $logins: [String!]) { ${ME} list: issues(assigneeUsernames: $logins, state: closed, closedAfter: $since, first: 100, sort: CLOSED_AT_DESC) { nodes { id iid title webUrl closedAt moved reference(full: true) labels(first: 20) { nodes { title } } } }
+    ${closedBy(missing, 100)} }`,
 };
 
 const HELD = `assignees(first: 10) { nodes { ${WHO} } } ${ACTIVITY}`;

@@ -3,7 +3,7 @@ import { sameName } from "../shared/names";
 import type { CliStatus, HostCli } from "../shared/setup";
 import { type AssignedIssue, asksMe, assigned, change, type ClosedWorkItem, type Context, conversation, ended, endedIssue, type EndedMergeRequest, involved, type IssueThread, listed, type MergeRequest, type MergeRequestThread, type Nodes, person, type User } from "./gitlab-adapter";
 import { type Ask, contextOf, gitLabAsk, signIn } from "./gitlab-ask";
-import { closers as closersOf, lookUpHands, lookUpIssues, lookUpReopenings, present, refsOf } from "./gitlab-lookups";
+import { closers as closersOf, gitLabHistory, lookUpHands, lookUpIssues, lookUpReopenings, present, refsOf } from "./gitlab-lookups";
 import { glabError, NoGlab, parsed, type RunGlab } from "./glab";
 import type { EndedChange, Person } from "./model";
 import type { LiveAsk, LiveFound, SavedHost, Source } from "./source";
@@ -162,7 +162,7 @@ function gitLabSource(run: RunGlab, host: string, login: () => string | null): S
     live: gitLabLive(ask, login),
     hands: (ids) => lookUpHands(ask, ids),
     reopenings: (ids) => lookUpReopenings(ask, ids),
-    history: async () => ({ merged: [], reviewed: [], closed: [], referenced: {} }),
+    history: gitLabHistory(ask, () => ask.account ?? login()),
     issues: (refs) => lookUpIssues(ask, refs),
     itemDetails: async () => ({ linked: [], failing: [] }),
     defaultBranch: async () => null,

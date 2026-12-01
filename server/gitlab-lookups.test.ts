@@ -4,7 +4,7 @@ import { gitLabHosts } from "./gitlab-source";
 import type { RunGlab } from "./glab";
 import { at, harness, MINUTE, notes, now } from "./test-harness";
 
-// What GitLab is asked beside the live lists, from its answers to what the lists and History show.
+// What GitLab is asked beside the live lists, from its answers to what the lists, History and Wrap up show.
 
 const HOST = "git.example.com";
 const PATH = "group/sub/app";
@@ -208,6 +208,68 @@ describe("what others did to my work", () => {
     site.requests.length = 0;
     await h.refresh();
     expect(site.requests.length).toBeLessThanOrEqual(12);
+  });
+});
+
+describe("History", () => {
+  const week = (view: AttentionView, section: string) => view.history.filter((item) => item.section === section && item.repo === REPO).map((item) => item.key.slice(REPO.length)).sort();
+
+  it("HIS-01, HIS-05, HIS-07: what I merged and closed, with who did when it wasn't me", async () => {
+    const site = gitLab();
+    site.history.merged = [merged(1), merged(2, { mergeUser: who("dave") }), merged(3, { workItemRelations: nodes({ workItem: { iid: "5", project: { fullPath: PATH } } }) })];
+    site.history.closed = [5, 6, 7].map((iid) => ({ ...mine(iid), closedAt: at(-DAY), moved: iid === 7 }));
+    site.closedIssues = [closedItem(6, "carol", { closedAt: at(-DAY) }), closedItem(5, "me", { closedAt: at(-DAY) })];
+    const { view } = await shown(site);
+    const of = (key: string) => view.history.find((item) => item.key === `${REPO}${key}`);
+    expect(week(view, "done")).toEqual(["!1", "!2", "#5", "#6"]);
+    expect([of("!1")!.mergedBy, of("!2")!.mergedBy, of("#5")!.closedBy, of("#6")!.closedBy]).toEqual([undefined, "dave", undefined, "carol"]);
+    expect(of("#5")!.children.map(({ number }) => number)).toEqual([3]);
+  });
+
+  it("HIS-02: others' merge requests I approved or asked changes on, once each; comments alone and approving my own don't count", async () => {
+    const site = gitLab();
+    const theirs = (iid: number) => merged(iid, { author: who("bob"), mergeUser: who("bob") });
+    site.history.reviewed = ["APPROVED", "REQUESTED_CHANGES", "REVIEWED", "UNREVIEWED", "UNAPPROVED"].map((state, n) => ({ ...theirs(n + 1), state }));
+    site.history.approved = [theirs(1), theirs(8), merged(9)];
+    const { view } = await shown(site);
+    expect(week(view, "reviewed")).toEqual(["!1", "!2", "!8"]);
+    expect(view.history.find((item) => item.key === `${REPO}!1`)).toMatchObject({ mergedBy: "bob", person: { login: "bob" } });
+  });
+
+  it("HIS-01: the oldest week starts on its Monday at midnight in the device's time zone", async () => {
+    const site = gitLab();
+    // The fourth Monday back from Saturday 14 November is 19 October, which began at 22:00 UTC in Copenhagen.
+    site.history.merged = [merged(1, { mergedAt: "2026-10-18T22:30:00Z" }), merged(2, { mergedAt: "2026-10-18T21:30:00Z" })];
+    const h = await shown(site);
+    const inCopenhagen = async () => (await h.service.get("history", false, "Europe/Copenhagen"), week(await now(h.service), "done"));
+    expect([week(h.view, "done"), await inCopenhagen()]).toEqual([[], ["!1"]]);
+  });
+
+  it("HIS-02, GH-01: signed in as someone else since, it's theirs, in no more than 12 requests", async () => {
+    const site = gitLab();
+    site.me = "other";
+    site.history.approved = [merged(8, { author: who("bob") })];
+    site.history.merged = Array.from({ length: 100 }, (_, n) => merged(n + 100, { description: `Closes #${n + 1}` }));
+    const h = await shown(site);
+    expect(week(h.view, "reviewed")).toEqual(["!8"]);
+    site.requests.length = 0;
+    await h.refresh("history");
+    expect(site.requests.length).toBeLessThanOrEqual(12);
+  });
+
+  it("ATT-24: an open issue whose merge requests all merged is asked about, until it's closed or another is opened for it", async () => {
+    const site = gitLab();
+    site.history.merged = [merged(1, { description: "Closes #1" }), merged(2, { description: "Fixes #2" }), merged(3, { description: "Implements #3" }), merged(4, { description: "Resolves #4" }), merged(5, { description: "Resolves other/app#5" })];
+    site.issues = { 1: workItem(1, "OPEN", "merged", "closed"), 2: workItem(2, "OPEN", "merged", "opened"), 3: workItem(3, "CLOSED"), 4: { ...workItem(4, "OPEN"), widgets: [] }, 5: workItem(5, "OPEN") };
+    const h = await shown(site);
+    const asks = async (view: AttentionView | Promise<AttentionView>) => (await view).closeAsks!.flatMap(({ key }) => (key.startsWith(REPO) ? [key.slice(REPO.length)] : []));
+    expect(await asks(h.view)).toEqual(["#1"]);
+    // Not known any more: it keeps asking.
+    site.broken.add("#1");
+    expect(await asks(h.refresh())).toEqual(["#1"]);
+    site.broken.clear();
+    site.issues[1] = workItem(1, "OPEN", "opened");
+    expect(await asks(h.refresh())).toEqual([]);
   });
 });
 

@@ -1,11 +1,14 @@
 import { parseKey, repoPlace } from "../shared/identity";
-import { type ClosedWorkItem, hands, type Held, listed, type Nodes, person, type ProjectIssues, projectIssues, stateOf } from "./gitlab-adapter";
+import { sameName } from "../shared/names";
+import { closedIssue, type ClosedWorkItem, type DoneIssue, type FinishedMergeRequest, hands, type Held, listed, mergedChange, type Nodes, person, type ProjectIssues, projectIssues, reviewedChange, stateOf, type User } from "./gitlab-adapter";
 import { type Ask, contextOf } from "./gitlab-ask";
 import { HANDS, ISSUES, STATE } from "./gitlab-queries";
-import type { Hands, ReferencedIssue, Reopening } from "./model";
-import type { IssueRef } from "./references";
+import type { Hands, Person, ReferencedIssue, Reopening } from "./model";
+import { historySince } from "./queries";
+import { type IssueRef, refKey } from "./references";
+import type { Source } from "./source";
 
-// What GitLab is asked beside the live lists: who has what now, what reopened, and issues by number.
+// What GitLab is asked beside the live lists: who has what now, what reopened, History, and issues by number.
 
 export const present = <T>(found: (T | null | undefined)[]): T[] => found.filter((one) => one !== null && one !== undefined);
 
@@ -48,7 +51,7 @@ export async function lookUpReopenings(ask: Ask, ids: string[]): Promise<Map<str
   );
 }
 
-// At most 100, a request has up to 4 projects' issues, 20 of each.
+// At most 100, as many as History asks about; a request has up to 4 projects' issues, 20 of each.
 export async function lookUpIssues(ask: Ask, refs: IssueRef[]): Promise<Record<string, ReferencedIssue>> {
   const numbers = new Map<string, Set<number>>();
   for (const { repo, number } of refs.slice(0, 100)) {
@@ -68,3 +71,41 @@ const refOf = (key: string): IssueRef[] => {
 export const refsOf = (keys: string[]): IssueRef[] => [...new Set(keys)].flatMap(refOf);
 
 export const closers = (found: { workItems: Nodes<ClosedWorkItem> | null } | null | undefined) => listed(found?.workItems);
+
+// `login` is who I was when last asked, as GitLab wants me by name where I approved or was assigned.
+export function gitLabHistory(ask: Ask, login: () => string | null): Source["history"] {
+  return async (config, now, timeZone) => {
+    const since = historySince(now, config.historyWeeks, timeZone);
+    const byName = (me: string) =>
+      Promise.all([
+        ask.list<Nodes<FinishedMergeRequest>>("approved", { since, logins: [me] }),
+        ask.list<Nodes<DoneIssue>, { closedIssues?: { workItems: Nodes<ClosedWorkItem> | null } | null }>("closed", { since, logins: [me] }),
+      ]);
+    const known = login();
+    const [mine, asked, first] = await Promise.all([
+      ask.list<{ mrs: Nodes<FinishedMergeRequest> | null }>("merged", { since }),
+      ask.list<{ mrs: Nodes<FinishedMergeRequest> | null }>("reviewed", { since }),
+      known ? byName(known) : null,
+    ]);
+    const { me } = mine;
+    const [approved, closed] = first && sameName(known, me.username) ? first : await byName(me.username);
+    if ([asked, approved, closed].some((answer) => !sameName(answer.me.username, me.username))) throw new Error(`Another account signed in to ${ask.host} meanwhile.`);
+    if (!mine.list.mrs || !asked.list.mrs) throw new Error(`${ask.host} left out a list.`);
+
+    const at = contextOf(ask.host, me);
+    const merged = present(listed(mine.list.mrs).map((mr) => mergedChange(mr, at)));
+    // An approval of my own isn't a review.
+    const reviews = [...listed(asked.list.mrs), ...listed(approved.list)].filter(({ author }) => !sameName(author?.username, me.username));
+    const by = new Map<string, Person | null>(closers(closed.closedIssues).map((item) => [item.id.replace("/WorkItem/", "/Issue/"), person(item.closedBy, at)]));
+    const done = present(listed(closed.list).map((issue) => closedIssue(issue, by, at)));
+    const doneKeys = new Set(done.map(({ key }) => key));
+    const refs = refsOf(merged.flatMap(({ linked, closing }) => [...linked, ...closing])).filter((ref) => !doneKeys.has(refKey(ref)));
+    return {
+      viewer: person(me as User, at)!,
+      merged,
+      reviewed: present([...new Map(reviews.map((mr) => [mr.id, mr])).values()].map((mr) => reviewedChange(mr, at))),
+      closed: done,
+      referenced: await lookUpIssues(ask, refs),
+    };
+  };
+}

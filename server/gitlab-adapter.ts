@@ -1,7 +1,7 @@
 import { itemKey, repoOf } from "../shared/identity";
 import { sameName } from "../shared/names";
 import { asksQuestion, gitLabTags, plainText } from "./markdown";
-import type { Change, Conversation, EndedChange, EndedIssue, Hands, Issue, ItemRef, Message, Person, ReferencedIssue, Review, Thread } from "./model";
+import type { Change, ClosedIssue, Conversation, EndedChange, EndedIssue, Hands, Issue, ItemRef, MergedChange, Message, Person, ReferencedIssue, Review, ReviewedChange, Thread } from "./model";
 import { gitLabClosingRefs, refKey } from "./references";
 
 // GitLab's payloads as Attention Span's models. Where GitLab says nothing, the fact is left out. Pure, like the classifier it feeds.
@@ -121,6 +121,22 @@ export interface Held extends Brief {
   reference?: string;
   assignees: Nodes<User> | null;
   notes: Nodes<Activity> | null;
+}
+export interface FinishedMergeRequest extends Brief {
+  mergedAt: string | null;
+  sourceBranch?: string | null;
+  description?: string | null;
+  project: { fullPath: string } | null;
+  author: User | null;
+  mergeUser: User | null;
+  labels: Nodes<{ title: string }> | null;
+  workItemRelations?: Nodes<{ workItem: { iid: string; project: { fullPath: string } | null } | null }> | null;
+}
+export interface DoneIssue extends Brief {
+  closedAt: string | null;
+  moved: boolean | null;
+  reference: string;
+  labels: Nodes<{ title: string }> | null;
 }
 export type Linked = Omit<Brief, "id"> & { state: string };
 export interface ProjectIssues {
@@ -347,6 +363,29 @@ export function hands(node: Held, at: Context): Hands | null {
   if (!path || !state) return null;
   const events = listed(node.notes).filter((note) => note.systemNoteMetadata?.action === "assignee").map((note) => assignments(note, at));
   return { ...ref(node, path, issue ? "#" : "!", at), id: node.id, kind: issue ? "issue" : "pr", state, assignees: people(node.assignees, at), events: events.includes(null) ? [] : events.flatMap((of) => of ?? []) };
+}
+
+// ---- History ----
+
+const finished = (mr: FinishedMergeRequest, at: Context) =>
+  mr.project && mr.mergedAt ? { ...ref(mr, mr.project.fullPath, "!", at), mergedAt: mr.mergedAt, mergedBy: person(mr.mergeUser, at), labels: titles(mr.labels) } : null;
+
+export function mergedChange(mr: FinishedMergeRequest, at: Context): MergedChange | null {
+  const found = finished(mr, at);
+  if (!found) return null;
+  const linked = listed(mr.workItemRelations).flatMap(({ workItem: issue }) => (issue?.project ? [itemKey(repoOf({ host: at.host, path: issue.project.fullPath }), Number(issue.iid))] : []));
+  return { ...found, head: mr.sourceBranch ?? undefined, linked, closing: closing(mr.description, mr.project!.fullPath, at) };
+}
+
+export function reviewedChange(mr: FinishedMergeRequest, at: Context): ReviewedChange | null {
+  const found = finished(mr, at);
+  return found && { ...found, author: person(mr.author, at) };
+}
+
+// GitLab has no reason an issue closed for. `closedBy` by its id.
+export function closedIssue(issue: DoneIssue, closedBy: Map<string, Person | null>, at: Context): ClosedIssue | null {
+  if (!issue.closedAt || issue.moved) return null;
+  return { ...ref(issue, pathOf(issue.reference), "#", at), closedAt: issue.closedAt, notPlanned: false, closedBy: closedBy.get(issue.id) ?? null, labels: titles(issue.labels) };
 }
 
 // A project's issues that were looked up, each with whether any merge request closing it is open.

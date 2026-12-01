@@ -58,7 +58,7 @@ function gitLab(has: Partial<{ mine: MergeRequest[]; reviews: MergeRequest[]; me
     const lacking = site.lacks.filter(([, field]) => query.includes(field));
     if (lacking.length) return answer({ errors: lacking.map(([type, field]) => ({ message: `Field '${field}' doesn't exist on type '${type}'` })) }, 1);
     const currentUser = site.me && { username: site.me, webUrl: `https://gitlab.com/${site.me}` };
-    const list = query.includes("issues(") ? nodes(...(variables.logins[0] === site.me ? site.issues : []))
+    const list = query.includes("mrs:") ? { mrs: nodes() } : query.includes("mergeRequests(approvedBy") ? nodes() : query.includes("issues(") ? nodes(...(variables.logins[0] === site.me ? site.issues : []))
       : query.includes("todos(") ? { todos: nodes(...site.todos) }
       : query.includes("state: merged") ? { merged: nodes(...site.merged), closed: nodes(...site.closed) }
       : query.includes("reviewRequestedMergeRequests") ? { reviews: nodes(...site.reviews) } : { mine: site.leftOut ? null : nodes(...site.mine) };
