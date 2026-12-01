@@ -11,8 +11,8 @@ goals:
 functional:
   sources:
     As a developer, I can:
-      SRC-01: choose which GitHub organizations and repositories Attention Span covers; so that it works for any project.
-      SRC-02: choose those organizations and repositories in the app, each checked on GitHub as I add it; so that I don't edit files on the daemon's machine and a typo shows right away.
+      SRC-01: choose, per provider, which organizations or groups and repositories Attention Span covers; so that it works for any project.
+      SRC-02: choose those in the app, each checked where it lives as I add it; so that I don't edit files on the daemon's machine and a typo shows right away.
       SRC-07: see each provider my CLIs are signed in to, with its host and what it covers, and switch one off and on again in the app, with nothing from it shown or fetched meanwhile, everything chosen there kept, and a way to switch one on when all are off; so that I decide which hosts get my attention without signing out or losing settings.
   setup:
     As a developer, I can:
@@ -39,7 +39,7 @@ functional:
       ATT-19: tell at a glance what each person shown on an item is to it: someone I'm waiting on, who opened it, or whose comments are left to address, with an icon by their picture and the meaning in words when I point at it; so that a face and a time never leave me guessing.
       ATT-20: tell which item a card is on every tab by its number, led by its provider's icon once several are on, then its repository with the repository's name standing out from its owner, which my own repositories leave out; so that cards from several repositories scan without reading each one in full.
       ATT-22: wrap up finished or out-of-my-hands work whose Paseo sessions are still open, archiving them, and the sub-agents they started, safely: naming unsaved changes and the open terminals archiving closes first, in a sheet shaped like Paseo's own, keeping worktrees another session lives in, leaving a row that says why a worktree stayed until it goes or is dismissed, and acknowledging what others did once it succeeds; so that leftover sessions get cleaned up without losing work or resurfacing old changes.
-      ATT-24: see in Wrap up an open issue whose grouped pull requests have all merged, with none still open for it, asking "Close #12?", and close it as completed with Undo or keep it open until another of them merges; so that finished work doesn't leave issues open behind it.
+      ATT-24: see in Wrap up an open issue whose grouped pull requests have all merged, with none still open for it, asking "Close #12?", and close it, as completed where that's told apart, with Undo or keep it open until another of them merges; so that finished work doesn't leave issues open behind it.
   mentions:
     As a developer, I can:
       MEN-01: see open threads where a person mentioned me and is still waiting for my response; so that I only hear about mentions when someone is waiting for me.
@@ -97,14 +97,14 @@ functional:
       NXT-01: see open issues nobody is assigned to, apart from the work that needs me; so that I can get an idea of what to do next.
       NXT-02: see unclaimed issues ordered by priority, then effort, then age; so that the most important quick wins come first.
       NXT-03: filter unclaimed issues by scope, and by project and its statuses, each project's statuses listed under it in the board's order, with issues on no project or without a status as choices of their own, and have my choice remembered; so that I only see work I'd pick up.
-      NXT-04: choose in the app where unclaimed issues come from (my own repositories, organizations I belong to, or single repositories) and choose which issue fields the list uses, with fields named Priority, Effort and Scope used until I do; so that the plugin can be used elsewhere without editing files.
+      NXT-04: choose in the app where unclaimed issues come from (my own repositories, organizations or groups I belong to, or single repositories) and choose which issue fields or scoped labels the list uses, with the ones named priority, effort and scope used until I do; so that the plugin can be used elsewhere without editing files.
       NXT-05: claim an issue and start a session on it in one step; so that teammates see it's taken and I can start right away.
       NXT-06: see issues assigned to me before unclaimed ones; so that I finish what I've taken before picking more.
       NXT-07: claim an issue without starting a session, and give back one assigned to me; so that what I've taken matches what I'll do.
       NXT-08: see unclaimed issues from the repositories of my Paseo projects when I haven't chosen any; so that Next up is useful without setup and never fills with strangers' issues.
       NXT-09: filter unclaimed issues by where they came from, and have my choice remembered; so that I can focus on one source at a time.
-      NXT-10: see on each issue its repository, its projects with their status, and its priority, effort and scope at a glance, each a pill whose icon says what it is, named in words when I point at it and in the sheet, with status and priority softly in the color GitHub has for them (none for gray, and the top two priorities warm and accent where the org colored none), and whether an open pull request already closes it and by whom; so that I can judge whether to pick it up without opening it.
-      NXT-11: close an issue from Next up as completed or not planned, with an optional comment, and undo it; so that work that's done or won't be done stops being suggested.
+      NXT-10: see on each issue its repository, its projects with their status, and its priority, effort and scope at a glance, each a pill whose icon says what it is, named in words when I point at it and in the sheet, with status and priority softly in the color their provider has for them (none for gray, and the top two priorities warm and accent where the org colored none), and whether an open pull request already closes it and by whom; so that I can judge whether to pick it up without opening it.
+      NXT-11: close an issue from Next up, as completed or not planned where its provider tells them apart, with an optional comment, and undo it; so that work that's done or won't be done stops being suggested.
       NXT-12: see which open GitHub projects my Next up issues are on, and where on each board, once my gh login may read projects, with Settings saying the one command that allows it until then; so that I know whether work is planned or just an idea, without Next up breaking for anyone who hasn't allowed it.
       NXT-13: see a calm scene in Next up when it has nothing at all to show, pointing me to Settings, plainly when it has nowhere to look and quietly when it found nothing to pick up, the latter only once a refresh has confirmed it; so that an empty Next up says how to fill it rather than looking broken.
       NXT-14: group unclaimed issues by repository, each under its name, the repository with the most important issue first and NXT-02's order within each, offered whenever more than one repository is shown, and have my choice remembered; so that I can see which project each issue belongs to when I have many going.
