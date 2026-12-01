@@ -44,14 +44,14 @@ async function authStatus(run: RunGlab, which: string[]): Promise<AuthStatus[]> 
 }
 
 // glab keeps tokens in the system's keyring where there is one, which a daemon started without my session can't open.
-const keyringHint = (host: string) => `If glab works in your terminal, its token is in a keyring the daemon can't reach; ${signIn(host)} --insecure-storage keeps it in glab's own config file instead.`;
+const KEYRING_HINT = "If glab works in your terminal, its token seems to be in a keyring the daemon can't reach.";
 
 export async function cliStatus(run: RunGlab, host: string): Promise<CliStatus> {
   try {
     const [status] = await authStatus(run, ["--hostname", host]);
     if (status?.state === "success" && status.user) return { found: true, login: status.user, error: null, ...((await readsOnly(run, host, status)) ? { warning: "Its token can read but not write." } : {}) };
     const error = status?.error ?? `it isn't signed in to ${host}`;
-    return { found: true, login: null, error: !status || status.token_source === "none" ? `${error}. ${keyringHint(host)}` : error };
+    return { found: true, login: null, error: !status || status.token_source === "none" ? `${error}. ${KEYRING_HINT}` : error };
   } catch (error) {
     return { found: !(error instanceof NoGlab), login: null, error: (error as Error).message };
   }

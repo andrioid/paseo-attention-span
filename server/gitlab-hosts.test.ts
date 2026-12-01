@@ -120,13 +120,14 @@ describe("GitLab hosts", () => {
 });
 
 describe("what Settings says of a GitLab sign-in", () => {
-  it("SET-01: a token the daemon can't get at reads as signed out, with what to do about a keyring", async () => {
+  it("SET-01: a token the daemon can't get at reads as signed out, and may be in a keyring; keeping it in plain text isn't suggested", async () => {
     quiet();
     const on = machine(signedIn("gitlab.com"));
     const h = await started(on);
     on.glab.hosts = [failed("gitlab.com", "401 Unauthorized", "none")];
     const { text, help } = (await row(h, "gitlab.com"))!;
-    expect(text).toMatch(/Sign in to GitLab.*keyring.*--insecure-storage/);
+    expect(text).toMatch(/Sign in to GitLab.*keyring/);
+    expect(text).not.toContain("insecure");
     expect(help).toMatchObject({ command: "glab auth login --hostname gitlab.com" });
   });
 
