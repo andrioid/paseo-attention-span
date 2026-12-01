@@ -73,7 +73,7 @@ const FINISHED = `id iid title webUrl mergedAt project { fullPath } author { ${W
 export const LISTS = {
   mine: (missing: ReadonlySet<string>) => `query { ${ME} list: currentUser { mine: authoredMergeRequests(state: opened, first: 50, sort: UPDATED_DESC) { nodes { ${fragments(missing).change} } } } }`,
   // Reviewers stay listed once they've reviewed; which still owe one is in the answer.
-  reviews: (missing: ReadonlySet<string>) => `query { ${ME} list: currentUser { reviews: reviewRequestedMergeRequests(state: opened, first: 30, sort: UPDATED_DESC) { nodes { ${fragments(missing).change} } } } }`,
+  reviews: (missing: ReadonlySet<string>) => `query { ${ME} list: currentUser { reviews: reviewRequestedMergeRequests(state: opened, first: 30, sort: UPDATED_DESC) { nodes { ${fragments(missing).change} activity: ${ACTIVITY} } } } }`,
   // By when they changed, as GitLab takes when they closed only between two dates.
   ended: (missing: ReadonlySet<string>) => `query($since: Time!) { ${ME} list: currentUser {
     merged: authoredMergeRequests(state: merged, updatedAfter: $since, first: 50, sort: UPDATED_DESC) { nodes { ${fragments(missing).ended} } }

@@ -55,6 +55,7 @@ export interface MergeRequestThread extends Opening, Reactions {
   __typename?: "MergeRequest";
   project: { fullPath: string } | null;
   reviewers: Nodes<Reviewer> | null;
+  activity?: Nodes<Activity> | null;
 }
 // One of GitLab's own notes on what happened.
 export interface Activity {
@@ -203,6 +204,24 @@ const REVIEWS: Record<string, Review["state"]> = { APPROVED: "approved", REQUEST
 const OWED = new Set(["UNREVIEWED", "REVIEW_STARTED"]);
 const owes = ({ mergeRequestInteraction: is }: Reviewer) => OWED.has(is?.reviewState ?? "");
 
+// What I did, by the kind of GitLab's note on it.
+export const DID: Record<string, Review["state"]> = { approved: "approved", requested_changes: "changes_requested", reviewed: "commented" };
+const names = (body: string, login: string) => [...body.matchAll(/@([\w.-]*\w)/g)].some(([, named]) => sameName(named, login));
+
+// My last review, where I owe one again, and since when [REV-02]: someone asked for mine after it, or a push took my approval
+// back. Having started another myself isn't being asked. What a note says is in whichever language its author reads, so only
+// its kind and the names in it are read: after a review, a change of reviewers that names me asks for mine.
+function askedAgain(mr: MergeRequestThread, at: Context): { review: Review; since: string } | null {
+  const mine = listed(mr.reviewers).find(({ username }) => sameName(username, at.me));
+  if (!mine || !owes(mine)) return null;
+  const notes = listed(mr.activity).toSorted((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const action = (note: Activity) => note.systemNoteMetadata?.action ?? "";
+  const isMe = ({ author }: Activity) => sameName(author?.username, at.me);
+  const last = notes.findLast((note) => isMe(note) && action(note) in DID);
+  const asked = last && notes.findLast((note) => !isMe(note) && note.createdAt > last.createdAt && ["reviewer", "approvals_reset"].includes(action(note)) && names(note.body, at.me));
+  return asked ? { review: { by: person(mine, at), state: DID[action(last)], at: last.createdAt }, since: asked.createdAt } : null;
+}
+
 // When GitLab doesn't say, a review is as old as its author's last comment, or as new as the last thing that happened: changes
 // asked for then stay mine, rather than count as answered by an earlier push [PRS-02].
 function reviews(mr: MergeRequestThread & { approvedBy?: Nodes<User> | null }, at: Context): Review[] {
@@ -213,6 +232,8 @@ function reviews(mr: MergeRequestThread & { approvedBy?: Nodes<User> | null }, a
     const since = (state === "approved" ? approvedAt : null) ?? updatedAt ?? commented(reviewer.username);
     return state ? [{ by: person(reviewer, at), state, at: since ?? (state === "changes_requested" ? mr.updatedAt : null) }] : [];
   });
+  const again = askedAgain(mr, at);
+  if (again) found.push(again.review);
   // Anyone may approve, asked or not.
   const others = listed(mr.approvedBy).filter(({ username }) => !listed(mr.reviewers).some((reviewer) => sameName(reviewer.username, username)));
   return [...found, ...others.map((user): Review => ({ by: person(user, at), state: "approved", at: null }))];
@@ -265,6 +286,7 @@ const closing = (description: string | null | undefined, path: string, { host }:
 export function change(mr: MergeRequest, at: Context): Change | null {
   if (!mr.project) return null;
   const { threads, comments } = discussions(mr, at);
+  const again = askedAgain(mr, at);
   return {
     ...ref(mr, mr.project.fullPath, "!", at),
     id: mr.id,
@@ -289,6 +311,7 @@ export function change(mr: MergeRequest, at: Context): Change | null {
     ...(mr.mergeError ? { mergeError: mr.mergeError } : {}),
     decision: decision(mr),
     requested: listed(mr.reviewers).filter(owes).map((reviewer) => person(reviewer, at)),
+    ...(again ? { askedAgain: { since: again.since } } : {}),
     reviews: reviews(mr, at),
     threads,
     comments,

@@ -282,4 +282,26 @@ describe("the live lists", () => {
     expect(card(view, "#7")!.children.map(({ number }) => number)).toEqual([1, 2]);
     expect([card(view, "!3")?.kind, card(view, "#9")]).toEqual(["pr", undefined]);
   });
+
+  const asked = (reviewState: string, ...of: object[]) => {
+    const site = gitLab();
+    site.reviews = [mr(1, { author: who("bob"), reviewers: nodes({ ...who("me"), mergeRequestInteraction: { reviewState } }), activity: nodes(...of) })];
+    return site;
+  };
+  const mineAt = at(-2 * DAY);
+  it.each<[string, boolean, string, object[]]>([
+    ["asked again after changes I asked for", true, "UNREVIEWED", [did("me", "requested_changes", "requested changes", mineAt), did("bob", "reviewer", "requested review from @me")]],
+    ["asked again after comments, and I've started", true, "REVIEW_STARTED", [did("me", "reviewed", "left review comments", mineAt), did("bob", "reviewer", "Review angefragt von @Me")]],
+    ["a push took my approval back", true, "UNREVIEWED", [did("me", "approved", "approved", mineAt), did("bob", "approvals_reset", "reset approvals from @x and @me by pushing to the branch")]],
+    ["never reviewed", false, "UNREVIEWED", [did("bob", "reviewer", "requested review from @me")]],
+    ["asked before I reviewed, and I started another", false, "REVIEW_STARTED", [did("bob", "reviewer", "requested review from @me", at(-3 * DAY)), did("me", "approved", "approved", mineAt)]],
+    ["someone else asked again", false, "UNREVIEWED", [did("me", "reviewed", "left review comments", mineAt), did("bob", "reviewer", "requested review from @me2 and @me-too")]],
+    ["I put myself down", false, "REVIEW_STARTED", [did("me", "approved", "approved", mineAt), did("me", "reviewer", "requested review from @me")]],
+    ["GitLab doesn't say", false, "UNREVIEWED", []],
+  ])("REV-02: %s: again is %s", async (_what, again, state, of) => {
+    const { view } = await shown(asked(state, ...of));
+    const [review] = card(view, "!1")!.target.stack!;
+    expect(card(view, "!1")!.chips.some(({ text }) => text === "review again")).toBe(again);
+    expect(review.reviewed?.at).toBe(again ? mineAt : undefined);
+  });
 });
