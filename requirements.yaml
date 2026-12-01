@@ -29,7 +29,7 @@ functional:
       ATT-08: dismiss an item until something new happens on it; so that FYIs stop taking up space.
       ATT-09: notice from anywhere in Paseo how many items need me, including finished work waiting to be wrapped up; so that I don't have to open Attention Span to check.
       ATT-11: see in Waiting which work has waited on others for too long, marked on its age and explained when I point at it, only where a nudge is fair (not while the next step is mine or CI is still running), and on my own issues however long ago that was; so that stalled work gets nudged, while Doing keeps only what I can act on.
-      ATT-12: open any item on GitHub; so that I can do what Attention Span doesn't cover.
+      ATT-12: open any item where it lives; so that I can do what Attention Span doesn't cover.
       ATT-13: tell at a glance which actions start an agent session and which change GitHub right away; so that I know what a tap will do.
       ATT-14: undo a change on GitHub right after making it, where GitHub allows; so that a mis-tap costs nothing without confirming every action.
       ATT-15: copy any item's GitHub link; so that I can share it without opening GitHub.
@@ -37,7 +37,7 @@ functional:
       ATT-17: choose to follow threads I've commented on, so recent replies after mine there show without a tag, off by default; so that surfacing other people's threads is my choice, and the list stays signal, not noise.
       ATT-18: see a calm, restful scene in Doing when nothing needs me and no finished work waits to be wrapped up, only once a refresh has confirmed it; so that a clear list feels like rest rather than a blank page, and calm never stands in for a check that failed or hasn't run.
       ATT-19: tell at a glance what each person shown on an item is to it: someone I'm waiting on, who opened it, or whose comments are left to address, with an icon by their picture and the meaning in words when I point at it; so that a face and a time never leave me guessing.
-      ATT-20: tell which item a card is on every tab by its number first, then its repository with the repository's name standing out from its owner, which my own repositories leave out; so that cards from several repositories scan without reading each one in full.
+      ATT-20: tell which item a card is on every tab by its number, led by its provider's icon once several are on, then its repository with the repository's name standing out from its owner, which my own repositories leave out, and its host where two could be confused; so that cards from several repositories scan without reading each one in full.
       ATT-22: wrap up finished or out-of-my-hands work whose Paseo sessions are still open, archiving them, and the sub-agents they started, safely: naming unsaved changes and the open terminals archiving closes first, in a sheet shaped like Paseo's own, keeping worktrees another session lives in, leaving a row that says why a worktree stayed until it goes or is dismissed, and acknowledging what others did once it succeeds; so that leftover sessions get cleaned up without losing work or resurfacing old changes.
       ATT-24: see in Wrap up an open issue whose grouped pull requests have all merged, with none still open for it, asking "Close #12?", and close it as completed with Undo or keep it open until another of them merges; so that finished work doesn't leave issues open behind it.
   mentions:
