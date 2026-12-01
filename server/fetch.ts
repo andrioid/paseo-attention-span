@@ -1,10 +1,12 @@
 import type { GithubColor } from "../shared/attention";
 import { type AttentionConfig, nextUpField } from "../shared/config";
+import { itemKey } from "../shared/identity";
 import { sameName } from "../shared/names";
 import type { IssueField } from "../shared/setup";
-import type { graphql, GraphqlFailure, graphqlResult, Tolerates } from "./gh";
+import type { graphql, GraphqlFailure, graphqlResult } from "./gh";
 import { issueBoardIds } from "./github-adapter";
 import type { AssignmentSubject, Details, HistoryResult, LinkedIssue, LiveResult, MergeStateStatus, PullRequestNode, ReferencedIssue, ReopenSubject } from "./github-types";
+import { weigh } from "./left-out";
 import { searchWithProjects } from "./projects";
 import {
   ASSIGNMENT_BATCH,
@@ -53,18 +55,25 @@ export interface GitHub {
   login(): Promise<string>;
   // Whether the gh login may read projects [NXT-12].
   probeProjects(): Promise<ProbeResult>;
-  live(config: AttentionConfig, now: Date, unclaimed: UnclaimedSearch[], projects: ProjectsReport): Promise<{ data: LiveResult; details: Details }>;
+  // `partly` hears what it goes on without, or in spite of.
+  live(config: AttentionConfig, now: Date, unclaimed: UnclaimedSearch[], projects: ProjectsReport, partly?: Partly): Promise<{ data: LiveResult; details: Details }>;
   // Who has these PRs and issues, and which of these PRs reopened, by node id [HIS-07]: null when it's gone or hidden, left
   // out when the lookup failed. A batch per request [GH-01].
   hands(ids: string[]): Promise<Map<string, AssignmentSubject | null>>;
   reopenings(ids: string[]): Promise<Map<string, ReopenSubject | null>>;
   // From the oldest week's Monday in the device's `timeZone` [HIS-01].
-  history(config: AttentionConfig, now: Date, timeZone: string): Promise<HistoryResult>;
+  history(config: AttentionConfig, now: Date, timeZone: string, partly?: Partly): Promise<HistoryResult>;
   // The issues Wrap up asks to close, looked up again on the live refresh: closed since, or a PR opened for them [ATT-24].
   issues(refs: IssueRef[]): Promise<Record<string, ReferencedIssue>>;
   // The single-select fields of these orgs, merged by name [NXT-04].
   issueFields(owners: string[]): Promise<IssueField[]>;
 }
+
+// Hears what a refresh that worked went without, a short sentence each.
+export type Partly = (sentence: string) => void;
+
+// Some of them by name, for such a sentence.
+const named = (names: string[]) => (names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : names.join(", "));
 
 // Anything a refresh waits on, without a shorter limit of its own, so a stuck gh fails it and a later one can start.
 const ANSWER_TIMEOUT_MS = 60_000;
@@ -76,12 +85,22 @@ const BOARDS_PER_REQUEST = 50;
 // Batches of boards asked at once, so many boards don't burst requests [GH-01].
 const BOARD_BATCHES_AT_ONCE = 2;
 
-type Asking = { tolerates: Tolerates; timeoutMs: number };
-// The errors beside an answer a refresh goes on with, as they only mean something's hidden from me or not there; any other
-// fails it, so the last list stays. In a search, what an org's SAML or OAuth restrictions hide, unless that's the whole list;
-// in the details request also a branch, repository or org that isn't there.
-const SEARCH: Asking = { timeoutMs: ANSWER_TIMEOUT_MS, tolerates: ({ type }, data) => type === "FORBIDDEN" && Object.values(data).every(Boolean) };
-const DETAILS: Asking = { timeoutMs: ANSWER_TIMEOUT_MS, tolerates: ({ type }) => type === "FORBIDDEN" || type === "NOT_FOUND" };
+// Errors in GitHub's own words, for the log; what's only hidden from me isn't one.
+function logErrors(what: string, failures: GraphqlFailure[]): void {
+  const said = failures.filter(({ type }) => type !== "FORBIDDEN");
+  if (said.length) console.error(`GitHub answered ${what} with errors:`, JSON.stringify(said));
+}
+
+// A search's answer. One with something left out that I'd act on fails the refresh, so the last list stays [FRESH-01].
+function found<T extends object>(gh: Gh, names: readonly SearchName[], variables: Record<string, string>, partly: Partly): Promise<T> {
+  const judge = (failures: GraphqlFailure[], data: T) => {
+    const { missing, beside } = weigh(data, failures);
+    logErrors(names.join(", "), failures);
+    if (missing.length) throw new Error(missing.join(" "));
+    beside.forEach(partly);
+  };
+  return gh.graphql<T>(searchQuery(names, true), variables, { judge, timeoutMs: ANSWER_TIMEOUT_MS });
+}
 
 export function gitHub(gh: Gh): GitHub {
   // Whose the last live answer is, for the lookups after it [PRIV-01].
@@ -90,16 +109,16 @@ export function gitHub(gh: Gh): GitHub {
     login: async () => (await gh.graphql<{ viewer: { login: string } }>("{ viewer { login } }", {}, { timeoutMs: ANSWER_TIMEOUT_MS })).viewer.login,
     // Given PROBE_TIMEOUT_MS, so a stuck gh can't hold up the refresh waiting on it.
     probeProjects: () => gh.graphqlResult<{ viewer: { projectsV2: unknown } | null }>(PROJECTS_PROBE, {}, { timeoutMs: PROBE_TIMEOUT_MS }).catch((error: Error) => error),
-    live: async (config, now, unclaimed, projects) => {
-      const found = await searchLive(oneAccount(gh), config, now, unclaimed, projects);
-      account = found.data.viewer.login;
-      return found;
+    live: async (config, now, unclaimed, projects, partly = () => {}) => {
+      const live = await searchLive(oneAccount(gh), config, now, unclaimed, projects, partly);
+      account = live.data.viewer.login;
+      return live;
     },
     hands: (ids) =>
       lookupBatches(oneAccount(gh, account), ids, "a", assignmentsQuery, { size: ASSIGNMENT_BATCH, problem: (message) => console.error("Couldn't look up who changed my work:", message) }),
     reopenings: (ids) =>
       lookupBatches(oneAccount(gh, account), ids, "a", reopenQuery, { size: ASSIGNMENT_BATCH, problem: (message) => console.error("Couldn't check whether a closed PR reopened:", message) }),
-    history: (config, now, timeZone) => searchHistory(oneAccount(gh), config, now, timeZone),
+    history: (config, now, timeZone, partly = () => {}) => searchHistory(oneAccount(gh), config, now, timeZone, partly),
     issueFields: (owners) => issueFields(gh, owners),
     issues: (refs) => lookUpIssues(oneAccount(gh, account), refs),
   };
@@ -130,26 +149,32 @@ function oneAccount(gh: Gh, login?: string): Gh {
 }
 
 // One request per search, in parallel. The details request starts once the searches it needs are back [GH-01].
-export async function searchLive(gh: Gh, config: AttentionConfig, now: Date, unclaimed: UnclaimedSearch[], projects: ProjectsReport): Promise<{ data: LiveResult; details: Details }> {
+export async function searchLive(gh: Gh, config: AttentionConfig, now: Date, unclaimed: UnclaimedSearch[], projects: ProjectsReport, partly: Partly): Promise<{ data: LiveResult; details: Details }> {
   const all = searchVariables(config, now);
   // Next up's searches read projects too, when they can [NXT-12]. Projects are extra, so they can never cost the search:
   // whatever goes wrong with them (the scope gone since the check, an org's SSO, no results at all), the search runs again
   // without them and Settings says why. Boards the token can't see come back empty and are left out.
   const pickable = async <K extends "assigned" | "unclaimed">(name: K, query: string): Promise<Pick<LiveResult, K>> => {
-    const plain = () => gh.graphql<Pick<LiveResult, K>>(searchQuery([name], true), { [name]: query }, SEARCH);
+    const plain = () => found<Pick<LiveResult, K>>(gh, [name], { [name]: query }, partly);
     if (!projects.on) return plain();
     // An error about its boards costs the boards, unless GitHub leaves out the whole issue with them.
-    const costsNoIssue = (failure: GraphqlFailure, result: Pick<LiveResult, K>) =>
-      failure.path?.includes("projectItems") ? !!result[name].nodes[Number(failure.path[2])] : SEARCH.tolerates(failure, result);
+    const whole = (result: Pick<LiveResult, K>, failures: GraphqlFailure[]) => {
+      if (!result[name]) return false;
+      const onBoards = (failure: GraphqlFailure) => !!failure.path?.includes("projectItems");
+      const { missing, beside } = weigh(result, failures.filter((failure) => !onBoards(failure)));
+      if (missing.length || failures.some((failure) => onBoards(failure) && !result[name].nodes[Number(failure.path![2])])) return false;
+      beside.forEach(partly);
+      return true;
+    };
     // Bounded, so a stuck request falls back rather than hold up the refresh.
     const withProjects = () => gh.graphqlResult<Pick<LiveResult, K>>(searchQuery([name], true, { projects: true }), { [name]: query }, { timeoutMs: PROJECTS_SEARCH_TIMEOUT_MS });
-    const { data, failure, partly } = await searchWithProjects(withProjects, plain, (result, failures) => !!result[name] && failures.every((failure) => costsNoIssue(failure, result)));
-    for (const problem of [partly, failure]) if (problem) (projects.problems.push(problem), console.error(`Next up's ${name} search with projects:`, problem));
+    const { data, failure, partly: boards } = await searchWithProjects(withProjects, plain, whole);
+    for (const problem of [boards, failure]) if (problem) (projects.problems.push(problem), console.error(`Next up's ${name} search with projects:`, problem));
     if (failure) projects.failed(failure);
     return data;
   };
   const search = (name: keyof typeof all): Promise<Partial<LiveResult>> =>
-    name === "assigned" ? pickable(name, all[name]) : gh.graphql<Partial<LiveResult>>(searchQuery([name], true), { [name]: all[name] }, SEARCH);
+    name === "assigned" ? pickable(name, all[name]) : found<Partial<LiveResult>>(gh, [name], { [name]: all[name] }, partly);
   // One per Next up source [NXT-09].
   const searchUnclaimed = async (): Promise<Partial<LiveResult>> => {
     const results = await Promise.all(unclaimed.map(async ({ source, query }) => ({ source, nodes: (await pickable("unclaimed", query)).unclaimed.nodes })));
@@ -158,9 +183,9 @@ export async function searchLive(gh: Gh, config: AttentionConfig, now: Date, unc
   const merge = (parts: Partial<LiveResult>[]) => Object.assign({}, ...parts) as LiveResult;
   const forDetails = Promise.all([search("mine"), search("reviews"), search("assigned"), searchUnclaimed()]);
   const others = Promise.all([search("mentions"), search("involved"), search("asked"), search("opened"), search("ended"), search("closedIssues")]);
-  const afterThem = forDetails.then((parts) => details(gh, config, merge(parts), projects.on, projects.problems));
-  const [first, rest, found] = await Promise.all([forDetails, others, afterThem]);
-  return { data: merge([...first, ...rest]), details: found };
+  const afterThem = forDetails.then((parts) => details(gh, config, merge(parts), projects, partly));
+  const [first, rest, read] = await Promise.all([forDetails, others, afterThem]);
+  return { data: merge([...first, ...rest]), details: read };
 }
 
 function variables(config: AttentionConfig, names: readonly Exclude<SearchName, "unclaimed">[], now: Date, timeZone: string): Record<string, string> {
@@ -170,7 +195,7 @@ function variables(config: AttentionConfig, names: readonly Exclude<SearchName, 
 
 // Behind counts [UPS-07], required checks [PRS-14], issue field option order [NXT-02] and colors [NXT-10], and the Status
 // options of the boards Next up's issues are on [NXT-03].
-async function details(gh: Gh, config: AttentionConfig, data: Pick<LiveResult, "mine" | "reviews" | "assigned" | "unclaimed">, projects: boolean, problems: string[]): Promise<Details> {
+async function details(gh: Gh, config: AttentionConfig, data: Pick<LiveResult, "mine" | "reviews" | "assigned" | "unclaimed">, { on, problems }: ProjectsReport, partly: Partly): Promise<Details> {
   const prs = data.mine.nodes.filter((pr) => pr?.headRefName && !pr.isCrossRepository);
   // Priority's colors tint its pill, so its options are asked for even when the config orders it.
   const effort = nextUpField(config, "effort");
@@ -179,13 +204,14 @@ async function details(gh: Gh, config: AttentionConfig, data: Pick<LiveResult, "
   const orgs = needsOptions ? [...new Set(issues.map((issue) => issue?.repository?.nameWithOwner.split("/")[0]).filter(Boolean))] : [];
   // Others' PRs too: one asking for my review can sit atop my stack and say which issue it closes [ATT-03].
   const refs = toLookUp([...data.mine.nodes, ...data.reviews.nodes].filter((pr) => pr?.repository));
-  const mergeState = mergeStates(gh, data.mine.nodes.filter((pr) => pr?.repository));
-  const statuses = projects ? projectStatuses(gh, issueBoardIds(issues), problems) : Promise.resolve({});
+  const mergeState = mergeStates(gh, data.mine.nodes.filter((pr) => pr?.repository), partly);
+  const statuses = on ? projectStatuses(gh, issueBoardIds(issues), problems) : Promise.resolve({});
   const { query, compares } = detailsQuery(prs, orgs as string[], refs);
-  // A reference to a repo I can't see fails only its own field.
-  const asked = prs.length === 0 && orgs.length === 0 && refs.length === 0 ? {} : gh.graphql<Record<string, DetailsField>>(query, {}, DETAILS);
+  let failures: GraphqlFailure[] = [];
+  const judge = (all: GraphqlFailure[]) => logErrors("my pull requests' details", (failures = all));
+  const asked = prs.length === 0 && orgs.length === 0 && refs.length === 0 ? {} : gh.graphql<Record<string, DetailsField>>(query, {}, { judge, timeoutMs: ANSWER_TIMEOUT_MS });
   const [result, states, boards] = await Promise.all([asked, mergeState, statuses]);
-  return { ...readDetails(result, orgs as string[], compares), mergeState: states, projectStatuses: boards };
+  return { ...readDetails(result, orgs as string[], compares, { failures, partly, refs }), mergeState: states, projectStatuses: boards };
 }
 
 type DetailsField = {
@@ -196,12 +222,37 @@ type DetailsField = {
 } | null;
 
 // The details request's answer, by alias: `compares` maps a PR's aliases to its key, and org fields come back as o0, o1,
-// … in the order `orgs` were asked for.
-export function readDetails(result: Record<string, DetailsField>, orgs: string[], compares: Record<string, string>): Omit<Details, "mergeState" | "projectStatuses"> {
+// … in the order `orgs` were asked for. Nothing it couldn't read fails the refresh: only how far a PR is behind could make
+// its card wrong, so that's unknown then. A branch, repository or org that's hidden from me or not there isn't a failure.
+export function readDetails(
+  result: Record<string, DetailsField>,
+  orgs: string[],
+  compares: Record<string, string>,
+  { failures = [], partly = () => {}, refs = [] }: { failures?: GraphqlFailure[]; partly?: Partly; refs?: IssueRef[] } = {},
+): Omit<Details, "mergeState" | "projectStatuses"> {
+  const failed = failures.filter(({ type }) => type !== "FORBIDDEN" && type !== "NOT_FOUND");
+  const isRead: Record<string, (value: DetailsField) => boolean> = {
+    c: (value) => typeof value?.ref?.compare?.behindBy === "number",
+    r: (value) => !!value?.pullRequest?.commits.nodes[0]?.commit.statusCheckRollup?.contexts.nodes.every(Boolean),
+    i: (value) => !!value?.issueOrPullRequest,
+    o: (value) => !!value?.issueFields,
+  };
+  // By each field's own error, or any that doesn't say whose it is.
+  const unread = Object.keys(result).filter((alias) => isRead[alias.replace(/\d+$/, "")]?.(result[alias]) === false && failed.some(({ path }) => !path || path[0] === alias));
+  const say = (kind: string, sentence: (names: string) => string, name: (alias: string, index: number) => string) => {
+    const of = unread.filter((alias) => alias[0] === kind);
+    if (of.length) partly(sentence(named(of.map((alias) => name(alias, Number(alias.slice(1)))))));
+  };
+  say("c", (names) => `Couldn't tell how far behind: ${names}.`, (alias) => compares[alias]);
+  say("r", (names) => `Couldn't tell which checks are required: ${names}.`, (alias) => compares[alias]);
+  say("i", (names) => `Couldn't look up ${names}.`, (_alias, index) => itemKey(refs[index].repo, refs[index].number));
+  say("o", (names) => `Couldn't read the issue fields of ${names}.`, (_alias, index) => orgs[index]);
+  if (failed.length && unread.length === 0) partly("GitHub reported a problem with your pull requests' details.");
   const found: Omit<Details, "mergeState" | "projectStatuses"> = { behind: {}, fieldOptions: {}, fieldColors: {}, issues: {}, checks: {} };
   for (const [alias, value] of Object.entries(result)) {
     const org = /^o\d+$/.test(alias) ? orgs[Number(alias.slice(1))].toLowerCase() : null;
     const behindBy = value?.ref?.compare?.behindBy;
+    if (alias[0] === "c" && unread.includes(alias)) found.behind[compares[alias]] = null;
     if (typeof behindBy === "number") found.behind[compares[alias]] = behindBy;
     const contexts = value?.pullRequest?.commits.nodes[0]?.commit.statusCheckRollup?.contexts.nodes;
     // One GitHub won't say is required leaves that unknown of all, so every check counts.
@@ -233,8 +284,8 @@ export async function projectStatuses(gh: Gh, ids: string[], problems: string[])
 
 // History's searches, then whether the issues my merged PRs close are still open, so Wrap up can offer to close one
 // whose work is done [HIS-01, ATT-24]. A lookup that fails only leaves those out until the next fetch.
-async function searchHistory(gh: Gh, config: AttentionConfig, now: Date, timeZone: string): Promise<HistoryResult> {
-  const data = await gh.graphql<HistoryResult>(searchQuery(HISTORY_SEARCHES, true), variables(config, HISTORY_SEARCHES, now, timeZone), SEARCH);
+async function searchHistory(gh: Gh, config: AttentionConfig, now: Date, timeZone: string, partly: Partly): Promise<HistoryResult> {
+  const data = await found<HistoryResult>(gh, HISTORY_SEARCHES, variables(config, HISTORY_SEARCHES, now, timeZone), partly);
   // Search answers {} for what isn't a PR or issue.
   const refs = mergedToLookUp(data.merged.nodes.filter((pr) => pr?.repository), data.closed.nodes.filter((issue) => issue?.repository));
   if (refs.length === 0) return data;
@@ -253,24 +304,29 @@ async function lookUpIssues(gh: Gh, refs: IssueRef[]): Promise<Record<string, Re
 }
 
 // My PRs' merge state, a few per request in parallel, as GitHub only works it out for a few at a time; search's answer
-// for more is BLOCKED for all [PRS-13]. A request that fails leaves its PRs to search's answer.
-async function mergeStates(gh: Gh, prs: PullRequestNode[]): Promise<Details["mergeState"]> {
+// for more is BLOCKED for all [PRS-13]. A request that fails leaves its PRs to search's answer, or unknown where that says
+// BLOCKED only for that.
+async function mergeStates(gh: Gh, prs: PullRequestNode[], partly: Partly): Promise<Details["mergeState"]> {
+  const missed: PullRequestNode[] = [];
   const found = await lookupBatches<PullRequestNode, { pullRequest: { mergeStateStatus?: MergeStateStatus } | null }>(gh, prs, "m", mergeStateQuery, {
     size: MERGE_STATE_BATCH,
     atOnce: Infinity,
+    missed: (pr) => missed.push(pr),
   });
-  return Object.fromEntries([...found].flatMap(([pr, node]) => (node?.pullRequest?.mergeStateStatus ? [[prKey(pr), node.pullRequest.mergeStateStatus]] : [])));
+  if (missed.length) partly(`Couldn't tell whether it can merge: ${named(missed.map(prKey))}.`);
+  const unknown = missed.filter((pr) => prs.length > MERGE_STATE_BATCH && pr.mergeStateStatus === "BLOCKED").map((pr) => [prKey(pr), null]);
+  return Object.fromEntries([...unknown, ...[...found].flatMap(([pr, node]) => (node?.pullRequest?.mergeStateStatus ? [[prKey(pr), node.pullRequest.mergeStateStatus]] : []))]);
 }
 
 // Nodes asked for `size` to a request, `atOnce` requests at a time, each aliased `prefix` and its index in the batch
 // [GH-01]. Answers each item's node, or null when GitHub says it can't find it, as that one is gone for good. An item whose
-// request, or own field, failed, or that has no answer, is left out, to be asked again next refresh. `problem` hears what went wrong.
+// request, or own field, failed, or that has no answer, is left out, to be asked again next refresh. `problem` hears what went wrong, and `missed` each one left out but what's hidden from me.
 export async function lookupBatches<T, N>(
   gh: Gh,
   items: T[],
   prefix: string,
   query: (batch: T[]) => string,
-  { size, atOnce = 1, timeoutMs = ANSWER_TIMEOUT_MS, problem }: { size: number; atOnce?: number; timeoutMs?: number; problem?: (message: string) => void },
+  { size, atOnce = 1, timeoutMs = ANSWER_TIMEOUT_MS, problem, missed }: { size: number; atOnce?: number; timeoutMs?: number; problem?: (message: string) => void; missed?: (item: T) => void },
 ): Promise<Map<T, N | null>> {
   const batches = Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
   const read = async (batch: T[]): Promise<[T, N | null][]> => {
@@ -283,11 +339,15 @@ export async function lookupBatches<T, N>(
         // An error that doesn't say which failed may be any's.
         const failed = failures.some(({ path, type }) => !path || (path[0] === alias && type !== "NOT_FOUND"));
         const gone = failures.some(({ path, type }) => path?.length === 1 && path[0] === alias && type === "NOT_FOUND");
-        return failed || (node === null && !gone) ? [] : [[item, node]];
+        const hidden = failures.some(({ path, type }) => path?.[0] === alias && type === "FORBIDDEN");
+        if (!failed && (node !== null || gone)) return [[item, node]];
+        if (!hidden) missed?.(item);
+        return [];
       });
     } catch (error) {
       if (error instanceof OtherAccount) throw error;
       problem?.((error as Error).message);
+      if (missed) batch.forEach(missed);
       return [];
     }
   };

@@ -18,7 +18,16 @@ describe("unknown facts", () => {
     expect(mine()).toMatchObject({ section: "ready", actions: ["merge"], chips: [{ text: "approved" }, { text: "CI passed" }] });
   });
 
-  it.each(["checks", "conflicts", "mergeBlocked", "behindBy"] as const)("PRS-04, PRS-14: an approved change with unknown %s is neither offered Merge nor said to have passed", (fact) => {
+  it("PRS-04: one whose behind count is unknown is neither offered Merge nor Auto-merge, and no chip says so", () => {
+    for (const fields of [{}, { checks: "pending" as const, autoMergeAllowed: true }]) {
+      const item = mine({ ...fields, behindBy: undefined });
+      expect([item.section, item.actions]).toEqual(["ready", []]);
+      expect(item.chips.map(({ text }) => text)).not.toContain("can't tell if it can merge");
+      expect(item.chips.map(({ text }) => text)).not.toContain("CI passed");
+    }
+  });
+
+  it.each(["checks", "conflicts", "mergeBlocked"] as const)("PRS-04, PRS-14: an approved change with unknown %s is neither offered Merge nor said to have passed", (fact) => {
     const item = mine({ [fact]: undefined });
     expect(item).toMatchObject({ section: "ready", actions: [] });
     expect(item.chips).toMatchObject([{ text: "approved" }, { text: "can't tell if it can merge", tone: "neutral" }]);

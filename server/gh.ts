@@ -65,13 +65,9 @@ export async function graphqlResult<T>(
   throw new Error(errors.join("; ") || stderr.trim() || `gh exited with ${code}`);
 }
 
-// Whether an error beside `data` only means something's hidden from me, or not there.
-export type Tolerates = (failure: GraphqlFailure, data: object) => boolean;
-
-// The data that resolved, whatever errors came beside it. With `tolerates`, any it doesn't fails the call.
-export async function graphql<T>(query: string, variables: Record<string, unknown> = {}, { tolerates, ...options }: { tolerates?: Tolerates; timeoutMs?: number } = {}): Promise<T> {
+// The data that resolved, whatever errors came beside it; `judge` hears them, and fails the call by throwing.
+export async function graphql<T>(query: string, variables: Record<string, unknown> = {}, { judge, ...options }: { judge?: (failures: GraphqlFailure[], data: T) => void; timeoutMs?: number } = {}): Promise<T> {
   const { data, failures } = await graphqlResult<T>(query, variables, options);
-  const failed = tolerates ? failures.filter((failure) => !tolerates(failure, data as object)) : [];
-  if (failed.length) throw new Error([...new Set(failed.map(({ message }) => message))].join("; "));
+  judge?.(failures, data as T);
   return data as T;
 }

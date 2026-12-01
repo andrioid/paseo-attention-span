@@ -65,6 +65,11 @@ function listed(view: AttentionView, list: string): number[] {
   const all = list === "assigned" ? view.assigned : list === "merged" ? view.history : cards(view).filter(({ section }) => (section === "review") === (list === "reviews"));
   return all.map(({ number }) => number).sort();
 }
+// It failed, and says so in words of its own.
+function expectPlain(error: string | null, { message }: Failure) {
+  expect(error).toBeTruthy();
+  expect(error).not.toContain(message);
+}
 const feedOf = (list: string) => (list === "merged" ? "history" : "live");
 
 beforeEach(() => {
@@ -213,8 +218,36 @@ describe("an answer with an error", () => {
     expect(listed(h.view, list)).toEqual(all);
     answer = ({ asked }) => (asked === list ? { data: without(list), errors: [{ ...TIMEOUT, path: first(list) }] } : {});
     const view = await h.refresh(feedOf(list));
-    expect(view.feeds[feedOf(list)].error).toContain(TIMEOUT.message);
+    expectPlain(view.feeds[feedOf(list)].error, TIMEOUT);
     expect(listed(view, list)).toEqual(all);
+  });
+
+  it.each(lists)("FRESH-01: so does one of %s that doesn't say where, as it may be any of what's missing", async (list, all) => {
+    const h = await onGh();
+    answer = ({ asked }) => (asked === list ? { data: without(list), errors: [TIMEOUT] } : {});
+    const view = await h.refresh(feedOf(list));
+    expectPlain(view.feeds[feedOf(list)].error, TIMEOUT);
+    expect(listed(view, list)).toEqual(all);
+  });
+
+  it.each(lists)("FRESH-01: one that leaves nothing out of %s doesn't fail it, and what it found shows", async (list, all) => {
+    const changed = { [list]: nodes(...LISTS[list].slice(1)) };
+    for (const error of [TIMEOUT, { type: "RESOURCE_LIMITS_EXCEEDED", message: "limits" }, { type: "INSUFFICIENT_SCOPES", message: "scopes", path: [list] }, { ...TIMEOUT, path: first(list) }]) {
+      const h = await onGh();
+      answer = ({ asked }) => (asked === list ? { data: changed, errors: [error] } : {});
+      const view = await h.refresh(feedOf(list));
+      expect(view.feeds[feedOf(list)].error).toBeNull();
+      expect(listed(view, list)).toEqual(all.slice(1));
+      answer = () => ({});
+    }
+  });
+
+  it.each(lists)("FRESH-01: one of %s that's gone is left out, and the rest is shown", async (list, all) => {
+    const h = await onGh();
+    answer = ({ asked }) => (asked === list ? { data: without(list), errors: [{ type: "NOT_FOUND", message: "gone", path: first(list) }] } : {});
+    const view = await h.refresh(feedOf(list));
+    expect(view.feeds[feedOf(list)].error).toBeNull();
+    expect(listed(view, list)).toEqual(all.slice(1));
   });
 
   it.each(lists)("FRESH-01: what's hidden from me of %s is left out, and the rest is shown", async (list, all) => {
@@ -228,30 +261,60 @@ describe("an answer with an error", () => {
     const h = await onGh();
     answer = ({ asked }) => (asked === "reviews" ? { data: { reviews: null }, errors: [{ ...HIDDEN, path: ["reviews"] }] } : {});
     const view = await h.refresh();
-    expect(view.feeds.live.error).toContain(HIDDEN.message);
+    expectPlain(view.feeds.live.error, HIDDEN);
     expect(listed(view, "reviews")).toEqual([11, 12]);
   });
 
   it("PRS-04: one that leaves out my PR's checks never makes failing CI ready to merge", async () => {
     const h = await onGh();
     const unchecked = { ...pr(1, { reviewDecision: "APPROVED" }), commits: nodes({ commit: { committedDate: at(-MINUTE), statusCheckRollup: null } }) };
-    answer = ({ asked }) => (asked === "mine" ? { data: { mine: nodes(unchecked) }, errors: [{ ...TIMEOUT, path: [...first("mine"), "commits"] }] } : {});
-    const shown = card(await h.refresh(), 1);
-    expect(shown.chips.map(({ text }) => text)).toContain("CI failing");
-    expect(shown.actions).not.toContain("merge");
+    for (const path of [undefined, [...first("mine"), "commits"]]) {
+      answer = ({ asked }) => (asked === "mine" ? { data: { mine: nodes(unchecked) }, errors: [{ ...TIMEOUT, path }] } : {});
+      const shown = card(await h.refresh(), 1);
+      expect(shown.chips.map(({ text }) => text)).toContain("CI failing");
+      expect(shown.actions).not.toContain("merge");
+    }
   });
 
-  it("UPS-07: one in the details request fails the refresh, unless it's of something hidden or not there", async () => {
+  // A PR of mine that's ready to merge, with `c0` as how far it's behind.
+  const ready = (c0: object | null, errors?: Failure[]): typeof answer => {
+    const approved = pr(5, { reviewDecision: "APPROVED", repository: { nameWithOwner: REPO, autoMergeAllowed: true } });
+    return ({ asked }) => (asked === "mine" ? { data: { mine: nodes(approved) } } : asked === "Details" ? { data: { c0 }, errors } : {});
+  };
+
+  it("UPS-07, PRS-04: one that leaves out how far my PR is behind costs only its Merge, and no chip says so", async () => {
+    answer = ready({ ref: { compare: { behindBy: 0 } } });
     const h = await onGh();
-    let errors: Failure[] = [{ ...TIMEOUT, path: ["c1", "ref", "compare"] }];
-    // A check it won't say is required.
-    const checks = { pullRequest: { commits: nodes({ commit: { statusCheckRollup: { contexts: nodes(null, { isRequired: true, status: "COMPLETED", conclusion: "SUCCESS" }) } } }) } };
-    answer = ({ asked }) => (asked === "Details" ? { data: { c1: { ref: null }, r0: checks }, errors } : {});
-    expect((await h.refresh()).feeds.live.error).toContain(TIMEOUT.message);
-    errors = [{ type: "NOT_FOUND", message: "No such branch", path: ["c1", "ref"] }, { ...HIDDEN, path: ["r0", "pullRequest"] }];
+    expect(card(h.view, 5).actions).toContain("merge");
+    for (const error of [{ ...TIMEOUT, path: ["c0", "ref", "compare"] }, TIMEOUT]) {
+      answer = ready({ ref: { compare: null } }, [error]);
+      const view = await h.refresh();
+      expect(view.feeds.live.error).toBeNull();
+      expect(card(view, 5).actions).toEqual([]);
+      expect(card(view, 5).chips.map(({ text }) => text)).toEqual(["approved"]);
+    }
+    // A deleted branch, or a repository I can't see, isn't a failure.
+    answer = ready({ ref: null }, [{ type: "NOT_FOUND", message: "No such branch", path: ["c0", "ref"] }, { ...HIDDEN, path: ["r0"] }]);
+    expect(card(await h.refresh(), 5).actions).toContain("merge");
+  });
+
+  it("PRS-14: one in the rest of the details costs only what it's of", async () => {
+    const h = await onGh();
+    const checks = { pullRequest: { commits: nodes({ commit: { statusCheckRollup: { contexts: { nodes: [null] } } } }) } };
+    const mine = { mine: nodes(pr(1, { body: "Closes #900" }, "FAILURE")) };
+    const details = { data: { c0: { ref: { compare: { behindBy: 4 } } }, r0: checks, i0: null }, errors: ["r0", "i0"].map((alias) => ({ ...TIMEOUT, path: [alias] })) };
+    answer = ({ asked }) => (asked === "mine" ? { data: mine } : asked === "Details" ? details : {});
     const view = await h.refresh();
     expect(view.feeds.live.error).toBeNull();
-    expect(card(view, 1).chips.map(({ text }) => text)).toContain("CI failing");
+    expect(card(view, 1).chips.map(({ text }) => text)).toEqual(expect.arrayContaining(["CI failing", "4 behind main"]));
+  });
+
+  it("PRS-13, PRS-04: with more PRs than GitHub works out at once, one whose merge state couldn't be asked isn't called blocked by rules", async () => {
+    const blocked = [1, 2, 3, 4, 5, 6].map((number) => pr(number, { reviewDecision: "APPROVED", mergeStateStatus: "BLOCKED" }));
+    answer = ({ asked }) => (asked === "mine" ? { data: { mine: nodes(...blocked) } } : asked === "MergeState" ? { errors: [TIMEOUT] } : {});
+    const { view } = await onGh();
+    expect(listed(view, "mine")).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(cards(view).flatMap(({ actions }) => actions)).not.toContain("merge");
   });
 
   describe("with projects", () => {
@@ -272,7 +335,7 @@ describe("an answer with an error", () => {
       expect(listed(await h.refresh(), "assigned")).toEqual([21, 22]);
       answer = ({ asked }) => (asked === "assigned" ? { data: without("assigned"), errors: [{ ...TIMEOUT, path: first("assigned") }] } : {});
       const view = await h.refresh();
-      expect(view.feeds.live.error).toContain(TIMEOUT.message);
+      expectPlain(view.feeds.live.error, TIMEOUT);
       expect(listed(view, "assigned")).toEqual([21, 22]);
     });
   });

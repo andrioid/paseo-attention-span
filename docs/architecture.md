@@ -261,15 +261,21 @@ Once my PRs, the PRs asking for my review and both issue searches are back, one 
 
 Then, only for PRs whose assignees changed to someone else and issues that left my assigned search, one request per 20 asks for their last 30 assign and unassign events (`assignmentsQuery`) [HIS-07]; and, at the same time, one per 20 for tracked closed PRs that left the closed search asks their state and last reopen event (`reopenQuery`) [HIS-07]; usually none.
 
-**Errors beside an answer** fail the refresh, which says them and keeps the last list, unless they only mean something's hidden from me or not there:
+**Errors beside an answer** fail the refresh, which keeps the last list, only when they left out an item or a fact I'd act on, as a card would be wrong (`server/left-out.ts`). Any other is said as *partly updated*. `FORBIDDEN` (SAML, OAuth app restrictions) only means hidden: it's neither, unless it hides a whole list.
 
-| Request | Goes on with |
+| Left out | Then |
 |---|---|
-| Live and History searches | `FORBIDDEN` (SAML, OAuth app restrictions), unless it hides a whole list. What's hidden is left out, and checks GitHub hides count as none |
-| Next up's searches with projects | The same, and any error about boards that leaves the issue in. Anything else is asked again without projects, which then decides |
-| Details | `FORBIDDEN` and `NOT_FOUND` (a deleted branch, a repository I can't see, an owner that's a person). Where GitHub won't say whether one of a PR's checks is required, every check counts |
-| Merge states, boards' statuses | Any: what couldn't be read is left to search's answer, or out of the filter |
-| Lookups | Any: what couldn't be read is left out and asked again, every one of a request's when the error doesn't say which. Only `NOT_FOUND` of the thing itself means it's gone |
+| In a search: a list, an item, or a fact of one, at the error's path or, where it has none, anywhere | Fails |
+| In a search: checks null at, beneath or without a path, even of a PR that may have none | Fails: failing CI must never look ready to merge |
+| In a search: an item `NOT_FOUND`; a reviewer, labels or type; nothing | Shows without, partly updated |
+| How far a PR is behind | Unknown: no Merge or Auto-merge, no chip; partly updated |
+| Which checks a PR requires | Every check counts; partly updated |
+| An issue a PR's description closes, an org's issue fields | Its PRs aren't grouped under it, Next up's order is the default; partly updated |
+| A branch, repository or org `NOT_FOUND` in the details (deleted, or the owner's a person) | Goes on, silently |
+| A PR's merge state | Search's answer, or unknown where that says blocked of more PRs than GitHub works out at once; partly updated |
+| Boards, in Next up's searches or their statuses | Goes on without them, as Settings says. An issue gone with its boards is asked for again without projects |
+| Lookups | Left out and asked again, every one of a request's when the error doesn't say which. Only `NOT_FOUND` of the thing itself means it's gone |
+| All of the details, or any answer at all | Fails |
 
 **A `gh` that doesn't answer** within 60 s fails the refresh when it was asked a search or the details, so a later one can start; a lookup is left out. Projects have their own, shorter limits. What no refresh waits on has none.
 

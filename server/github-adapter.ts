@@ -27,7 +27,7 @@ import { prKey } from "./queries";
 import { closingRefs, refKey } from "./references";
 
 // GitHub's payloads as Attention Span's models. Where GitHub says nothing, this says what that means on GitHub: an unknown
-// merge state or mergeability lets it merge, a missing behind count is 0, and what's
+// merge state or mergeability lets it merge, a missing behind count is 0 (null is one that couldn't be read), and what's
 // behind is updated before it merges. It's never still checking: that's the unknown merge state. Pure, like the classifier it feeds.
 
 type Node = { number: number; title: string; url: string; repository: { nameWithOwner: string } };
@@ -143,9 +143,9 @@ function change(pr: PullRequestNode, details: Details, me: string): Change {
     requiredChecks: details.checks[prKey(pr)],
     conflicts: pr.mergeable === "CONFLICTING",
     // Asked a few PRs at a time where we could; search's answer is BLOCKED for all once there are more than a few [PRS-13].
-    mergeBlocked: (details.mergeState[prKey(pr)] ?? pr.mergeStateStatus) === "BLOCKED",
+    mergeBlocked: details.mergeState[prKey(pr)] === null ? undefined : (details.mergeState[prKey(pr)] ?? pr.mergeStateStatus) === "BLOCKED",
     checking: false,
-    behindBy: details.behind[prKey(pr)] ?? 0,
+    behindBy: details.behind[prKey(pr)] === null ? undefined : (details.behind[prKey(pr)] ?? 0),
     mergesBehind: false,
     decision: pr.reviewDecision === "APPROVED" ? "approved" : pr.reviewDecision === "CHANGES_REQUESTED" ? "changes_requested" : "undecided",
     requested: pr.reviewRequests.nodes.map((request) => requested(request.requestedReviewer)),

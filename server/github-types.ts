@@ -230,7 +230,8 @@ export type SearchResult = LiveResult & HistoryResult;
 // From the request after my PRs and Next up's issues.
 export interface Details {
   // "owner/name#number" -> commits the head is behind its base.
-  behind: Record<string, number>;
+  // Null where that couldn't be read.
+  behind: Record<string, number | null>;
   // Org (lower case) -> issue field name -> its options in that org's order. Per org, as two orgs may order a Priority
   // field differently [NXT-02].
   fieldOptions: Record<string, Record<string, string[]>>;
@@ -244,7 +245,8 @@ export interface Details {
   // "owner/name#number" -> the checks the repo requires on my PR's last commit, as far as they've reported [PRS-14].
   checks: Record<string, RequiredChecks>;
   // "owner/name#number" -> my PR's merge state, asked a few PRs at a time: asked about more, GitHub says BLOCKED [PRS-13].
-  mergeState: Record<string, MergeStateStatus>;
+  // Null where that isn't known and search's answer doesn't say.
+  mergeState: Record<string, MergeStateStatus | null>;
 }
 
 export type MergeStateStatus = "BEHIND" | "BLOCKED" | "CLEAN" | "DIRTY" | "DRAFT" | "HAS_HOOKS" | "UNKNOWN" | "UNSTABLE";

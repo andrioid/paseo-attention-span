@@ -61,7 +61,7 @@ export function gitHubSource(github: GitHub, actions: Actions, now: () => number
     const problems: string[] = [];
     const failed = (failure: string) => (projects = { access: { ...projectsFailure(failure), token: tokenSource() }, checkedAt: now() });
     try {
-      const found = await github.live(config, at, unclaimed, { on, problems, failed });
+      const found = await github.live(config, at, unclaimed, { on, problems, failed }, (sentence) => console.error(sentence));
       if (on) warning = projectsWarning(problems);
       return found;
     } catch (error) {
