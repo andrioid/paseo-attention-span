@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type AttentionView, can, type FailingChecks, type Item, type ItemDetails, type ReviewerChoices, type Target } from "../shared/attention";
 import { actionDetail, issueOffers, mergeQuestion, rerunState } from "../shared/item-view";
 import { closeReasons, WORDS } from "../shared/words";
-import { finishText } from "../shared/wrap-up";
+import { finishText, wrapItems } from "../shared/wrap-up";
 import type { CliAnswer } from "./cli";
 import type * as Ports from "./port";
 import type { Store } from "./store";
@@ -41,7 +41,7 @@ interface Sent {
 }
 type Answer = { body?: unknown; code?: number; stderr?: string };
 const gitLab = () => ({
-  mine: [] as object[], todos: [] as object[], assigned: [] as object[],
+  mine: [] as object[], todos: [] as object[], assigned: [] as object[], merged: [] as object[],
   // What a write is answered, what a read of one thing is, and the scopes glab's token has.
   write: (_sent: Sent): Answer => ({}),
   rest: {} as Record<string, () => unknown>,
@@ -83,7 +83,7 @@ async function glab(args: string[], { input }: { input?: string }): Promise<CliA
   site.reads.push(query);
   const currentUser = { username: "me", webUrl: `https://${HOST}/me` };
   if (/\ba0: /.test(query)) return said({ body: { data: { currentUser, ...Object.fromEntries([...query.matchAll(/(a\d+): (.*)/g)].map(([, alias, asked]) => [alias, site.found(asked)])) } } });
-  const list = query.includes("mrs:") ? { mrs: nodes() } : query.includes("mergeRequests(approvedBy") ? nodes() : query.includes("issues(") ? (query.includes("closedAt moved") ? nodes() : nodes(...site.assigned)) : query.includes("todos(") ? { todos: nodes(...site.todos) }
+  const list = query.includes("mrs:") ? { mrs: query.includes("authored") ? nodes(...site.merged) : nodes() } : query.includes("mergeRequests(approvedBy") ? nodes() : query.includes("issues(") ? (query.includes("closedAt moved") ? nodes() : nodes(...site.assigned)) : query.includes("todos(") ? { todos: nodes(...site.todos) }
     : query.includes("state: merged") ? { merged: nodes(), closed: nodes() } : query.includes("reviewRequested") ? { reviews: nodes() } : { mine: nodes(...site.mine) };
   return said({ body: { data: { currentUser, list } } });
 }
@@ -645,6 +645,21 @@ describe("Issues", () => {
     site.sent = [];
     await ask("issue.close", { ...asked, comment: " Done elsewhere " });
     expect(site.sent).toEqual([{ what: `POST ${rest}/notes`, with: { body: "Done elsewhere" } }, { what: `PUT ${rest}`, with: { state_event: "close" } }]);
+  });
+
+  it("ATT-24, ATT-14: Wrap up asks about one whose merge requests all merged, and Close closes it without a reason, with Undo", async () => {
+    site.merged = [{ ...mr(8), mergedAt: ago(1), mergeUser: who("me"), labels: nodes(), description: "Closes #5" }];
+    site.found = (query) => (query.includes("workItems") ? { fullPath: PATH, workItems: nodes({ iid: "5", title: "Issue 5", webUrl: url(5), state: "OPEN", widgets: [{ closingMergeRequests: nodes({ mergeRequest: { ...mr(8), state: "merged" } }) }] }) } : { issues: nodes() });
+    site.write = ({ with: { state_event: event } }) => ({ body: { state: event === "reopen" ? "opened" : "closed" } });
+    const { ask, get } = await plugin();
+    await vi.waitFor(async () => expect((await get()).feeds.history.fetchedAt).not.toBeNull());
+    const asks = (view: AttentionView) => wrapItems(view, []).map(({ wrap }) => `${wrap.itemKey} ${wrap.finish}`);
+    expect(asks(await get())).toEqual([expect.stringMatching(/#5 !8 merged 1h ago$/)]);
+    const after = await ask("issue.close", asked);
+    expect(asks(after)).toEqual([]);
+    expect(site.sent).toEqual([{ what: `PUT ${rest}`, with: { state_event: "close" } }]);
+    expect(after.history.find((item) => item.key === card.key)).toMatchObject({ section: "done", children: [{ key: key(8) }] });
+    expect(asks(await ask("issue.reopen", asked))).toHaveLength(1);
   });
 
   it("NXT-11: where GitLab leaves it open, that's said and it stays", async () => {
