@@ -3,7 +3,7 @@ import { useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Text, View } from "react-native";
 import { AttentionConfig } from "../shared/config";
-import { type ChecklistLine, checklistIntro, coverageTitle, everyHostOff, type Help, hostLines, projectsLine } from "../shared/hosts";
+import { chosenAt, type ChecklistLine, checklistIntro, coverageTitle, everyHostOff, type Help, hostLines, projectsLine } from "../shared/hosts";
 import type { SetupStatus } from "../shared/setup";
 import { useHostSwitch } from "./data";
 import { listProfiles, remoteProjects } from "./sessions";
@@ -48,9 +48,9 @@ export function SetupChecklist({
       ? { key: "config", state: "missing", title: "Fix config.json", detail: config.error }
       : {
           key: "coverage",
-          state: config.orgs.length || config.repos.length ? "done" : "optional",
+          state: status.hosts.some((of) => !of.off && [chosenAt(of, config)].some(({ orgs, repos }) => orgs.length || repos.length)) ? "done" : "optional",
           title: coverageTitle(status),
-          action: openSettings ? { label: "Choose orgs and repos", onPress: openSettings } : undefined,
+          action: openSettings ? { label: status.hosts.some(({ off, provider }) => !off && provider !== "github") ? "Choose what's covered" : "Choose orgs and repos", onPress: openSettings } : undefined,
         },
   );
   if (projects.data && !off) lines.push(projectsLine(status, projects.data.map(({ repo }) => repo)));

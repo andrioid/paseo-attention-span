@@ -5,23 +5,24 @@ import { Children, isValidElement, type ReactNode, useState } from "react";
 import { Text, View } from "react-native";
 import * as rpc from "../shared/rpc";
 import { DEFAULT_FIELD, FIELD_ROLES, type FieldRole } from "../shared/config";
-import type { ConfigStatus, CoverageKind, IssueField } from "../shared/setup";
-import { type HostRow, hostRows, uncheckedLines, withTaps } from "../shared/hosts";
+import type { Chosen, ConfigStatus, CoverageKind, IssueField } from "../shared/setup";
+import { chosenAt, type HostRow, hostRows, uncheckedLines, withTaps } from "../shared/hosts";
 import { GITHUB_HOST } from "../shared/identity";
 import { useHostSwitch, useSetup, VIEW_QUERY_KEY } from "./data";
 import { Button, StylesProvider, Switch, TablerIcon, useCopy, useHelp, useStyles } from "./ui";
 import { sameName } from "../shared/names";
+import { WORDS } from "../shared/words";
 
 const COVERAGE_QUERY_KEY = ["attention-span", "coverage"] as const;
-// What's asked of one host, so another's answer is never shown for it. The rest of Settings is GitHub's own.
-const MY_ORGS_QUERY_KEY = ["attention-span", "my-orgs", GITHUB_HOST] as const;
-const FIELDS_QUERY_KEY = ["attention-span", "issue-fields", GITHUB_HOST] as const;
+// What's asked of one host, so another's answer is never shown for it.
+const myOrgsKey = (host: string) => ["attention-span", "my-orgs", host] as const;
+const fieldsKey = (host: string) => ["attention-span", "issue-fields", host] as const;
 const PROJECTS_QUERY_KEY = ["attention-span", "projects-access", GITHUB_HOST] as const;
 // A caption belongs to the card above it, so it sits closer to that card than to the next heading.
 const CAPTION = { marginTop: -24, marginBottom: 16 };
 
 // Settings → Plugins → Attention Span: what applies to every host, then a row per host with what's chosen there: what the
-// lists cover and where Next up looks. All of it is saved to config.json [SRC-02, SRC-07, NXT-04].
+// lists cover there and where Next up looks. All of it is saved to config.json [SRC-02, SRC-07, NXT-04].
 export function CoverageSettings({ theme, layout }: PluginSurfaceProps) {
   return (
     <StylesProvider theme={theme} compact={layout.compact}>
@@ -55,7 +56,7 @@ function Coverage() {
         </SettingsCard>
       </SettingsSection>
     );
-  const { orgs, repos, nextUp, fields, followThreads, onlyQuestionsWait } = coverage.data;
+  const { followThreads, onlyQuestionsWait } = coverage.data;
   // A file that doesn't parse is left for the person who edited it.
   if (coverage.data.error)
     return (
@@ -76,50 +77,57 @@ function Coverage() {
       await send();
       queryClient.setQueryData(COVERAGE_QUERY_KEY, { ...coverage.data!, ...next });
       await queryClient.invalidateQueries({ queryKey: VIEW_QUERY_KEY });
-      // Other orgs may have other fields.
-      if (next.orgs || next.repos || next.nextUp) void queryClient.invalidateQueries({ queryKey: FIELDS_QUERY_KEY });
     } catch (failure) {
       setError({ host, text: `Saving failed: ${(failure as Error).message}` });
     } finally {
       setSaving(false);
     }
   }
-  const writeGitHub = (next: Partial<ConfigStatus>, send: () => Promise<unknown>) => write(GITHUB_HOST, next, send);
-  const persist = (next: Pick<ConfigStatus, "orgs" | "repos">) => writeGitHub(next, () => save(next));
-  const persistNextUp = (next: ConfigStatus["nextUp"]) => writeGitHub({ nextUp: next }, () => saveNextUp(next));
   const flip = (host: string, on: boolean) =>
     void switchHost(host, on).then(
       () => setError((held) => (held?.host === host ? null : held)),
       (failure: Error) => setError({ host, text: `Saving failed: ${failure.message}` }),
     );
-  const chosen = nextUp.mine || nextUp.orgs.length > 0 || nextUp.repos.length > 0;
-
-  // What's inside GitHub's row, the only host with something to choose so far.
-  const inside = ({ canAdd }: HostRow) => (
-    <>
-      <Group
-        title="Covers"
-        caption={orgs.length || repos.length ? `${(setup.data?.hosts.length ?? 0) > 1 ? "From GitHub, " : ""}Attention Span only shows pull requests and issues from the organizations and repositories above.` : "With none chosen, Attention Span shows everything on GitHub that involves you."}
-      >
-        {orgs.map((org) => (
-          <SettingsAction key={`org:${org}`} label={org} actionLabel="Remove" disabled={saving} onPress={() => void persist({ orgs: orgs.filter((other) => other !== org), repos })} />
-        ))}
-        <AddRow kind="org" existing={orgs} disabled={saving || !canAdd} onAdd={(name) => persist({ orgs: [...orgs, name], repos })} />
-        {repos.map((repo) => (
-          <SettingsAction key={`repo:${repo}`} label={repo} actionLabel="Remove" disabled={saving} onPress={() => void persist({ orgs, repos: repos.filter((other) => other !== repo) })} />
-        ))}
-        <AddRow kind="repo" existing={repos} disabled={saving || !canAdd} onAdd={(name) => persist({ orgs, repos: [...repos, name] })} />
-      </Group>
-      <NextUpSources
-        value={nextUp}
-        disabled={saving}
-        canAdd={canAdd}
-        onChange={persistNextUp}
-        caption={chosen ? "Next up suggests unclaimed issues from these." : orgs.length || repos.length ? "None chosen: using the orgs and repos above." : "None chosen: using your Paseo projects."}
-      />
-      <NextUpFields value={fields} disabled={saving} onChange={(role, field) => writeGitHub({ fields: { ...fields, [role]: field } }, () => saveFields({ [role]: field }))} />
-    </>
-  );
+  // What's inside a host's row, saved as that host's.
+  const inside = ({ host, provider, canAdd }: HostRow) => {
+    const chosen = chosenAt({ provider, covers: true }, coverage.data!) as Chosen;
+    const { orgs, repos, nextUp, fields } = chosen;
+    const words = WORDS[provider];
+    const gitHub = provider === "github";
+    const several = (setup.data?.hosts.length ?? 0) > 1;
+    const keep = async (next: Partial<Chosen>, send: () => Promise<unknown>) => {
+      await write(host, gitHub ? next : { gitlab: { ...chosen, ...next } }, send);
+      // Other orgs may have other fields.
+      if (!next.fields) void queryClient.invalidateQueries({ queryKey: fieldsKey(host) });
+    };
+    const persist = (next: Pick<Chosen, "orgs" | "repos">) => keep(next, () => save({ host, ...next }));
+    const only = gitHub
+      ? `${several ? "From GitHub, " : ""}Attention Span only shows pull requests and issues from the organizations and repositories above.`
+      : `From ${host}, Attention Span only shows ${words.changes} and issues from the groups and projects above. A group has its subgroups in it.`;
+    return (
+      <>
+        <Group title="Covers" caption={orgs.length || repos.length ? only : `With none chosen, Attention Span shows everything on ${gitHub ? "GitHub" : host} that involves you.`}>
+          {orgs.map((org) => (
+            <SettingsAction key={`org:${org}`} label={org} actionLabel="Remove" disabled={saving} onPress={() => void persist({ orgs: orgs.filter((other) => other !== org), repos })} />
+          ))}
+          <AddRow at={{ host, provider }} kind="org" existing={orgs} disabled={saving || !canAdd} onAdd={(name) => persist({ orgs: [...orgs, name], repos })} />
+          {repos.map((repo) => (
+            <SettingsAction key={`repo:${repo}`} label={repo} actionLabel="Remove" disabled={saving} onPress={() => void persist({ orgs, repos: repos.filter((other) => other !== repo) })} />
+          ))}
+          <AddRow at={{ host, provider }} kind="repo" existing={repos} disabled={saving || !canAdd} onAdd={(name) => persist({ orgs, repos: [...repos, name] })} />
+        </Group>
+        <NextUpSources
+          at={{ host, provider }}
+          value={nextUp}
+          disabled={saving}
+          canAdd={canAdd}
+          onChange={(next) => keep({ nextUp: next }, () => saveNextUp({ host, ...next }))}
+          caption={nextUp.mine || nextUp.orgs.length || nextUp.repos.length ? "Next up suggests unclaimed issues from these." : orgs.length || repos.length ? `None chosen: using the ${gitHub ? "orgs and repos" : "groups and projects"} above.` : `None chosen: using your Paseo projects${gitHub ? "" : ` on ${host}`}.`}
+        />
+        <NextUpFields at={{ host, provider }} value={fields} disabled={saving} onChange={(role, field) => keep({ fields: { ...fields, [role]: field } }, () => saveFields({ host, [role]: field }))} />
+      </>
+    );
+  };
 
   return (
     <View style={{ gap: 24 }}>
@@ -216,13 +224,14 @@ function Group({ title, caption, children }: { title: string; caption: string; c
 }
 
 // Where Next up looks [NXT-04]: my own repos, orgs I belong to, and single repos. Each is its own chip on Next up [NXT-09].
-function NextUpSources({ value, disabled, canAdd, onChange, caption }: { value: ConfigStatus["nextUp"]; disabled: boolean; canAdd: boolean; onChange: (next: ConfigStatus["nextUp"]) => Promise<void>; caption: string }) {
+function NextUpSources({ at: { host, provider }, value, disabled, canAdd, onChange, caption }: { at: At; value: Chosen["nextUp"]; disabled: boolean; canAdd: boolean; onChange: (next: Chosen["nextUp"]) => Promise<void>; caption: string }) {
   const fetchOrgs = useRpc(rpc.myOrgs);
-  const myOrgs = useQuery({ queryKey: MY_ORGS_QUERY_KEY, queryFn: () => fetchOrgs({}), enabled: canAdd });
+  const myOrgs = useQuery({ queryKey: myOrgsKey(host), queryFn: () => fetchOrgs({ host }), enabled: canAdd });
+  const { anOrg, orgs, mine } = WORDS[provider].covers;
   const choosable = (myOrgs.data?.orgs ?? []).filter((org) => !value.orgs.some((added) => sameName(added, org)));
   return (
     <Group title="Next up" caption={caption}>
-      <SettingsSwitch label="My repos" value={value.mine} disabled={disabled} onValueChange={(mine) => void onChange({ ...value, mine })} />
+      <SettingsSwitch label={mine} value={value.mine} disabled={disabled || (provider !== "github" && !canAdd && !value.mine)} onValueChange={(mine) => void onChange({ ...value, mine })} />
       {value.orgs.map((org) => (
         <SettingsAction key={`org:${org}`} label={org} actionLabel="Remove" disabled={disabled} onPress={() => void onChange({ ...value, orgs: value.orgs.filter((other) => other !== org) })} />
       ))}
@@ -230,10 +239,10 @@ function NextUpSources({ value, disabled, canAdd, onChange, caption }: { value: 
         <SettingsAction key={`repo:${repo}`} label={repo} actionLabel="Remove" disabled={disabled} onPress={() => void onChange({ ...value, repos: value.repos.filter((other) => other !== repo) })} />
       ))}
       {myOrgs.data && myOrgs.data.orgs.length === 0 ? (
-        <SettingsRow label="Add an organization" hint="You're not a member of any organizations" />
+        <SettingsRow label={`Add ${anOrg}`} hint={`You're not a member of any ${orgs}`} />
       ) : (
         <SettingsSelect
-          label="Add an organization"
+          label={`Add ${anOrg}`}
           error={myOrgs.error ? (myOrgs.error as Error).message : null}
           value=""
           options={[{ label: myOrgs.isLoading ? "Loading…" : "Choose…", value: "" }, ...choosable.map((org) => ({ label: org, value: org }))]}
@@ -241,10 +250,13 @@ function NextUpSources({ value, disabled, canAdd, onChange, caption }: { value: 
           onValueChange={(org) => void (org && onChange({ ...value, orgs: [...value.orgs, org] }))}
         />
       )}
-      <AddRow kind="repo" placeholder="owner/name" existing={value.repos} disabled={disabled || !canAdd} onAdd={(name) => onChange({ ...value, repos: [...value.repos, name] })} />
+      <AddRow at={{ host, provider }} kind="repo" placeholder={provider === "github" ? "owner/name" : undefined} existing={value.repos} disabled={disabled || !canAdd} onAdd={(name) => onChange({ ...value, repos: [...value.repos, name] })} />
     </Group>
   );
 }
+
+// A host and what it runs.
+type At = Pick<HostRow, "host" | "provider">;
 
 const ROLE_LABEL: Record<FieldRole, string> = { priority: "Priority", effort: "Effort", scope: "Scope" };
 const ROLE_HINT: Record<FieldRole, string> = {
@@ -252,12 +264,19 @@ const ROLE_HINT: Record<FieldRole, string> = {
   effort: "Breaks ties, in the field's order",
   scope: "Adds a filter to Next up",
 };
+const SCOPE_HINT: Record<FieldRole, string> = {
+  priority: "Ranks the list, by the number in the label",
+  effort: "Breaks ties, by the number in the label",
+  scope: "Adds a filter to Next up",
+};
 
-// Which org issue fields rank and filter Next up [NXT-04], picked from the fields its orgs have. Until I pick, a field
-// named after the role is used, so an org with Priority and Effort needs no setup.
-function NextUpFields({ value, disabled, onChange }: { value: ConfigStatus["fields"]; disabled: boolean; onChange: (role: FieldRole, field: string | null) => Promise<void> }) {
+// Which org issue fields rank and filter Next up [NXT-04], picked from the fields its orgs have, or on GitLab the scopes of the
+// labels where it looks. Until I pick, one named after the role is used, so an org with Priority and Effort needs no setup.
+function NextUpFields({ at: { host, provider }, value, disabled, onChange }: { at: At; value: Chosen["fields"]; disabled: boolean; onChange: (role: FieldRole, field: string | null) => Promise<void> }) {
   const fetchFields = useRpc(rpc.issueFields);
-  const available = useQuery({ queryKey: FIELDS_QUERY_KEY, queryFn: () => fetchFields({}) });
+  const available = useQuery({ queryKey: fieldsKey(host), queryFn: () => fetchFields({ host }) });
+  const gitHub = provider === "github";
+  const hints = gitHub ? ROLE_HINT : SCOPE_HINT;
   const fields: IssueField[] = available.data?.fields ?? [];
   const find = (name: string | null | undefined) => fields.find((field) => sameName(field.name, name ?? undefined));
   // What each role uses now: the chosen field, or the one named after it if an org has it. Names match without case,
@@ -270,9 +289,13 @@ function NextUpFields({ value, disabled, onChange }: { value: ConfigStatus["fiel
 
   return (
     <Group
-      title="Next up fields"
+      title={gitHub ? "Next up fields" : "Next up label scopes"}
       caption={
-        available.data && fields.length === 0
+        !gitHub
+          ? available.data && fields.length === 0
+            ? "None of the places Next up looks in have scoped labels, so it lists issues oldest first."
+            : "Scopes of labels like priority::1. Values without a number rank by name until config.json gives them an order."
+          : available.data && fields.length === 0
           ? "None of the organizations Next up looks in have issue fields, so it lists issues oldest first."
           : "Org issue fields from the organizations Next up looks in. Values rank in the order the organization lists them."
       }
@@ -281,7 +304,7 @@ function NextUpFields({ value, disabled, onChange }: { value: ConfigStatus["fiel
         const chosen = current(role);
         // A field no org has any more still shows, so it can be seen and changed.
         const missing = chosen && available.data && !find(chosen) ? [{ label: `${chosen} (not found)`, value: chosen }] : [];
-        const hint = !(role in value) && chosen ? `${ROLE_HINT[role]}. Picked by its name` : ROLE_HINT[role];
+        const hint = !(role in value) && chosen ? `${hints[role]}. Picked by its name` : hints[role];
         return (
           <SettingsSelect
             key={role}
@@ -295,7 +318,7 @@ function NextUpFields({ value, disabled, onChange }: { value: ConfigStatus["fiel
           />
         );
       })}
-      <ProjectsRow />
+      {gitHub ? <ProjectsRow /> : null}
     </Group>
   );
 }
@@ -333,21 +356,22 @@ function ProjectsRow() {
   );
 }
 
-// Each name is checked on GitHub before it's saved; GitHub's exact name is what's kept.
-function AddRow({ kind, placeholder, existing, disabled, onAdd }: { kind: CoverageKind; placeholder?: string; existing: string[]; disabled: boolean; onAdd: (name: string) => Promise<void> }) {
+// Each name is checked on its host before it's saved; the exact name it has there is what's kept.
+function AddRow({ at: { host, provider }, kind, placeholder, existing, disabled, onAdd }: { at: At; kind: CoverageKind; placeholder?: string; existing: string[]; disabled: boolean; onAdd: (name: string) => Promise<void> }) {
   const styles = useStyles();
   const check = useRpc(rpc.checkCoverage);
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
-  const label = kind === "org" ? "Add an organization" : "Add a repository";
+  const { anOrg, aRepo } = WORDS[provider].covers;
+  const label = `Add ${kind === "org" ? anOrg : aRepo}`;
 
   async function add() {
     if (!text.trim()) return;
     setChecking(true);
     setError(null);
     try {
-      const result = await check({ kind, name: text });
+      const result = await check({ host, kind, name: text });
       if (result.error !== null) return setError(result.error);
       if (existing.some((name) => sameName(name, result.name))) return setError(`${result.name} is already in the list`);
       await onAdd(result.name);
@@ -369,7 +393,7 @@ function AddRow({ kind, placeholder, existing, disabled, onAdd }: { kind: Covera
             setText(value);
             setError(null);
           }}
-          placeholder={placeholder ?? (kind === "org" ? "acme" : "acme/shop")}
+          placeholder={placeholder ?? (kind === "org" ? (provider === "github" ? "acme" : "acme/platform") : "acme/shop")}
           placeholderTextColor={styles.c.foregroundMuted}
           autoCapitalize="none"
           autoCorrect={false}

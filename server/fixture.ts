@@ -437,10 +437,9 @@ export function fixturePort(store: Store, dir: string): Port {
   const quiet = () => existsSync(join(dir, "fixture-quiet"));
   // Signed out of GitHub while this exists [SRC-07].
   const signedOut = () => existsSync(join(dir, "fixture-signed-out"));
-  // Signed in to GitLab too while this exists, or with "down" in it, GitLab doesn't answer: only its own shots show it.
+  // Signed in to GitLab too while this exists, or with "down" in it, GitLab doesn't answer, and with "out" it's signed out of: only its own shots show it.
   const glab = join(dir, "fixture-gitlab");
-  const { claim: _claim, unclaim: _unclaim, closeIssue: _close, reopenIssue: _reopen, myOrgs: _orgs, checkCoverage: _check, ...changes } = fixtureActions;
-  const gitLab = fixtureGitLab({ ...changes, reopen: did });
+  const gitLab = fixtureGitLab({ ...fixtureActions, reopen: did }, async () => (readFileSync(glab, "utf8") === "out" ? { found: true, login: null, error: "it isn't signed in to gitlab.com" } : fixtureAnswers.ghStatus()));
   return {
     adapters: [
       {

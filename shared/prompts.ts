@@ -120,7 +120,7 @@ export function renderPrompt(
   // Review reads the whole stack; the rest act on my PRs in it [ATT-04].
   const shown = kind === "review" ? stack : ownStack(target);
   const asking = stack.filter((pr) => pr.review);
-  const { sigil, ci: _, ...words } = WORDS[providerOf(target.repo, hosts)];
+  const { sigil, ci: _, covers: __, ...words } = WORDS[providerOf(target.repo, hosts)];
   const numbers = (prs: { number: number }[], join: string) => (prs.length ? prs.map((pr) => `${sigil.pr}${pr.number}`) : [`${sigil[target.kind]}${target.number}`]).join(join);
   const values: Record<string, string> = {
     ...words,

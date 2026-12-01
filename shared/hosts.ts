@@ -1,6 +1,6 @@
 import type { FeedStatus, NewHost } from "./attention";
 import { GITHUB_HOST, type ProviderId, repoPlace } from "./identity";
-import type { ConfigStatus, HostStatus, HostSwitched, SetupStatus } from "./setup";
+import type { Chosen, ConfigStatus, HostStatus, HostSwitched, SetupStatus } from "./setup";
 import { WORDS } from "./words";
 
 // What settings' hosts and the setup checklist say and offer, decided here and drawn by client/coverage-settings.tsx and
@@ -70,13 +70,21 @@ export function feedLine({ error, fetchedAt, problems = error ? [error] : [] }: 
   return { text: error ? "Couldn't update" : "Partly updated", problems, plain: error ? [...(fetchedAt ? [] : problems), ...todo] : [] };
 }
 
-// The checklist on what's covered, which is chosen for GitHub only: anything else I'm signed in to is covered whole.
-export function coverageTitle({ hosts, config: { orgs, repos } }: SetupStatus): string {
-  const others = hosts.filter(({ host, off }) => host !== GITHUB_HOST && !off).map(({ host }) => host);
-  const chosen = [...orgs, ...repos].join(", ");
-  if (hosts.some(({ host, off }) => host === GITHUB_HOST && off)) return `Covering everything on ${listed(others)} that involves you`;
-  if (!chosen) return `Covering everything on ${listed(["GitHub", ...others])} that involves you`;
-  return `Covering ${chosen}${others.length ? `, and everything on ${listed(others)} that involves you` : ""}`;
+// What's chosen of a host; nothing of one whose provider can't be chosen from.
+type Config = Pick<ConfigStatus, "orgs" | "repos" | "gitlab">;
+const NOTHING: Chosen = { orgs: [], repos: [], nextUp: { mine: false, orgs: [], repos: [] }, fields: {} };
+export function chosenAt({ provider, covers }: Pick<HostStatus, "provider" | "covers">, config: Config): Pick<Chosen, "orgs" | "repos"> & Partial<Chosen> {
+  if (!covers) return NOTHING;
+  return provider === "github" ? config : (config.gitlab ?? NOTHING);
+}
+
+// The checklist on what's covered: what's chosen, and the hosts where nothing is, which are covered whole.
+export function coverageTitle({ hosts, config }: SetupStatus): string {
+  const on = hosts.filter(({ off }) => !off).map((of) => ({ name: of.host === GITHUB_HOST ? "GitHub" : of.host, ...chosenAt(of, config) }));
+  const whole = on.filter(({ orgs, repos }) => !orgs.length && !repos.length).map(({ name }) => name);
+  const chosen = on.flatMap(({ name, orgs, repos }) => [...orgs, ...repos].map((of) => (name === "GitHub" ? of : `${of} on ${name}`))).join(", ");
+  const rest = whole.length ? `everything on ${listed(whole)} that involves you` : "";
+  return `Covering ${[chosen, rest].filter(Boolean).join(", and ")}`;
 }
 
 // …and on my Paseo projects on these hosts, whose items can start sessions there.
@@ -85,7 +93,7 @@ export function projectsLine({ hosts }: Pick<SetupStatus, "hosts">, repos: strin
   const count = repos.filter((repo) => on.includes(repoPlace(repo).host.toLowerCase())).length;
   const remote = on.every((host) => host === GITHUB_HOST) ? "a GitHub remote" : `a remote on ${on.length > 1 ? `${on.slice(0, -1).join(", ")} or ${on.at(-1)}` : on[0]}`;
   if (count) return { key: "projects", state: "done", title: `${count} Paseo ${count === 1 ? "project" : "projects"} with ${remote}` };
-  const suggests = on.includes(GITHUB_HOST) ? " and Next up has issues to suggest" : "";
+  const suggests = hosts.some(({ off, covers }) => !off && covers) ? " and Next up has issues to suggest" : "";
   return { key: "projects", state: "optional", title: `No Paseo projects with ${remote} yet`, detail: `Add the repos you work in as projects, so items can start sessions${suggests}.` };
 }
 
@@ -111,13 +119,14 @@ export interface HostRow {
 
 const some = (count: number, one: string, many: string) => (count ? [`${count} ${count === 1 ? one : many}`] : []);
 
-function coverage({ covers }: HostStatus, { orgs, repos }: Pick<ConfigStatus, "orgs" | "repos">): string {
-  const chosen = covers ? [...some(orgs.length, "organization", "organizations"), ...some(repos.length, "repository", "repositories")] : [];
-  return chosen.join(", ") || "everything that involves you";
+function coverage(of: HostStatus, config: Config): string {
+  const { orgs, repos } = chosenAt(of, config);
+  const { org, orgs: many, repo, repos: several } = WORDS[of.provider].covers;
+  return [...some(orgs.length, org, many), ...some(repos.length, repo, several)].join(", ") || "everything that involves you";
 }
 
 // Settings' rows. `opened` are the ones I opened: none at first, though a lone host always is.
-export function hostRows(hosts: HostStatus[], config: Pick<ConfigStatus, "orgs" | "repos">, opened: ReadonlySet<string>): HostRow[] {
+export function hostRows(hosts: HostStatus[], config: Config, opened: ReadonlySet<string>): HostRow[] {
   return hosts.map((of) => {
     const { host, off, cli, status, covers } = of;
     const missing = need(of);

@@ -712,6 +712,24 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
         await writeFile(gitLabPath, "");
         await look(true);
         await top("gitlab-settings");
+        // Inside its row: a group covered, and one Next up looks in, saved beside what's github.com's [SRC-02, NXT-04].
+        const inside = async () => ({ ...fold(), y: Math.max(0, (await page.getByText("gitlab.com", { exact: true }).last().boundingBox()).y - 24), height: 1080 });
+        await page.getByRole("button", { name: "Open gitlab.com" }).click();
+        const addGroup = page.getByRole("textbox", { name: "Add a group" });
+        await addGroup.fill("opps");
+        await addGroup.press("Enter");
+        await page.getByText(/opps wasn't found as a group on gitlab\.com/).waitFor({ timeout: 10000 });
+        await addGroup.fill("OPS");
+        await addGroup.press("Enter");
+        await page.getByText("ops", { exact: true }).waitFor({ timeout: 10000 });
+        await page.getByText("Choose…", { exact: true }).click();
+        await page.getByText("acme", { exact: true }).last().click();
+        await until(async () => (await config()).gitlab?.nextUp?.groups?.[0] === "acme", "config.json to save GitLab's Next up");
+        const saved = await config();
+        if (saved.gitlab.groups?.[0] !== "ops" || saved.orgs?.[0] !== "acme" || !saved.nextUp?.effort) throw new Error(`config.json after GitLab's settings: ${JSON.stringify(saved)}`);
+        await page.getByText(/Picked by its name/).first().waitFor({ timeout: 10000 });
+        await settled();
+        await capture("gitlab-settings-inside", inside);
         await page.goto("http://127.0.0.1:6767/", { waitUntil: "domcontentloaded" });
         await openAttention();
         await tab("Doing");
@@ -741,6 +759,26 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
         await shot("gitlab-history");
         await tab("Next up");
         await shot("gitlab-next-up");
+        await openSheet("Invoices without a due date");
+        await modalShot("gitlab-next-up-sheet");
+        await page.getByRole("button", { name: "Close issue" }).click();
+        await page.locator('[role="button"][aria-label="Cancel"] >> visible=true').first().waitFor({ timeout: 10000 });
+        await settled();
+        await shot("gitlab-next-up-close");
+        await page.locator('[role="button"][aria-label="Cancel"] >> visible=true').first().click();
+        await filter([]);
+        await modalShot("gitlab-next-up-filter");
+        await done();
+        // Signed out: what's chosen stays, to be removed, and nothing can be added.
+        await writeFile(gitLabPath, "out");
+        await look(true);
+        await page.getByRole("button", { name: "Open gitlab.com" }).click();
+        await addGroup.waitFor({ timeout: 10000 });
+        await settled();
+        for (const add of await page.getByLabel(/^Add a/).and(page.getByRole("textbox")).all()) if (await add.isEditable()) throw new Error("something can be added on GitLab while signed out");
+        await capture("gitlab-settings-out", inside);
+        await page.goto("http://127.0.0.1:6767/", { waitUntil: "domcontentloaded" });
+        await openAttention();
       } finally {
         await rm(gitLabPath, { force: true });
         await look(false);

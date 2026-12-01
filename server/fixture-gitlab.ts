@@ -1,4 +1,5 @@
-import type { Change, Conversation, HistoryData, ItemRef, LiveData, Person } from "./model";
+import { sameName } from "../shared/names";
+import type { Change, Conversation, HistoryData, Issue, ItemRef, LiveData, Person } from "./model";
 import type { Asks, Changes, Source } from "./source";
 
 // Made-up GitLab data for previews, beside fixture.ts's GitHub, with a project of the same path and one person of the same
@@ -64,7 +65,13 @@ function on(now: Date) {
 function live(now: Date): LiveData {
   const { ago, who, ref, change, talk } = on(now);
   const none = { mentions: [], involved: [], assigned: [], unclaimed: [], ended: [], endedIssues: [], issues: {}, boardStatuses: {} };
-  const issue = (path: string, number: number, title: string) => ({ ...ref(path, number, title, "#"), createdAt: ago(9), labels: ["bug"], fields: [], sources: [], openChanges: [] });
+  // "priority::1" and the like, as they rank.
+  const issue = (path: string, number: number, title: string, labels: string[] = [], more: Partial<Issue> = {}): Issue => ({
+    ...ref(path, number, title, "#"), createdAt: ago(number), labels, sources: [`org:${path.split("/")[0]}`], openChanges: [],
+    fields: labels.flatMap((label) => (label.includes("::") ? [{ name: label.split("::")[0], value: label.split("::")[1], rank: Number(/\d+/.exec(label)?.[0] ?? 1) - 1 }] : [])),
+    ...more,
+  });
+  const closer = { number: 12, url: ref("acme/platform/billing", 12, "").url, author: who("bob") };
   const ready = { decision: "approved", behindBy: 0, merging: { squash: false } } as const;
   return {
     ...none,
@@ -89,7 +96,13 @@ function live(now: Date): LiveData {
     ],
     reviews: [change("acme/platform/billing", 12, "Round invoices per currency", { author: who("bob"), requested: [who("me")] })],
     mentions: [talk("acme/shop", 14, "Prices round wrong in yen", "bob", "@me is this the same rounding as the invoices?")],
-    assigned: [issue("acme/shop", 40, "Tax report misses refunds"), issue("ops/infra/runner", 3, "Runner leaves its cache behind")],
+    assigned: [issue("acme/shop", 40, "Tax report misses refunds", ["bug", "priority::2"]), issue("ops/infra/runner", 3, "Runner leaves its cache behind", ["bug"])],
+    unclaimed: [
+      issue("acme/platform/billing", 21, "Payouts stop at month's end", ["priority::1", "effort::2 days", "scope::ledger"], { type: "incident" }),
+      issue("acme/platform/billing", 18, "Invoices without a due date", ["priority::2", "effort::1 day", "scope::invoices", "bug"], { openChanges: [closer] }),
+      issue("ops/infra/runner", 52, "Keep runner logs for a month", ["priority::3", "feature"]),
+      issue("acme/shop", 60, "Name the tax tables", [], { type: "task" }),
+    ],
   };
 }
 
@@ -100,8 +113,19 @@ function history(now: Date): HistoryData {
   return { ...none, viewer: who("me"), merged: [merged("acme/shop", 28, "Load the tax tables once")], reviewed: [{ ...ref("acme/platform/billing", 11, "Store invoice totals"), author: who("bob"), mergedAt: ago(0.3), mergedBy: who("bob"), labels: [] }] };
 }
 
-export const fixtureGitLab = (does: Asks & Partial<Changes>): Source => ({
+const GROUPS = ["acme", "acme/platform", "ops"];
+const PROJECTS = ["acme/shop", "acme/platform/billing", "ops/infra/runner"];
+
+export const fixtureGitLab = (does: Asks & Partial<Changes>, cliStatus: Asks["cliStatus"]): Source => ({
   ...does,
+  cliStatus,
+  covers: true,
+  myOrgs: async () => GROUPS,
+  checkCoverage: async (kind, name) => {
+    const known = (kind === "org" ? GROUPS : PROJECTS).find((one) => sameName(one, name.trim()));
+    return known ? { name: known, error: null } : { name: null, error: `${name.trim()} wasn't found as a ${kind === "org" ? "group" : "project"} on ${HOST}, or glab's account can't see it` };
+  },
+  issueFields: async () => [{ name: "effort", options: ["1 day", "2 days"], orgs: [] }, { name: "priority", options: ["1", "2", "3"], orgs: [] }, { name: "scope", options: ["invoices", "ledger"], orgs: [] }],
   // All its failing jobs are in one pipeline, and it has people to ask rather than teams.
   itemDetails: async (subject, target, checks) => {
     const details = await does.itemDetails(subject, target, checks);
@@ -113,7 +137,7 @@ export const fixtureGitLab = (does: Asks & Partial<Changes>): Source => ({
   provider: "gitlab",
   cli: { name: "glab", title: "GitLab CLI", site: "GitLab", signIn: `glab auth login --hostname ${HOST}`, install: "https://gitlab.com/gitlab-org/cli" },
   settleMs: 5_000,
-  live: async ({ now }) => ({ data: live(now) }),
+  live: async ({ now }) => ({ data: live(now), unclaimedFrom: "config" }),
   hands: async () => new Map(),
   reopenings: async () => new Map(),
   history: async (_config, now) => history(now),

@@ -23,6 +23,14 @@ describe("settings' hosts", () => {
     expect(rows([github(), forge()])[1].text).toBe("Signed in as me with forge · everything that involves you");
   });
 
+  it("SRC-07: what's chosen on GitLab is said of its host in its words, and can be opened, signed out too", () => {
+    const gitlab = { orgs: ["acme"], repos: ["ops/infra", "ops/app"], nextUp: { mine: false, orgs: [], repos: [] }, fields: {} };
+    const on = (status: CliStatus, config: Parameters<typeof hostRows>[1]) => hostRows([github(), { ...forge(), status, covers: true }], config, new Set(["git.example.com"]))[1];
+    expect(on(IN, { ...chosen, gitlab }).text).toBe("Signed in as me with forge · 1 group, 2 projects");
+    expect(on(IN, chosen).text).toBe("Signed in as me with forge · everything that involves you");
+    expect(on(OUT, { ...chosen, gitlab })).toMatchObject({ open: true, canAdd: false });
+  });
+
   it("SRC-07: a lone host is open and can't be folded; of several none is until I open it", () => {
     expect(rows([github()])).toMatchObject([{ open: true, folds: false }]);
     expect(rows([github(), forge()])).toMatchObject([{ open: false, folds: true }, { open: false, folds: false }]);
@@ -85,6 +93,9 @@ describe("the checklist on what's covered", () => {
     expect(covering([github()], chosen)).toBe("Covering acme, acme/web");
     expect(covering([github(), forge()], chosen)).toBe("Covering acme, acme/web, and everything on git.example.com that involves you");
     expect(covering([github(), forge(true)], chosen)).toBe("Covering acme, acme/web");
+    const gitlab = { ...none, orgs: ["ops"] } as never;
+    expect(coverageTitle({ hosts: [github(), { ...forge(), covers: true }], config: { ...chosen, gitlab } } as unknown as SetupStatus)).toBe("Covering acme, acme/web, ops on git.example.com");
+    expect(coverageTitle({ hosts: [github(), { ...forge(), covers: true }], config: { ...none, gitlab } } as unknown as SetupStatus)).toBe("Covering ops on git.example.com, and everything on GitHub that involves you");
     expect(covering([github(null, true), forge()], chosen)).toBe("Covering everything on git.example.com that involves you");
   });
 

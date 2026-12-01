@@ -74,7 +74,6 @@ type RowProps = Omit<Props, "calm" | "openSettings" | "assigned" | "unclaimed" |
 // Assigned issues first [NXT-06], then unclaimed ones [NXT-01]; both already ranked by the server [NXT-02].
 export function NextUpList({ calm, openSettings, assigned, unclaimed, unclaimedFrom, selected, sources, selectedSources, projects, selectedProjects, onFilter, byRepo, onByRepo, onNewIssue, ...rowProps }: Props) {
   const styles = useStyles();
-  const { several } = usePlaces();
   const filter = useMemo(
     () => nextUpFilter({ unclaimed, selected, sources, selectedSources, projects, selectedProjects }),
     [unclaimed, selected, sources, selectedSources, projects, selectedProjects],
@@ -135,7 +134,7 @@ export function NextUpList({ calm, openSettings, assigned, unclaimed, unclaimedF
           />
         ) : null}
         {unclaimedFrom === "none" ? (
-          <Text style={styles.text}>{several ? "No GitHub repos to look in. Register a GitHub project in Paseo" : "No repos to look in. Register a project in Paseo"}, or choose where Next up looks in Settings.</Text>
+          <Text style={styles.text}>No repos to look in. Register a project in Paseo, or choose where Next up looks in Settings.</Text>
         ) : shown.length === 0 ? (
           <Text style={styles.text}>{filter.empty}</Text>
         ) : byRepo && repos ? (
