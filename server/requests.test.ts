@@ -1,7 +1,7 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AttentionView, Target } from "../shared/attention";
 import { blocks, hostLines } from "../shared/hosts";
 import type { HostSwitched, SetupStatus } from "../shared/setup";
@@ -31,6 +31,7 @@ type Handler = (input: unknown, context: unknown) => unknown;
 async function plugin(fixture: boolean, config = {}, signedIn: () => Promise<Source[]> = async () => []) {
   vi.resetModules();
   const dir = mkdtempSync(join(tmpdir(), "attention-span-"));
+  dirs.push(dir);
   writeFileSync(join(dir, "config.json"), JSON.stringify(config));
   vi.stubEnv("PASEO_ATTENTION_SPAN_DIR", dir);
   vi.stubEnv("PASEO_ATTENTION_SPAN_FIXTURE", fixture ? "1" : "");
@@ -47,6 +48,7 @@ async function plugin(fixture: boolean, config = {}, signedIn: () => Promise<Sou
 }
 
 let stop = () => {};
+const dirs: string[] = [];
 beforeEach(() => {
   for (const mock of [ran, ...Object.values(gh)]) mock.mockReset();
   vi.spyOn(console, "error").mockImplementation(() => {}); // the refreshes behind fail: this GitHub has nothing
@@ -54,6 +56,8 @@ beforeEach(() => {
   gh.graphql.mockResolvedValue({});
   gh.graphqlResult.mockRejectedValue(new Error("offline"));
 });
+// Once all are done, as a save still under way may write there.
+afterAll(() => dirs.forEach((dir) => rmSync(dir, { recursive: true, force: true, maxRetries: 3 })));
 afterEach(() => {
   stop();
   vi.restoreAllMocks();
