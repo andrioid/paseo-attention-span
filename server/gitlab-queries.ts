@@ -4,7 +4,6 @@
 // Fields a GitLab that's older, or without a paid plan's code, may not have: it answers without them. Who hasn't reviewed, the
 // verdict and the rest are asked of any.
 export const OPTIONAL = [
-  "MergeRequest.approvalsLeft",
   "MergeRequest.mergeTrainsCount",
   "Project.ciCdSettings",
   "ProjectCiCdSetting.mergeTrainsEnabled",
@@ -60,7 +59,7 @@ function fragments(missing: ReadonlySet<string>) {
       headPipeline { status }
       conflicts detailedMergeStatus divergedFromTargetBranch shouldBeRebased rebaseInProgress mergeError autoMergeEnabled
       ${has("MergeRequest.availableAutoMergeStrategies", "availableAutoMergeStrategies")} ${has("MergeRequest.mergeTrainsCount", "mergeTrainsCount")}
-      approved ${has("MergeRequest.approvalsLeft", "approvalsLeft")} approvedBy(first: 20) { nodes { ${WHO} } }
+      approved approvedBy(first: 20) { nodes { ${WHO} } }
       userPermissions { canMerge }
       ${has("MergeRequest.workItemRelations", "workItemRelations(types: [CLOSES], first: 5) { nodes { workItem { iid title webUrl state project { fullPath } } } }")}`,
     ended: `id iid title webUrl sourceBranch mergedAt closedAt project { fullPath } mergeUser { ${WHO} } assignees(first: 10) { nodes { ${WHO} } }`,

@@ -30,7 +30,7 @@ const mr = (iid: number, fields: Partial<MergeRequest> = {}): MergeRequest => ({
   project: { fullPath: "group/sub/app", repository: { rootRef: "main" }, ciCdSettings: null }, sourceBranch: `b${iid}`, targetBranch: "main", diffHeadSha: `sha${iid}`,
   sourceProjectId: 1, targetProjectId: 1, assignees: nodes(), commits: nodes({ committedDate: at(-2 * DAY) }), headPipeline: { status: "SUCCESS" },
   conflicts: false, detailedMergeStatus: "MERGEABLE", divergedFromTargetBranch: false, shouldBeRebased: false, rebaseInProgress: false, mergeError: null,
-  autoMergeEnabled: false, availableAutoMergeStrategies: [], mergeTrainsCount: null, approved: true, approvalsLeft: 0, approvedBy: nodes(), userPermissions: { canMerge: true },
+  autoMergeEnabled: false, availableAutoMergeStrategies: [], mergeTrainsCount: null, approved: true, approvedBy: nodes(), userPermissions: { canMerge: true },
   reviewers: nodes(), workItemRelations: nodes(), ...fields,
 });
 const reviewer = (login: string, reviewState: string, updatedAt: string | null = at(-60 * MINUTE), bot = false) =>
@@ -83,7 +83,7 @@ const ours = (view: AttentionView) => doing(view).filter((of) => of.startsWith("
 
 describe("GitLab's verdict", () => {
   it.each(["CI_STILL_RUNNING", "CI_MUST_PASS", "DISCUSSIONS_NOT_RESOLVED", "NOT_APPROVED", "BLOCKED_STATUS", "REQUESTED_CHANGES", "SECURITY_POLICIES_VIOLATIONS", "MERGE_TIME", "NOT_OPEN", "SOMETHING_NEW"])("PRS-13, PRS-04: %s never offers Merge, and GitLab's rules hold it up", async (detailedMergeStatus) => {
-    const { view } = await shown(gitLab({ mine: [mr(1, { detailedMergeStatus }), mr(2, { detailedMergeStatus, approved: false, approvalsLeft: 1 })] }));
+    const { view } = await shown(gitLab({ mine: [mr(1, { detailedMergeStatus }), mr(2, { detailedMergeStatus, approved: false })] }));
     for (const iid of [1, 2]) {
       expect(card(view, iid)).toBeDefined();
       expect(offered(view, iid)).not.toContain("merge");
@@ -122,7 +122,7 @@ describe("GitLab's verdict", () => {
     ["GitLab doesn't say how far it is", { detailedMergeStatus: null }],
     ["GitLab doesn't say whether it's behind", { divergedFromTargetBranch: null }],
   ])("PRS-04: mergeable, but %s: no Merge", async (_why, fields) => {
-    const { view } = await shown(gitLab({ mine: [mr(1, fields), mr(2, { ...fields, approved: false, approvalsLeft: 1 })] }));
+    const { view } = await shown(gitLab({ mine: [mr(1, fields), mr(2, { ...fields, approved: false })] }));
     for (const iid of [1, 2]) {
       expect(card(view, iid)).toBeDefined();
       expect(offered(view, iid)).not.toContain("merge");
@@ -166,21 +166,22 @@ describe("reviews", () => {
   });
 
   it("WAI-01, PRS-12: mine waits on reviewers who owe a review, not on those who've given one", async () => {
-    const pending = { approved: false, approvalsLeft: 1, detailedMergeStatus: "NOT_APPROVED" };
+    const pending = { approved: false, detailedMergeStatus: "NOT_APPROVED" };
     const { view } = await shown(gitLab({ mine: [mr(1, { ...pending, reviewers: nodes(reviewer("bob", "UNREVIEWED"), reviewer("carol", "REVIEWED")) }), mr(2, { ...pending, reviewers: nodes(reviewer("carol", "REVIEWED")) })] }));
     expect(view.waiting.find(({ items }) => items.some((item) => item.key === key(1)))!.who).toMatchObject({ login: "bob", host: "gitlab.com" });
     expect(card(view, 2)!.section).toBe("needs_reviewer");
   });
 
   it("PRS-02: changes asked for are mine until a commit after them, or for good while GitLab doesn't say when they were", async () => {
-    const asked = (iid: number, when: string | null, committedDate: string) => mr(iid, { approved: false, approvalsLeft: 1, detailedMergeStatus: "REQUESTED_CHANGES", commits: nodes({ committedDate }), reviewers: nodes(reviewer("bob", "REQUESTED_CHANGES", when)) });
+    const asked = (iid: number, when: string | null, committedDate: string) => mr(iid, { approved: false, detailedMergeStatus: "REQUESTED_CHANGES", commits: nodes({ committedDate }), reviewers: nodes(reviewer("bob", "REQUESTED_CHANGES", when)) });
     const { view } = await shown(gitLab({ mine: [asked(1, at(-DAY), at(-2 * DAY)), asked(2, at(-2 * DAY), at(-DAY)), asked(3, null, at(-2 * DAY))] }));
     expect([1, 2, 3].map((iid) => card(view, iid)!.section)).toEqual(["changes", "wait_reviewer", "changes"]);
   });
 
-  it("PRS-03: approved is GitLab's word, also where nobody has to approve", async () => {
-    const { view } = await shown(gitLab({ mine: [mr(1, { approved: false, approvalsLeft: 0 }), mr(2, { approved: true, approvalsLeft: undefined }), mr(3, { approved: false, approvalsLeft: 1 })] }));
-    expect([1, 2, 3].map((iid) => chips(view, iid).includes("approved"))).toEqual([true, true, false]);
+  it("PRS-03, PRS-12: approved is GitLab's word; one it doesn't say so of, with nobody asked, needs a reviewer", async () => {
+    const { view } = await shown(gitLab({ mine: [mr(1, { approved: false }), mr(2, { approved: true })] }));
+    expect([1, 2].map((iid) => chips(view, iid).includes("approved"))).toEqual([false, true]);
+    expect([1, 2].map((iid) => card(view, iid)?.section)).toEqual(["needs_reviewer", "ready"]);
   });
 
   it("PRS-02: unresolved threads others spoke last in are mine; resolved ones, my own replies and GitLab's own notes aren't", async () => {

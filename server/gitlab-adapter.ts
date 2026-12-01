@@ -90,7 +90,6 @@ export interface MergeRequest extends MergeRequestThread {
   // Null where the project has no merge trains.
   mergeTrainsCount?: number | null;
   approved: boolean | null;
-  approvalsLeft?: number | null;
   approvedBy: Nodes<User> | null;
   userPermissions: { canMerge: boolean } | null;
   workItemRelations?: Nodes<{ workItem: { iid: string; title: string; webUrl: string; state: string; project: { fullPath: string } | null } | null }> | null;
@@ -271,12 +270,11 @@ function verdict(mr: MergeRequest): Pick<Change, "checking" | "mergeBlocked" | "
   };
 }
 
-// Changes asked for come first: an approval beside them doesn't take them back. Approved is GitLab's word, also where nobody has
-// to approve: its REST API then says so everywhere, and this one not for a private project on the free plan, so nothing left to
-// approve counts too.
+// Changes asked for come first: an approval beside them doesn't take them back. Approved is what GitLab's GraphQL API says: where
+// nobody has to approve, that's true on a public project and false on a private one on the free plan, where REST says true.
 function decision(mr: MergeRequest): Change["decision"] {
   if (mr.detailedMergeStatus === "REQUESTED_CHANGES" || listed(mr.reviewers).some(({ mergeRequestInteraction: is }) => is?.reviewState === "REQUESTED_CHANGES")) return "changes_requested";
-  return mr.approved || mr.approvalsLeft === 0 ? "approved" : mr.approved === false ? "undecided" : undefined;
+  return mr.approved ? "approved" : mr.approved === false ? "undecided" : undefined;
 }
 
 // The issues a description closes, by GitLab's keywords: GitLab links only what merges into the default branch.

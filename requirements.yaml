@@ -160,6 +160,8 @@ deferred:
     "[deferred] SRC-04": cover my Tangled repositories; so that their work is in the same lists.
     "[deferred] SRC-05": cover GitHub Enterprise hosts; so that work there is in the same lists.
     "[deferred] SRC-06": cover Bitbucket pull requests and Jira issues; so that their work is in the same lists.
+  own_pull_requests:
+    "[deferred] PRS-16": turn on solo mode in settings for every host, so my pull requests don't ask for reviewers; so that working alone isn't a list of reviews nobody will do.
   feedback:
     "[deferred] FB-02": see replies to discussions I started, the way I see replies on my own issues; so that an answer in a discussion doesn't get lost.
 
