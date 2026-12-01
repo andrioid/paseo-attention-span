@@ -2,6 +2,7 @@ import { openExternalUrl, type PluginScreenProps } from "@getpaseo/plugin/client
 import { copyText, Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { createContext, type ReactElement, type ReactNode, type RefObject, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Animated, Dimensions, Easing, Image, Platform, Pressable, type PressableProps, type StyleProp, Text, View, type ViewStyle } from "react-native";
+import { useAnimatedValue } from "./animated-value";
 import type { Chip } from "../shared/attention";
 import { HINT_GAP, type HintPlacement, hintPlacement } from "../shared/hint";
 import type { Help } from "../shared/hosts";
@@ -108,7 +109,7 @@ export function TablerIcon({ name, size = 16, color }: { name: IconName; size?: 
 
 // An icon that turns while something runs, like ⟳ while its feed is fetched.
 export function SpinningIcon({ name, size = 16, color, spinning }: { name: IconName; size?: number; color?: string; spinning: boolean }) {
-  const turn = useRef(new Animated.Value(0)).current;
+  const turn = useAnimatedValue(0);
   useEffect(() => {
     if (!spinning) return;
     const loop = Animated.loop(Animated.timing(turn, { toValue: 1, duration: 1000, easing: Easing.linear, useNativeDriver: Platform.OS !== "web" }));
@@ -131,7 +132,7 @@ export const LINE_HEIGHT = 16;
 // after that long, holding their room meanwhile, so a quick answer doesn't flash them.
 export function Skeleton({ lines, label, delayMs = 0 }: { lines: number; label: string; delayMs?: number }) {
   const styles = useStyles();
-  const pulse = useRef(new Animated.Value(0)).current;
+  const pulse = useAnimatedValue(0);
   const [shown, setShown] = useState(delayMs <= 0);
   useEffect(() => {
     if (delayMs <= 0) return;
