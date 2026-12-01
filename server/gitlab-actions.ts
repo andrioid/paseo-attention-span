@@ -3,7 +3,7 @@ import { itemKey, repoPlace } from "../shared/identity";
 import { sameName } from "../shared/names";
 import type { CliStatus } from "../shared/setup";
 import { type Activity, DID, listed, type Nodes, owes } from "./gitlab-adapter";
-import { type Ask, signIn } from "./gitlab-ask";
+import { type Ask, otherAccount, signIn } from "./gitlab-ask";
 import { ACTIVITY } from "./gitlab-queries";
 import { type GitLabError, glabError, parsed, type RunGlab } from "./glab";
 import type { CliAnswer } from "./cli";
@@ -113,6 +113,13 @@ export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliS
     }
   }
 
+  type Merging = { state?: string; merge_error?: string | null; merge_user?: { username: string } | null; merged_by?: { username: string } | null };
+  // Merged as another account than the cards are of, it's merged all the same.
+  function mergedBy({ merge_user, merged_by }: Merging): void {
+    const by = (merge_user ?? merged_by)?.username;
+    if (by && ask.account && !sameName(by, ask.account)) throw otherAccount(host, true);
+  }
+
   // Where a merge request or an issue is: only of this host, under its own key.
   function place({ kind, key, repo, number }: Target, wanted: Target["kind"]) {
     const { host: on, path } = repoPlace(repo);
@@ -142,7 +149,7 @@ export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliS
   }
 
   // Assigns me, or takes me off, keeping whoever else is assigned. Who I am is read just before, as GitLab wants me by name, and
-  // fails where that's another account than the lists'.
+  // fails where that's another account than the cards'.
   async function assign(target: Target, on: boolean): Promise<void> {
     const at = place(target, "issue");
     type Assignees = { assignees: Nodes<{ username: string }> | null } | null | undefined;
@@ -209,16 +216,18 @@ export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliS
 
     // With the project's method, and squashed as GitLab would: nothing of that is chosen here [PRS-04].
     async merge(target: Target) {
-      const after = await merging<{ state?: string; merge_error?: string | null }>(target, { sha: seen(target) });
-      if (after?.state !== "merged") throw new Error(after?.merge_error ? `GitLab says: ${after.merge_error}` : `GitLab left it ${after?.state ?? "as it was"}.`);
+      const after = await merging<Merging>(target, { sha: seen(target) });
+      if (after?.state === "merged") mergedBy(after);
+      else throw new Error(after?.merge_error ? `GitLab says: ${after.merge_error}` : `GitLab left it ${after?.state ?? "as it was"}.`);
     },
 
     // Merges once checks pass, on the head I saw; or not any more. Both names of it, as one that doesn't know either would merge
     // at once. GitLab merges at once too when they've passed by then [PRS-10].
     async setAutoMerge(target: Target, on: boolean) {
       if (!on) return void (await send("POST", `${restOf(target)}/cancel_merge_when_pipeline_succeeds`, {}));
-      const after = await merging<{ state?: string; merge_when_pipeline_succeeds?: boolean; merge_error?: string | null }>(target, { sha: seen(target), auto_merge: true, merge_when_pipeline_succeeds: true });
-      if (!after?.merge_when_pipeline_succeeds && after?.state !== "merged") throw new Error(after?.merge_error ? `GitLab says: ${after.merge_error}` : "GitLab didn't turn it on.");
+      const after = await merging<Merging & { merge_when_pipeline_succeeds?: boolean }>(target, { sha: seen(target), auto_merge: true, merge_when_pipeline_succeeds: true });
+      if (after?.state === "merged") mergedBy(after);
+      else if (!after?.merge_when_pipeline_succeeds) throw new Error(after?.merge_error ? `GitLab says: ${after.merge_error}` : "GitLab didn't turn it on.");
     },
 
     // Close a stale draft; comment only when I wrote one [PRS-07].

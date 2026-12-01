@@ -36,15 +36,15 @@ export interface Ask {
   text(path: string, failed?: () => void): Promise<string | null>;
   // How many more requests a refresh may make.
   spare(): number;
-  // The same for one live refresh, with its own number of requests.
+  // The same for one refresh, with its own number of requests and account.
   refresh(): Ask;
-  // The account lookups are for, once a list said.
+  // Who the answers have to be for: a refresh's own, once its lists said; for what's tapped, whose the cards are.
   account: string | null;
   // The same for what a tap waits for, which gives up sooner.
   tapped: Ask;
 }
 
-export const otherAccount = (host: string) => new OtherAccount(`Another account signed in to ${host} meanwhile.`);
+export const otherAccount = (host: string, done = false) => new OtherAccount(`Another account signed in to ${host} meanwhile.`, done);
 
 export const contextOf = (host: string, me: Me): Context => ({ host, me: me.username, origin: new URL(me.webUrl).origin });
 
@@ -58,8 +58,9 @@ export function gitLabAsk(run: RunGlab, host: string): Ask {
   return asking(run, host, known, QUERY_TIMEOUT_MS, asking(run, host, known, TAPPED_TIMEOUT_MS));
 }
 
-// `known` is what the host's lists said, for all that's asked there.
-function asking(run: RunGlab, host: string, known: { missing: Set<string>; account: string | null }, timeoutMs: number, tapped?: Ask, turn?: { left: number }): Ask {
+// `known` is of the host, for all that's asked there, and `turn` of one refresh, whose account may be another than the last one's
+// [PRIV-01].
+function asking(run: RunGlab, host: string, known: { missing: Set<string>; account: string | null }, timeoutMs: number, tapped?: Ask, turn?: { left: number; account: string | null }): Ask {
   const options = { optional: OPTIONAL, missing: known.missing, timeoutMs };
   const signedOut = () => new SignedOut(`Signed out of ${host}. Run ${signIn(host)} on the machine that runs Paseo.`);
   const query = async <T>(build: (missing: ReadonlySet<string>) => string, variables: Record<string, unknown> = {}) => {
@@ -84,10 +85,10 @@ function asking(run: RunGlab, host: string, known: { missing: Set<string>; accou
   const ask: Ask = {
     host,
     get account() {
-      return known.account;
+      return (turn ?? known).account;
     },
     set account(login) {
-      known.account = login;
+      (turn ?? known).account = login;
     },
     get tapped() {
       return tapped ?? ask;
@@ -95,7 +96,7 @@ function asking(run: RunGlab, host: string, known: { missing: Set<string>; accou
     text,
     rest: async <T>(path: string, failed?: () => void) => parsed<T>((await text(path, failed)) ?? ""),
     spare: () => turn?.left ?? Infinity,
-    refresh: () => asking(run, host, known, timeoutMs, tapped, { left: REFRESH }),
+    refresh: () => asking(run, host, known, timeoutMs, tapped, { left: REFRESH, account: null }),
     async list<T, More>(name: keyof typeof LISTS, partly: Partly, variables: Record<string, unknown> = {}) {
       take(1);
       const { data, errors } = await query<{ list: T | null }>(LISTS[name], variables);
@@ -117,9 +118,10 @@ function asking(run: RunGlab, host: string, known: { missing: Set<string>; accou
       for (let at = 0; at < Math.min(items.length, size * batches); at += size) {
         const batch = items.slice(at, at + size);
         const { data, errors } = await query<Record<string, Node | null>>((lacks) => `query { ${ME}\n${batch.map((item, index) => `a${index}: ${build(item, lacks)}`).join("\n")}\n}`);
-        me = data.currentUser as Me;
         // What's null to another account says nothing.
-        if (ask.account && !sameName(me.username, ask.account)) throw otherAccount(host);
+        const account: string | undefined = ask.account ?? me?.username;
+        me = data.currentUser as Me;
+        if (account && !sameName(me.username, account)) throw otherAccount(host);
         const failed = unread(errors);
         log(`${host} couldn't answer some of what was asked`, failed.map(({ message }) => message));
         batch.forEach((item, index) => {

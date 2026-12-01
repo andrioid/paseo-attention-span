@@ -200,6 +200,7 @@ function gitLabSource(run: RunGlab, host: string, login: () => string | null): S
     settleMs: SETTLE_MS,
     followsUpdates: true,
     covers: true,
+    cardsOf: (login) => void (ask.account = login),
     live: (asked) => live((turn = ask.refresh()), asked),
     hands: (ids, missed) => lookUpHands(turn, ids, missed),
     reopenings: (ids, missed) => lookUpReopenings(turn, ids, missed),

@@ -10,8 +10,16 @@ import type { SessionContext } from "./session-context";
 // does there. GitHub's is github-source.ts; the port lists them or the adapters that do, and the service finds one by host. Each has its own feeds,
 // pending changes, notes and schedule (source-feeds.ts), so one that fails or answers late affects no other.
 
-// Answered for someone else than the rest of its refresh: the refresh fails [PRIV-01].
-export class OtherAccount extends Error {}
+// Answered for someone else than the rest of its refresh, or than a tap's cards are: it fails [PRIV-01]. `done` is a change that
+// was made all the same.
+export class OtherAccount extends Error {
+  constructor(
+    message: string,
+    readonly done = false,
+  ) {
+    super(message);
+  }
+}
 
 // The host wants to be asked nothing until `until`. Nothing was sent.
 export class Waiting extends Error {
@@ -121,6 +129,8 @@ export interface Source extends Partial<Changes>, Partial<Coverage>, Asks {
   readonly covers?: boolean;
   // Its updateBranch is done once it answers, or left to what a fetch says of it: nothing is shown on its own.
   readonly followsUpdates?: boolean;
+  // Hears whose cards show, which what a tap is answered has to be for.
+  cardsOf?(login: string): void;
   // How long a change takes to show: a fetch begun this long after one shows it [FRESH-02].
   readonly settleMs: number;
   live(ask: LiveAsk): Promise<LiveFound>;

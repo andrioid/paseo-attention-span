@@ -46,7 +46,8 @@ const gitLab = () => ({
   write: (_sent: Sent): Answer => ({}),
   rest: {} as Record<string, () => unknown>,
   found: (_query: string): object | null => null,
-  scopes: ["api"], signedIn: true,
+  scopes: ["api"], signedIn: true, me: "me",
+
   sent: [] as Sent[], reads: [] as string[],
 });
 let site = gitLab();
@@ -81,7 +82,7 @@ async function glab(args: string[], { input }: { input?: string }): Promise<CliA
     return said(answer.body ? answer : { body: { data: Object.fromEntries(fields.map(([, alias]) => [alias, { errors: [] }])) } });
   }
   site.reads.push(query);
-  const currentUser = { username: "me", webUrl: `https://${HOST}/me` };
+  const currentUser = { username: site.me, webUrl: `https://${HOST}/${site.me}` };
   if (/\ba0: /.test(query)) return said({ body: { data: { currentUser, ...Object.fromEntries([...query.matchAll(/(a\d+): (.*)/g)].map(([, alias, asked]) => [alias, site.found(asked)])) } } });
   const list = query.includes("mrs:") ? { mrs: query.includes("authored") ? nodes(...site.merged) : nodes() } : query.includes("mergeRequests(approvedBy") ? nodes() : query.includes("issues(") ? (query.includes("closedAt moved") ? nodes() : nodes(...site.assigned)) : query.includes("todos(") ? { todos: nodes(...site.todos) }
     : query.includes("state: merged") ? { merged: nodes(), closed: nodes() } : query.includes("reviewRequested") ? { reviews: nodes() } : { mine: nodes(...site.mine) };
@@ -116,6 +117,7 @@ async function plugin() {
   return { ask, view, get: () => ask("attention.get", { cached: true }), target: async (iid = 1) => card(await view(), iid)!.target };
 }
 const card = (view: AttentionView, iid = 1): Item | undefined => [...view.doing, ...view.waiting].flatMap(({ items }) => items).find((item) => item.key === key(iid));
+const doing = (view: AttentionView) => view.doing.flatMap(({ items }) => items.map((item) => item.key));
 const chips = (view: AttentionView, iid = 1) => card(view, iid)?.chips.map(({ text }) => text) ?? [];
 const offered = (view: AttentionView, iid = 1) => card(view, iid)?.actions ?? [];
 
@@ -564,6 +566,15 @@ describe("Merge", () => {
     expect(after.history.map((item) => item.key)).toContain(key(1));
   });
 
+  it("PRIV-01: one GitLab says another account merged is merged, and that account's lists take the place of these", async () => {
+    site.mine = [mr(1), mr(2)];
+    site.write = () => (Object.assign(site, { me: "other", mine: [mr(3, { author: who("other") })] }), { body: { state: "merged", merge_user: { username: "other" } } });
+    const { ask, get } = await plugin();
+    const after = await ask("pr.merge", { key: key(1), target: card(await get())!.target });
+    expect(site.sent).toHaveLength(1);
+    expect([1, 2, 3].map((iid) => !!card(after, iid))).toEqual([false, false, true]);
+  });
+
   it.each<[object, string]>([
     [{ squashOnMerge: true }, "the project's method, commits squashed"],
     [{ squashOnMerge: false }, "the project's method, no squash"],
@@ -644,6 +655,16 @@ describe("Issues", () => {
     site.found = () => null;
     await expect(ask("issue.claim", asked)).rejects.toThrow(/#5 wasn't found on git\.example\.com/);
     expect(site.sent).toEqual([]);
+  });
+
+  it.each(["issue.claim", "issue.unclaim"])("PRIV-01, SAFE-01: signed in as someone else since, %s sends nothing, and their lists take the place of mine", async (name) => {
+    site.mine = [mr(1)];
+    open(...(name === "issue.claim" ? [] : ["me"]));
+    const { ask, get } = await plugin();
+    Object.assign(site, { me: "other", mine: [mr(2)] });
+    await expect(ask(name, asked)).rejects.toThrow(/another account/i);
+    expect(site.sent).toEqual([]);
+    expect(doing(await get())).toEqual([key(2)]);
   });
 
   it("NXT-11, SAFE-01: closing one that isn't there says so, rather than that I may not", async () => {

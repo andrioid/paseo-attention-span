@@ -131,7 +131,7 @@ function gitLabSite(): Site {
     // An account that's gone has given its work to the Ghost User.
     if (!input) return closed ? answered({ closed_by: closed.by === undefined ? null : { username: closed.by ?? "ghost" } }) : { code: 1, stdout: "" };
     const { query, variables = {} } = JSON.parse(input) as { query: string; variables?: { logins?: string[] } };
-    const asked = query.includes("a0: ") ? "lookup" : query.includes("mine:") ? "mine" : query.includes("mrs: authored") ? "merged" : query.includes("reviews:") ? "reviews" : query.includes("assigneeUsernames") && query.includes("opened") ? "assigned" : query.includes("state: closed, updatedAfter") ? "ended" : "other";
+    const asked = query.includes("a0: ") ? "lookup" : query.includes("mine:") ? "mine" : query.includes("mrs: authored") ? "merged" : query.includes("reviews:") ? "reviews" : query.includes("assigneeUsernames") && query.includes("opened") ? "assigned" : query.includes("state: closed, updatedAfter") ? "ended" : query.includes("todos(") ? "todos" : "other";
     const login = site.me(asked);
     const facts = login === "me" ? site : { ...THEIRS, me: site.me };
     const data: Record<string, unknown> = { currentUser: { username: login, webUrl: `https://${host}/${login}` } };
@@ -168,8 +168,8 @@ function gitLabSite(): Site {
   return site;
 }
 
-async function shown(site: Site) {
-  const h = harness({ refreshMinutes: 600, nextUp: { repos: [] } }, undefined, site.port);
+async function shown(site: Site, config: object = {}) {
+  const h = harness({ refreshMinutes: 600, nextUp: { repos: [] }, ...config }, undefined, site.port);
   await h.start();
   const refresh = (feed: "live" | "history" = "live") => (h.jump(MINUTE), h.service.get(feed));
   return { ...h, refresh, view: await now(h.service) };
@@ -247,16 +247,24 @@ describe.each([["GitHub", gitHubSite], ["GitLab", gitLabSite]] as const)("%s", (
     expect([said(view), view.feeds.live.error === null]).toEqual([[], name === "GitLab"]);
   });
 
-  it("PRIV-01: signed in as someone else since, the lists are theirs", async () => {
+  const PLACE = { gitlab: { nextUp: { projects: ["group/app"] } }, nextUp: { repos: [SHOP] } };
+  it.each([["", {}], [", Next up looking somewhere too", PLACE]])("PRIV-01: signed in as someone else since, the lists are theirs and my notes gone, and what I dismissed stays so%s", async (_where, config) => {
     const site = made();
-    const h = await shown(site);
+    site.ended = [{ number: 41, merged: true, by: "bob" }];
+    const h = await shown(site, config);
+    expect(said(h.view)).toEqual(["merged 41 bob"]);
+    await h.service.dismiss(site.key(1));
     site.me = () => "other";
     await h.refresh();
     await settle();
-    expect(listed(await now(h.service))).toEqual({ mine: [51], reviews: [61], assigned: [71], merged: [81] });
+    const view = await now(h.service);
+    expect([listed(view), said(view), view.feeds.live.error]).toEqual([{ mine: [51], reviews: [61], assigned: [71], merged: [81] }, [], null]);
+    site.me = () => "me";
+    await h.refresh();
+    expect(listed(await now(h.service)).mine).toEqual([2]);
   });
 
-  it("PRIV-01: signed in as someone else halfway through a refresh, it fails, and the last lists stay", async () => {
+  it("PRIV-01: signed in as someone else halfway through a refresh, it fails, the last lists stay, and the next one works", async () => {
     const site = made();
     const h = await shown(site);
     const before = listed(h.view);
@@ -264,6 +272,8 @@ describe.each([["GitHub", gitHubSite], ["GitLab", gitLabSite]] as const)("%s", (
     const view = await h.refresh();
     expect(view.feeds.live.error).not.toBeNull();
     expect(listed(view)).toEqual(before);
+    site.me = () => "other";
+    expect([(await h.refresh()).feeds.live.error, listed(await now(h.service)).mine]).toEqual([null, [51]]);
   });
 
   it("HIS-07: signed in as someone else when a lookup is asked, its silence says nothing is gone", async () => {
@@ -320,4 +330,14 @@ describe.each([["GitHub", gitHubSite], ["GitLab", gitLabSite]] as const)("%s", (
       expect(listed(await h.refresh()).mine).toEqual([3]);
     });
   });
+});
+
+it.each(["mine", "reviews", "assigned", "ended", "todos", "lookup"])("PRIV-01: of GitLab's answers to a refresh, only %s is another account's: it fails, and the last lists stay", async (one) => {
+  const site = gitLabSite();
+  const h = await shown(site, { gitlab: { nextUp: { projects: ["group/app"] } } });
+  const before = listed(h.view);
+  site.me = (asked) => (asked === one ? "other" : "me");
+  const view = await h.refresh();
+  expect(view.feeds.live.error).not.toBeNull();
+  expect(listed(view)).toEqual(before);
 });

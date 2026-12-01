@@ -371,6 +371,7 @@ export class SourceFeeds {
     if (accounts !== this.accounts) return sameName(login, account);
     if (!login) return true;
     this.state.account = login;
+    this.source.cardsOf?.(login);
     if (!account || sameName(login, account)) return true;
     this.accounts += 1;
     for (const entry of Object.values(this.state.dismissed)) entry.account ??= account;
@@ -458,14 +459,19 @@ export class SourceFeeds {
   async act(key: string, card: string, work: () => Promise<void>, change: Change): Promise<void> {
     const { accounts } = this;
     const fetched = change?.kind === "fetched";
+    if (this.state.account) this.source.cardsOf?.(this.state.account); // as saved, before any fetch
+    let done = false;
     try {
       await work();
     } catch (error) {
-      if (fetched) await this.fetchNow();
-      throw error;
+      // Answered for another account, whose lists take the place of these cards.
+      const other = error instanceof OtherAccount;
+      if (fetched || other) await this.fetchNow();
+      done = other && error.done;
+      if (!done) throw error;
     }
     // Another account's state by now, or the host is gone: only a fetch may show or clear anything [PRIV-01].
-    if (this.stopped || accounts !== this.accounts) {
+    if (done || this.stopped || accounts !== this.accounts) {
       this.followUp("live");
       this.followUp("history");
       return;

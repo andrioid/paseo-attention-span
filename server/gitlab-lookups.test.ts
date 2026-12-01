@@ -267,6 +267,9 @@ describe("History", () => {
     site.history.merged = Array.from({ length: 100 }, (_, n) => merged(n + 100, { description: `Closes #${n + 1}` }));
     const h = await shown(site);
     expect(week(h.view, "reviewed")).toEqual(["!8"]);
+    // Since the last lists too.
+    site.me = "third";
+    expect((await h.refresh("history")).feeds.history.error).toBeNull();
     site.requests.length = 0;
     await h.refresh("history");
     expect(site.requests.length).toBeLessThanOrEqual(12);

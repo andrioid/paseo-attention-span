@@ -87,8 +87,9 @@ export const stillOpen = (partly: Partly) => (names: string) => partly(`Couldn't
 export const closers = (found: { workItems: Nodes<ClosedWorkItem> | null } | null | undefined) => listed(found?.workItems);
 
 // `login` is who I was when last asked, as GitLab wants me by name where I approved or was assigned.
-export function gitLabHistory(ask: Ask, login: () => string | null): Source["history"] {
+export function gitLabHistory(asks: Ask, login: () => string | null): Source["history"] {
   return async (config, now, timeZone, partly) => {
+    const ask = asks.refresh();
     const since = historySince(now, config.historyWeeks, timeZone);
     const byName = (me: string) =>
       Promise.all([
@@ -104,6 +105,7 @@ export function gitLabHistory(ask: Ask, login: () => string | null): Source["his
     const { me } = mine;
     const [approved, closed] = first && sameName(known, me.username) ? first : await byName(me.username);
     if ([asked, approved, closed].some((answer) => !sameName(answer.me.username, me.username))) throw otherAccount(ask.host);
+    ask.account = me.username;
     if (!mine.list.mrs || !asked.list.mrs) throw new Error(`GitLab left out your merge requests.`);
 
     const at = contextOf(ask.host, me);

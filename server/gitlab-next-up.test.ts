@@ -27,7 +27,7 @@ const mentioned = (path: string, iid: number) =>
 function gitLab() {
   const site = {
     mine: [] as object[], reviews: [] as object[], todos: [] as object[], assigned: [] as object[], merged: [] as object[], closed: [] as object[],
-    places: {} as Record<string, object | null>, closers: {} as Record<string, object[]>, broken: null as string | null, slow: (_query: string): boolean => false, limited: "", now: START, all: 0, lacksType: false, queries: [] as string[],
+    places: {} as Record<string, object | null>, closers: {} as Record<string, object[]>, broken: null as string | null, slow: (_query: string): boolean => false, limited: "", now: START, all: 0, lacksType: false, me: "me", queries: [] as string[],
   };
   const run: RunGlab = async (args, { input }) => {
     const answer = (body: unknown, code = 0) => ({ code, stdout: JSON.stringify(body), stderr: "" });
@@ -39,7 +39,7 @@ function gitLab() {
     const { query } = JSON.parse(input) as { query: string };
     site.queries.push(query);
     if (site.lacksType && /reference\(full: true\) type/.test(query)) return answer({ errors: [{ message: "Field 'type' doesn't exist on type 'Issue'" }] }, 1);
-    const currentUser = { username: "me", webUrl: "https://gitlab.com/me" };
+    const currentUser = { username: site.me, webUrl: `https://gitlab.com/${site.me}` };
     if (/\ba0: /.test(query)) {
       if (site.slow(query)) return answer({ errors: [{ message: "Request timed out. Please try a less complex query or a smaller set of records." }] }, 1);
       const errors: object[] = [];
@@ -62,8 +62,8 @@ function gitLab() {
 }
 type Site = ReturnType<typeof gitLab>;
 
-async function shown(site: Site, gitlab?: object, { projects = [] as string[], config = {} } = {}) {
-  const h = harness({ refreshMinutes: 600, hostsOff: ["github.com"], ...config, ...(gitlab ? { gitlab } : {}) }, undefined, { adapters: [gitLabHost(site.run, () => site.now)], state: { projectRepos: projects } });
+async function shown(site: Site, gitlab?: object, { projects = [] as string[], config = {}, state = {} } = {}) {
+  const h = harness({ refreshMinutes: 600, hostsOff: ["github.com"], ...config, ...(gitlab ? { gitlab } : {}) }, undefined, { adapters: [gitLabHost(site.run, () => site.now)], state: { projectRepos: projects, ...state } });
   await h.start();
   const refresh = async (ms = MINUTE) => (h.jump(ms), (site.now += ms), h.service.get("live"));
   return { ...h, refresh, view: await now(h.service) };
@@ -194,6 +194,19 @@ describe("where unclaimed issues on GitLab come from", () => {
       if (!slow) expect(view.unclaimed.length).toBeGreaterThan(30);
     }
   });
+});
+
+it("PRIV-01, SAFE-01: signed in as someone else while it was stopped, a Claim on what's kept from before sends nothing, and their lists take its place", async () => {
+  const of = Object.assign(gitLab(), { mine: [mr("acme/shop", 1)], places: { "acme/shop": from([issue("acme/shop", 2)]) } });
+  const places = { nextUp: { projects: ["acme/shop"] } };
+  const { saved } = await shown(of, places);
+  Object.assign(of, { me: "other", mine: [mr("acme/shop", 3)] });
+  const h = await shown(of, places, { state: JSON.parse(JSON.stringify(saved.at(-1))) });
+  expect(unclaimed(h.view)).toEqual(["acme/shop#2"]);
+  const target = { kind: "issue" as const, key: "gitlab.com/acme/shop#2", repo: "gitlab.com/acme/shop", number: 2, title: "", url: "" };
+  await expect(h.service.act(target.key, () => h.service.source(target.repo, "claim").claim(target), { kind: "claimed" }, target)).rejects.toThrow(/another account/i);
+  expect(of.queries.filter((query) => !query.startsWith("query"))).toEqual([]);
+  expect(doing(await now(h.service))).toEqual(["gitlab.com/acme/shop!3"]);
 });
 
 describe("a GitLab with too many requests", () => {
