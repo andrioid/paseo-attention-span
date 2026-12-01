@@ -91,6 +91,7 @@ function AttentionList({
   const newIssueAt = params?.newIssue;
   useEffect(() => {
     const request = takeNewIssueRequest(params);
+    // oxlint-disable-next-line react/set-state-in-effect -- a pick is taken once, across screens: a side effect, not for render
     if (request) setNewIssue(request);
   }, [newIssueAt]);
   const view = attention.data;
@@ -121,7 +122,7 @@ function AttentionList({
   if (!view || (view.everyHostOff && !setup.error)) {
     return (
       <View style={[styles.screen, styles.content]}>
-        {attention.error ? <Text style={styles.danger}>Couldn't load Attention Span: {(attention.error as Error).message}</Text> : <Loading text="Loading…" />}
+        {attention.error ? <Text style={styles.danger}>Couldn't load Attention Span: {attention.error.message}</Text> : <Loading text="Loading…" />}
       </View>
     );
   }

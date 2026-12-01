@@ -1,8 +1,9 @@
 import { openExternalUrl } from "@getpaseo/plugin/client";
 import { Modal } from "@getpaseo/plugin/client/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Animated, Platform, Pressable, Text, View } from "react-native";
+import { useAnimatedValue } from "./animated-value";
 import type { Chip, Hosts, ItemDetails, Target } from "../shared/attention";
 import { type BesideIssue, openLabels } from "../shared/item-view";
 import type { FilterGroup, FilterOption } from "../shared/next-up-filter";
@@ -130,7 +131,6 @@ export interface SheetEntry {
 }
 
 export function ActionSheet({ title, top, entries, bottom, onClose }: { title: string; top: ReactNode; entries: SheetEntry[]; bottom: ReactNode; onClose: () => void }) {
-  const styles = useStyles();
   const work = entries.filter((entry) => !entry.housekeeping);
   const housekeeping = entries.filter((entry) => entry.housekeeping);
   return (
@@ -290,14 +290,14 @@ export function usePrefetchOnRest(queries: ItemQueries) {
 
 // Whether something that was loading while it showed has just come in, rather than being there from the start.
 export function useArrived(loading: boolean): boolean {
-  const waited = useRef(loading);
-  if (loading) waited.current = true;
-  return waited.current && !loading;
+  const [waited, setWaited] = useState(loading);
+  if (loading && !waited) setWaited(true);
+  return waited && !loading;
 }
 
 // Lines that came in while the sheet was open fade in, rather than popping over their placeholders.
 export function FadeIn({ active, children }: { active: boolean; children: ReactNode }) {
-  const opacity = useRef(new Animated.Value(active ? 0 : 1)).current;
+  const opacity = useAnimatedValue(active ? 0 : 1);
   useEffect(() => {
     if (active) Animated.timing(opacity, { toValue: 1, duration: 180, useNativeDriver: Platform.OS !== "web" }).start();
   }, [active, opacity]);

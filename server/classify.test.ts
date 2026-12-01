@@ -318,7 +318,7 @@ describe("stacks whoever opened them", () => {
   it("ATT-04: a PR from a fork never parents another, whatever its branch is called", () => {
     const fork = pr(40, { author: alice, headRefName: "main-fix", isCrossRepository: true });
     const other = pr(41, { author: bob, baseRefName: "main-fix" });
-    expect(run({ reviews: [fork, other] }).items.map((item) => item.number).sort()).toEqual([40, 41]);
+    expect(run({ reviews: [fork, other] }).items.map((item) => item.number).sort((a, b) => a - b)).toEqual([40, 41]);
   });
 
   it("REV-01: a stack only asking for my review stays a pull request, even if it closes an issue", () => {

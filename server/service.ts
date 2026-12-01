@@ -1,4 +1,4 @@
-import { type Attention, type AttentionView, type DismissTab, type FeedId, changesOn, type FeedStatus, type HistoryFilter, type Item, memberKeys, type ProjectsAccess, type Reviewer, SOURCE_ACTIONS, type SourceAction, type Target } from "../shared/attention";
+import { type AttentionView, type DismissTab, type FeedId, changesOn, type FeedStatus, type HistoryFilter, type Item, memberKeys, type ProjectsAccess, type Reviewer, SOURCE_ACTIONS, type SourceAction, type Target } from "../shared/attention";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { AttentionConfig, coverageOf, type FieldRole, offHosts } from "../shared/config";
 import { newIssueRepos } from "../shared/new-issue";

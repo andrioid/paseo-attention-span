@@ -258,7 +258,7 @@ export async function both({ config = {}, state = { hosts: { [HOST]: { changes: 
     const facts = (when: Date) => {
       const { data, details } = checksDone(fixture(when));
       if (!news) return { data, details };
-      const [mine, merged] = [builders(when).pr(news), { ...data.merged.nodes[0]!, number: news + 1000 }];
+      const [mine, merged] = [builders(when).pr(news), { ...data.merged.nodes[0], number: news + 1000 }];
       return { data: { ...data, mine: { nodes: [...data.mine.nodes, mine] }, merged: { nodes: [merged, ...data.merged.nodes] } }, details };
     };
     h.github.live.mockImplementation(async (_config, when) => facts(when));
@@ -276,7 +276,9 @@ export async function both({ config = {}, state = { hosts: { [HOST]: { changes: 
     return [...(keys.includes(key) ? ["github"] : []), ...(keys.includes(ours(key)) ? ["other"] : [])];
   }
   // That one's next live fetch fails.
-  const fail = (side: "github" | "other") => void (side === "github" ? h.github.live.mockRejectedValueOnce(new Error("down")) : source.live.mockRejectedValueOnce(new Error("down")));
+  const fail = (side: "github" | "other") => {
+    (side === "github" ? h.github.live : source.live).mockRejectedValueOnce(new Error("down"));
+  };
   serve();
   if (start) await h.start();
   return { ...h, source, publish, news, fail };

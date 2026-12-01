@@ -13,7 +13,8 @@ import { withInProgress } from "./shared/in-progress";
 import { doingCount, wrapItems } from "./shared/wrap-up";
 
 // The count, visible from anywhere in Paseo [ATT-09].
-function SidebarItem({ theme, host, currentScreen, openScreen }: PluginSidebarItemProps) {
+function SidebarItem(props: PluginSidebarItemProps) {
+  const { theme, host, currentScreen } = props;
   const { data } = useAttention();
   // Wrap up's rows need the sessions, which live in Paseo [ATT-09, ATT-22].
   const sessions = useSessions(data).data ?? [];
@@ -30,7 +31,7 @@ function SidebarItem({ theme, host, currentScreen, openScreen }: PluginSidebarIt
       icon={ICONS.logo}
       label="Attention"
       active={currentScreen?.screenId === "attention"}
-      onPress={() => openScreen({ screenId: "attention" })}
+      onPress={() => props.openScreen({ screenId: "attention" })}
       trailing={
         hosts.length > 1 || count > 0 ? (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 1 }}>
@@ -64,7 +65,7 @@ export default function contribute(client: PluginClientContext) {
     icon: ICONS.issue,
     context: "global",
     keywords: ["issue", "github", "file", "report", "bug", "idea"],
-    onSelect: ({ openScreen }) => openScreen({ screenId: "attention", params: newIssueParams({}) }),
+    onSelect: (context) => context.openScreen({ screenId: "attention", params: newIssueParams({}) }),
   });
   client.addCommandCenterItem({
     id: "new-issue-from-session",
@@ -72,7 +73,7 @@ export default function contribute(client: PluginClientContext) {
     icon: ICONS.issue,
     context: "agent",
     keywords: ["issue", "github", "file", "follow-up", "later"],
-    onSelect: ({ openScreen, workspace, agent }) => openScreen({ screenId: "attention", params: newIssueParams({ workspaceId: workspace.id, agentId: agent.id }) }),
+    onSelect: (context) => context.openScreen({ screenId: "attention", params: newIssueParams({ workspaceId: context.workspace.id, agentId: context.agent.id }) }),
   });
   return returnFromFeedback(client);
 }

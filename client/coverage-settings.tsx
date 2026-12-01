@@ -52,7 +52,7 @@ function Coverage() {
     return (
       <SettingsSection title="General">
         <SettingsCard>
-          <SettingsRow label={coverage.error ? "Couldn't read the settings" : "Loading…"} error={coverage.error ? (coverage.error as Error).message : null} />
+          <SettingsRow label={coverage.error ? "Couldn't read the settings" : "Loading…"} error={coverage.error ? coverage.error.message : null} />
         </SettingsCard>
       </SettingsSection>
     );
@@ -90,7 +90,7 @@ function Coverage() {
     );
   // What's inside a host's row, saved as that host's.
   const inside = ({ host, provider, canAdd }: HostRow) => {
-    const chosen = chosenAt({ provider, covers: true }, coverage.data!) as Chosen;
+    const chosen = chosenAt({ provider, covers: true }, coverage.data) as Chosen;
     const { orgs, repos, nextUp, fields } = chosen;
     const words = WORDS[provider];
     const gitHub = provider === "github";
@@ -173,7 +173,7 @@ function Coverage() {
               </Host>
             ))
           ) : (
-            <SettingsRow label={setup.error ? "Couldn't check your hosts" : "Checking your hosts…"} error={setup.error ? (setup.error as Error).message : null} />
+            <SettingsRow label={setup.error ? "Couldn't check your hosts" : "Checking your hosts…"} error={setup.error ? setup.error.message : null} />
           )}
         </SettingsCard>
       </SettingsSection>
@@ -243,7 +243,7 @@ function NextUpSources({ at: { host, provider }, value, disabled, canAdd, onChan
       ) : (
         <SettingsSelect
           label={`Add ${anOrg}`}
-          error={myOrgs.error ? (myOrgs.error as Error).message : null}
+          error={myOrgs.error ? myOrgs.error.message : null}
           value=""
           options={[{ label: myOrgs.isLoading ? "Loading…" : "Choose…", value: "" }, ...choosable.map((org) => ({ label: org, value: org }))]}
           disabled={disabled || !canAdd || choosable.length === 0}
@@ -310,7 +310,7 @@ function NextUpFields({ at: { host, provider }, value, disabled, onChange }: { a
             key={role}
             label={ROLE_LABEL[role]}
             hint={hint}
-            error={role === "priority" && available.error ? (available.error as Error).message : null}
+            error={role === "priority" && available.error ? available.error.message : null}
             value={chosen ?? ""}
             options={[{ label: none, value: "" }, ...missing, ...fields.map((field) => ({ label: field.name, value: field.name }))]}
             disabled={disabled || !available.data}
@@ -350,7 +350,7 @@ function ProjectsRow() {
             : "Shows each issue's project and Status on its card, and adds them to the filter";
   const on = status?.state === "on";
   return (
-    <SettingsRow label="Projects" hint={hint} error={access.error ? (access.error as Error).message : null}>
+    <SettingsRow label="Projects" hint={hint} error={access.error ? access.error.message : null}>
       <Text style={[styles.text, { color: on ? styles.action : styles.c.foregroundMuted }]}>{on ? "On" : access.isLoading ? "Checking…" : "Off"}</Text>
     </SettingsRow>
   );

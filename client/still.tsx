@@ -1,6 +1,7 @@
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Animated, Easing, Platform, Pressable, Text, View } from "react-native";
+import { useAnimatedValue } from "./animated-value";
 import { themeName } from "../shared/feedback";
 import { type Scene, sceneAt } from "../shared/still";
 import { Button, useStyles } from "./ui";
@@ -85,11 +86,11 @@ export function Still({
   const height = Math.round((width * H) / W);
 
   // Arrival: the sky drifts up as it fades in, then the reflections draw in; skipped for reduced motion.
-  const arrive = useRef(new Animated.Value(0)).current;
+  const arrive = useAnimatedValue(0);
   useEffect(() => {
     let cancelled = false;
     const settle = Animated.timing(arrive, { toValue: 1, duration: SETTLE_MS, easing: Easing.out(Easing.cubic), useNativeDriver: native });
-    AccessibilityInfo.isReduceMotionEnabled()
+    void AccessibilityInfo.isReduceMotionEnabled()
       .catch(() => false)
       .then((reduce) => {
         if (cancelled) return;
@@ -106,7 +107,7 @@ export function Still({
   const [scene, setScene] = useState<Scene>(() => sceneAt(new Date()));
   const [previous, setPrevious] = useState<Scene | null>(null);
   const shown = useRef(scene);
-  const fade = useRef(new Animated.Value(1)).current;
+  const fade = useAnimatedValue(1);
   useEffect(() => {
     const timer = setInterval(() => {
       const next = sceneAt(new Date());

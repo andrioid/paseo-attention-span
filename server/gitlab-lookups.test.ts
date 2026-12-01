@@ -57,7 +57,7 @@ function gitLab() {
     const path = decodeURIComponent(args.at(-1)!);
     site.requests.push(input ?? path);
     if (!input) return path in site.rest ? answer(site.rest[path]) : answer({ message: "404" }, 1);
-    const { query, variables = {} } = JSON.parse(input) as { query: string; variables: { since?: string; logins?: string[] } };
+    const { query, variables = {} } = JSON.parse(input) as { query: string; variables?: { since?: string; logins?: string[] } };
     if (!/^query\b/.test(query)) throw new Error("Not a query");
     if (site.older && query.includes("reviewStates")) return answer({ errors: [{ message: "Field 'reviewRequestedMergeRequests' doesn't accept argument 'reviewStates'" }] }, 1);
     const lacking = site.lacks.filter(([, field]) => query.includes(field));
@@ -73,10 +73,13 @@ function gitLab() {
     for (const [, alias, , id, project, rest] of aliases) {
       const number = Number(/iid: "(\d+)"/.exec(rest ?? "")?.[1]);
       const iids = [...(/iids: \[(.*?)\]/.exec(rest ?? "")?.[1] ?? "").matchAll(/\d+/g)].map(([iid]) => Number(iid));
-      const asked = [...(id ? [id] : [`!${number}`, ...iids.map((iid) => `#${iid}`)])];
+      const asked = id ? [id] : [`!${number}`, ...iids.map((iid) => `#${iid}`)];
       data[alias] = id ? (site.byId[id] ?? null) : project !== PATH ? null
         : { fullPath: PATH, repository: { rootRef: "trunk" }, mergeRequest: site.mrs[number] ?? null, issue: site.issues[number] ?? null, workItems: nodes(...iids.flatMap((iid) => site.issues[iid] ?? [])) };
-      if (asked.some((of) => site.broken.has(of))) (errors.push({ message: "Timeout", path: [alias] }), (data[alias] = null));
+      if (asked.some((of) => site.broken.has(of))) {
+        errors.push({ message: "Timeout", path: [alias] });
+        data[alias] = null;
+      }
     }
     if (!aliases.length && currentUser) {
       const mineToo = variables.logins?.[0] === site.me;
@@ -90,7 +93,10 @@ function gitLab() {
         : query.includes("issues(") ? (Object.assign(data, closing), nodes(...(mineToo ? (query.includes("state: closed, closedAfter: $since, first: 100") ? site.history.closed : site.assigned) : [])))
         : query.includes("reviewRequested") ? { reviews: nodes(...site.reviews) } : { mine: nodes(...site.mine) };
       data.list = list;
-      if (site.partial && query.includes(site.partial)) (errors.push({ message: "Request timed out", path: ["list"] }), (data.list = null));
+      if (site.partial && query.includes(site.partial)) {
+        errors.push({ message: "Request timed out", path: ["list"] });
+        data.list = null;
+      }
     }
     return answer({ data, errors });
   };
@@ -464,6 +470,7 @@ describe("a session's prompt", () => {
     const text = await prompt(site, "fix", target("pr", 7));
     expect(text).toContain(`- test 1 https://${HOST}/fork/app/-/jobs/1`);
     expect(text).toContain("\nexpected 3\n100%");
+    // oxlint-disable-next-line no-control-regex -- a log's colors are escape codes
     expect(text).not.toMatch(/test 2|old 50\n|\x1b/);
   });
 

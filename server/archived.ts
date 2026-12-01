@@ -91,6 +91,8 @@ export class ArchivedInPaseo {
   }
 
   private async drain(paseo: Paseo): Promise<void> {
+    // A copy, as an archive noticed while this waits belongs to its own drain; here too, it would use up two of its tries.
+    // oxlint-disable-next-line unicorn/no-useless-spread -- the copy is the point
     for (const [agentId, job] of [...this.pending]) {
       const done = await this.decide(paseo, job.event).catch((error) => {
         console.error("Couldn't acknowledge an archived session's changes:", (error as Error).message);

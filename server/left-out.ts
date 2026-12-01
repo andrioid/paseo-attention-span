@@ -19,15 +19,34 @@ const THREAD = ["body", "bodyHTML"];
 const CLOSED = ["merged", "mergedAt", "closedAt", "mergedBy", "actor"];
 const OWN = ["headRefOid", "mergeable", "mergeStateStatus", "reviewDecision", "autoMergeRequest", "squashMergeAllowed", "mergeCommitAllowed", "statusCheckRollup", "state", "submittedAt"];
 const AT: Partial<Record<string | number, string[]>> = {
-  ...{ mine: [...PULL, ...OWN], reviews: PULL, mentions: THREAD, involved: THREAD, asked: THREAD, opened: THREAD },
-  ...{ ended: CLOSED, closedIssues: CLOSED, merged: ["mergedAt"], reviewed: ["mergedAt"], closed: ["closedAt"] },
+  mine: [...PULL, ...OWN],
+  reviews: PULL,
+  mentions: THREAD,
+  involved: THREAD,
+  asked: THREAD,
+  opened: THREAD,
+  ended: CLOSED,
+  closedIssues: CLOSED,
+  merged: ["mergedAt"],
+  reviewed: ["mergedAt"],
+  closed: ["closedAt"],
 };
 // Of my pull requests, what an error that says no place may have taken, though one may have none.
 const DOUBTFUL = new Set<string | number>(["statusCheckRollup", "reviewDecision"]);
 const NAMES: Record<SearchName, string> = {
-  ...{ mine: "your pull requests", reviews: "your review requests", mentions: "your mentions", involved: "threads you're in" },
-  ...{ asked: "your issues", opened: "your issues", assigned: "issues assigned to you", unclaimed: "unclaimed issues", ended: "your closed pull requests" },
-  ...{ closedIssues: "your closed issues", merged: "your merged pull requests", reviewed: "pull requests you reviewed", closed: "your closed issues" },
+  mine: "your pull requests",
+  reviews: "your review requests",
+  mentions: "your mentions",
+  involved: "threads you're in",
+  asked: "your issues",
+  opened: "your issues",
+  assigned: "issues assigned to you",
+  unclaimed: "unclaimed issues",
+  ended: "your closed pull requests",
+  closedIssues: "your closed issues",
+  merged: "your merged pull requests",
+  reviewed: "pull requests you reviewed",
+  closed: "your closed issues",
 };
 
 // The item a path is in, or else its list.
@@ -59,7 +78,7 @@ function nulls(value: unknown, path: Path, doubtful: boolean): Path[] {
   const key = path.at(-1) ?? "";
   if (EXTRAS.has(key)) return [];
   if (value === null) return isFact(path) || (path[0] === "mine" && (key === "statusCheckRollup" || (doubtful && DOUBTFUL.has(key)))) ? [path] : [];
-  return typeof value === "object" ? Object.entries(value as object).flatMap(([step, inner]) => nulls(inner, [...path, Array.isArray(value) ? Number(step) : step], doubtful)) : [];
+  return typeof value === "object" ? Object.entries(value).flatMap(([step, inner]) => nulls(inner, [...path, Array.isArray(value) ? Number(step) : step], doubtful)) : [];
 }
 
 // What's missing, as the refresh fails over it, and what's only worth saying; a sentence each.

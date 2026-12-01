@@ -21,7 +21,7 @@ let answer: (ask: Ask, data: Record<string, unknown>) => Answer = () => ({});
 vi.mock("node:child_process", async (original) => ({
   ...(await original<object>()),
   spawn: () => {
-    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), kill: () => void running.delete(child), stdin: { on: () => {}, end: (input: string) => void reply(input) } });
+    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), kill: () => void running.delete(child), stdin: { on: () => {}, end: (input: string) => reply(input) } });
     const reply = (input: string) => {
       const { query, variables } = JSON.parse(input) as { query: string; variables: object };
       const asked = Object.keys(variables)[0] ?? query.match(/query (\w+)/)?.[1] ?? "login";
@@ -69,7 +69,7 @@ const card = (view: AttentionView, number: number) => cards(view).find((item) =>
 // What's listed of each search's.
 function listed(view: AttentionView, list: string): number[] {
   const all = list === "assigned" ? view.assigned : list === "merged" ? view.history : cards(view).filter(({ section }) => (section === "review") === (list === "reviews"));
-  return all.map(({ number }) => number).sort();
+  return all.map(({ number }) => number).sort((a, b) => a - b);
 }
 // It failed, and says so in words of its own.
 function expectPlain(error: string | null, { message }: Failure) {
@@ -124,7 +124,10 @@ describe("a gh that never answers", () => {
     stuck = true;
     const refreshed = vi.fn();
     void h.refresh().then(refreshed);
-    for (let at = 0; at < MINUTE; at += MINUTE / 4) await vi.advanceTimersByTimeAsync(MINUTE / 4), await settle();
+    for (let at = 0; at < MINUTE; at += MINUTE / 4) {
+      await vi.advanceTimersByTimeAsync(MINUTE / 4);
+      await settle();
+    }
     expect(refreshed).toHaveBeenCalled();
     expect((await now(h.service)).feeds.live).toMatchObject({ refreshing: false, error: null });
     // The next refresh's have a minute of their own.
@@ -144,7 +147,10 @@ describe("a gh that never answers", () => {
   it("FRESH-01, NXT-12: a search has a minute with the one it falls back on", async () => {
     answer = ({ asked }) => (asked === "ProjectsProbe" ? { data: { viewer: { projectsV2: nodes() } } } : asked === "assigned" ? null : {});
     const h = await onGh();
-    for (let at = 0; at < MINUTE; at += MINUTE / 4) await vi.advanceTimersByTimeAsync(MINUTE / 4), await settle();
+    for (let at = 0; at < MINUTE; at += MINUTE / 4) {
+      await vi.advanceTimersByTimeAsync(MINUTE / 4);
+      await settle();
+    }
     expect((await now(h.service)).feeds.live).toMatchObject({ refreshing: false, error: expect.stringContaining("didn't answer") });
   });
 
@@ -588,7 +594,7 @@ describe("an answer with an error", () => {
   it("PRS-04: checks or a behind count hidden from me are unknown: no Merge, no Auto-merge, no chip, and nothing said", async () => {
     const rollup = ["commits", "nodes", 0, "commit", "statusCheckRollup"];
     const hide = (list: string | null, path: (string | number)[], details: object, state: string | null): typeof answer => ({ asked }) => {
-      const mine = { ...pr(5, { reviewDecision: "APPROVED", repository: { nameWithOwner: REPO, autoMergeAllowed: true } }, state as "SUCCESS") };
+      const mine = { ...pr(5, { reviewDecision: "APPROVED", repository: { nameWithOwner: REPO, autoMergeAllowed: true } }, state) };
       const errors = [{ ...HIDDEN, path }];
       if (asked === "mine") return { data: { mine: nodes(mine) }, errors: list ? errors : undefined };
       return asked === "Details" ? { data: { c0: { ref: { compare: { behindBy: 0 } } }, r0: null, ...details }, errors: list ? undefined : errors } : {};
@@ -629,7 +635,7 @@ describe("an answer with an error", () => {
     const blocked = [1, 2, 3, 4, 5, 6].map((number) => pr(number, { reviewDecision: "APPROVED", mergeStateStatus: "BLOCKED" }));
     answer = ({ asked }) => (asked === "mine" ? { data: { mine: nodes(...blocked) } } : asked === "MergeState" ? { errors: [TIMEOUT] } : {});
     const { view } = await onGh();
-    expect(view.waiting.flatMap(({ items }) => items.map(({ number }) => number)).sort()).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(view.waiting.flatMap(({ items }) => items.map(({ number }) => number)).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6]);
     expect(view.feeds.live.problems?.join()).toContain(`${REPO}#1`);
   });
 

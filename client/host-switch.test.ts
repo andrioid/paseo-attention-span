@@ -66,7 +66,7 @@ describe("switching a host", () => {
     const { tap, waiting, answer, shows, revision } = settings(true);
     for (const on of [false, true, false]) void tap(on);
     await settle();
-    for (const _ of [1, 2, 3]) {
+    for (let tapped = 0; tapped < 3; tapped++) {
       expect(waiting).toHaveLength(1);
       expect(shows()).toBe(false);
       await answer();

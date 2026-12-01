@@ -1,6 +1,6 @@
 import { parseKey, repoOf, repoPlace } from "../shared/identity";
 import { named, sameName } from "../shared/names";
-import { closedIssue, type ClosedWorkItem, type DoneIssue, type FinishedMergeRequest, hands, type Held, listed, mergedChange, type Nodes, person, type ProjectIssues, projectIssues, reviewedChange, stateOf, type User, VERDICTS } from "./gitlab-adapter";
+import { closedIssue, type ClosedWorkItem, type DoneIssue, type FinishedMergeRequest, hands, type Held, listed, mergedChange, type Nodes, person, type ProjectIssues, projectIssues, reviewedChange, stateOf, VERDICTS } from "./gitlab-adapter";
 import { type Ask, contextOf, fatal, otherAccount } from "./gitlab-ask";
 import { covering } from "./gitlab-unclaimed";
 import { HANDS, ISSUES, STATE } from "./gitlab-queries";
@@ -119,7 +119,7 @@ export function gitLabHistory(asks: Ask, login: () => string | null): Source["hi
     const doneKeys = new Set(done.map(({ key }) => key));
     const refs = refsOf(merged.flatMap(({ linked, closing }) => [...linked, ...closing])).filter((ref) => !doneKeys.has(refKey(ref)));
     return {
-      viewer: person(me as User, at)!,
+      viewer: person(me, at)!,
       merged,
       reviewed: present([...new Map(reviews.map((mr) => [mr.id, mr])).values()].map((mr) => reviewedChange(mr, at))).filter(covered),
       closed: done,

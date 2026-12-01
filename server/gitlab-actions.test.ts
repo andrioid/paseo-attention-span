@@ -109,7 +109,7 @@ async function plugin() {
   });
   const handlers = new Map<string, Handler>();
   const { default: contribute } = await import("../index.server");
-  stop = contribute({ handle: (rpc: { name: string }, handler: Handler) => void handlers.set(rpc.name, handler), on: () => {} } as never) as () => void;
+  stop = contribute({ handle: (rpc: { name: string }, handler: Handler) => void handlers.set(rpc.name, handler), on: () => {} } as never);
   const ask = async (name: string, input: object) => handlers.get(name)!(input, { paseo: {} });
   const view = () => ask("attention.get", { refresh: "live" });
   await vi.waitFor(async () => expect((await view()).feeds.live.fetchedAt).not.toBeNull());
@@ -455,7 +455,7 @@ describe("Update branch", () => {
     ["its head isn't the one I saw", () => answering({ sha: sha("c") }), /commits you haven't seen/],
     ["it's merged by now", () => answering({ state: "merged" }), /GitLab says it's merged/],
     ["it's being rebased", () => answering({ rebase_in_progress: true }), /rebasing it already/],
-    ["it can't be read", () => void delete site.rest[rest], /couldn't be read/],
+    ["it can't be read", () => delete site.rest[rest], /couldn't be read/],
   ])("PRS-04: sends nothing where %s", async (_why, so, says) => {
     site.mine = [behind()];
     so();

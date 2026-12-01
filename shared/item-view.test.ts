@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ActionId, FailingChecks, Item, LastReview, SubRow, WaitingOn } from "./attention";
 import { actionDetail, actionLabel, alsoWaitingOn, cardStack, cardWhen, copiesLink, nudgeLead, rerunState, sessionBadge, sessionSignal, type SheetStep, sheetPlan, soleStep, stackMetaChips, tabCounts, waitChips } from "./item-view";
-import { AttentionConfig } from "./config";
 import { ACTION_SESSION } from "./prompts";
 import { agent, change, clock, issue, item, viewMeta } from "./test-builders";
 

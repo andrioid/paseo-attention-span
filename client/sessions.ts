@@ -290,7 +290,7 @@ export async function resolveAgentConfig(
     name ? profiles.find((p) => p.id === name || sameName(p.name, name)) : undefined;
   const profile = profileId ? byName(profileId) : (byName(config.profiles[kind]) ?? byName(config.profiles.default));
   // A profile that names its model needs no provider lookup.
-  const providers = profile?.model ? [] : await (source.readyProviders ?? fetchProviders)();
+  const providers = profile?.model ? [] : await (source.readyProviders?.() ?? fetchProviders());
   return chooseAgent(profile, providers);
 }
 

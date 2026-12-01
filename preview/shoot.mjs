@@ -102,7 +102,7 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
   // Clip to where the plugin's scrolled content ends, so tall viewports don't leave empty space.
   const shot = (name) =>
     capture(name, async () => {
-      const bottom = await page.evaluate(`(${scroller})()?.firstElementChild?.getBoundingClientRect().bottom ?? 0`);
+      const bottom = await page.evaluate(`(${scroller.toString()})()?.firstElementChild?.getBoundingClientRect().bottom ?? 0`);
       const { width, height } = page.viewportSize();
       return { x: 0, y: 0, width, height: Math.min(height, MAX_HEIGHT, bottom > 0 ? Math.ceil(bottom) + 16 : MAX_HEIGHT) };
     });
@@ -159,7 +159,7 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
   // A tab, scrolled to its top, so a scenario looks the same whether or not others ran before it.
   const tab = async (name) => {
     await page.getByRole("tab", { name: new RegExp(name) }).first().click();
-    await page.evaluate(`(${scroller})()?.scrollTo(0, 0)`);
+    await page.evaluate(`(${scroller.toString()})()?.scrollTo(0, 0)`);
     await settled();
   };
   // to: the header that ends the band, or a function from the band's top to where it ends.
@@ -490,7 +490,7 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
           const box = await copy.boundingBox();
           if (box && box.y > top + 24) below.push(box.y);
         }
-        const bottom = await page.evaluate(`(${scroller})()?.firstElementChild?.getBoundingClientRect().bottom ?? 0`);
+        const bottom = await page.evaluate(`(${scroller.toString()})()?.firstElementChild?.getBoundingClientRect().bottom ?? 0`);
         return Math.ceil(below.length ? Math.min(...below) : bottom) - 16;
       });
       const read = await clipboard();

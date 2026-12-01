@@ -132,7 +132,7 @@ describe("where unclaimed issues on GitLab come from", () => {
     expect(sources.map(({ label }) => label)).toEqual(["acme", "acme · gitlab.com", "acme/shop · gitlab.com", "gone/project · gitlab.com"]);
     const picked = (...labels: string[]) => {
       const ids = sources.filter(({ label }) => labels.includes(label)).map(({ id }) => id);
-      return nextUpFilter({ unclaimed: view.unclaimed, selected: [], sources, selectedSources: ids, projects: [], selectedProjects: [] }).shown.map(({ number }) => number).sort();
+      return nextUpFilter({ unclaimed: view.unclaimed, selected: [], sources, selectedSources: ids, projects: [], selectedProjects: [] }).shown.map(({ number }) => number).sort((a, b) => a - b);
     };
     expect([picked("acme"), picked("acme · gitlab.com"), picked("acme/shop · gitlab.com")]).toEqual([[], [1, 2], [2]]);
   });
@@ -311,7 +311,10 @@ describe("a GitLab with too many requests", () => {
     of.limited = limit(", retry after 1s");
     await h.refresh();
     of.all = 0;
-    for (let second = 0; second < 60; second++) (of.now += 1000), await h.advance(1000);
+    for (let second = 0; second < 60; second++) {
+      of.now += 1000;
+      await h.advance(1000);
+    }
     expect(of.all).toBeLessThanOrEqual(45);
   });
 });

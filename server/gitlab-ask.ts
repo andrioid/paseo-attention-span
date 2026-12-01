@@ -27,7 +27,7 @@ export interface Me {
 export interface Ask {
   host: string;
   // One of LISTS and whose answer it is; fails without something I'd act on, or signed out, and `partly` hears what else it went without.
-  list<T, More = unknown>(name: keyof typeof LISTS, partly: Partly, variables?: Record<string, unknown>): Promise<{ me: Me; list: T } & More>;
+  list: <T, More = unknown>(name: keyof typeof LISTS, partly: Partly, variables?: Record<string, unknown>) => Promise<{ me: Me; list: T } & More>;
   // Each item's answer, asked by alias, `size` to a request: null where it's gone or hidden, left out where it couldn't be
   // looked up, which `failed` says of those that were asked. `reserve` requests are left for others, and `again` when it's sent again.
   each<T, Node>(items: T[], size: number, query: (item: T, missing: ReadonlySet<string>) => string, reserve?: number, again?: number): Promise<{ found: Map<T, Node | null>; me: Me | null; failed: T[] }>;
@@ -78,7 +78,9 @@ function asking(run: RunGlab, host: string, known: Known, timeoutMs: number, tap
     if (!answer.data.currentUser) throw signedOut();
     return answer;
   };
-  const take = (requests: number) => void (turn && (turn.left -= requests));
+  const take = (requests: number) => {
+    if (turn) turn.left -= requests;
+  };
   const text = async (path: string, failed?: () => void) => {
     take(1);
     const answer = await run(["api", "--hostname", host, path], { timeoutMs }).catch((error: unknown) => {

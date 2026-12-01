@@ -43,7 +43,7 @@ async function plugin(fixture: boolean, config = {}, signedIn: () => Promise<Sou
   });
   const handlers = new Map<string, Handler>();
   const { default: contribute } = await import("../index.server");
-  stop = contribute({ handle: (rpc: { name: string }, handler: Handler) => void handlers.set(rpc.name, handler), on: () => {} } as never) as () => void;
+  stop = contribute({ handle: (rpc: { name: string }, handler: Handler) => void handlers.set(rpc.name, handler), on: () => {} } as never);
   return async (name: string, input: object) => handlers.get(name)!(input, { paseo: {} });
 }
 
@@ -145,7 +145,10 @@ describe("setup and settings", () => {
       const ask = await plugin(false, {}, signedIn(fixtureSource("git.example.com", 5_000)));
       await ask("attention.get", { cached: true }); // started
       const asked = ask("setup.status", {}) as Promise<SetupStatus>;
-      for (let second = 0; second < 10; second++) (await settle(), await vi.advanceTimersByTimeAsync(1000));
+      for (let second = 0; second < 10; second++) {
+        await settle();
+        await vi.advanceTimersByTimeAsync(1000);
+      }
       const titles = hostLines(await asked).map(({ title }) => title);
       expect(titles).toContain("Signed in to GitHub as me");
       expect(titles.some((title) => says.test(title))).toBe(true);

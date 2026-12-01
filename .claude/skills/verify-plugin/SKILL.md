@@ -13,7 +13,7 @@ Never connect a browser, SDK client or script to the Paseo daemon that runs you 
 
 1. **Check:**
    ```bash
-   npm run check   # typecheck, tests, requirements check
+   npm run check   # requirements, lint, dead code, typecheck, tests; each runs alone too, see CONTRIBUTING.md
    ```
    Fix failures first. The preview compiles the same source, and type errors show up there as load failures.
 

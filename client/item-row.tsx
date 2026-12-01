@@ -153,8 +153,10 @@ export function ItemRow({ item, first, actions, group }: { item: Item; first: bo
     else if (action === "acknowledge") setSheet("acknowledge");
     else if (action === "request_review") setSheet("reviewers");
     // A draft made ready goes straight on to who should review it [PRS-11].
-    else if (action === "ready" && asksReviewers(item, actions.viewer)) (actions.act(item, action), setSheet("reviewers-after-ready"));
-    else actions.act(item, action);
+    else if (action === "ready" && asksReviewers(item, actions.viewer)) {
+      actions.act(item, action);
+      setSheet("reviewers-after-ready");
+    } else actions.act(item, action);
   }
   const handlers: SheetHandlers = { onPerform: perform, onClose: () => setSheet(null) };
   // One action shows instead of ›; the card still opens the sheet, quiet lines and all [ATT-06].

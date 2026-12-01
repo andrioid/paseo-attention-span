@@ -3,9 +3,18 @@
 ## Check
 
 ```bash
-npm install
-npm run check   # typecheck, tests, requirements check
+npm ci
+npm run check   # everything below, stopping at the first failure: about 26 seconds
+
+npm run requirements   # requirements.yaml
+npm run lint           # oxlint; warnings fail too. One file or folder: npm run lint -- client/sheet.tsx
+npm run lint:fix       # oxlint's safe fixes; takes paths too. Typecheck after, as a fix can be wrong
+npm run deadcode       # knip: unused files, exports and dependencies, always over everything
+npm run typecheck      # always over everything
+npm test               # One part: npm test -- server/classify
 ```
+
+An exception to a lint rule is a disable comment with its reason.
 
 Tests cite requirement IDs from [requirements.yaml](requirements.yaml) in their names. Cite the ID in code comments and commits too.
 

@@ -18,7 +18,7 @@ let cli: (args: string[], input: string) => Answer | null = () => null;
 vi.mock("node:child_process", async (original) => ({
   ...(await original<object>()),
   spawn: (_command: string, args: string[]) => {
-    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), kill: () => {}, stdin: Object.assign(new EventEmitter(), { end: (input: string) => void ask(input) }) });
+    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), kill: () => {}, stdin: Object.assign(new EventEmitter(), { end: (input: string) => ask(input) }) });
     const ask = (input: string) => {
       const answer = cli(args, input);
       if (!answer) return;
@@ -321,7 +321,10 @@ describe.each([["GitHub", gitHubSite], ["GitLab", gitLabSite]] as const)("%s", (
       site.hangs = true;
       const refreshed = vi.fn();
       void h.refresh().then(refreshed);
-      for (let minute = 0; minute < 3; minute++) (await vi.advanceTimersByTimeAsync(MINUTE), await settle());
+      for (let minute = 0; minute < 3; minute++) {
+        await vi.advanceTimersByTimeAsync(MINUTE);
+        await settle();
+      }
       expect(refreshed).toHaveBeenCalled();
       const view = await now(h.service);
       expect(view.feeds.live).toMatchObject({ refreshing: false, error: expect.stringContaining("didn't answer") });

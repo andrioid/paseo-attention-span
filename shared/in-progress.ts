@@ -100,11 +100,11 @@ export type InProgressEntry = { kind: "draft"; item: Item } | { kind: "issue"; s
 // Drafts and started issues together: whatever waits on me first, then the latest session activity; drafts without a
 // session keep the server's order after them [PRS-05].
 export function inProgressEntries(drafts: Item[], started: StartedIssue[], agents: AgentSummary[]): InProgressEntry[] {
-  const ranked = [
-    ...drafts.map((item, order) => {
+  const ranked: { entry: InProgressEntry; needsMe: boolean; at: string; order: number }[] = [
+    ...drafts.map((item, order): (typeof ranked)[number] => {
       const sessions = itemSessions(agents, item);
       return {
-        entry: { kind: "draft", item } as InProgressEntry,
+        entry: { kind: "draft", item },
         needsMe: sessions.some((agent) => agent.requiresAttention),
         at: sessions.map((agent) => agent.lastActivityAt ?? "").reduce((a, b) => (a > b ? a : b), ""),
         order,

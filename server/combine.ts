@@ -100,14 +100,14 @@ export function combineStatuses(parts: { host: string; status: FeedStatus }[], c
   // Nothing is fetched, so nothing is calm.
   if (parts.length === 0) return { fetchedAt: null, refreshing: false, error: configError ?? "Nowhere to look yet." };
   const statuses = parts.map(({ status }) => status);
-  const times = statuses.map(({ fetchedAt }) => fetchedAt);
+  const times = statuses.map(({ fetchedAt }) => fetchedAt).filter((at) => at !== null);
   const said = (host: string, problem: string) => (problem === configError ? problem : `${host}: ${problem}`);
   const errors = parts.flatMap(({ host, status }) => (status.error ? [said(host, status.error)] : []));
   const problems = parts.flatMap(({ host, status }) => (status.problems ?? []).map((problem) => said(host, problem)));
   const lacked = errors.length ? parts.flatMap(({ host, status }) => ((status.error ? status.lacked : status.problems) ?? []).map((problem) => said(host, problem))) : [];
   const waiting = errors.length > 0 && statuses.every(({ error, waiting }) => !error || waiting);
   return {
-    fetchedAt: times.includes(null) ? null : (times.sort()[0] ?? null),
+    fetchedAt: times.length < statuses.length ? null : (times.sort()[0] ?? null),
     refreshing: statuses.some(({ refreshing }) => refreshing),
     error: errors.length ? [...new Set(errors)].join("; ") : null,
     ...(problems.length ? { problems: [...new Set(problems)], ...(lacked.length ? { lacked: [...new Set(lacked)] } : {}), ...(waiting ? { waiting } : {}), ...(statuses.every(({ problems, settled }) => !problems || settled) ? { settled: true as const } : {}) } : {}),
