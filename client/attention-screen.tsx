@@ -2,13 +2,13 @@ import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
-import { liftActive, type Section, type SectionId, SECTIONS, TAB_FEED, type TabId, type WaitingGroup, waitingKey } from "../shared/attention";
+import { liftActive, type NewHost, type Section, type SectionId, SECTIONS, TAB_FEED, type TabId, type WaitingGroup, waitingKey } from "../shared/attention";
 import { inProgressEntries, type StartedIssue, withInProgress } from "../shared/in-progress";
 import { nextUpSources } from "../shared/config";
 import { ago, linkList } from "../shared/format";
 import { historyClear, isClear, nextUpClear, waitingClear } from "../shared/still";
 import { type FeedbackKind, themeName } from "../shared/feedback";
-import { blocks } from "../shared/hosts";
+import { blocks, hostsNotice } from "../shared/hosts";
 import { cleanSingle, unreadChanges, wrapItems } from "../shared/wrap-up";
 import { nudgeLead, tabCounts } from "../shared/item-view";
 import { waitingName } from "../shared/places";
@@ -196,6 +196,7 @@ function AttentionList({
       </View>
       <FeedLine feed={feed} setup={failing ? setup.data : undefined} />
       <UpdateNotice />
+      <HostsNotice hosts={view.newHosts ?? []} busy={act.busy.has("hosts")} onGotIt={act.gotItHosts} openSettings={openSettings} />
 
       {act.undoable.map((row) => (
         <View key={row.id} style={[styles.panel, styles.row, { justifyContent: "space-between" }]}>
@@ -304,6 +305,22 @@ function AttentionList({
       {act.options ? <SessionOptions spec={act.options} config={view.config} onStart={act.startWithChoice} onClose={act.closeOptions} /> : null}
       {act.placing ? <CodeRepoPicker issueRepo={act.placing.target.repo} missing={act.placing.missing} onPick={act.place} onClose={act.cancelPlacing} /> : null}
     </ScrollView>
+  );
+}
+
+// Work on a host beside GitHub shows without having been asked for, so it's said once, with the way to switch it off [SRC-07].
+function HostsNotice({ hosts, busy, onGotIt, openSettings }: { hosts: NewHost[]; busy: boolean; onGotIt: (hosts: string[]) => void; openSettings?: () => void }) {
+  const styles = useStyles();
+  const text = hostsNotice(hosts);
+  if (!text) return null;
+  return (
+    <View style={[styles.card, styles.wrap, { paddingVertical: 11, paddingHorizontal: 14, gap: 12 }]} accessibilityRole="summary" accessibilityLiveRegion="polite">
+      <Text style={[styles.text, { flexGrow: 1, flexShrink: 1, flexBasis: 220, fontSize: 13 }]}>{text}</Text>
+      <View style={styles.wrap}>
+        <Button label="Got it" variant="calm" busy={busy} disabled={busy} onPress={() => onGotIt(hosts.map(({ host }) => host))} />
+        {openSettings ? <Button label="Settings" variant="ghost" onPress={openSettings} /> : null}
+      </View>
+    </View>
   );
 }
 

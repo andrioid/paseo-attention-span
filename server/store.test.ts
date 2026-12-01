@@ -66,7 +66,7 @@ describe("a state saved by another version", () => {
 
   it("PRIV-01: one from before versions keeps everything, its feeds too", async () => {
     const loaded = await load(stateBefore);
-    expect(loaded).toEqual({ ...stateBefore, cacheVersion: CACHE_VERSION, hosts: {} });
+    expect(loaded).toEqual({ ...stateBefore, cacheVersion: CACHE_VERSION, hosts: {}, announced: [] });
   });
 
   // The version from before hosts reads GitHub's part at the top, strictly: feeds as they are here, the rest as it was.

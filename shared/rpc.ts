@@ -31,6 +31,8 @@ export const undismissItem = defineRpc({ name: "attention.undismiss", input: z.o
 export const keepOpen = defineRpc({ name: "issue.keep-open", input: z.object({ key: z.string(), on: z.boolean() }), output: view });
 // Clears Changed by others notes, one or all of them; `on: false` brings them back for Undo. Nothing changes on GitHub [HIS-07].
 export const gotIt = defineRpc({ name: "attention.got-it", input: z.object({ ids: z.array(z.string()), on: z.boolean() }), output: view });
+// Got it on the notice of hosts newly listed beside GitHub. Kept in state.json; nothing is sent anywhere.
+export const gotItHosts = defineRpc({ name: "hosts.got-it", input: z.object({ hosts: z.array(z.string()) }), output: view });
 // Reviewed and Changed by others in History's weeks; remembered in state.json [HIS-07].
 export const setHistoryFilter = defineRpc({ name: "history.filter", input: z.object({ filter: z.array(HistoryFilter) }), output: view });
 // Archives a Wrap up row's sessions, acknowledging what others did to the work [ATT-22]. `confirm` is the sheet that named

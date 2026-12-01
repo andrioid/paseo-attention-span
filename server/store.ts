@@ -145,6 +145,8 @@ export const State = z.object({
   timeZone: z.string().nullable().default(null).catch(null),
   // The update notice put off with Not now, by the version it offered [UPD-01].
   skippedUpdate: z.string().nullable().default(null).catch(null),
+  // Hosts beside GitHub that the notice of them was read for, or that were switched off: it's shown once for each [SRC-07].
+  announced: z.array(z.string()).default([]).catch([]),
   // Wrap up rows whose sessions were archived but whose worktree stayed, until it goes or is dismissed [ATT-22].
   kept: z.array(z.custom<KeptRow>((value) => typeof (value as KeptRow)?.workspaceId === "string" && typeof (value as KeptRow)?.itemKey === "string")).default([]).catch([]),
   // The repository and agent profile the New issue sheet last started with [ISS-01].

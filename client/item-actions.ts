@@ -99,6 +99,7 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
   const undismiss = useRpc(rpc.undismissItem);
   const restore = useRpc(rpc.restoreDismissed);
   const gotIt = useRpc(rpc.gotIt);
+  const gotItHosts = useRpc(rpc.gotItHosts);
   const saveHistoryFilter = useRpc(rpc.setHistoryFilter);
   const archiveSessions = useRpc(rpc.archiveSessions);
   const archiveWorktreeRpc = useRpc(rpc.archiveWorktree);
@@ -448,6 +449,7 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
     archiveRows,
     archiveWorktree,
     dismissKept: (row: KeptRow) => void settle(`kept:${row.workspaceId}`, "Dismiss", async (write) => write({ view: await dismissKept({ workspaceId: row.workspaceId }) })),
+    gotItHosts: (hosts: string[]) => void settle("hosts", "Got it", async (write) => write({ view: await gotItHosts({ hosts }) })),
     itemActions,
     issueActions,
     askActions,

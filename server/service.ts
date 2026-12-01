@@ -78,6 +78,8 @@ export class AttentionService {
     );
     const added = this.sources.filter((feeds) => !before.includes(feeds));
     const gone = before.filter((feeds) => !this.sources.includes(feeds));
+    // One I switched off is no news when it's switched on again.
+    this.announce(this.known.map(({ host }) => host).filter((host) => off.has(host)));
     for (const feeds of gone) feeds.stop();
     for (const feeds of added) {
       feeds.state = this.state.hosts[feeds.host] ??= SourceState.parse({});
@@ -232,6 +234,17 @@ export class AttentionService {
   // The one at a host: GitHub's for setup and settings, which don't name one yet.
   sourceAt(host = GITHUB_HOST): Source {
     return this.listed(host).source;
+  }
+
+  // The notice of the hosts listed beside GitHub: read for these, for good. Saved here and nothing else.
+  private announce(hosts: string[]): void {
+    this.state.announced = [...new Set([...this.state.announced, ...hosts.filter((host) => host !== GITHUB_HOST)])];
+  }
+
+  async gotItHosts(hosts: string[]): Promise<AttentionView> {
+    this.announce(hosts);
+    await this.save();
+    return this.view();
   }
 
   private get timeZone(): string {
@@ -598,6 +611,7 @@ export class AttentionService {
         kept: this.state.kept.filter((row) => this.at(repoPlace(row.repo).host)),
         closeAsks: shown.closeAsks,
         hosts: Object.fromEntries(this.sources.map(({ host, source }) => [host, { provider: source.provider, supports: source.supports }])),
+        newHosts: this.sources.filter(({ host }) => host !== GITHUB_HOST && !this.state.announced.includes(host)).map(({ host, source }) => ({ host, cli: source.cli.name })),
         ...(shown.logins ? { logins: shown.logins } : {}),
         ...(this.sources.length ? {} : { everyHostOff: true }),
         revision: this.revision,

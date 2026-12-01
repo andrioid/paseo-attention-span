@@ -1,4 +1,4 @@
-import type { FeedStatus } from "./attention";
+import type { FeedStatus, NewHost } from "./attention";
 import type { ConfigStatus, HostStatus, HostSwitched, SetupStatus } from "./setup";
 
 // What settings' hosts and the setup checklist say and offer, decided here and drawn by client/coverage-settings.tsx and
@@ -62,6 +62,15 @@ export function feedLine({ error, fetchedAt, problems = error ? [error] : [] }: 
   const missing = (status?.hosts ?? []).flatMap((of) => (of.off ? [] : (need(of) ?? [])));
   const todo = missing.map(({ title, help }) => `${title}${"command" in help ? `: run ${help.command}` : ""} on the machine that runs Paseo.`);
   return { text: error ? "Couldn't update" : "Partly updated", problems, plain: error ? [...(fetchedAt ? [] : problems), ...todo] : [] };
+}
+
+const listed = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]);
+
+// The notice of hosts newly listed beside GitHub: all in one line.
+export function hostsNotice(hosts: NewHost[]): string | null {
+  if (!hosts.length) return null;
+  const clis = [...new Set(hosts.map(({ cli }) => cli))];
+  return `Attention Span now shows your work on ${listed(hosts.map(({ host }) => host))} too, with the ${clis.length > 1 ? "sign-ins" : "sign-in"} ${listed(clis)} ${clis.length > 1 ? "have" : "has"}.`;
 }
 
 export interface HostRow {

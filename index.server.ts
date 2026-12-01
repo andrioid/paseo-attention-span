@@ -49,6 +49,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(rpc.keepOpen, ({ key, on }) => ready(() => attention.keepOpen(key, on)).then(shown));
   server.handle(rpc.undismissItem, ({ key }) => ready(() => attention.undismiss(key)).then(shown));
   server.handle(rpc.gotIt, ({ ids, on }) => ready(() => attention.gotIt(ids, on)).then(shown));
+  server.handle(rpc.gotItHosts, ({ hosts }) => ready(() => attention.gotItHosts(hosts)).then(shown));
   server.handle(rpc.setHistoryFilter, ({ filter }) => ready(() => attention.setHistoryFilter(filter)).then(shown));
   // A session Attention Span started, archived in Paseo itself, even with Attention Span closed [HIS-07, ATT-22]. Each
   // event, and each request for the list, also tries again the ones that failed, as both bring a Paseo connection.

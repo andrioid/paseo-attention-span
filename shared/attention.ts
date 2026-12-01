@@ -611,6 +611,12 @@ export function can(viewer: Pick<AttentionView, "hosts"> | null | undefined, rep
   return viewer?.hosts?.[host]?.supports.includes(action) ?? host === GITHUB_HOST;
 }
 
+// A host beside GitHub whose work shows since it was listed, and the CLI it shows through.
+export interface NewHost {
+  host: string;
+  cli: string;
+}
+
 // What the client renders: dismissed items removed, grouped per tab.
 export interface AttentionView {
   feeds: Record<FeedId, FeedStatus>;
@@ -619,6 +625,8 @@ export interface AttentionView {
   logins?: Record<string, string>;
   // What's said of a host's items without its source, by the hosts listed.
   hosts?: Hosts;
+  // Hosts to say once that their work shows now too, until Got it.
+  newHosts?: NewHost[];
   // Items in Doing that need me; the sidebar shows it, adding Wrap up's rows client-side [ATT-09, ATT-22].
   count: number;
   doing: Section[];
