@@ -159,18 +159,12 @@ function gitLabLive(ask: Ask, login: () => string | null): Source["live"] {
   };
 }
 
-const refused = (host: string) => async (): Promise<never> => {
-  throw new Error(`Attention Span can't do that on ${host} yet.`);
-};
-
 // `login` is the account glab said it's signed in with when last asked.
 function gitLabSource(run: RunGlab, host: string, login: () => string | null): Source {
-  const no = refused(host);
   const ask = gitLabAsk(run, host);
   return {
     host,
     provider: "gitlab",
-    supports: [],
     cli: cli(host),
     settleMs: SETTLE_MS,
     live: gitLabLive(ask, login),
@@ -182,21 +176,6 @@ function gitLabSource(run: RunGlab, host: string, login: () => string | null): S
     defaultBranch: (repo) => gitLabDefaultBranch(ask.tapped, repo),
     sessionContext: (kind, target) => gitLabContext(ask.tapped, kind, target),
     cliStatus: () => cliStatus(run, host),
-    myOrgs: async () => [],
-    checkCoverage: no,
-    reviewerChoices: no,
-    updateBranch: no,
-    merge: no,
-    close: no,
-    claim: no,
-    unclaim: no,
-    closeIssue: no,
-    reopenIssue: no,
-    setReady: no,
-    setAutoMerge: no,
-    react: no,
-    requestReviewers: no,
-    rerunFailed: no,
   };
 }
 

@@ -7,7 +7,7 @@ import type { ArchiveOutcome, ArchiveTarget, KeptRow, KeptWorktree } from "../sh
 import { combineParts, combineStatuses, ownIds } from "./combine";
 import type { Port } from "./port";
 import { isTimeZone } from "./queries";
-import type { Adapter, Source } from "./source";
+import { type Able, type Adapter, canDo, type Source, supportsOf } from "./source";
 import { type Change, SourceFeeds } from "./source-feeds";
 import { type Dismissed, type Memory, SourceState, State, toMemory, toSaved } from "./store";
 import { buildView, dismissedIn, dismissing } from "./view";
@@ -219,9 +219,11 @@ export class AttentionService {
   }
 
   // The source a repository is on, for a change only if it can make it [SAFE-01].
+  source(repo: string): Source;
+  source<A extends SourceAction>(repo: string, change: A): Able<A>;
   source(repo: string, change?: SourceAction): Source {
     const source = this.sourceAt(repoPlace(repo).host);
-    if (change && !source.supports.includes(change)) throw new Error(`Attention Span can't ${SOURCE_ACTIONS[change]} on ${source.host} yet.`);
+    if (change && !canDo(source, change)) throw new Error(`Attention Span can't ${SOURCE_ACTIONS[change]} on ${source.host} yet.`);
     return source;
   }
 
@@ -633,7 +635,7 @@ export class AttentionService {
         newIssue: { repos: this.newIssueRepos(parts.find(({ host }) => host === GITHUB_HOST)?.attention ?? null), ...this.state.newIssue },
         kept: this.state.kept.filter((row) => this.at(repoPlace(row.repo).host)),
         closeAsks: shown.closeAsks,
-        hosts: Object.fromEntries(this.sources.map(({ host, source }) => [host, { provider: source.provider, supports: source.supports }])),
+        hosts: Object.fromEntries(this.sources.map(({ host, source }) => [host, { provider: source.provider, supports: supportsOf(source) }])),
         ...(news ? { newHost: { host: news.host, cli: news.source.cli.name } } : {}),
         ...(shown.logins ? { logins: shown.logins } : {}),
         ...(this.sources.length ? {} : { everyHostOff: true }),

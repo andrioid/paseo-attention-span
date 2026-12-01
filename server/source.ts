@@ -1,4 +1,4 @@
-import type { IssueCloseReason, ItemDetails, ProjectsAccess, Reviewer, ReviewerChoices, SourceAction, Target, UnclaimedSource } from "../shared/attention";
+import { EVERY_ACTION, type IssueCloseReason, type ItemDetails, type ProjectsAccess, type Reviewer, type ReviewerChoices, type SourceAction, type Target, type UnclaimedSource } from "../shared/attention";
 import type { AttentionConfig, SessionKind } from "../shared/config";
 import type { ProviderId } from "../shared/identity";
 import type { CliStatus, CoverageCheck, CoverageKind, HostCli, IssueField } from "../shared/setup";
@@ -44,9 +44,10 @@ export interface LiveFound {
   unclaimedFrom?: UnclaimedSource;
 }
 
-// The changes I tap [SAFE-01], each done once it resolves, and what's fetched on demand [GH-01]. Merge, Update branch and
-// turning auto-merge on only go ahead on the head I saw (`target.headRefOid`), which the server makes sure is there [PRS-04].
-export interface Actions {
+// The changes I tap [SAFE-01], each done once it resolves. A source has those it can make; the rest aren't offered on its
+// items, and are refused. Merge, Update branch and turning auto-merge on only go ahead on the head I saw
+// (`target.headRefOid`), which the server makes sure is there [PRS-04].
+export interface Changes {
   updateBranch(target: Target): Promise<void>;
   merge(target: Target): Promise<void>;
   close(target: Target, comment?: string): Promise<void>;
@@ -58,26 +59,42 @@ export interface Actions {
   setAutoMerge(target: Target, on: boolean): Promise<void>;
   react(subjectIds: string[], on: boolean): Promise<void>;
   requestReviewers(target: Target, reviewers: string[], on: boolean): Promise<void>;
-  rerunFailed(repo: string, runIds: number[]): Promise<void>;
-
+  // Who may be asked, fetched when the picker opens.
   reviewerChoices(target: Target, recent: Reviewer[], login: string | null): Promise<ReviewerChoices>;
+  rerunFailed(repo: string, runIds: number[]): Promise<void>;
+}
+
+// What goes with a change: its Undo, or what it's chosen from.
+const ALONG = { claim: "unclaim", closeIssue: "reopenIssue", requestReviewers: "reviewerChoices" } as const;
+type Along = typeof ALONG;
+type Methods<A extends SourceAction> = A | (A extends keyof Along ? Along[A] : never);
+export const methodsOf = (action: SourceAction): (keyof Changes)[] => [action, ...(action in ALONG ? [ALONG[action as keyof Along]] : [])];
+
+// A source that can make a change, and which of them one can.
+export type Able<A extends SourceAction> = Source & Pick<Changes, Methods<A>>;
+export const canDo = <A extends SourceAction>(source: Source, action: A): source is Able<A> => methodsOf(action).every((method) => source[method]);
+export const supportsOf = (source: Source): SourceAction[] => EVERY_ACTION.filter((action) => canDo(source, action));
+
+// What's fetched on demand [GH-01].
+export interface Asks {
   itemDetails(subject: Subject, target: Target | undefined, checks: boolean): Promise<ItemDetails>;
   defaultBranch(repo: string): Promise<string | null>;
   sessionContext(kind: SessionKind, target: Target): Promise<string>;
 
-  // For setup and settings: is the host's CLI there and who's signed in [SET-01], my orgs [NXT-04], and whether an org or
-  // repo exists there, under the exact name it has [SRC-02].
+  // For setup and settings: is the host's CLI there, and who's signed in [SET-01].
   cliStatus(): Promise<CliStatus>;
+}
+
+// For settings' coverage: my orgs [NXT-04], and whether an org or repo exists there, under the exact name it has [SRC-02].
+export interface Coverage {
   myOrgs(): Promise<string[]>;
   checkCoverage(kind: CoverageKind, input: string): Promise<CoverageCheck>;
 }
 
-export interface Source extends Actions {
+export interface Source extends Partial<Changes>, Partial<Coverage>, Asks {
   // As shared/identity.ts spells it, so an item's repository says whose it is.
   readonly host: string;
   readonly provider: ProviderId;
-  // The changes it can make; the rest aren't offered on its items, and are refused before it's asked.
-  readonly supports: readonly SourceAction[];
   readonly cli: HostCli;
   // Whether settings chooses what it covers; only config.json's `orgs`, `repos` and `nextUp` do so far, which are GitHub's.
   readonly covers?: boolean;

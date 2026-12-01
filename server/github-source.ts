@@ -1,4 +1,4 @@
-import { EVERY_ACTION, type ProjectsAccess } from "../shared/attention";
+import type { ProjectsAccess } from "../shared/attention";
 import { GITHUB_HOST } from "../shared/identity";
 import { sameName } from "../shared/names";
 import * as actions from "./actions";
@@ -10,7 +10,7 @@ import type { Details, LiveResult } from "./github-types";
 import { probeAnswer, projectsFailure, projectsWarning } from "./projects";
 import { unclaimedSearches, type UnclaimedSearch } from "./queries";
 import { checkCoverage, coverageOnGitHub, GH, ghStatus, myOrgs } from "./setup";
-import { type Actions, type LiveAsk, OtherAccount, type Partly, type Source } from "./source";
+import { type Asks, type Changes, type Coverage, type LiveAsk, OtherAccount, type Partly, type Source } from "./source";
 import { SETTLE_MS } from "./view";
 
 // Whether projects can be read is asked again at most this often, unless Settings asks [NXT-12].
@@ -21,7 +21,9 @@ const tokenSource = (): ProjectsAccess["token"] => (process.env.GH_TOKEN ? "GH_T
 
 const each = <A, B>(found: Map<string, A | null>, make: (node: A) => B) => new Map([...found].map(([id, node]) => [id, node && make(node)]));
 
-export const gitHubActions: Actions = {
+// Everything there is to do, or to ask.
+export type GitHubActions = Changes & Asks & Coverage;
+export const gitHubActions: GitHubActions = {
   ...actions,
   itemDetails,
   defaultBranch,
@@ -33,7 +35,7 @@ export const gitHubActions: Actions = {
 
 // GitHub as a source: its requests (fetch.ts) made into models (github-adapter.ts). Projects and the unclaimed searches are
 // GitHub's alone, so they're here.
-export function gitHubSource(github: GitHub, actions: Actions, now: () => number): Source {
+export function gitHubSource(github: GitHub, actions: GitHubActions, now: () => number): Source {
   let projects: { access: ProjectsAccess; checkedAt: number } = { access: { state: "unknown", token: tokenSource() }, checkedAt: 0 };
   let probing: Promise<ProjectsAccess> | null = null;
   let warning: string | undefined;
@@ -76,7 +78,6 @@ export function gitHubSource(github: GitHub, actions: Actions, now: () => number
     ...actions,
     host: GITHUB_HOST,
     provider: "github",
-    supports: EVERY_ACTION,
     cli: GH,
     covers: true,
     settleMs: SETTLE_MS,

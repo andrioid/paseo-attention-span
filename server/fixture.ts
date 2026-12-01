@@ -10,11 +10,11 @@ import { GITHUB_HOST } from "../shared/identity";
 import { sameName } from "../shared/names";
 import type { Actor, Comment, Details, IssueNode, MentionNode, PickableNode, PullRequestNode, SearchResult } from "./github-types";
 import { fixtureGitLab } from "./fixture-gitlab";
-import { gitHubSource } from "./github-source";
+import { type GitHubActions, gitHubSource } from "./github-source";
 import type { Port } from "./port";
 import { setTimer } from "./port";
 import { checkCoverage } from "./setup";
-import type { Actions } from "./source";
+import type { Asks } from "./source";
 import { State, type Store } from "./store";
 
 // Made-up GitHub data for tests and for previews without GitHub (PASEO_ATTENTION_SPAN_FIXTURE=1).
@@ -439,7 +439,7 @@ export function fixturePort(store: Store, dir: string): Port {
   const signedOut = () => existsSync(join(dir, "fixture-signed-out"));
   // Signed in to GitLab too while this exists, or with "down" in it, GitLab doesn't answer: only its own shots show it.
   const glab = join(dir, "fixture-gitlab");
-  const gitLab = fixtureGitLab(fixtureActions);
+  const gitLab = fixtureGitLab(fixtureAsks);
   return {
     adapters: [
       {
@@ -548,7 +548,14 @@ export const fixtureAnswers = {
 
 // A preview's changes do nothing and succeed, and what's fetched on demand is made up. Nothing here runs a CLI.
 const did = async () => {};
-export const fixtureActions: Actions = {
+const fixtureAsks: Asks = {
+  itemDetails: async (subject, target, checks) => fixtureDetails(subject, target, checks),
+  defaultBranch: async () => "main",
+  sessionContext: async () => FIXTURE_CONTEXT,
+  cliStatus: fixtureAnswers.ghStatus,
+};
+export const fixtureActions: GitHubActions = {
+  ...fixtureAsks,
   updateBranch: did,
   merge: did,
   close: did,
@@ -562,10 +569,6 @@ export const fixtureActions: Actions = {
   requestReviewers: did,
   rerunFailed: did,
   reviewerChoices: async (_target, recent) => fixtureReviewerChoices(recent),
-  itemDetails: async (subject, target, checks) => fixtureDetails(subject, target, checks),
-  defaultBranch: async () => "main",
-  sessionContext: async () => FIXTURE_CONTEXT,
-  cliStatus: fixtureAnswers.ghStatus,
   myOrgs: fixtureAnswers.myOrgs,
   checkCoverage: (kind, input) => checkCoverage(kind, input, fixtureAnswers.coverageOnGitHub),
 };

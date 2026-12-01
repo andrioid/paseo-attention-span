@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 import { change, issue, item, liveModel, personAt } from "../shared/test-builders";
-import { type AttentionView, EVERY_ACTION } from "../shared/attention";
+import { type AttentionView, EVERY_ACTION, type SourceAction } from "../shared/attention";
 import { AttentionConfig } from "../shared/config";
 import { GITHUB_HOST } from "../shared/identity";
 import { type ChangeLedger, EMPTY_LEDGER } from "./changes";
@@ -12,7 +12,7 @@ import { gitHubSource } from "./github-source";
 import type { HistoryData, LiveData } from "./model";
 import type { Port } from "./port";
 import { AttentionService } from "./service";
-import type { Adapter, LiveFound, Source } from "./source";
+import { type Adapter, type LiveFound, methodsOf, type Source } from "./source";
 import { State, type Store } from "./store";
 
 export const START = Date.parse("2026-11-14T12:00:00Z");
@@ -50,7 +50,6 @@ export function fixtureSource(host: string, settleMs: number): Source {
     ...fixtureActions,
     host,
     provider: "gitlab",
-    supports: EVERY_ACTION,
     cli: { name: "forge", title: "Forge CLI", site: "Forge", signIn: "forge login", install: "https://forge.example" },
     settleMs,
     live: async ({ now }) => {
@@ -80,7 +79,9 @@ export function adapterOf(signedIn: () => Promise<Source[]>): Adapter {
 }
 
 // The same adapter, with sources that can do everything.
-export const allowing = (adapter: Adapter): Adapter => ({ ...adapter, source: (host) => ({ ...adapter.source(host), supports: EVERY_ACTION }) });
+export const allowing = (adapter: Adapter): Adapter => ({ ...adapter, source: (host) => ({ ...fixtureActions, ...adapter.source(host) }) });
+// What to spread over a source for it to make only these changes.
+export const only = (...changes: SourceAction[]): Partial<Source> => Object.fromEntries(EVERY_ACTION.filter((action) => !changes.includes(action)).flatMap(methodsOf).map((method) => [method, undefined]));
 
 // GitHub, refreshed only as a test says with what it found, and any `others`.
 type Found = Parameters<ReturnType<typeof builders>["search"]>[0];

@@ -1,5 +1,5 @@
 import type { Change, Conversation, HistoryData, ItemRef, LiveData, Person } from "./model";
-import type { Actions, Source } from "./source";
+import type { Asks, Source } from "./source";
 
 // Made-up GitLab data for previews, beside fixture.ts's GitHub, with a project of the same path and one person of the same
 // login as there [ATT-05, WAI-01].
@@ -91,11 +91,10 @@ function history(now: Date): HistoryData {
   return { ...none, viewer: who("me"), merged: [merged("acme/shop", 28, "Load the tax tables once")], reviewed: [{ ...ref("acme/platform/billing", 11, "Store invoice totals"), author: who("bob"), mergedAt: ago(0.3), mergedBy: who("bob"), labels: [] }] };
 }
 
-export const fixtureGitLab = (actions: Actions): Source => ({
-  ...actions,
+export const fixtureGitLab = (asks: Asks): Source => ({
+  ...asks,
   host: HOST,
   provider: "gitlab",
-  supports: [],
   cli: { name: "glab", title: "GitLab CLI", site: "GitLab", signIn: `glab auth login --hostname ${HOST}`, install: "https://gitlab.com/gitlab-org/cli" },
   settleMs: 5_000,
   live: async ({ now }) => ({ data: live(now) }),

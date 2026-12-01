@@ -9,7 +9,7 @@ import { historyClear, isClear, nextUpClear, waitingClear } from "../shared/stil
 import type * as Ports from "./port";
 import type { Source } from "./source";
 import type { Store } from "./store";
-import { adapterOf, fixtureSource } from "./test-harness";
+import { adapterOf, fixtureSource, only } from "./test-harness";
 
 // What the server does with the app's requests, as index.server.ts handles them.
 
@@ -75,8 +75,8 @@ const requests = (target: Target): [string, object][] => [
   ["pr.auto-merge", { key, target, on: true }],
   ["pr.request-reviewers", { key, target, reviewers: ["bob"], on: true }],
   ["comment.react", { key, target, subjectIds: ["IC_1"], on: true }],
-  ["checks.rerun", { key, target, runIds: [1] }],
   ["pr.reviewer-choices", { target }],
+  ["checks.rerun", { key, target, runIds: [1] }],
   ["item.details", { subject: { kind: "pr", repo: target.repo, number: 7 }, target, checks: true }],
   ["repo.default-branch", { repo: target.repo }],
   ["session.context", { kind: "rebase", target }],
@@ -234,15 +234,15 @@ describe("a target's source", () => {
     const made = fixtureSource(FORGE, 5_000);
     const sent: string[] = [];
     const spied = Object.entries(made).map(([name, does]) => [name, typeof does === "function" ? (...args: never[]) => (sent.push(name), (does as (...args: never[]) => unknown)(...args)) : does]);
-    const ask = await plugin(false, {}, async () => [{ ...(Object.fromEntries(spied) as Source), supports: [] }]);
+    const ask = await plugin(false, {}, async () => [{ ...(Object.fromEntries(spied) as Source), ...only() }]);
     await ask("attention.get", { refresh: "live" });
     const there = requests({ ...pr, repo: `${FORGE}/acme/shop` });
-    const changes = there.slice(0, 12);
+    const changes = there.slice(0, 13);
     sent.length = 0;
     for (const [name, input] of changes) await expect(ask(name, input), name).rejects.toThrow(/^Attention Span can't .* on git\.example\.com yet\.$/);
     expect(sent).toEqual([]);
     expect(await ask("attention.get", { cached: true })).toMatchObject({ pending: 0 });
-    for (const [name, input] of there.slice(12)) await ask(name, input);
+    for (const [name, input] of there.slice(13)) await ask(name, input);
   });
 
   it("SAFE-01, PRS-09: a rerun goes nowhere but to its target's repository, whatever else it names", async () => {

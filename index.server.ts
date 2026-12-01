@@ -6,7 +6,7 @@ import { FIXTURE } from "./server/gh";
 import { realPort } from "./server/port";
 import { configStatus, setupStatus } from "./server/setup";
 import { AttentionService, type Change } from "./server/service";
-import type { Source } from "./server/source";
+import type { Able } from "./server/source";
 import { createStore, DIR, OLD_DIR } from "./server/store";
 import { fixtureUpdates, paseoUpdates, UpdateCheck } from "./server/update";
 import type { AttentionView, Chip, SourceAction, Target } from "./shared/attention";
@@ -27,7 +27,7 @@ export default function contribute(server: PluginServerContext) {
 
   // A change at the source `target` is on, answered with the list after it; what it does to the card shows right away
   // [FRESH-02]. A preview's does nothing and succeeds, so its shots can show what follows, as Claim & start's.
-  const act = (key: string, target: Pick<Target, "repo"> & Partial<Target>, does: SourceAction, work: (source: Source) => Promise<void>, change: Change) =>
+  const act = <A extends SourceAction>(key: string, target: Pick<Target, "repo"> & Partial<Target>, does: A, work: (source: Able<A>) => Promise<void>, change: Change) =>
     ready(() => attention.act(key, async () => work(attention.source(target.repo, does)), change, target)).then(shown);
   // Merge, Update branch and auto-merge go ahead only on the head I saw, so a target without one is refused [PRS-04].
   const seen = (target: Target): Target => {
@@ -79,14 +79,14 @@ export default function contribute(server: PluginServerContext) {
     void ready(() => attention.look()); // behind it: the hosts are asked for apart
     return configStatus(store);
   });
-  server.handle(rpc.checkCoverage, ({ kind, name }) => ready(() => attention.sourceAt().checkCoverage(kind, name)));
+  server.handle(rpc.checkCoverage, ({ kind, name }) => ready(async () => (await attention.sourceAt().checkCoverage?.(kind, name)) ?? { name: null, error: "It can't be checked there yet" }));
   server.handle(rpc.setCoverage, ({ orgs, repos }) => ready(() => attention.setCoverage(orgs, repos)).then(() => ({ ok: true as const })));
   server.handle(rpc.setNextUpSources, (sources) => ready(() => attention.setNextUpSources(sources)).then(() => ({ ok: true as const })));
   server.handle(rpc.issueFields, () => ready(async () => ({ fields: await attention.issueFields() })));
   server.handle(rpc.setNextUpFields, (fields) => ready(() => attention.setNextUpFields(fields)).then(() => ({ ok: true as const })));
   server.handle(rpc.setFollowThreads, ({ on }) => ready(() => attention.setFollowThreads(on)).then(() => ({ ok: true as const })));
   server.handle(rpc.setOnlyQuestionsWait, ({ on }) => ready(() => attention.setOnlyQuestionsWait(on)).then(() => ({ ok: true as const })));
-  server.handle(rpc.myOrgs, () => ready(async () => ({ orgs: await attention.sourceAt().myOrgs() })));
+  server.handle(rpc.myOrgs, () => ready(async () => ({ orgs: (await attention.sourceAt().myOrgs?.()) ?? [] })));
   server.handle(rpc.setScopes, ({ scopes }) => ready(() => attention.setScopes(scopes)).then(shown));
   server.handle(rpc.setSources, ({ sources }) => ready(() => attention.setSources(sources)).then(shown));
   server.handle(rpc.setProjectFilter, ({ projects }) => ready(() => attention.setProjectFilter(projects)).then(shown));
@@ -108,7 +108,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(rpc.reviewerChoices, ({ target }) =>
     ready(async () => {
       const { recent, login } = attention.reviewers(target.repo);
-      return attention.source(target.repo).reviewerChoices(target, recent, login);
+      return attention.source(target.repo, "requestReviewers").reviewerChoices(target, recent, login);
     }),
   );
   server.handle(rpc.react, ({ key, target, subjectIds, on }) => act(key, target, "react", (at) => at.react(subjectIds, on), on ? chip("acknowledged", "neutral", "thumbUp") : null));

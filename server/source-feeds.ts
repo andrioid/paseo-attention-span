@@ -1,4 +1,4 @@
-import { ACTION_NEEDS, type Attention, baseItem, type CloseAsk, type FeedId, type FeedStatus, type Item, memberKeys, type SourceAction } from "../shared/attention";
+import { ACTION_NEEDS, type ActionId, type Attention, baseItem, type CloseAsk, type FeedId, type FeedStatus, type Item, memberKeys } from "../shared/attention";
 import type { AttentionConfig } from "../shared/config";
 import { hostOfKey, parseKey } from "../shared/identity";
 import { rememberGroups } from "../shared/wrap-up";
@@ -8,7 +8,7 @@ import { classify, classifyCloseAsks, classifyHistory } from "./classify";
 import type { Change as ChangeFacts, LiveData, ReferencedIssue } from "./model";
 import type { Port } from "./port";
 import { historySince } from "./queries";
-import { OtherAccount, type Partly, type Source } from "./source";
+import { canDo, OtherAccount, type Partly, type Source } from "./source";
 import { SourceState } from "./store";
 import { applyPending, doneItem, type Effect, isPending, onEveryChange, type Pending, takenOff } from "./view";
 
@@ -504,13 +504,16 @@ export class SourceFeeds {
   // A card with only what can be done here. Left out as it's shown rather than as it's fetched, so that what's supported since
   // is offered at once; and before cards are grouped across sources, as each one's actions are then its own source's.
   private supported(item: Item): Item {
-    const canDo = (needs?: SourceAction) => !needs || this.source.supports.includes(needs);
-    return { ...item, actions: item.actions.filter((action) => canDo(ACTION_NEEDS[action])) };
+    const offered = (action: ActionId) => {
+      const needs = ACTION_NEEDS[action];
+      return !needs || canDo(this.source, needs);
+    };
+    return { ...item, actions: item.actions.filter(offered) };
   }
 
   // The issues to ask about closing: none where that can't be done.
   private get asks(): CloseAsk[] {
-    return this.source.supports.includes("closeIssue") ? (this.state.history?.asks ?? []) : [];
+    return canDo(this.source, "closeIssue") ? (this.state.history?.asks ?? []) : [];
   }
 
   get ledger(): ChangeLedger {
