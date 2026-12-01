@@ -4,7 +4,7 @@ import { AttentionConfig, coverageOf, type FieldRole, offHosts } from "../shared
 import { newIssueRepos } from "../shared/new-issue";
 import type { HostStatus, HostSwitched, IssueField, Unchecked } from "../shared/setup";
 import type { ArchiveOutcome, ArchiveTarget, KeptRow, KeptWorktree } from "../shared/archive";
-import { combineParts, combineStatuses } from "./combine";
+import { combineParts, combineStatuses, type Part } from "./combine";
 import type { Port } from "./port";
 import { isTimeZone } from "./time-zone";
 import { type Able, type Adapter, canDo, type Source, supportsOf } from "./source";
@@ -605,12 +605,14 @@ export class AttentionService {
     return this.saving;
   }
 
-  // The repositories the New issue sheet offers, GitHub's only: the ones covered, from my projects and what's on screen [ISS-01].
-  private newIssueRepos(attention: Attention | null): string[] {
-    if (!this.isListed(GITHUB_HOST)) return [];
-    const shown = [...(attention?.items ?? []), ...(this.at(GITHUB_HOST)?.state.history?.items ?? [])].map((item) => item.repo);
-    const issues = [...(attention?.unclaimed ?? []), ...(attention?.assigned ?? [])].map((issue) => issue.repo);
-    return newIssueRepos(this.config, this.projectsOn(GITHUB_HOST), [...shown, ...issues], attention?.login ?? null);
+  // The repositories the New issue sheet offers, each host's: the ones covered, from my projects and what's on screen [ISS-01].
+  private newIssueRepos(parts: Part[]): string[] {
+    return parts.flatMap(({ host, attention }) => {
+      const feeds = this.listed(host);
+      const shown = [...(attention?.items ?? []), ...(feeds.state.history?.items ?? []), ...(attention?.unclaimed ?? []), ...(attention?.assigned ?? [])].map((item) => item.repo);
+      const here = shown.filter((repo) => repoPlace(repo).host === host);
+      return newIssueRepos(coverageOf(this.config, feeds.source.provider), this.projectsOn(host), here, attention?.login ?? null, host);
+    });
   }
 
   // Every source's lists as one.
@@ -646,7 +648,7 @@ export class AttentionService {
         groups: Object.fromEntries(saved.flatMap(({ groups }) => Object.entries(groups).map(([key, group]) => [key, group.keys]))),
         config: this.config,
         pending: parts.reduce((sum, { pending }) => sum + pending, 0),
-        newIssue: { repos: this.newIssueRepos(parts.find(({ host }) => host === GITHUB_HOST)?.attention ?? null), ...this.state.newIssue },
+        newIssue: { repos: this.newIssueRepos(parts), ...this.state.newIssue },
         kept: this.state.kept.filter((row) => this.at(repoPlace(row.repo).host)),
         closeAsks: shown.closeAsks,
         hosts: Object.fromEntries(this.sources.map(({ host, source }) => [host, { provider: source.provider, supports: supportsOf(source) }])),

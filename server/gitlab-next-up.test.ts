@@ -138,6 +138,14 @@ describe("where unclaimed issues on GitLab come from", () => {
   });
 });
 
+describe("a new issue on GitLab", () => {
+  it("ISS-01: the sheet offers what's covered there and nothing of another host", async () => {
+    const site = Object.assign(gitLab(), { assigned: [issue("acme/platform/billing", 1)] });
+    const { view } = await shown(site, { groups: ["acme"], nextUp: { projects: ["ops/infra"] } }, { projects: ["gitlab.com/acme/shop", "gitlab.com/other/app", "acme/web"] });
+    expect(view.newIssue.repos).toEqual(["acme/platform/billing", "acme/shop", "ops/infra"].map((path) => `gitlab.com/${path}`));
+  });
+});
+
 describe("what a GitLab issue says on its card", () => {
   const P = "acme/shop";
   const list = async (issues: ReturnType<typeof issue>[], nextUp: object = {}, more: Partial<Site> = {}) =>

@@ -663,7 +663,8 @@ describe("hosts while running", () => {
     await service.get("live");
     const view = await service.get("live");
     expect(onGitHub(doing(view))).toEqual([]);
-    expect(view).toMatchObject({ login: null, logins: { [HOST]: "me" }, newIssue: { repos: [] } });
+    expect(view).toMatchObject({ login: null, logins: { [HOST]: "me" } });
+    expect(view.newIssue.repos.filter((repo) => !repo.startsWith(HOST))).toEqual([]);
     // GitHub's isn't waited for to be calm.
     expect(isClear({ ...view, doing: [] })).toBe(true);
     await h.advance(60 * MINUTE);

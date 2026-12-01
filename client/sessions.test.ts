@@ -3,7 +3,7 @@ import type { Hosts, Target } from "../shared/attention";
 import { AttentionConfig } from "../shared/config";
 import { paseoAgent, paseoWorkspace } from "../shared/test-builders";
 import type { SessionSource, WorkspaceCreateOptions } from "./session-source";
-import { findCheckout, githubProjects, projectsOn, startSession } from "./sessions";
+import { findCheckout, projectsOn, startSession } from "./sessions";
 
 const config = AttentionConfig.parse({});
 // Paseo with a project per key, as its daemon makes them: host, port unless it's the usual one, and path.
@@ -32,7 +32,7 @@ describe("an item's project", () => {
 
   it("SES-07, NXT-08: the projects to choose from are GitHub's only for a new issue, and the issue's own host's for where its code lives", async () => {
     const host = paseo("remote:gitlab.com/group/app", "remote:github.com/acme/shop", "path:/src");
-    expect((await githubProjects(host)).map((project) => project.repo)).toEqual(["acme/shop"]);
+    expect((await projectsOn(host, "github.com")).map((project) => project.repo)).toEqual(["acme/shop"]);
     expect((await projectsOn(host, "gitlab.com")).map((project) => project.repo)).toEqual(["gitlab.com/group/app"]);
   });
 });

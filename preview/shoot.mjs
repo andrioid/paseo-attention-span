@@ -764,11 +764,19 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
         await page.getByRole("button", { name: "Close issue" }).click();
         await page.locator('[role="button"][aria-label="Cancel"] >> visible=true').first().waitFor({ timeout: 10000 });
         await settled();
-        await shot("gitlab-next-up-close");
+        await bandShot("gitlab-next-up-close", "Invoices without a due date", "Keep runner logs for a month");
         await page.locator('[role="button"][aria-label="Cancel"] >> visible=true').first().click();
         await filter([]);
         await modalShot("gitlab-next-up-filter");
         await done();
+        await page.getByRole("button", { name: "New issue" }).click();
+        await page.getByPlaceholder(/Export fails/).fill("Payouts stop when a month has no entries");
+        await page.getByRole("button", { name: "gitlab.com/acme/platform/billing", exact: true }).click();
+        await page.getByRole("button", { name: /^gitlab\.com\/acme\/platform\/billing · Default profile$/ }).click();
+        await page.getByText(/as its GitLab remote/).waitFor({ timeout: 10000 });
+        await settled();
+        await modalShot("gitlab-new-issue");
+        await closeModal();
         // Signed out: what's chosen stays, to be removed, and nothing can be added.
         await writeFile(gitLabPath, "out");
         await look(true);

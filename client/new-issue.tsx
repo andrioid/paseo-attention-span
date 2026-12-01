@@ -6,11 +6,12 @@ import { Pressable, Text, View } from "react-native";
 import type { AttentionView } from "../shared/attention";
 import { codeRepoFor } from "../shared/config";
 import { lastMessages, newIssueItemKey, newIssuePrompt, newIssueTag, newIssueTitle, prefillRepo, type SourceSession } from "../shared/new-issue";
-import { GITHUB_HOST } from "../shared/identity";
+import { repoPlace } from "../shared/identity";
 import * as rpc from "../shared/rpc";
+import { providerAt, wordsAt } from "../shared/words";
 import type { Settle, StartElsewhere } from "./item-actions";
 import { Dialog } from "./sheet";
-import { githubProjects, ITEM_LABEL, LABEL, listProfiles, resolveAgentConfig } from "./sessions";
+import { ITEM_LABEL, LABEL, listProfiles, remoteProjects, resolveAgentConfig } from "./sessions";
 import { Button, Loading, TablerIcon, Toggle, useStyles } from "./ui";
 
 // A new issue in a repository I cover, from ⌘K anywhere in Paseo or from Next up [ISS-01]. A line or two here, then an agent in
@@ -88,7 +89,7 @@ export function NewIssueSheet({
   const fetchProviders = useRpc(rpc.readyProviders);
   const remember = useRpc(rpc.setNewIssueChoice);
   const setCodeRepo = useRpc(rpc.setCodeRepo);
-  const projects = useQuery({ queryKey: ["attention-span", "github-projects"], queryFn: () => githubProjects(paseo) });
+  const projects = useQuery({ queryKey: ["attention-span", "projects"], queryFn: () => remoteProjects(paseo) });
   const profiles = useQuery({ queryKey: ["attention-span", "profiles"], queryFn: () => listProfiles(paseo) });
   const from = useQuery({
     queryKey: ["attention-span", "new-issue-source", request.workspaceId ?? null],
@@ -117,6 +118,7 @@ export function NewIssueSheet({
   const ready = !loading && !profiles.isLoading;
   const noCheckout = !!repo && !loading && !checkout;
   const fromSession = !!request.agentId;
+  const several = repos.some((choice) => providerAt(choice, view.hosts) !== "github");
 
   // [SES-07, FRESH-04]
   async function place(code: string) {
@@ -137,7 +139,7 @@ export function NewIssueSheet({
       const dir = here?.directory ?? checkout.rootPath;
       const source = fromSession && withContext && request.agentId ? await sourceSession(paseo, request.agentId, from.data ?? null) : null;
       const title = newIssueTitle(repo, newIssueTag());
-      const prompt = newIssuePrompt({ message, repo, codeRepo, dir, source, title });
+      const prompt = newIssuePrompt({ message, repo, provider: providerAt(repo, view.hosts) ?? undefined, codeRepo, dir, source, title });
       const { agent: agentConfig } = await resolveAgentConfig(paseo, sessions, () => fetchProviders({}).then((result) => result.providers), "start", view.config, profile ?? undefined);
       const workspace = here && request.workspaceId ? undefined : await sessions.openWorkspace(checkout.rootPath);
       const agent = await sessions.createAgent(workspace?.id ?? request.workspaceId!, {
@@ -174,7 +176,7 @@ export function NewIssueSheet({
           autoFocus
         />
         {repos.length === 0 ? (
-          <Text style={styles.danger}>{view.hosts && !view.hosts[GITHUB_HOST] ? "New issues are filed on GitHub, which is switched off in Settings." : "No repositories to file in yet. Choose what Attention Span covers in Settings."}</Text>
+          <Text style={styles.danger}>{view.everyHostOff ? "Every host is switched off in Settings." : "No repositories to file in yet. Choose what Attention Span covers in Settings."}</Text>
         ) : (
           <Pressable accessibilityRole="button" accessibilityState={{ expanded: options }} onPress={() => setOptions(!options)} style={styles.row} hitSlop={6}>
             <TablerIcon name={options ? "chevronDown" : "chevronRight"} size={14} color={styles.c.foregroundMuted} />
@@ -215,16 +217,16 @@ export function NewIssueSheet({
           // Like SES-07: picked once, saved to codeRepos, so the next one goes straight there.
           <View style={{ gap: 8 }}>
             <Text style={styles.text}>
-              No Paseo project has {codeRepo} as its GitHub remote. Pick the project that holds the code for {repo}, or add it as a project in Paseo.
+              No Paseo project has {codeRepo} as its {wordsAt(codeRepo ?? repo, view.hosts).provider} remote. Pick the project that holds the code for {repo}, or add it as a project in Paseo.
             </Text>
             <View style={styles.wrap}>
-              {projects.data?.map((project) => (
+              {projects.data?.filter((project) => repoPlace(project.repo).host === repoPlace(repo).host).map((project) => (
                 <Button key={project.projectId} label={project.repo} icon="play" variant="calm" disabled={placing} onPress={() => void place(project.repo)} />
               ))}
             </View>
           </View>
         ) : null}
-        <Text style={styles.muted}>An agent in your checkout asks what else it needs and shows you the issue before anything goes to GitHub.</Text>
+        <Text style={styles.muted}>An agent in your checkout asks what else it needs and shows you the issue before anything goes to {repo ? wordsAt(repo, view.hosts).provider : several ? "its host" : "GitHub"}.</Text>
         <View style={styles.wrap}>
           <Button
             label={starting ? "Starting…" : "Start"}
