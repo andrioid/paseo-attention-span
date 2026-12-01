@@ -27,19 +27,6 @@ export const OPTIONAL = [
 ] as const;
 type Optional = (typeof OPTIONAL)[number];
 
-// What GitLab has of those, asked once before the first refresh, so that they're found missing once. Not arguments, which it may
-// leave out of this as experimental.
-const TYPES = [...new Set(OPTIONAL.map((field) => field.split(".")[0]))];
-export const SCHEMA = `query { ${TYPES.map((type) => `${type}: __type(name: "${type}") { fields(includeDeprecated: true) { name } }`).join(" ")} }`;
-export type Schema = Record<string, { fields: { name: string }[] | null } | null>;
-// Of a type it doesn't know by that name, nothing is known.
-export const lacking = (schema: Schema): string[] =>
-  OPTIONAL.filter((field) => {
-    const [type, name] = field.split(".");
-    const fields = schema[type]?.fields;
-    return !!fields && !name.includes("(") && !fields.some((one) => one.name === name);
-  });
-
 // Who the merge requests I'm a reviewer on are asked of: in these states, where GitLab takes them.
 const inStates = (missing: ReadonlySet<string>, ...states: string[]) => (missing.has("CurrentUser.reviewRequestedMergeRequests(reviewStates)") ? "" : `reviewStates: [${states.join(", ")}], `);
 

@@ -229,7 +229,6 @@ describe("reviews", () => {
     expect(ours(view)).toEqual([key(50)]);
   });
 
-  // As graphql-ruby says it; not seen of a GitLab.
   it.each(["Field 'reviewRequestedMergeRequests' doesn't accept argument 'reviewStates'", "Argument 'reviewStates' on Field 'reviewRequestedMergeRequests' has an invalid value ([UNREVIEWED, REVIEW_STARTED]). Expected type '[MergeRequestReviewState!]'."])("REV-01, HIS-01: a GitLab that can't tell them apart still lists them, and History: %s", async (refuses) => {
     const site = gitLab({ reviews: ["APPROVED", "UNREVIEWED"].map((state, n) => mr(n + 1, { author: who("bob"), reviewers: nodes(reviewer("me", state)) })) });
     const { view } = await shown(Object.assign(site, { refuses }));
@@ -383,6 +382,7 @@ describe("the rest of a refresh", () => {
     const many = Array.from({ length: 40 }, (_, n) => n + 1);
     const site = gitLab({ mine: many.map((n) => mr(n)), reviews: many.map((n) => mr(100 + n, { author: who("bob"), reviewers: nodes(reviewer("me", "UNREVIEWED")) })), todos: many.map((n) => ({ createdAt: at(-60 * MINUTE), target: issueThread(n) })), merged: many.map((n) => over(200 + n, { mergedAt: at(-DAY), mergeUser: who("me") })) });
     const h = await shown(site);
+    expect(site.requests.length).toBeLessThanOrEqual(9); // the first, with History's 4
     for (let refresh = 0; refresh < 2; refresh++) {
       site.requests.length = 0;
       await h.refresh();

@@ -72,7 +72,7 @@ export interface GitLabAnswer<T> {
   errors: GitLabError[];
 }
 
-// Without the argument, or with one of its values unknown: in graphql-ruby's words, not seen of a GitLab.
+// Without the argument, or with one of its values unknown: in graphql-ruby's words.
 function refuses(message: string, optional: string): boolean {
   const [, field, argument] = /\.(\w+)\((\w+)\)$/.exec(optional) ?? [];
   return !!field && (message.startsWith(`Field '${field}' doesn't accept argument '${argument}'`) || message.startsWith(`Argument '${argument}' on Field '${field}' has an invalid value`));

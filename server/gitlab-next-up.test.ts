@@ -7,7 +7,7 @@ import { nextUpFilter } from "../shared/next-up-filter";
 import { gitLabHost } from "./gitlab-source";
 import type { CliAnswer } from "./cli";
 import type { RunGlab } from "./glab";
-import { at, doing, finished, gitLabSchema, harness, MINUTE, now, START } from "./test-harness";
+import { at, doing, finished, harness, MINUTE, now, START } from "./test-harness";
 
 // GitLab's issues to pick up and what it covers, from what GitLab answers to what the screen shows. GitLab and glab are made up.
 
@@ -28,7 +28,7 @@ const mentioned = (path: string, iid: number) =>
 function gitLab() {
   const site = {
     mine: [] as object[], reviews: [] as object[], todos: [] as object[], assigned: [] as object[], merged: [] as object[], closed: [] as object[],
-    places: {} as Record<string, object | null>, closers: {} as Record<string, object[]>, broken: null as string | null, slow: (_query: string): boolean => false, limited: "", now: START, all: 0, lacks: [] as string[], schema: true, refused: 0, says: (): CliAnswer | null => null, me: "me", queries: [] as string[],
+    places: {} as Record<string, object | null>, closers: {} as Record<string, object[]>, broken: null as string | null, slow: (_query: string): boolean => false, limited: "", now: START, all: 0, lacks: [] as string[], says: (): CliAnswer | null => null, me: "me", queries: [] as string[],
   };
   const run: RunGlab = async (args, { input }) => {
     const answer = (body: unknown, code = 0) => ({ code, stdout: JSON.stringify(body), stderr: "" });
@@ -41,10 +41,8 @@ function gitLab() {
     if (!input) return answer({ message: "404 Not Found" }, 1);
     const { query } = JSON.parse(input) as { query: string };
     site.queries.push(query);
-    const schema = gitLabSchema(query, site.lacks);
-    if (schema) return site.schema ? answer({ data: schema }) : answer({ errors: [{ message: "Introspection isn't allowed" }] }, 1);
     const lacks = site.lacks.map((field) => field.split(".")).filter(([, field]) => query.includes(field === "type" ? "reference(full: true) type" : field));
-    if (lacks.length) return (site.refused += 1), answer({ errors: lacks.map(([type, field]) => ({ message: `Field '${field}' doesn't exist on type '${type}'` })) }, 1);
+    if (lacks.length) return answer({ errors: lacks.map(([type, field]) => ({ message: `Field '${field}' doesn't exist on type '${type}'` })) }, 1);
     const currentUser = { username: site.me, webUrl: `https://gitlab.com/${site.me}` };
     if (/\ba0: /.test(query)) {
       if (site.slow(query)) return answer({ errors: [{ message: "Request timed out. Please try a less complex query or a smaller set of records." }] }, 1);
@@ -201,16 +199,15 @@ describe("where unclaimed issues on GitLab come from", () => {
     }
   });
 
-  it.each([true, false])("GH-01: an older GitLab's first refresh is no more than 15 requests too, and where it says what it has (%s) none is refused; the next has everything", async (schema) => {
+  it("GH-01: an older GitLab's first refresh is no more than 15 requests too, with every list, and the next has everything", async () => {
     const { paths, site: of } = many(36);
-    Object.assign(of, { schema, lacks: ["Issue.type", "MergeRequest.mergeTrainsCount", "MergeRequest.awardEmoji", "Note.awardEmoji"], mine: [mr("acme/shop", 100)] });
+    Object.assign(of, { lacks: ["Issue.type", "MergeRequest.mergeTrainsCount", "MergeRequest.awardEmoji", "Note.awardEmoji"], mine: [mr("acme/shop", 100)] });
     const { run } = of;
-    // Without History's, and what it has, which either asks.
-    let live = 0;
-    of.run = (args, options) => (args[0] === "api" && !/__type|mrs:|closedAt moved|approvedBy: \$/.test(options.input ?? "") && (live += 1), run(args, options));
+    let live = 0; // without History's
+    of.run = (args, options) => (args[0] === "api" && !/mrs:|closedAt moved|approvedBy: \$/.test(options.input ?? "") && (live += 1), run(args, options));
     const h = await shown(of, { nextUp: { projects: paths } }, { state: { hosts: { "gitlab.com": { provider: "gitlab", account: "me" } } } });
     expect(live).toBeLessThanOrEqual(15);
-    if (schema) expect(of.refused).toBe(0);
+    expect([h.view.feeds.live.error, doing(h.view).length]).toEqual([null, 1]);
     const view = await h.refresh();
     expect([view.feeds.live.error, said(view), view.unclaimed.length, doing(view).length]).toEqual([null, "", 36, 1]);
   });
@@ -262,6 +259,20 @@ describe("a GitLab with too many requests", () => {
     expect(feedLine((await now(h.service)).feeds.live)?.problems.join()).toMatch(/next 85 s/);
     Object.assign(of, { limited: "", now: of.now + 2 * MINUTE });
     await h.advance(86_000);
+    expect(doing(await now(h.service))).toEqual(["gitlab.com/acme/shop!2"]);
+  });
+
+  it("FRESH-01: ⟳ meanwhile that fails for another reason leaves the refresh it planned", async () => {
+    const of = gitLab();
+    const h = await shown(of);
+    Object.assign(of, { limited: limit(", retry after 2m"), mine: [mr("acme/shop", 2)] });
+    await h.refresh();
+    const { loadConfig } = h.store;
+    h.store.loadConfig = () => Promise.reject(new Error("config.json is invalid"));
+    await h.refresh(1000);
+    h.store.loadConfig = loadConfig;
+    Object.assign(of, { limited: "", now: of.now + 2 * MINUTE });
+    await h.advance(2 * MINUTE);
     expect(doing(await now(h.service))).toEqual(["gitlab.com/acme/shop!2"]);
   });
 

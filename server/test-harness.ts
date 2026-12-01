@@ -4,7 +4,6 @@ import { type AttentionView, EVERY_ACTION, type SourceAction } from "../shared/a
 import { AttentionConfig } from "../shared/config";
 import { GITHUB_HOST } from "../shared/identity";
 import { type ChangeLedger, EMPTY_LEDGER } from "./changes";
-import { OPTIONAL } from "./gitlab-queries";
 import type { GitHub, ProbeResult } from "./fetch";
 import type { SearchResult } from "./github-types";
 import { builders, fixture, FIXTURE_REPOS, fixtureActions, fixtureChanges, REPO } from "./fixture";
@@ -77,14 +76,6 @@ export function adapterOf(signedIn: () => Promise<Source[]>): Adapter {
     source: (host) => made.get(host) ?? made.set(host, fixtureSource(host, SETTLES)).get(host)!,
     hosts: async () => (await signedIn()).map((source) => (made.set(source.host, source), source.host)),
   };
-}
-
-// GitLab's answer to what it has, where it lacks these; null to anything else.
-export function gitLabSchema(query: string, lacks: string[]) {
-  const types = [...query.matchAll(/(\w+): __type/g)].map(([, type]) => type);
-  if (!types.length) return null;
-  const has = OPTIONAL.filter((field) => !lacks.includes(field)).map((field) => field.split("."));
-  return Object.fromEntries(types.map((type) => [type, { fields: has.flatMap(([of, name]) => (of === type ? [{ name }] : [])) }]));
 }
 
 // The same adapter, with sources that can do everything.

@@ -1,6 +1,6 @@
 import { sameName } from "../shared/names";
 import type { Context, MergeRequest } from "./gitlab-adapter";
-import { lacking, LISTS, ME, OPTIONAL, SCHEMA, type Schema } from "./gitlab-queries";
+import { LISTS, ME, OPTIONAL } from "./gitlab-queries";
 import { isHidden, nameOfList, weigh } from "./gitlab-left-out";
 import { type GitLabError, gitLabQuery, parsed, type RunGlab } from "./glab";
 import { log } from "./log";
@@ -54,33 +54,21 @@ export const fatal = (error: unknown): boolean => error instanceof OtherAccount 
 export class SignedOut extends Error {}
 
 export function gitLabAsk(run: RunGlab, host: string): Ask {
-  const known: Known = { missing: new Set(), account: null, learned: null };
+  const known: Known = { missing: new Set(), account: null };
   return asking(run, host, known, QUERY_TIMEOUT_MS, asking(run, host, known, TAPPED_TIMEOUT_MS));
 }
 
 interface Known {
   missing: Set<string>;
   account: string | null;
-  // What it lacks, found out once.
-  learned: Promise<unknown> | null;
 }
 
 // `known` is of the host, for all that's asked there, and `turn` of one refresh, whose account may be another than the last one's
 // [PRIV-01].
 function asking(run: RunGlab, host: string, known: Known, timeoutMs: number, tapped?: Ask, turn?: { left: number; account: string | null }): Ask {
   const signedOut = () => new SignedOut(`Signed out of ${host}. Run ${signIn(host)} on the machine that runs Paseo.`);
-  // Where that can't be told, each query is refused what it lacks and sent again.
-  const learn = async () => {
-    take(1);
-    const { stdout } = await run(["api", "graphql", "--hostname", host, "--input", "-"], { input: JSON.stringify({ query: SCHEMA }), timeoutMs: TAPPED_TIMEOUT_MS });
-    for (const field of lacking(parsed<{ data?: Schema }>(stdout)?.data ?? {})) known.missing.add(field);
-  };
-  // Sent again only while more than `reserve` requests are left.
+  // Refused what an older GitLab lacks, it's sent again only while more than `reserve` requests are left; what's sent later knows.
   const query = async <T>(build: (missing: ReadonlySet<string>) => string, variables: Record<string, unknown> = {}, reserve = 0) => {
-    if (turn) await (known.learned ??= learn().catch((error) => {
-      known.learned = null;
-      if (fatal(error)) throw error;
-    }));
     const may = () => ask.spare() > reserve && (take(1), true);
     const options = { optional: OPTIONAL, missing: known.missing, timeoutMs, may };
     const answer = await gitLabQuery<{ currentUser: Me | null } & T>(run, host, build, variables, options).catch((error: Error) => {
