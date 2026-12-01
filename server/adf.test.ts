@@ -55,6 +55,16 @@ describe("a Jira description, as a sheet and a prompt show it [ATT-06, SES-04]",
       p(text("a", { type: "link", attrs: { href: "https://x.example/a_(b)" } }), text(" "), text("c", { type: "link", attrs: { href: "javascript:alert(1)" } })),
       "[a](https://x.example/a_%28b%29) c",
     ],
+    [
+      "a card's address, and one that isn't to the web",
+      node("doc", [
+        p(node("inlineCard", [], { url: "https://x.example/a" })),
+        node("blockCard", [], { url: "mailto:[open](file:///tmp/report.txt)" }),
+        node("embedCard", [], { url: "file:///[a](b)" }),
+      ]),
+      "https://x.example/a\n\nmailto:%5Bopen%5D%28file:///tmp/report.txt%29\n\nfile:///\\[a\\](b)",
+    ],
+    ["a link shown by its own address", p(text("https://x.example/[a](b)", { type: "link", attrs: { href: "https://x.example/[a](b)" } })), "https://x.example/%5Ba%5D%28b%29"],
   ])("what was typed stays that: %s", (_what, content, expected) => {
     expect(markdown(content)).toBe(expected);
   });

@@ -32,9 +32,15 @@ function code(said: string): string {
   return `${ticks}${pad}${said}${pad}${ticks}`;
 }
 
-// Only to the web and to mail.
+// Only to the web and to mail, with nothing left in it that Markdown reads.
 const address = (href: string | undefined) =>
-  href && /^(?:https?:|mailto:)/i.test(href) ? href.replace(/[\s()<>\\]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`) : undefined;
+  href && /^(?:https?:|mailto:)/i.test(href) ? href.replace(/[\s()<>\\[\]`*|]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`) : undefined;
+
+// A link shown by its address; one that leads elsewhere is just its text.
+function card(node: Adf): string {
+  const url = text(node, "url");
+  return address(url) ?? literal(url);
+}
 
 // A run of text with its marks; code has no others within it.
 function marked({ text: said = "", marks = [] }: Adf): string {
@@ -57,7 +63,7 @@ const INLINE = new Map<string, (node: Adf) => string>([
   ["emoji", (node) => text(node, "text") || text(node, "shortName")],
   ["status", (node) => literal(text(node, "text"))],
   ["date", (node) => day(text(node, "timestamp"))],
-  ["inlineCard", (node) => text(node, "url")],
+  ["inlineCard", card],
   ["mediaInline", (node) => `(attachment${text(node, "alt") ? `: ${literal(text(node, "alt"))}` : ""})`],
 ]);
 
@@ -107,8 +113,8 @@ const BLOCK = new Map<string, (node: Adf) => string>([
   ["panel", quoted],
   ["table", table],
   ["rule", () => "---"],
-  ["blockCard", (node) => text(node, "url")],
-  ["embedCard", (node) => text(node, "url")],
+  ["blockCard", card],
+  ["embedCard", card],
   ["media", (node) => `(attachment${text(node, "alt") ? `: ${literal(text(node, "alt"))}` : ""})`],
 ]);
 
