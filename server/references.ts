@@ -1,6 +1,6 @@
-// Which issue a PR or stack works on, from what GitHub links and what its descriptions say [ATT-03, HIS-01].
+// Which issue a PR or stack works on, from what its provider links and what its descriptions say [ATT-03, HIS-01].
 
-import { itemKey } from "../shared/identity";
+import { itemKey, repoOf, repoPlace } from "../shared/identity";
 
 export interface IssueRef {
   repo: string;
@@ -28,6 +28,33 @@ export function closingRefs(body: string | undefined, repo: string): IssueRef[] 
   for (const match of prose(body ?? "").matchAll(CLOSING)) {
     const ref = { repo: match[1] ?? match[3] ?? repo, number: Number(match[2] ?? match[4]) };
     found.set(refKey(ref), ref);
+  }
+  return [...found.values()];
+}
+
+// GitLab's closing pattern as it comes, which a self-managed one may change: "Closes #12, app#13 and group/app#14", or links.
+const GITLAB_REF = String.raw`(?:https?://[^\s>]{1,300}(?<![?!.,:)])|(?<![\w/#&.-])(?:[\w.-]+(?:/[\w.-]+)*)?#\d+(?![\w-]))`;
+const GITLAB_CLOSING = new RegExp(
+  String.raw`\b(?:[Cc]los(?:e[sd]?|ing)|[Ff]ix(?:e[sd]|ing)?|[Rr]esolv(?:e[sd]?|ing)|[Ii]mplement(?:s|ed|ing)?):? +((?:(?:issues? +)?${GITLAB_REF}(?: *,? +and +| *,? *)?)+)`,
+  "g",
+);
+
+// The same on GitLab, where a name alone is a project beside this one. Links to another site are left out.
+export function gitLabClosingRefs(body: string | undefined, repo: string): IssueRef[] {
+  const { host, path } = repoPlace(repo);
+  const found = new Map<string, IssueRef>();
+  const add = (project: string, number: string) => {
+    const ref = { repo: repoOf({ host, path: project }), number: Number(number) };
+    found.set(refKey(ref), ref);
+  };
+  // GitLab also quotes between lines of >>>.
+  for (const [, refs] of prose((body ?? "").replace(/^>>>.*$[\s\S]*?^>>>.*$/gm, "")).matchAll(GITLAB_CLOSING)) {
+    for (const [ref] of refs.matchAll(new RegExp(GITLAB_REF, "g"))) {
+      const link = /^https?:\/\/([^/:]+)(?::\d+)?\/([\w./-]+?)(?:\/-)?\/(?:issues|work_items)\/(\d+)(?![\w/])/.exec(ref);
+      if (link && link[1].toLowerCase() === host) add(link[2], link[3]);
+      const [project, number] = ref.split("#");
+      if (!/^https?:/.test(ref)) add(!project ? path : project.includes("/") ? project : `${path.slice(0, path.lastIndexOf("/"))}/${project}`, number);
+    }
   }
   return [...found.values()];
 }

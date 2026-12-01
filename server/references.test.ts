@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { closingRefs, issueFor, mergedToLookUp, refKey, toLookUp } from "./references";
+import { closingRefs, gitLabClosingRefs, issueFor, mergedToLookUp, refKey, toLookUp } from "./references";
 
 const REPO = "acme/shop";
 const keys = (refs: { repo: string; number: number }[]) => refs.map((ref) => `${ref.repo}#${ref.number}`);
@@ -15,6 +15,20 @@ describe("references", () => {
   it("ATT-03: finds closing keywords, but not in code, quotes, template comments, links to PRs or anchors", () => {
     const body = "Closes #12.\n\n> Fixes #1\n\n<!-- Closes #2 -->\n`Fixes #3`\n```\nFixes #4\n```\nFixes https://github.com/acme/shop/pull/5, fixes x.html#6, fixes a&#7;";
     expect(keys(closingRefs(body, REPO))).toEqual(["acme/shop#12"]);
+  });
+
+  it.each<[string, string[]]>([
+    ["Closes #12", ["group/sub/app#12"]],
+    ["closing: #1. Fixed #2. Resolving #3. Implements #4, implementing #5", ["group/sub/app#1", "group/sub/app#2", "group/sub/app#3", "group/sub/app#4", "group/sub/app#5"]],
+    ["Closes #4, #6 and group/web#7. Not #8", ["group/sub/app#4", "group/sub/app#6", "group/web#7"]],
+    ["Closes issue web#3", ["group/sub/web#3"]],
+    ["Fixes https://git.example.com/group/app/-/issues/7, resolves https://git.example.com:8443/a/b/c/-/work_items/8#note_1", ["group/app#7", "a/b/c#8"]],
+    ["Closes https://gitlab.com/group/app/-/issues/7 and https://git.example.com/group/app/-/merge_requests/9", []],
+    ["For #1, see #2, implement it. CLOSES #3, Closes !4, Closes group/app!5, Closes #6x", []],
+    ["> Fixes #1\n\n>>>\nCloses #2\n>>>\n<!-- Closes #3 -->\n`Fixes #4`\n```\nFixes #5\n```\nFixes x.html#6x\nFixes #7", ["group/sub/app#7"]],
+  ])("ATT-03: on GitLab, %j closes %j", (body, closes) => {
+    const host = "git.example.com";
+    expect(keys(gitLabClosingRefs(body, `${host}/group/sub/app`))).toEqual(closes.map((key) => `${host}/${key}`));
   });
 
   it("ATT-03: prefers what GitHub links, then a closing keyword anywhere in the stack", () => {

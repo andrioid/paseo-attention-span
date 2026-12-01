@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changeKeyOfUrl, githubRepoOf, issueName, issueNames, itemKey, parseKey, repoOf, repoOfProject, repoOfRemote, repoPlace } from "./identity";
+import { changeKeyOfUrl, issueName, issueNames, itemKey, parseKey, repoOf, repoOfProject, repoOfRemote, repoPlace } from "./identity";
 
 describe("identity", () => {
   it.each([
@@ -66,9 +66,6 @@ describe("identity", () => {
     expect(repoOfProject("remote:gitlab.com/group/app")).toBe("gitlab.com/group/app");
     expect(repoOfProject("remote:git.example.com:2222/group/sub/app")).toBe("git.example.com/group/sub/app");
     expect(repoOfProject("path:/home/me/shop")).toBeNull();
-    expect(githubRepoOf("remote:github.com/acme/shop")).toBe("acme/shop");
-    expect(githubRepoOf("remote:gitlab.com/group/app")).toBeNull();
-    expect(githubRepoOf(null)).toBeNull();
   });
 
   it("SES-08: tells a pull request from its URL", () => {
@@ -76,5 +73,20 @@ describe("identity", () => {
     expect(changeKeyOfUrl("https://github.com/acme/shop/pull/12")).toBe("acme/shop#12");
     expect(changeKeyOfUrl("https://github.com/acme/shop/issues/12")).toBeNull();
     expect(changeKeyOfUrl("https://gitlab.com/acme/shop/pull/1")).toBeNull();
+  });
+
+  it.each([
+    ["https://gitlab.com/group/app/-/merge_requests/12", "gitlab.com/group/app!12"],
+    ["https://gitlab.com/Group/sub/team/my.app/-/merge_requests/12/diffs#note_3", "gitlab.com/Group/sub/team/my.app!12"],
+    ["http://Git.Example.com:8443/group/app/-/merge_requests/12?tab=commits", "git.example.com/group/app!12"],
+    ["https://gitlab.com/group/app/-/issues/12", null],
+    ["https://gitlab.com/group/app/-/merge_requests", null],
+    ["https://gitlab.com/group/app/-/merge_requests/12abc", null],
+    ["https://gitlab.com/group/app/-/blob/main/-/merge_requests/12", null],
+    ["https://gitlab.com/group/-/merge_requests/12", null],
+    ["https://github.com/acme/shop/-/merge_requests/12", null],
+    ["see https://gitlab.com/group/app/-/merge_requests/12", null],
+  ])("SES-08: tells a merge request from its URL on any host: %s", (url, key) => {
+    expect(changeKeyOfUrl(url)).toBe(key);
   });
 });

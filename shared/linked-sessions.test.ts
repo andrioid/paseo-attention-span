@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type AgentSummary, itemSessions, looseSessions } from "./attention";
-import { agent as summary } from "./test-builders";
+import { agent as summary, item } from "./test-builders";
 import { linkedSessions, type PaseoAgentEntry, type PaseoWorkspaceEntry } from "./linked-sessions";
 
 const labelled = (id: string, itemKey: string, workspaceId: string) => summary(id, itemKey, { kind: "start", workspaceId, lastActivityAt: "2026-11-01" });
@@ -20,6 +20,13 @@ describe("linkedSessions", () => {
     const [linked] = linkedSessions([], [agent("a", "w1")], [workspace("w1", linkedTo(103))]);
     expect(linked).toMatchObject({ id: "a", itemKey: "acme/shop#103", workspaceId: "w1" });
     expect(linked.kind).toBeUndefined();
+  });
+
+  it("SES-08: shows a session on the merge request Paseo linked its workspace to, on any host", () => {
+    const [mr, issue] = ["git.example.com/group/sub/app!12", "git.example.com/group/sub/app#12"].map((key) => item(key, "review"));
+    const spaces = [workspace("w1", { githubRuntime: { pullRequest: { url: "https://git.example.com:8443/Group/sub/app/-/merge_requests/12" } } })];
+    const sessions = linkedSessions([], [agent("a", "w1")], spaces);
+    expect([mr, issue].map((card) => itemSessions(sessions, card).map((a) => a.id))).toEqual([["a"], []]);
   });
 
   it("SES-08: links any workspace kind to its PR", () => {

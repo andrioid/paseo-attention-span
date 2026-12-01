@@ -1,11 +1,12 @@
 // What an item's card and sheet say and offer, as plain data: client/attention-screen.tsx draws it and wires the presses
 // [ATT-05, ATT-06].
-import { type ActionId, type AgentSummary, type AttentionView, type Chip, type FailingChecks, isWorking, type Item, looseSessions, ownStack, reviewAgain, SECTIONS, type SubRow, type TabId, waitingKey, type WaitingOn, type WrapItem } from "./attention";
+import { type ActionId, type AgentSummary, type AttentionView, can, type Chip, type FailingChecks, isWorking, type Item, looseSessions, type NextUpIssue, ownStack, reviewAgain, SECTIONS, type SubRow, type TabId, type Viewer, waitingKey, type WaitingOn, type WrapItem } from "./attention";
 import { summarizeRerun } from "./checks";
 import { nextUpSources, type SessionKind } from "./config";
 import { ago } from "./format";
 import { nextUpFilter } from "./next-up-filter";
 import { ACTION_SESSION } from "./prompts";
+import { asksTeams, numberOf, rowOf, WORDS, type Words, wordsAt } from "./words";
 import { doingCount, finishText } from "./wrap-up";
 
 // A session's state, as a chip on its card: needing me beats working [ATT-07].
@@ -31,6 +32,7 @@ export function actionLabel(action: ActionId, item: Item): string {
     review: `${(item.target.stack?.length ?? 0) > 1 ? "Review stack" : "Review"}${reviewAgain(item.target).length ? " again" : ""}`,
     fix: "Fix CI",
     rerun: "Rerun failed jobs",
+    start_job: item.target.pipelineMissing ? "Open pipelines ↗" : "Open pipeline ↗",
     address: "Address comments",
     update: "Update branch",
     rebase: stacked ? "Rebase stack" : "Rebase",
@@ -45,46 +47,99 @@ export function actionLabel(action: ActionId, item: Item): string {
   }[action];
 }
 
-// How it'd be merged, where that's chosen per merge [PRS-04].
-export const byMethod = ({ mergeMethod }: Item["target"]) => (mergeMethod ? ` (${mergeMethod})` : "");
+// How it'd be merged: what's chosen per merge, or the project's own way, with whether that squashes it [PRS-04].
+export function byMethod({ mergeMethod, merging }: Item["target"]): string {
+  if (mergeMethod) return ` (${mergeMethod})`;
+  if (!merging) return "";
+  const { squash, fixed } = merging;
+  return ` (the project's method${squash === undefined ? "" : `, ${squash ? "commits squashed" : "no squash"}${fixed ? " as the project requires" : ""}`})`;
+}
+
+// What Merge asks before it does [PRS-04].
+export const mergeQuestion = ({ target }: Item, hosts?: Viewer["hosts"]) => `Merge ${wordsAt(target.repo, hosts).pr} ${target.number} into ${target.baseRefName}${byMethod(target)}?`;
+
+// A draft made ready goes on to who should review it, where they can be asked [PRS-11].
+export const asksReviewers = (item: Item, viewer: Viewer | null) => can(viewer, item.target.repo, "requestReviewers");
+
+// What Next up offers of an issue besides opening it and its sessions: Claim, with Start claiming it first, or Unclaim for one
+// that's mine, and closing it [NXT-05, NXT-07, NXT-11].
+export function issueOffers({ repo }: Pick<NextUpIssue, "repo">, unclaimed: boolean, viewer: Viewer | null) {
+  const claim = can(viewer, repo, "claim");
+  return { claims: unclaimed && claim, start: unclaimed && claim ? "Claim & start" : "Start", unclaims: !unclaimed && claim, closes: can(viewer, repo, "closeIssue") };
+}
 
 // What an action will do, in the sheet, so pressing it makes sense [ATT-06]. Rerun's comes from the fetched checks.
-export function actionDetail(action: Exclude<ActionId, "rerun">, item: Item): string {
+export function actionDetail(action: Exclude<ActionId, "rerun">, item: Item, viewer: Viewer | null = null): string {
   const { target } = item;
-  const pr = `#${target.number}`;
+  const words = wordsAt(target.repo, viewer?.hosts);
+  const { provider } = words;
+  const pr = numberOf(target, viewer?.hosts);
   const base = target.baseRefName ?? target.defaultBranch ?? "its base";
   const stacked = ownStack(target).length > 1;
   const asking = (target.stack ?? []).filter((p) => p.review);
   const comments = item.person?.comments ?? [];
   return {
-    reply: item.person ? `Opens ${item.person.login}'s comment on GitHub` : "Opens it on GitHub",
+    reply: item.person ? `Opens ${item.person.login}'s comment on ${wordsAt(item.repo, viewer?.hosts).provider}` : `Opens it on ${wordsAt(item.repo, viewer?.hosts).provider}`,
     acknowledge:
       comments.length === 1 ? `Reacts to ${comments[0].author}'s comment, which clears it` : `Pick which of the ${comments.length} waiting comments to react to`,
     review: reviewAgain(target).length
       ? "An agent reviews what changed since your last review and checks your earlier comments. Nothing is posted"
       : (target.stack?.length ?? 0) > 1
-        ? `An agent reviews ${asking.map((p) => `#${p.number}`).join(", ") || "the stack"} in a checkout of the stack's top and reports back. Nothing is posted`
-        : "An agent reviews the PR in a checkout and reports back. Nothing is posted",
+        ? `An agent reviews ${asking.map((p) => `${words.sigil.pr}${p.number}`).join(", ") || "the stack"} in a checkout of the stack's top and reports back. Nothing is posted`
+        : `An agent reviews the ${words.pr} in a checkout and reports back. Nothing is posted`,
+    start_job: target.pipelineMissing ? `Opens ${pr}'s pipelines on ${provider}, where one is run` : `Opens ${pr}'s pipeline on ${provider}, where its job is started`,
     fix: "An agent reads the failing logs and commits a fix, without pushing",
     address: "An agent works through the unresolved comments and applies the trivial ones, without pushing",
-    update: `GitHub rebases ${pr} onto ${base}`,
+    update: `${provider} rebases ${pr} onto ${base}`,
     rebase: `An agent rebases ${stacked ? "the stack" : pr} onto ${base}. It pushes only if there were no conflicts`,
     refresh: `An agent rebases the draft onto ${base} and says what it still needs`,
-    ready: `Takes ${pr} out of draft, then asks who should review it`,
-    request_review: `Pick people or teams to review ${pr}`,
-    automerge: `GitHub merges ${pr} into ${base}${byMethod(target)} once checks pass`,
+    ready: `Takes ${pr} out of draft${asksReviewers(item, viewer) ? ", then asks who should review it" : ""}`,
+    request_review: `Pick people${asksTeams(target.repo, viewer?.hosts) ? " or teams" : ""} to review ${pr}`,
+    automerge: `${provider} merges ${pr} into ${base}${byMethod(target)} once checks pass`,
     merge: `Merges ${pr} into ${base}${byMethod(target)} now`,
     close: `Closes ${pr}. A comment is posted only if you write one`,
     start: "An agent reads the issue and proposes a plan",
-    got_it: "Clears this note. Nothing changes on GitHub",
+    got_it: `Clears this note. Nothing changes on ${provider}`,
   }[action];
 }
+
+// Where an action opens its item, for one that only does that.
+export const actionUrl = (action: ActionId, { person, url, target }: Item): string | undefined => (action === "reply" ? (person?.url ?? url) : action === "start_job" ? target.pipelineUrl : undefined);
 
 // A session is named for what started it; one of no kind, or a Start's, just continues.
 export const sessionLabel = (kind: SessionKind | undefined, item: Item) => (kind && kind !== "start" ? actionLabel(kind, item) : "Continue session");
 
 // A session on an item that has no session action of its own starts with this prompt; it's editable first.
 export const fallbackKind = (item: Item): SessionKind => (item.target.kind === "issue" ? "start" : "review");
+
+// An issue's change, beside it in the sheet: a card's target, or a row under it. It may be at another host.
+export type BesideIssue = { number: number; url: string; repo?: string; key?: string; stack?: { number: number }[] };
+
+// What the line that opens an item where it is says, with its link to share: "Open PR on GitHub", or "Open issue" with the
+// issue's change beside it [ATT-12, ATT-15].
+export function openLabels(item: Pick<Item, "kind" | "repo" | "number">, pr?: BesideIssue, hosts?: Viewer["hosts"]) {
+  const name = numberOf(item, hosts);
+  const words = wordsAt(item.repo, hosts);
+  const of = (name: string) => ({ label: `Copy link to ${name}`, done: `Copied link to ${name}` });
+  if (!pr || item.kind !== "issue") return { label: `Open ${item.kind === "issue" ? "issue" : words.pr} on ${words.provider}`, detail: `${item.repo}${name}`, copy: of(name) };
+  const { number, repo = pr.key ? rowOf({ key: pr.key, number: pr.number }).repo : item.repo } = pr;
+  const [prName, prWords] = [numberOf({ kind: "pr", repo, number }, hosts), wordsAt(repo, hosts)];
+  // The repo is on the sheet's top line already, so each half says only its number; one in a stack, where it sits.
+  const place = pr.stack && pr.stack.length > 1 ? pr.stack.findIndex((p) => p.number === pr.number) : -1;
+  return {
+    label: "Open issue",
+    detail: name,
+    accessibilityLabel: `Open issue ${name} on ${words.provider}`,
+    copy: of(name),
+    beside: {
+      repo,
+      label: `Open ${prWords.pr}`,
+      detail: place >= 0 ? `${prName} · ${place + 1} of ${pr.stack!.length}` : prName,
+      accessibilityLabel: `Open ${prWords.pr} ${prName} on ${prWords.provider}${place >= 0 ? `, ${place + 1} of ${pr.stack!.length} in its stack` : ""}`,
+      copy: of(prName),
+    },
+  };
+}
 
 // One line of an item's sheet, top to bottom; the client draws each and wires its press [ATT-06].
 export type SheetStep =
@@ -96,14 +151,14 @@ export type SheetStep =
   | { kind: "rerun"; label: string }
   // A change on GitHub; closing it sits apart, below the work [ATT-06].
   | { kind: "action"; action: Exclude<ActionId, "rerun">; label: string; detail: string; housekeeping: boolean }
-  // Open on GitHub, with an issue's PR beside it [ATT-12].
-  | { kind: "github"; pr?: { number: number; url: string; stack?: { number: number }[] } }
+  // Open where it is, with an issue's PR beside it [ATT-12].
+  | { kind: "github"; pr?: BesideIssue }
   // Another session only on purpose: quiet, near the end [SES-02, SES-03].
   | { kind: "start"; any: boolean; session: SessionKind }
   | { kind: "dismiss" };
 
 // Everything an item's sheet offers [ATT-06].
-export function sheetPlan(item: Item, sessions: AgentSummary[]): SheetStep[] {
+export function sheetPlan(item: Item, sessions: AgentSummary[], viewer: Viewer | null = null): SheetStep[] {
   // Sessions none of its actions would start lead, needs me first [SES-03].
   const kinds = item.actions.flatMap((action) => ACTION_SESSION[action] ?? []);
   const steps: SheetStep[] = looseSessions(sessions, kinds).map((agent) => ({ kind: "session", agent, label: sessionLabel(agent.kind, item) }));
@@ -114,11 +169,11 @@ export function sheetPlan(item: Item, sessions: AgentSummary[]): SheetStep[] {
       // An action's session takes its line once it runs, so work on it stays in one place [SES-03].
       const running = sessions.filter((agent) => agent.kind === session);
       if (running.length) steps.push(...running.map((agent) => ({ kind: "session" as const, agent, label: sessionLabel(session, item) })));
-      else steps.push({ kind: "ask", action, session, label, detail: actionDetail(action as Exclude<ActionId, "rerun">, item) });
+      else steps.push({ kind: "ask", action, session, label, detail: actionDetail(action as Exclude<ActionId, "rerun">, item, viewer) });
     } else if (action === "rerun") {
       steps.push({ kind: "rerun", label });
     } else {
-      steps.push({ kind: "action", action, label, detail: actionDetail(action, item), housekeeping: action === "close" });
+      steps.push({ kind: "action", action, label, detail: actionDetail(action, item, viewer), housekeeping: action === "close" });
     }
   }
   // Anything Attention Span doesn't cover [ATT-12], with an issue's PR beside it: the one its actions apply to, or in
@@ -139,21 +194,22 @@ export function soleStep(steps: SheetStep[]): SheetStep | undefined {
   return loud.length === 1 ? loud[0] : undefined;
 }
 
-// Rerun's line before it's pressed: still checking, nothing it can rerun and why, or the runs to rerun [PRS-09].
+// Rerun's line before it's pressed: still checking, nothing it can rerun and why, or the failing checks to rerun [PRS-09].
 // Checking can be pressed: the sheet closes, and the rerun goes ahead once the checks are in.
 export type RerunState =
-  | { state: "checking" | "unknown" | "none"; detail: string }
+  | { state: "checking" | "unknown" | "none"; detail: string; note?: string }
   | { state: "elsewhere"; detail: string; failing: FailingChecks[] }
-  | { state: "ready"; failing: FailingChecks[]; runIds: number[] };
+  // With what else is restarted.
+  | { state: "ready"; failing: FailingChecks[]; note?: string };
 
-export function rerunState(details: { data?: { failing: FailingChecks[] }; isLoading: boolean } | undefined): RerunState {
-  if (!details || details.isLoading) return { state: "checking", detail: "Checking which checks failed…" };
+export function rerunState(details: { data?: { failing: FailingChecks[] }; isLoading: boolean } | undefined, { ci }: Words = WORDS.github): RerunState {
+  if (!details || details.isLoading) return { state: "checking", detail: "Checking which checks failed…", note: ci.note };
   const failing = details.data?.failing;
   if (!failing) return { state: "unknown", detail: "Couldn't find the failing checks" };
   const summary = summarizeRerun(failing);
   if (summary.failed === 0) return { state: "none", detail: "No failed checks on the latest commit" };
-  if (summary.runIds.length === 0) return { state: "elsewhere", detail: `${summary.failed} failed, none in GitHub Actions, so none can be rerun here`, failing };
-  return { state: "ready", failing, runIds: summary.runIds };
+  if (summary.runIds.length === 0) return { state: "elsewhere", detail: `${summary.failed} failed, ${ci.none}, so none can be rerun here`, failing };
+  return { state: "ready", failing, note: ci.note };
 }
 
 // What a wait counts from, in words: my question, my tag, or my last push or reply [WAI-01].
@@ -215,17 +271,17 @@ export function cardStack(item: Item): { rows: SubRow[]; target?: SubRow } {
 export function stackMetaChips(item: Item, targetRow: SubRow | undefined): Chip[] {
   if (!targetRow) return item.chips;
   const onRow = new Set(targetRow.chips.map((chip) => chip.text));
-  return item.chips.filter((chip) => !/^PR #\d+$/.test(chip.text) && !/^stack of \d+$/.test(chip.text) && !onRow.has(chip.text));
+  return item.chips.filter((chip) => !/^(PR #|MR !)\d+$/.test(chip.text) && !/^stack of \d+$/.test(chip.text) && !onRow.has(chip.text));
 }
 
 // Each tab's count: History's finished work in the weeks it shows [HIS-01], Doing with Wrap up's rows [ATT-09, ATT-22], work
 // waiting on several people once, and every issue in Next up.
-function nextUpUnclaimed(view: Pick<AttentionView, "unclaimed" | "scopes" | "config" | "sources" | "projects" | "projectFilter">) {
-  return nextUpFilter({ unclaimed: view.unclaimed, selected: view.scopes, sources: nextUpSources(view.config), selectedSources: view.sources, projects: view.projects, selectedProjects: view.projectFilter }).shown;
+function nextUpUnclaimed(view: Pick<AttentionView, "unclaimed" | "scopes" | "config" | "sources" | "projects" | "projectFilter" | "hosts">) {
+  return nextUpFilter({ unclaimed: view.unclaimed, selected: view.scopes, sources: nextUpSources(view.config, view.hosts), selectedSources: view.sources, projects: view.projects, selectedProjects: view.projectFilter }).shown;
 }
 
 export function tabCounts(
-  view: Pick<AttentionView, "history" | "count" | "waiting" | "assigned" | "unclaimed" | "scopes" | "config" | "sources" | "projects" | "projectFilter">,
+  view: Pick<AttentionView, "history" | "count" | "waiting" | "assigned" | "unclaimed" | "scopes" | "config" | "sources" | "projects" | "projectFilter" | "hosts">,
   wrap: WrapItem[],
 ): Record<TabId, number> {
   return {

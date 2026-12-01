@@ -1,8 +1,9 @@
 // A new issue in a repository I cover, drafted by an agent in my checkout from a line or two in a sheet [ISS-01, ISS-02].
 // Built in, like feedback's prompts, because it carries the approval rules [SAFE-01].
 
-import type { AttentionConfig } from "./config";
+import type { Coverage } from "./config";
 import { APPROVE, askUntilClear, fill, quote, SKIMMABLE } from "./drafting";
+import { GITHUB_HOST, type ProviderId, repoOf, repoPlace, within } from "./identity";
 
 // The item label of a new issue session, by repository.
 export const newIssueItemKey = (repo: string) => `new-issue:${repo.toLowerCase()}`;
@@ -17,23 +18,21 @@ export interface NewIssueInfo {
   profileId: string | null;
 }
 
-const owner = (repo: string) => repo.split("/")[0].toLowerCase();
-
-// The repositories Attention Span covers: the ones chosen, and those of my Paseo projects and of the items it shows that fall
+// The repositories Attention Span covers on a host: the ones chosen, and those of my Paseo projects and of the items it shows that fall
 // under a chosen org or my own account. With nothing chosen it covers everything involving me, so all of them [ISS-01].
 export function newIssueRepos(
-  config: Pick<AttentionConfig, "orgs" | "repos" | "nextUp">,
+  { orgs, repos, nextUp }: Coverage,
   projectRepos: string[],
   shownRepos: string[],
   login: string | null,
+  host = GITHUB_HOST,
 ): string[] {
-  const { orgs, repos, nextUp } = config;
-  const chosen = [...repos, ...nextUp.repos];
-  const owners = new Set([...orgs, ...nextUp.orgs, ...(nextUp.mine && login ? [login] : [])].map((name) => name.toLowerCase()));
-  const nothingChosen = chosen.length === 0 && owners.size === 0 && !nextUp.mine;
-  const known = [...projectRepos, ...shownRepos].filter((repo) => nothingChosen || owners.has(owner(repo)));
-  // The items shown are covered by definition, whichever rule found them.
-  const all = [...chosen, ...known, ...shownRepos].filter((repo) => /^[^/\s]+\/[^/\s]+$/.test(repo));
+  const chosen = [...repos, ...nextUp.repos].map((path) => repoOf({ host, path }));
+  const owners = [...orgs, ...nextUp.orgs, ...(nextUp.mine && login ? [login] : [])];
+  const nothingChosen = chosen.length === 0 && owners.length === 0 && !nextUp.mine;
+  const known = [...projectRepos, ...shownRepos].filter((repo) => nothingChosen || owners.some((owner) => within(repoPlace(repo).path, owner)));
+  // The items shown are covered by definition, whichever rule found them. A path on github.com has two parts, any other's two or more.
+  const all = [...chosen, ...known, ...shownRepos].filter((repo) => (host === GITHUB_HOST ? /^[^/\s]+\/[^/\s]+$/ : /^[^/\s]+(\/[^/\s]+){2,}$/).test(repo));
   // Spelled as I chose it, where I did.
   const unique = new Map<string, string>();
   for (const repo of all) if (!unique.has(repo.toLowerCase())) unique.set(repo.toLowerCase(), repo);
@@ -78,6 +77,8 @@ export function lastMessages(entries: { item: { type: string; text?: string } }[
 export interface NewIssueInput {
   message: string;
   repo: string;
+  // What the repository's host runs; GitHub unless it's said.
+  provider?: ProviderId;
   // My checkout the agent runs in, which may hold another repository's code [SES-07].
   dir: string;
   codeRepo: string;
@@ -86,7 +87,7 @@ export interface NewIssueInput {
   title: string;
 }
 
-const PROMPT = `You're helping me file an issue in {{repo}} on GitHub.
+const PROMPT = `You're helping me file an issue in {{repo}} on {{on}}.
 
 I wrote:
 > {{message}}
@@ -95,15 +96,43 @@ How to work:
 - {{where}} Read the code to ground the issue, citing files as path:line, but change nothing: no edits, commits, branches or pushes. Put the body and any other scratch files in a temporary directory outside the checkout (\`mktemp -d\`).
 - Reply in the language I write in. Write the issue in the language {{repo}}'s issues are written in, in my voice ("I …").
 - ${askUntilClear("a maintainer acting on the issue")}
-- Before drafting, search open issues for the same thing with a few phrasings (\`gh issue list --repo {{repo}} --state open --search "…"\`). If one looks like a duplicate, give its link and ask with your question tool: File anyway / Comment there instead / Cancel. A comment is a post too: draft it and get my approval the same way.
-- Follow {{repo}}'s issue templates if it has any ({{templates}}): pick the one that fits and keep its headings, turning a form (.yml) into markdown with its fields as headings. Without a template: ${SKIMMABLE}
-- Pick labels only from the ones {{repo}} has (\`gh label list --repo {{repo}}\`), and an issue type only if it has types (\`gh api graphql\` with \`repository(owner, name) { issueTypes(first: 25) { nodes { id name } } }\`). Leave out whatever doesn't clearly fit. Don't assign anyone or add it to a project.
+- Before drafting, search open issues for the same thing with a few phrasings (\`{{search}}\`). If one looks like a duplicate, give its link and ask with your question tool: File anyway / Comment there instead / Cancel. A comment is a post too: draft it and get my approval the same way.
+- Follow {{repo}}'s issue templates if it has any ({{templates}}): pick the one that fits and keep its headings{{form}}. Without a template: ${SKIMMABLE}
+- Pick labels only from the ones {{repo}} has ({{labels}}). Leave out whatever doesn't clearly fit. Don't assign anyone or {{plan}}.
 
 ${APPROVE}
-- Issue: \`gh issue create --repo {{repo}} --title … --body-file … --label …\`, then set the type you chose with the \`updateIssueIssueType\` mutation (\`gh api graphql\`).
-- Comment: \`gh issue comment <number> --repo {{repo}} --body-file …\`.
+- Issue: {{create}}.
+- Comment: {{comment}}.
 
 Reply with the link, then close this session: archive this agent with Paseo's archive_agent tool. Find its ID with list_agents: the one agent titled exactly "{{title}}". If no agent or more than one has that title, archive nothing. Archive only the agent, never the workspace: it's my checkout. Without that tool, or when you can't tell which agent you are, say it's done and stop.`;
+
+// How each provider's CLI does it, on the repository's own host.
+const gitHub = (repo: string) => ({
+  on: "GitHub",
+  search: `gh issue list --repo ${repo} --state open --search "…"`,
+  form: ", turning a form (.yml) into markdown with its fields as headings",
+  labels: `\`gh label list --repo ${repo}\`), and an issue type only if it has types (\`gh api graphql\` with \`repository(owner, name) { issueTypes(first: 25) { nodes { id name } } }\``,
+  plan: "add it to a project",
+  create: `\`gh issue create --repo ${repo} --title … --body-file … --label …\`, then set the type you chose with the \`updateIssueIssueType\` mutation (\`gh api graphql\`)`,
+  comment: `\`gh issue comment <number> --repo ${repo} --body-file …\``,
+  inCheckout: ".github/ISSUE_TEMPLATE/",
+  fromApi: `gh api repos/${repo}/contents/.github/ISSUE_TEMPLATE`,
+});
+function gitLab(repo: string): ReturnType<typeof gitHub> {
+  const { host, path } = repoPlace(repo);
+  const at = `-R https://${host}/${path}`;
+  return {
+    on: `GitLab at ${host}`,
+    search: `glab issue list ${at} --search "…"`,
+    form: "",
+    labels: `\`glab label list ${at}\`), at most one of each scope (\`scope::\``,
+    plan: "set a milestone. Start no line of the issue or a comment with a slash, a template's included, as GitLab would run it as a command",
+    create: `\`glab issue create ${at} --title … --description "$(cat <body file>)" --label … --yes\``,
+    comment: `\`glab issue note <number> ${at} --message "$(cat <body file>)"\``,
+    inCheckout: ".gitlab/issue_templates/",
+    fromApi: `glab api --hostname ${host} projects/${encodeURIComponent(path)}/templates/issues`,
+  };
+}
 
 function sourceText(source: SourceSession | null): string {
   if (!source) return "";
@@ -120,10 +149,11 @@ export function newIssuePrompt(input: NewIssueInput): string {
     input.codeRepo.toLowerCase() === input.repo.toLowerCase()
       ? `You are in my checkout of ${input.repo} at ${input.dir}.`
       : `You are in my checkout of ${input.codeRepo} at ${input.dir}, where ${input.repo}'s code lives; the issue goes to ${input.repo}.`;
+  const { inCheckout, fromApi, ...cli } = input.provider === "gitlab" ? gitLab(input.repo) : gitHub(input.repo);
   // The checkout holds the code repository's templates, which aren't the issues' when the two are apart [SES-07].
   const templates =
     input.codeRepo.toLowerCase() === input.repo.toLowerCase()
-      ? `\`.github/ISSUE_TEMPLATE/\` in the checkout; if it's not there, \`gh api repos/${input.repo}/contents/.github/ISSUE_TEMPLATE\``
-      : `\`gh api repos/${input.repo}/contents/.github/ISSUE_TEMPLATE\`; not the checkout's, which are ${input.codeRepo}'s`;
-  return fill(PROMPT, { repo: input.repo, message: quote(input.message), source: sourceText(input.source), where, templates, title: input.title });
+      ? `\`${inCheckout}\` in the checkout; if it's not there, \`${fromApi}\``
+      : `\`${fromApi}\`; not the checkout's, which are ${input.codeRepo}'s`;
+  return fill(PROMPT, { ...cli, repo: input.repo, message: quote(input.message), source: sourceText(input.source), where, templates, title: input.title });
 }

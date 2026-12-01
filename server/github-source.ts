@@ -4,13 +4,14 @@ import { sameName } from "../shared/names";
 import * as actions from "./actions";
 import { defaultBranch, sessionContext } from "./context";
 import { itemDetails } from "./details";
-import type { GitHub } from "./fetch";
+import { type GitHub, gitHub } from "./fetch";
+import { graphql, graphqlResult } from "./gh";
 import { hands, historyData, liveData, referencedIssues, reopening } from "./github-adapter";
 import type { Details, LiveResult } from "./github-types";
 import { probeAnswer, projectsFailure, projectsWarning } from "./projects";
 import { unclaimedSearches, type UnclaimedSearch } from "./queries";
 import { checkCoverage, coverageOnGitHub, GH, ghStatus, myOrgs } from "./setup";
-import { type Actions, type LiveAsk, OtherAccount, type Partly, type Source } from "./source";
+import { type Asks, type Changes, type Coverage, type LiveAsk, OtherAccount, type Partly, type Source } from "./source";
 import { SETTLE_MS } from "./view";
 
 // Whether projects can be read is asked again at most this often, unless Settings asks [NXT-12].
@@ -21,7 +22,9 @@ const tokenSource = (): ProjectsAccess["token"] => (process.env.GH_TOKEN ? "GH_T
 
 const each = <A, B>(found: Map<string, A | null>, make: (node: A) => B) => new Map([...found].map(([id, node]) => [id, node && make(node)]));
 
-export const gitHubActions: Actions = {
+// Everything there is to do, or to ask.
+export type GitHubActions = Omit<Changes, "reopen"> & Asks & Coverage;
+export const gitHubActions: GitHubActions = {
   ...actions,
   itemDetails,
   defaultBranch,
@@ -33,7 +36,7 @@ export const gitHubActions: Actions = {
 
 // GitHub as a source: its requests (fetch.ts) made into models (github-adapter.ts). Projects and the unclaimed searches are
 // GitHub's alone, so they're here.
-export function gitHubSource(github: GitHub, actions: Actions, now: () => number): Source {
+export function gitHubSource(github: GitHub, actions: GitHubActions, now: () => number): Source {
   let projects: { access: ProjectsAccess; checkedAt: number } = { access: { state: "unknown", token: tokenSource() }, checkedAt: 0 };
   let probing: Promise<ProjectsAccess> | null = null;
   let warning: string | undefined;
@@ -75,6 +78,7 @@ export function gitHubSource(github: GitHub, actions: Actions, now: () => number
   return {
     ...actions,
     host: GITHUB_HOST,
+    provider: "github",
     cli: GH,
     covers: true,
     settleMs: SETTLE_MS,
@@ -94,7 +98,7 @@ export function gitHubSource(github: GitHub, actions: Actions, now: () => number
     reopenings: async (ids, missed) => each(await github.reopenings(ids, missed), reopening),
     history: async (config, at, timeZone, partly) => historyData(await github.history(config, at, timeZone, partly)),
     issues: async (refs, partly) => referencedIssues(await github.issues(refs, partly)),
-    issueFields: (owners) => github.issueFields(owners),
+    issueFields: ({ owners }) => github.issueFields(owners),
     // What went wrong reading projects on the last refresh, while they're on, like boards an org's SSO hides, rides along for
     // Settings; a later probe that works doesn't clear it, only a refresh that reads them cleanly.
     async projectsAccess(force) {
@@ -103,3 +107,6 @@ export function gitHubSource(github: GitHub, actions: Actions, now: () => number
     },
   };
 }
+
+// The real one, through gh.
+export const gitHubOnGh = (now: () => number): Source => gitHubSource(gitHub({ graphql, graphqlResult }), gitHubActions, now);

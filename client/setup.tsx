@@ -3,10 +3,10 @@ import { useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Text, View } from "react-native";
 import { AttentionConfig } from "../shared/config";
-import { type ChecklistLine, checklistIntro, everyHostOff, type Help, hostLines } from "../shared/hosts";
+import { chosenAt, type ChecklistLine, checklistIntro, coverageTitle, everyHostOff, type Help, hostLines, projectsLine } from "../shared/hosts";
 import type { SetupStatus } from "../shared/setup";
 import { useHostSwitch } from "./data";
-import { githubProjects, listProfiles } from "./sessions";
+import { listProfiles, remoteProjects } from "./sessions";
 import { Button, useHelp, useStyles } from "./ui";
 import { sameName } from "../shared/names";
 
@@ -33,7 +33,7 @@ export function SetupChecklist({
   const styles = useStyles();
   const paseo = usePaseo();
   const toast = useToast();
-  const projects = useQuery({ queryKey: ["attention-span", "github-projects"], queryFn: () => githubProjects(paseo) });
+  const projects = useQuery({ queryKey: ["attention-span", "projects"], queryFn: () => remoteProjects(paseo) });
   const profiles = useQuery({ queryKey: ["attention-span", "profiles"], queryFn: () => listProfiles(paseo) });
   const { config } = status;
   const getHelp = useHelp();
@@ -48,17 +48,12 @@ export function SetupChecklist({
       ? { key: "config", state: "missing", title: "Fix config.json", detail: config.error }
       : {
           key: "coverage",
-          state: config.orgs.length || config.repos.length ? "done" : "optional",
-          title: config.orgs.length || config.repos.length ? `Covering ${[...config.orgs, ...config.repos].join(", ")}` : "Covering everything on GitHub that involves you",
-          action: openSettings ? { label: "Choose orgs and repos", onPress: openSettings } : undefined,
+          state: status.hosts.some((of) => !of.off && [chosenAt(of, config)].some(({ orgs, repos }) => orgs.length || repos.length)) ? "done" : "optional",
+          title: coverageTitle(status),
+          action: openSettings ? { label: status.hosts.some(({ off, provider }) => !off && provider !== "github") ? "Choose what's covered" : "Choose orgs and repos", onPress: openSettings } : undefined,
         },
   );
-  if (projects.data && !off)
-    lines.push(
-      projects.data.length
-        ? { key: "projects", state: "done", title: `${projects.data.length} Paseo ${projects.data.length === 1 ? "project" : "projects"} with a GitHub remote` }
-        : { key: "projects", state: "optional", title: "No Paseo projects with a GitHub remote yet", detail: "Add the repos you work in as projects, so items can start sessions and Next up has issues to suggest." },
-    );
+  if (projects.data && !off) lines.push(projectsLine(status, projects.data.map(({ repo }) => repo)));
   if (profiles.data) lines.push(agentLine(profiles.data.map((profile) => profile.name), (loaded ?? AttentionConfig.parse({})).profiles));
 
   return (

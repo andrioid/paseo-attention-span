@@ -5,7 +5,7 @@ import { z } from "zod";
 import { type Attention, changeKeys, type CloseAsk, type HistoryFilter, type Item, memberKeys, type RememberedGroups, type SectionId, SECTIONS } from "../shared/attention";
 import { AttentionConfig, FIELD_ROLES, type FieldRole } from "../shared/config";
 import type { KeptRow } from "../shared/archive";
-import { GITHUB_HOST, hostOfKey, parseKey } from "../shared/identity";
+import { GITHUB_HOST, hostOfKey, parseKey, type ProviderId } from "../shared/identity";
 import type { OthersChange } from "../shared/changes";
 import { type ChangeLedger, EMPTY_LEDGER } from "./changes";
 import { isDismissed, nothingNew, onEveryChange, type Pending } from "./view";
@@ -68,6 +68,9 @@ const partly = z.array(z.object({ text: z.string(), settled: z.boolean().optiona
 const sourceFields = {
   // The login its cached feeds, pending changes and notes are from; a state from before this was saved has it in its live feed.
   account: z.string().optional().catch(undefined),
+  // What it was listed with, as its name doesn't say, and whether its adapter lists another since. None on GitHub.
+  provider: z.enum(["github", "gitlab"]).optional().catch(undefined),
+  unlisted: z.boolean().optional().catch(undefined),
   dismissed: z.record(z.string(), savedDismissal).default(() => ({})),
   // Item key -> what I just changed there, until a fetch shows it [FRESH-02].
   pending: z.record(z.string(), z.custom<Pending>((value) => typeof (value as Pending)?.at === "string" && !!(value as Pending)?.effect)).default(() => ({})).catch(() => ({})),
@@ -83,9 +86,10 @@ const sourceFields = {
     })
     .default(() => EMPTY_LEDGER)
     .catch(() => EMPTY_LEDGER),
-  // Key -> an open change's head when last seen, and when it was first seen to differ from the one before, where the source
-  // doesn't know when it's pushed. None on GitHub.
-  heads: z.record(z.string(), z.object({ head: z.string(), pushedAt: z.string().optional() })).optional().catch(undefined),
+  // Key -> an open change's head when last seen, when it was first seen to differ from the one before, and when it was last
+  // seen (not in an earlier version's), where the source doesn't know when it's pushed, with what went wrong there, and from an
+  // earlier head. None on GitHub.
+  heads: z.record(z.string(), z.object({ head: z.string(), pushedAt: z.string().optional(), at: z.string().optional(), error: z.string().optional(), old: z.string().optional() })).optional().catch(undefined),
   // Key -> the keys of the stack or issue group it was last seen in, and when, so Wrap up still knows a merged PR's open
   // siblings after History lists it on its own [ATT-22, ATT-04].
   groups: z.record(z.string(), z.object({ keys: z.array(z.string()), at: z.string() })).default(() => ({})).catch(() => ({})) satisfies z.ZodType<RememberedGroups>,
@@ -143,11 +147,13 @@ export const State = z.object({
   timeZone: z.string().nullable().default(null).catch(null),
   // The update notice put off with Not now, by the version it offered [UPD-01].
   skippedUpdate: z.string().nullable().default(null).catch(null),
+  // Hosts beside GitHub that the notice of them was read for, or that were switched off: it's shown once for each [SRC-07].
+  announced: z.array(z.string()).default([]).catch([]),
   // Wrap up rows whose sessions were archived but whose worktree stayed, until it goes or is dismissed [ATT-22].
   kept: z.array(z.custom<KeptRow>((value) => typeof (value as KeptRow)?.workspaceId === "string" && typeof (value as KeptRow)?.itemKey === "string")).default([]).catch([]),
   // The repository and agent profile the New issue sheet last started with [ISS-01].
   newIssue: z.object({ repo: z.string().nullable().default(null), profileId: z.string().nullable().default(null) }).default({ repo: null, profileId: null }).catch({ repo: null, profileId: null }),
-  // My Paseo projects' GitHub repos when last listed, for refreshes before the app has connected [NXT-08].
+  // My Paseo projects' repositories when last listed, for refreshes before the app has connected [NXT-08].
   projectRepos: z.array(z.string()).default([]),
 });
 export type State = z.infer<typeof State>;
@@ -240,24 +246,28 @@ export function createStore(dir: string, oldDir?: string) {
     });
   }
 
-  // The orgs and repos chosen in settings [SRC-02].
-  function saveCoverage(orgs: string[], repos: string[]): Promise<AttentionConfig> {
-    return updateConfig((file) => ({ ...file, orgs, repos }));
+  // Changes a provider's part of the file: GitHub's is the file itself, GitLab's is under its name. The rest of it is kept.
+  function updateAt(provider: ProviderId, change: (part: Record<string, unknown>) => Record<string, unknown>): Promise<AttentionConfig> {
+    return updateConfig((file) => (provider === "github" ? { ...file, ...change(file) } : { ...file, [provider]: { ...partOf(file, provider), ...change(partOf(file, provider)) } }));
+  }
+  const partOf = (file: Record<string, unknown>, key: string) => (file[key] && typeof file[key] === "object" ? (file[key] as Record<string, unknown>) : {});
+  const named = (provider: ProviderId, orgs: string[], repos: string[]) => (provider === "github" ? { orgs, repos } : { groups: orgs, projects: repos });
+
+  // The orgs and repos chosen in settings, or on GitLab groups and projects [SRC-02].
+  function saveCoverage(orgs: string[], repos: string[], provider: ProviderId = "github"): Promise<AttentionConfig> {
+    return updateAt(provider, () => named(provider, orgs, repos));
   }
 
   // Where Next up looks, chosen in settings [NXT-04]. The fields and the rest of nextUp are kept.
-  function saveNextUpSources(sources: Pick<AttentionConfig["nextUp"], "mine" | "orgs" | "repos">): Promise<AttentionConfig> {
-    return updateConfig((file) => {
-      const nextUp = file.nextUp && typeof file.nextUp === "object" ? (file.nextUp as Record<string, unknown>) : {};
-      return { ...file, nextUp: { ...nextUp, ...sources } };
-    });
+  function saveNextUpSources({ mine, orgs, repos }: Pick<AttentionConfig["nextUp"], "mine" | "orgs" | "repos">, provider: ProviderId = "github"): Promise<AttentionConfig> {
+    return updateAt(provider, (part) => ({ nextUp: { ...partOf(part, "nextUp"), mine, ...named(provider, orgs, repos) } }));
   }
 
-  // Which org issue fields Next up uses, from settings [NXT-04]: null turns one off, a role left out is kept as it is.
+  // Which fields Next up uses, from settings [NXT-04]: null turns one off, a role left out is kept as it is.
   // A field kept as it was keeps its order.
-  function saveNextUpFields(fields: Partial<Record<FieldRole, string | null>>): Promise<AttentionConfig> {
-    return updateConfig((file) => {
-      const nextUp = file.nextUp && typeof file.nextUp === "object" ? (file.nextUp as Record<string, unknown>) : {};
+  function saveNextUpFields(fields: Partial<Record<FieldRole, string | null>>, provider: ProviderId = "github"): Promise<AttentionConfig> {
+    return updateAt(provider, (part) => {
+      const nextUp = partOf(part, "nextUp");
       const chosen = Object.fromEntries(
         FIELD_ROLES.filter((role) => fields[role] !== undefined).map((role) => {
           const before = nextUp[role] as { field?: unknown } | null | undefined;
@@ -265,7 +275,7 @@ export function createStore(dir: string, oldDir?: string) {
           return [role, field === null ? null : before && typeof before.field === "string" && sameName(before.field, field) ? { ...before, field } : { field }];
         }),
       );
-      return { ...file, nextUp: { ...nextUp, ...chosen } };
+      return { nextUp: { ...nextUp, ...chosen } };
     });
   }
 

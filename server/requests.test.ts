@@ -1,7 +1,7 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AttentionView, Target } from "../shared/attention";
 import { blocks, hostLines } from "../shared/hosts";
 import type { HostSwitched, SetupStatus } from "../shared/setup";
@@ -9,7 +9,7 @@ import { historyClear, isClear, nextUpClear, waitingClear } from "../shared/stil
 import type * as Ports from "./port";
 import type { Source } from "./source";
 import type { Store } from "./store";
-import { fixtureSource } from "./test-harness";
+import { adapterOf, fixtureSource, never, only, settle } from "./test-harness";
 
 // What the server does with the app's requests, as index.server.ts handles them.
 
@@ -31,14 +31,15 @@ type Handler = (input: unknown, context: unknown) => unknown;
 async function plugin(fixture: boolean, config = {}, signedIn: () => Promise<Source[]> = async () => []) {
   vi.resetModules();
   const dir = mkdtempSync(join(tmpdir(), "attention-span-"));
+  dirs.push(dir);
   writeFileSync(join(dir, "config.json"), JSON.stringify(config));
   vi.stubEnv("PASEO_ATTENTION_SPAN_DIR", dir);
   vi.stubEnv("PASEO_ATTENTION_SPAN_FIXTURE", fixture ? "1" : "");
   if (fixture) vi.doUnmock("./gh");
-  else vi.doMock("./gh", () => ({ ...gh, NoGh, FIXTURE: false }));
+  else vi.doMock("./gh", () => ({ ...gh, NoGh }));
   vi.doMock("./port", async (original) => {
     const port = await original<typeof Ports>();
-    return { ...port, realPort: (store: Store) => ({ ...port.realPort(store), adapters: [signedIn] }) };
+    return { ...port, realPort: (store: Store) => ({ ...port.realPort(store), adapters: [adapterOf(signedIn)] }) };
   });
   const handlers = new Map<string, Handler>();
   const { default: contribute } = await import("../index.server");
@@ -47,6 +48,7 @@ async function plugin(fixture: boolean, config = {}, signedIn: () => Promise<Sou
 }
 
 let stop = () => {};
+const dirs: string[] = [];
 beforeEach(() => {
   for (const mock of [ran, ...Object.values(gh)]) mock.mockReset();
   vi.spyOn(console, "error").mockImplementation(() => {}); // the refreshes behind fail: this GitHub has nothing
@@ -54,6 +56,8 @@ beforeEach(() => {
   gh.graphql.mockResolvedValue({});
   gh.graphqlResult.mockRejectedValue(new Error("offline"));
 });
+// Once all are done, as a save still under way may write there.
+afterAll(() => dirs.forEach((dir) => rmSync(dir, { recursive: true, force: true, maxRetries: 3 })));
 afterEach(() => {
   stop();
   vi.restoreAllMocks();
@@ -62,6 +66,7 @@ afterEach(() => {
 
 const pr: Target = { kind: "pr", repo: "acme/shop", number: 7, title: "T", url: "u", id: "PR_7", headRefName: "feature", headRefOid: "seen", stack: [{ number: 7, head: "feature", base: "main" }] };
 const key = "acme/shop#7";
+const failing = [{ pr: 7, checks: [{ name: "lint", rerunnable: true }], runs: [{ id: 1, attempt: 1 }, { id: 2, attempt: 3 }] }, { pr: 8, checks: [], runs: [{ id: 5, attempt: 1 }] }];
 // Every request that reaches a source, about `target`.
 const requests = (target: Target): [string, object][] => [
   ["pr.update-branch", { key, target }],
@@ -75,8 +80,8 @@ const requests = (target: Target): [string, object][] => [
   ["pr.auto-merge", { key, target, on: true }],
   ["pr.request-reviewers", { key, target, reviewers: ["bob"], on: true }],
   ["comment.react", { key, target, subjectIds: ["IC_1"], on: true }],
-  ["checks.rerun", { key, target, runIds: [1] }],
   ["pr.reviewer-choices", { target }],
+  ["checks.rerun", { key, target, failing }],
   ["item.details", { subject: { kind: "pr", repo: target.repo, number: 7 }, target, checks: true }],
   ["repo.default-branch", { repo: target.repo }],
   ["session.context", { kind: "rebase", target }],
@@ -116,6 +121,40 @@ describe("setup and settings", () => {
     expect([...gh.runGh.mock.calls, ...gh.graphql.mock.calls, ...gh.graphqlResult.mock.calls]).toEqual([]);
   });
 
+  it("SRC-02, NXT-04: what's saved of GitHub keeps all that's GitLab's, and what it doesn't know", async () => {
+    const before = { $note: 1, gitlab: { $kept: 1, groups: ["acme"], nextUp: { projects: ["ops/infra"], priority: { field: "severity", order: ["2"] } } } };
+    const ask = await plugin(false, before);
+    for (const [name, input] of [["config.set-coverage", { orgs: ["ours"], repos: [] }], ["config.set-next-up", { mine: true, orgs: [], repos: [] }], ["config.set-next-up-fields", { effort: "Size" }], ["config.set-follow-threads", { on: true }]] as const) await ask(name, input);
+    const saved = JSON.parse(readFileSync(join(process.env.PASEO_ATTENTION_SPAN_DIR!, "config.json"), "utf8"));
+    expect(saved).toMatchObject({ $note: 1, orgs: ["ours"], nextUp: { mine: true, effort: { field: "Size" } }, followThreads: true });
+    expect(saved.gitlab).toEqual(before.gitlab);
+  });
+
+  it("SET-01: hosts that couldn't be told are said with the setup", async () => {
+    const ask = await plugin(false, {}, () => Promise.reject(new Error("down")));
+    expect(hostLines((await ask("setup.status", {})) as SetupStatus).map(({ title }) => title)).toContain("GitLab couldn't be checked: down");
+  });
+
+  it.each<[string, (forge: Source) => () => Promise<Source[]>, RegExp]>([
+    ["its sign-in", (forge) => async () => [{ ...forge, cliStatus: never }], /^Forge couldn't be checked/],
+    ["which hosts there are", () => never, /^GitLab couldn't be checked/],
+  ])("SET-01: while %s can't be told, GitHub's row isn't held up for longer than 10 s, and nothing says to sign in", async (_what, signedIn, says) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      gh.runGh.mockResolvedValue({ code: 0, stdout: "me\n", stderr: "" });
+      const ask = await plugin(false, {}, signedIn(fixtureSource("git.example.com", 5_000)));
+      await ask("attention.get", { cached: true }); // started
+      const asked = ask("setup.status", {}) as Promise<SetupStatus>;
+      for (let second = 0; second < 10; second++) (await settle(), await vi.advanceTimersByTimeAsync(1000));
+      const titles = hostLines(await asked).map(({ title }) => title);
+      expect(titles).toContain("Signed in to GitHub as me");
+      expect(titles.some((title) => says.test(title))).toBe(true);
+      expect(titles.join()).not.toContain("Sign in to");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("SRC-01: a host signed in to since the start shows once Settings opens", async () => {
     const signedIn: Source[] = [];
     const ask = await plugin(false, {}, async () => [...signedIn]);
@@ -123,7 +162,7 @@ describe("setup and settings", () => {
     await ask("attention.get", { cached: true });
     signedIn.push(fixtureSource("git.example.com", 5_000));
     expect(await shown()).toBe(false);
-    await ask("config.coverage", {});
+    await ask("setup.status", {});
     await vi.waitFor(async () => expect(await shown()).toBe(true));
   });
 });
@@ -224,11 +263,41 @@ describe("a target's source", () => {
     expect(await ask("attention.get", { cached: true })).toMatchObject({ pending: 0 });
   });
 
+  it("SAFE-01: a change its host can't make is refused by name before the host is asked, and the rest still works there", async () => {
+    const FORGE = "git.example.com";
+    const made = fixtureSource(FORGE, 5_000);
+    const sent: string[] = [];
+    const spied = Object.entries(made).map(([name, does]) => [name, typeof does === "function" ? (...args: never[]) => (sent.push(name), (does as (...args: never[]) => unknown)(...args)) : does]);
+    const ask = await plugin(false, {}, async () => [{ ...(Object.fromEntries(spied) as Source), ...only() }]);
+    await ask("attention.get", { refresh: "live" });
+    const there = requests({ ...pr, repo: `${FORGE}/acme/shop` });
+    const changes = there.slice(0, 13);
+    sent.length = 0;
+    for (const [name, input] of changes) await expect(ask(name, input), name).rejects.toThrow(/^Attention Span can't .* on git\.example\.com yet\.$/);
+    expect(sent).toEqual([]);
+    expect(await ask("attention.get", { cached: true })).toMatchObject({ pending: 0 });
+    for (const [name, input] of there.slice(13)) await ask(name, input);
+  });
+
   it("SAFE-01, PRS-09: a rerun goes nowhere but to its target's repository, whatever else it names", async () => {
     const ask = await plugin(false);
-    await expect(ask("checks.rerun", { key, repo: "acme/shop", target: { ...pr, repo: "gitlab.com/acme/shop" }, runIds: [1] })).rejects.toThrow("gitlab.com");
-    await expect(ask("checks.rerun", { key, repo: "acme/shop", runIds: [1] })).rejects.toThrow(); // an older app's, which didn't send the target
+    await expect(ask("checks.rerun", { key, repo: "acme/shop", target: { ...pr, repo: "gitlab.com/acme/shop" }, failing })).rejects.toThrow("gitlab.com");
+    await expect(ask("checks.rerun", { key, repo: "acme/shop", failing })).rejects.toThrow(); // an older app's, which didn't send the target
     expect(gh.runGh.mock.calls.filter((call) => JSON.stringify(call).includes("rerun"))).toEqual([]);
+  });
+
+  it("PRS-09: a rerun is of each run that failed, of the whole stack, and of its failed jobs only", async () => {
+    const ask = await plugin(false);
+    await ask("checks.rerun", { key, target: pr, failing });
+    const sent = gh.runGh.mock.calls.map(([args]) => args.join(" ")).filter((args) => args.includes("rerun"));
+    expect(sent).toEqual([1, 2, 5].map((id) => `run rerun ${id} --failed --repo acme/shop`));
+  });
+
+  it("NXT-11: an issue is closed for the reason I chose", async () => {
+    const ask = await plugin(false);
+    for (const reason of ["completed", "not_planned"]) await ask("issue.close", { key, target: { ...pr, kind: "issue" }, reason });
+    const sent = gh.runGh.mock.calls.map(([args]) => args.join(" ")).filter((args) => args.includes("close"));
+    expect(sent).toEqual(["completed", "not planned"].map((reason) => `issue close 7 --repo acme/shop --reason ${reason}`));
   });
 
   it("SAFE-01: a preview answers every request and runs no CLI, and refuses other hosts too", async () => {

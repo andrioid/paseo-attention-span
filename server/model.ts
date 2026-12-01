@@ -1,4 +1,4 @@
-import type { GithubColor, IssueProject } from "../shared/attention";
+import type { GithubColor, IssueProject, Merging, SourceAction } from "../shared/attention";
 import type { MergeMethod } from "../shared/config";
 import { sameName } from "../shared/names";
 
@@ -81,6 +81,8 @@ export interface Change extends ItemRef {
   defaultBranch?: string;
   // What the repository allows me to choose from; none where it isn't chosen per merge, or is none of these.
   mergeMethods: MergeMethod[];
+  // With the project's method, then: whether its commits are squashed, and whether that's the project's to say.
+  merging?: Merging;
   autoMergeAllowed: boolean;
   autoMerge: boolean;
   // Its last commit's own date, which an amend or a rebase can keep.
@@ -89,19 +91,31 @@ export interface Change extends ItemRef {
   pushedAt?: string;
   // Every check on its last commit, required or not.
   checks?: "passing" | "pending" | "failing" | "none";
+  // Nothing ran, or was seen to: "none" isn't said to have passed. Unknown on GitHub.
+  nothingRan?: boolean;
   // The checks the repository requires, as far as they've reported. Unknown: every check counts [PRS-14].
   requiredChecks?: { required: number; failing: number; pending: number };
+  // Its pipeline has stopped for a job to be started by hand, and the provider won't merge it before; its page. None on GitHub.
+  manualJob?: { url: string };
+  // A pipeline its project requires for merging never ran, and where one is run. Left out where it may only be hidden from me.
+  pipelineMissing?: { url: string };
   conflicts?: boolean;
   // The repository's rules block merging it now, whichever they are [PRS-13].
   mergeBlocked?: boolean;
   // The provider is still working out whether it may merge, and will know soon. Not the same as unknown.
   checking: boolean;
+  // Its provider is rebasing it; only while it's checking.
+  rebasing?: boolean;
   // Commits its head is behind its base; true where it's behind and the provider doesn't count.
   behindBy?: number | true;
   // Some of what Merge depends on wasn't read, or is hidden from me: that's unknown, but its card doesn't say so.
   unread?: boolean;
   // The provider says it may merge while behind. Otherwise it's updated first [PRS-04].
   mergesBehind?: boolean;
+  // What its provider says I may not do to it.
+  cannot?: SourceAction[];
+  // Why the last merge or update the provider tried itself failed, in its words.
+  mergeError?: string;
   // What its reviews come to: undecided while one is required, or none is.
   decision?: "approved" | "changes_requested" | "undecided";
   // Pending review requests; null for a reviewer I can't see.
@@ -138,8 +152,8 @@ export interface Issue extends ItemRef {
   type?: string;
   labels: string[];
   // Single-select fields: the option chosen, and as its owner set the field up, the options' order and their colors. No
-  // colors where the owner colored none [NXT-02, NXT-10].
-  fields: { name: string; value?: string; options?: string[]; colors?: Record<string, GithubColor> }[];
+  // colors where the owner colored none [NXT-02, NXT-10]. Where nobody ordered them, the value's own place, best 0.
+  fields: { name: string; value?: string; options?: string[]; colors?: Record<string, GithubColor>; rank?: number }[];
   defaultBranch?: string;
   // The Next up sources that found it [NXT-09].
   sources: string[];
@@ -235,8 +249,9 @@ export interface ClosedIssue extends ItemRef {
 // An issue a merged change of mine refers to.
 export interface ReferencedIssue extends ItemRef {
   open: boolean;
-  // Anyone's change the provider links to it is still open.
+  // Anyone's change the provider links to it is still open, and which, where it was asked.
   openChange: boolean;
+  openChanges?: Issue["openChanges"];
 }
 
 export interface HistoryData {

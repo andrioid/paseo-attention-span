@@ -1,5 +1,7 @@
-import type { FeedStatus } from "./attention";
-import type { ConfigStatus, HostStatus, HostSwitched, SetupStatus } from "./setup";
+import type { FeedStatus, NewHost } from "./attention";
+import { GITHUB_HOST, type ProviderId, repoPlace } from "./identity";
+import type { Chosen, ConfigStatus, HostStatus, HostSwitched, SetupStatus } from "./setup";
+import { WORDS } from "./words";
 
 // What settings' hosts and the setup checklist say and offer, decided here and drawn by client/coverage-settings.tsx and
 // client/setup.tsx [SET-01, SRC-07].
@@ -15,7 +17,7 @@ export interface ChecklistLine {
   help?: Help;
 }
 
-// What a host's CLI still needs; null once it's signed in, and while that isn't known.
+// What a host's CLI still needs; null once it's signed in, and while that isn't known, as when it didn't answer.
 function need({ cli, status }: HostStatus): (Pick<ChecklistLine, "title"> & { detail: string; help: Help }) | null {
   if (status && !status.found)
     return {
@@ -23,10 +25,12 @@ function need({ cli, status }: HostStatus): (Pick<ChecklistLine, "title"> & { de
       detail: `On the machine that runs Paseo. Attention Span reads ${cli.site} through it.`,
       help: { label: `${cli.install.replace(/^https:\/\//, "")} ↗`, url: cli.install },
     };
-  if (status && !status.login)
+  if (status && !status.login && !status.unanswered)
     return { title: `Sign in to ${cli.site}`, detail: `Run ${cli.signIn} on the machine that runs Paseo. ${cli.name} says: ${status.error}`, help: { label: "Copy command", command: cli.signIn } };
   return null;
 }
+
+const unanswered = ({ cli, status }: HostStatus) => (status?.unanswered ? `${cli.site} couldn't be checked: ${status.error}` : null);
 
 export const everyHostOff = ({ hosts }: Pick<SetupStatus, "hosts">): boolean => hosts.length > 0 && hosts.every(({ off }) => off);
 
@@ -39,33 +43,73 @@ export function blocks(status: SetupStatus): boolean {
 
 // The checklist's lines on hosts. One switched off is said only when none is on: until then nothing is missing.
 export function hostLines(status: SetupStatus): ChecklistLine[] {
+  const unchecked = uncheckedLines(status).map((title): ChecklistLine => ({ key: title, state: "optional", title }));
   if (everyHostOff(status))
-    return status.hosts.map(({ host }) => ({ key: `off:${host}`, state: "optional", title: `${host} is switched off`, detail: "Nothing from it is shown or fetched.", help: { label: "Switch on", switchOn: host } }));
-  return status.hosts.flatMap((of) => {
+    return [...status.hosts.map(({ host }): ChecklistLine => ({ key: `off:${host}`, state: "optional", title: `${host} is switched off`, detail: "Nothing from it is shown or fetched.", help: { label: "Switch on", switchOn: host } })), ...unchecked];
+  const lines = status.hosts.flatMap((of): ChecklistLine[] => {
     const { host, cli, status: is } = of;
     if (!is) return [];
     const missing = need(of);
+    const late = unanswered(of);
+    if (late) return [{ key: `${host}:login`, state: "optional", title: late }];
     const key = `${host}:${is.found ? "login" : "cli"}`;
     const installed: ChecklistLine[] = is.found ? [{ key: `${host}:cli`, state: "done", title: `${cli.title} installed` }] : [];
-    return [...installed, missing ? { key, state: "missing", ...missing } : { key, state: "done", title: `Signed in to ${cli.site} as ${is.login}` }];
+    return [...installed, missing ? { key, state: "missing", ...missing } : { key, state: "done", title: `Signed in to ${cli.site} as ${is.login}`, ...(is.warning ? { detail: is.warning } : {}) }];
   });
+  return [...lines, ...unchecked];
 }
+
+export const uncheckedLines = ({ unchecked = [] }: Pick<SetupStatus, "unchecked">): string[] => unchecked.map(({ provider, error }) => `${WORDS[provider].provider} couldn't be checked: ${error}`);
 
 export function checklistIntro(status: SetupStatus): string {
   return everyHostOff(status) && !status.config.error ? "Every host is switched off, so there's nothing to show." : "A few things are needed before it can show what's waiting on you.";
 }
 
-// The line above the lists after a refresh that didn't work in full, with each problem behind Details. `plain` is said
+// The line above the lists after a refresh that didn't work in full, with each problem behind Details, and apart those the lists shown lacked already. `plain` is said
 // without a tap: why a feed never loaded, and what to do where I'm signed out.
-export function feedLine({ error, fetchedAt, problems = error ? [error] : [] }: FeedStatus, status?: SetupStatus): { text: string; problems: string[]; plain: string[] } | null {
+export function feedLine({ error, fetchedAt, problems = error ? [error] : [], lacked = [], waiting }: FeedStatus, status?: SetupStatus): { text: string; problems: string[]; lacked: string[]; plain: string[] } | null {
   if (problems.length === 0) return null;
   const missing = (status?.hosts ?? []).flatMap((of) => (of.off ? [] : (need(of) ?? [])));
   const todo = missing.map(({ title, help }) => `${title}${"command" in help ? `: run ${help.command}` : ""} on the machine that runs Paseo.`);
-  return { text: error ? "Couldn't update" : "Partly updated", problems, plain: error ? [...(fetchedAt ? [] : problems), ...todo] : [] };
+  const why = problems.filter((problem) => !lacked.includes(problem));
+  return { text: waiting ? "Waiting to update" : error ? "Couldn't update" : "Partly updated", problems: why, lacked, plain: error ? [...(fetchedAt ? [] : why), ...todo] : [] };
 }
+
+// What's chosen of a host; nothing of one whose provider can't be chosen from.
+type Config = Pick<ConfigStatus, "orgs" | "repos" | "gitlab">;
+const NOTHING: Chosen = { orgs: [], repos: [], nextUp: { mine: false, orgs: [], repos: [] }, fields: {} };
+export function chosenAt({ provider, covers }: Pick<HostStatus, "provider" | "covers">, config: Config): Pick<Chosen, "orgs" | "repos"> & Partial<Chosen> {
+  if (!covers) return NOTHING;
+  return provider === "github" ? config : (config.gitlab ?? NOTHING);
+}
+
+// The checklist on what's covered: what's chosen, and the hosts where nothing is, which are covered whole.
+export function coverageTitle({ hosts, config }: SetupStatus): string {
+  const on = hosts.filter(({ off }) => !off).map((of) => ({ name: of.host === GITHUB_HOST ? "GitHub" : of.host, ...chosenAt(of, config) }));
+  const whole = on.filter(({ orgs, repos }) => !orgs.length && !repos.length).map(({ name }) => name);
+  const chosen = on.flatMap(({ name, orgs, repos }) => [...orgs, ...repos].map((of) => (name === "GitHub" ? of : `${of} on ${name}`))).join(", ");
+  const rest = whole.length ? `everything on ${listed(whole)} that involves you` : "";
+  return `Covering ${[chosen, rest].filter(Boolean).join(", and ")}`;
+}
+
+// …and on my Paseo projects on these hosts, whose items can start sessions there.
+export function projectsLine({ hosts }: Pick<SetupStatus, "hosts">, repos: string[]): ChecklistLine {
+  const on = hosts.filter(({ off }) => !off).map(({ host }) => host);
+  const count = repos.filter((repo) => on.includes(repoPlace(repo).host.toLowerCase())).length;
+  const remote = on.every((host) => host === GITHUB_HOST) ? "a GitHub remote" : `a remote on ${on.length > 1 ? `${on.slice(0, -1).join(", ")} or ${on.at(-1)}` : on[0]}`;
+  if (count) return { key: "projects", state: "done", title: `${count} Paseo ${count === 1 ? "project" : "projects"} with ${remote}` };
+  const suggests = hosts.some(({ off, covers }) => !off && covers) ? " and Next up has issues to suggest" : "";
+  return { key: "projects", state: "optional", title: `No Paseo projects with ${remote} yet`, detail: `Add the repos you work in as projects, so items can start sessions${suggests}.` };
+}
+
+const listed = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]);
+
+// The notice of a host newly listed beside GitHub.
+export const hostNotice = ({ host, cli }: NewHost): string => `Attention Span now shows your work on ${host} too, with the sign-in ${cli} has.`;
 
 export interface HostRow {
   host: string;
+  provider: ProviderId;
   text: string;
   // Something's missing, with what gets past it.
   help: Help | null;
@@ -80,13 +124,14 @@ export interface HostRow {
 
 const some = (count: number, one: string, many: string) => (count ? [`${count} ${count === 1 ? one : many}`] : []);
 
-function coverage({ covers }: HostStatus, { orgs, repos }: Pick<ConfigStatus, "orgs" | "repos">): string {
-  const chosen = covers ? [...some(orgs.length, "organization", "organizations"), ...some(repos.length, "repository", "repositories")] : [];
-  return chosen.join(", ") || "everything that involves you";
+function coverage(of: HostStatus, config: Config): string {
+  const { orgs, repos } = chosenAt(of, config);
+  const { org, orgs: many, repo, repos: several } = WORDS[of.provider].covers;
+  return [...some(orgs.length, org, many), ...some(repos.length, repo, several)].join(", ") || "everything that involves you";
 }
 
 // Settings' rows. `opened` are the ones I opened: none at first, though a lone host always is.
-export function hostRows(hosts: HostStatus[], config: Pick<ConfigStatus, "orgs" | "repos">, opened: ReadonlySet<string>): HostRow[] {
+export function hostRows(hosts: HostStatus[], config: Config, opened: ReadonlySet<string>): HostRow[] {
   return hosts.map((of) => {
     const { host, off, cli, status, covers } = of;
     const missing = need(of);
@@ -96,9 +141,9 @@ export function hostRows(hosts: HostStatus[], config: Pick<ConfigStatus, "orgs" 
       : missing
         ? `${missing.title}. ${missing.detail}`
         : status
-          ? `Signed in as ${status.login} with ${cli.name} · ${coverage(of, config)}`
+          ? unanswered(of) ?? `Signed in as ${status.login} with ${cli.name} · ${coverage(of, config)}${status.warning ? `. ${status.warning}` : ""}`
           : "Checking…";
-    return { host, text, help: missing?.help ?? null, on: !off, open: inside && (hosts.length === 1 || opened.has(host)), folds: inside && hosts.length > 1, canAdd: !off && !!status?.login };
+    return { host, provider: of.provider, text, help: missing?.help ?? null, on: !off, open: inside && (hosts.length === 1 || opened.has(host)), folds: inside && hosts.length > 1, canAdd: !off && !!status?.login };
   });
 }
 

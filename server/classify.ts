@@ -1,4 +1,5 @@
 import {
+  ACTION_NEEDS,
   type ActionId,
   baseItem,
   type Attention,
@@ -29,6 +30,7 @@ import { type Change, type Conversation, type HistoryData, type Issue, type Item
 import { issueFor } from "./references";
 import { ISSUE_RULES, type IssueState, nudgeable, pick, PR_RULES, type PrState, replyActions, rulesBlock } from "./rules";
 import { sameName } from "../shared/names";
+import { wordsOfKey } from "../shared/words";
 
 // Turns one refresh worth of facts, in our own models, into what needs me. Pure, so every rule is testable.
 
@@ -36,7 +38,12 @@ export interface ClassifyInput {
   data: LiveData;
   config: AttentionConfig;
   now: Date;
+  // Hears each change Merge isn't known of, which nothing else has said [PRS-04].
+  untold?: (key: string) => void;
 }
+
+// How long a pipeline may take to show up after the last that happened there.
+const PIPELINE_MS = 10 * 60_000;
 
 // My PRs in a stack, or others' asking for my review: what each says about the stack's item [ATT-04].
 interface Part {
@@ -48,6 +55,7 @@ interface Part {
   wait?: Item["wait"];
   othersActivityAt: string;
   mineAt?: string;
+  problem?: string;
 }
 
 const EPOCH = "1970-01-01T00:00:00Z";
@@ -110,6 +118,7 @@ function prState(
   const required = pr.requiredChecks;
   const ciFailing = required?.required ? required.failing > 0 : anyFailing;
   const ciPending = !ciFailing && (required?.required ? required.pending > 0 || (anyPending && mergeBlocked) : anyPending);
+  const missing = now.getTime() - Date.parse(pr.updatedAt) >= PIPELINE_MS ? pr.pipelineMissing : undefined;
   const unresolved = pr.threads.filter((thread) => !thread.resolved);
   const last = (thread: (typeof unresolved)[number]) => thread.messages.at(-1);
   const onMe = unresolved.filter((thread) => !isMe(last(thread)?.author));
@@ -118,6 +127,8 @@ function prState(
   return {
     ciFailing,
     ciPending,
+    manualJob: !!pr.manualJob || !!missing,
+    missing,
     optionalFailing: !ciFailing && anyFailing,
     optionalPending: !ciFailing && !ciPending && anyPending,
     // Any check still to report, required or not, failing ones besides, or whether it may merge: the live feed is fetched
@@ -159,8 +170,13 @@ type PrFacts = ReturnType<typeof prState>;
 type ChipFacts = { pr: Change; s: PrFacts; base: string; now: Date; section?: SectionId; rulesBlocked?: boolean; own?: boolean };
 type ChipRule = [when: (c: ChipFacts) => boolean, chip: Chip | ((c: ChipFacts) => Chip)];
 const CI_FAILING: ChipRule = [({ s }) => s.ciFailing, chip("CI failing", "bad")];
+const MANUAL_JOB: ChipRule = [({ s }) => s.manualJob && !s.ciFailing, ({ s }) => (s.missing ? chip("required pipeline hasn't run", "warn") : chip("manual job to start", "warn"))];
 const CONFLICTS: ChipRule = [({ s }) => s.conflicts, chip("conflicts", "bad")];
 const BEHIND: ChipRule = [({ s }) => !!s.behindBy, ({ s, base }) => behindChip(s.behindBy, base)];
+const REBASING: ChipRule = [({ pr }) => !!pr.rebasing, chip("rebasing")];
+// What its provider last tried itself and couldn't, in its words, until it tries again.
+const problemOf = (pr: Change) => (pr.rebasing ? undefined : pr.mergeError);
+const PROBLEM: ChipRule = [({ pr }) => !!problemOf(pr), ({ pr }) => ({ ...chip("couldn't merge or rebase", "bad"), hint: problemOf(pr) })];
 const PR_CHIPS: ChipRule[] = [
   [({ pr, s }) => pr.draft && s.stale, ({ pr, now }) => chip(`untouched ${ago(pr.updatedAt, now)}`, "warn")],
   [({ pr, s }) => s.approved && !pr.draft, chip("approved", "good")],
@@ -168,13 +184,16 @@ const PR_CHIPS: ChipRule[] = [
   [({ s }) => s.autoMerge, chip("auto-merge on", "good")],
   [({ pr }) => pr.decision === "changes_requested", chip("changes requested", "warn")],
   [({ s }) => s.threadsOnMe > 0, ({ s }) => chip(`${s.threadsOnMe} unresolved`, "warn")],
-  // Why it has no Merge, where nothing else says [PRS-04].
-  [({ pr, s, section }) => (section === "ready" || section === "needs_reviewer") && s.unknown && !pr.unread, ({ pr }) => chip(pr.checking ? "checking if it can merge" : "can't tell if it can merge")],
-  // One CI chip at most: failing, running, optional checks failing, or passed once ready on the current base [PRS-14].
+  REBASING,
+  PROBLEM,
+  // Why it has no Merge, where nothing else says; what isn't known is said above the lists [PRS-04].
+  [({ pr, section }) => !pr.rebasing && (section === "ready" || section === "needs_reviewer") && pr.checking && !pr.unread, chip("checking if it can merge")],
+  // One CI chip at most: failing, a job to start by hand, running, optional checks failing, or passed once ready on the current base, where something ran [PRS-14].
   CI_FAILING,
+  MANUAL_JOB,
   [({ s }) => s.ciPending, chip("CI running", "warn")],
   [({ s }) => s.optionalFailing && !s.ciPending, chip("optional checks failing", "warn")],
-  [({ s, section }) => section === "ready" && !s.unknown && s.behindBy === 0 && !s.ciFailing && !s.ciPending && !s.optionalFailing, ({ s }) => chip(s.optionalPending ? "required checks passed" : "CI passed", "good")],
+  [({ pr, s, section }) => section === "ready" && !s.unknown && s.behindBy === 0 && !s.ciFailing && !s.ciPending && !s.optionalFailing && !pr.nothingRan, ({ s }) => chip(s.optionalPending ? "required checks passed" : "CI passed", "good")],
   CONFLICTS,
   BEHIND,
 ];
@@ -182,13 +201,16 @@ const SUB_CHIPS: ChipRule[] = [
   [({ s }) => s.approved, chip("approved", "good")],
   // Only mine are mine to ask someone on [PRS-12].
   [({ pr, s, own }) => !!own && !pr.draft && !s.asked, chip("no reviewer", "warn")],
+  REBASING,
+  PROBLEM,
   CI_FAILING,
+  MANUAL_JOB,
   CONFLICTS,
   BEHIND,
 ];
 const chipsFor = (rules: ChipRule[], facts: ChipFacts) => rules.filter(([when]) => when(facts)).map(([, made]) => (typeof made === "function" ? made(facts) : made));
 
-export function classify({ data, config, now }: ClassifyInput): Attention {
+export function classify({ data, config, now, untold }: ClassifyInput): Attention {
   const isMe = (who: Person | null | undefined) => samePerson(who, data.viewer);
   const isOther = (who: Person | null | undefined) => !!who && !isMe(who);
 
@@ -245,6 +267,7 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
       answer,
       ciFailing: s.ciFailing,
       ciPending: s.ciPending,
+      manualJob: s.manualJob,
       changes: s.changes,
       approved: s.approved,
       conflicts: s.conflicts,
@@ -261,7 +284,10 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
     };
     // Every PR of mine has a section; the tests check that a rule always holds.
     const section = pick(PR_RULES, flags) ?? "wait_review";
-    const actions = PR_RULES[section]?.actions?.(flags) ?? [];
+    // What's being rebased isn't rebased again meanwhile.
+    const allowed = (action: ActionId) => !bottom.cannot?.some((not) => not === ACTION_NEEDS[action]) && !(bottom.rebasing && (action === "update" || action === "rebase"));
+    if ((section === "ready" || section === "needs_reviewer") && s.unknown && !bottom.unread && !bottom.checking && !bottom.rebasing) untold?.(bottom.key);
+    const actions = (PR_RULES[section]?.actions?.(flags) ?? []).filter(allowed);
     const tooLong = daysSince(waitingSince, now) >= config.waitingTooLongDays;
     const rulesBlocked = rulesBlock(flags);
     // Who it waits on, only from what's recorded: who I asked, and while it waits for the reviewer after my reply, who
@@ -300,6 +326,7 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
       waitingOn: waitingOn.length > 0 ? waitingOn : undefined,
       othersActivityAt: latest(...stack.map((pr) => state(pr).othersActivityAt), waiting?.since, answer?.since),
       mineAt: latest(waitingSince, ...stack.map((pr) => state(pr).commentedAt)),
+      problem: problemOf(bottom),
     };
   };
 
@@ -346,6 +373,7 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
       // Whom my PRs wait on stays, even where reviewing the rest of the stack leads, so they're in Waiting too [PRS-15].
       waitingOn: lead.waitingOn ?? other?.waitingOn,
       wait: lead.wait ?? other?.wait,
+      problem: lead.problem ?? other?.problem,
       chips: [...lead.chips, ...(stack.length > 1 ? [chip(`stack of ${stack.length}`)] : [])],
       othersActivityAt: latest(lead.othersActivityAt, other?.othersActivityAt),
       mineAt: latest(lead.mineAt, other?.mineAt),
@@ -357,9 +385,9 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
   const subRow = (pr: Change, index: number, stack: Change[]): SubRow => {
     const s = state(pr);
     const parent = parentOf(pr);
-    const facts = { pr, s, base: parent ? `#${parent.number}` : pr.base, now, own: isOwn(pr) };
+    const facts = { pr, s, base: parent ? `${wordsOfKey(parent.key).sigil.pr}${parent.number}` : pr.base, now, own: isOwn(pr) };
     const chips = [...(stack.length > 1 ? [chip(`${index + 1}/${stack.length}`)] : []), ...chipsFor(SUB_CHIPS, facts)];
-    return { key: pr.key, number: pr.number, title: pr.title, url: pr.url, draft: pr.draft, state: pr.draft ? "DRAFT" : "OPEN", chips, attention: s.outOfSync || s.conflicts || s.ciFailing };
+    return { key: pr.key, number: pr.number, title: pr.title, url: pr.url, draft: pr.draft, state: pr.draft ? "DRAFT" : "OPEN", chips, attention: s.outOfSync || s.conflicts || s.ciFailing || s.manualJob };
   };
 
   const target = (pr: Change, stack: Change[]): Target => ({
@@ -374,7 +402,9 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
     baseRefName: pr.base,
     headRefOid: pr.headCommit,
     defaultBranch: pr.defaultBranch,
+    ...(pr.manualJob ? { pipelineUrl: pr.manualJob.url } : state(pr).missing ? { pipelineUrl: state(pr).missing!.url, pipelineMissing: true as const } : {}),
     mergeMethod: mergeMethodFor(pr, config),
+    ...(pr.merging ? { merging: pr.merging } : {}),
     stack: stack.map((p) => {
       const reviewed = isOwn(p) ? undefined : lastReview(p);
       return { number: p.number, head: p.head, base: p.base, ...(isOwn(p) ? {} : { review: true as const }), ...(reviewed ? { reviewed } : {}) };
@@ -403,6 +433,7 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
       person: unit.person,
       waitingOn: unit.waitingOn,
       wait: unit.wait,
+      ...(unit.problem ? { problem: unit.problem } : {}),
       actions: unit.actions,
       children: stack.slice(1).map((pr, i) => subRow(pr, i + 1, stack)),
       // Actions on GitHub act on my PRs, from my bottom one; Review checks out the top of the stack [ATT-04].
@@ -487,12 +518,13 @@ export function underIssue(lead: ItemRef, cards: { card: Item; rows: SubRow[] }[
   const changes = [...cards.flatMap(({ card }) => changesOn(card)), ...(own ? [{ key: lead.key, section: own.section, othersActivityAt: own.othersActivityAt }] : [])];
   return {
     ...led(lead, "issue", section),
-    chips: [...(work.kind === "pr" ? [chip(`PR #${work.number}`)] : []), ...work.chips, ...(own?.chips ?? [])],
+    chips: [...(work.kind === "pr" ? [chip(`${wordsOfKey(work.key).pr} ${wordsOfKey(work.key).sigil.pr}${work.number}`)] : []), ...work.chips, ...(own?.chips ?? [])],
     person: own?.person ?? work.person,
     waitingOn: work.waitingOn,
     // A reply on the issue is mine first, but its PRs still wait on whom I asked, in Waiting too; not too long while I owe
     // that reply [PRS-15, ATT-11].
     wait: own && work.wait ? { reason: work.wait.reason, since: work.wait.since } : work.wait,
+    ...(work.problem ? { problem: work.problem } : {}),
     actions: own?.actions ?? work.actions,
     children: cards.flatMap(({ rows }) => rows),
     target: work.target,
@@ -692,8 +724,11 @@ function rankIssues(nodes: Issue[], config: AttentionConfig): (NextUpIssue & { e
     const found = fieldOf(node, ranked?.field);
     const value = found?.value;
     if (!value || !ranked) return Infinity;
-    const order = ranked.order ?? found.options ?? [];
-    const index = order.findIndex((name) => value.toLowerCase().includes(name.toLowerCase()));
+    const order = ranked.order ?? found.options;
+    if (!order) return found.rank ?? Infinity;
+    // Named in full first, so "10" isn't taken for "1".
+    const full = order.findIndex((name) => sameName(value, name));
+    const index = full < 0 ? order.findIndex((name) => value.toLowerCase().includes(name.toLowerCase())) : full;
     return index < 0 ? Infinity : index;
   };
   return nodes

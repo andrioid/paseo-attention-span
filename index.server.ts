@@ -2,14 +2,15 @@ import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { ArchivedInPaseo } from "./server/archived";
 import { feedbackInfo } from "./server/feedback";
 import { fixtureDismissKept, fixturePort, fixtureView } from "./server/fixture";
-import { FIXTURE } from "./server/gh";
+import { FIXTURE } from "./server/fixture-mode";
 import { realPort } from "./server/port";
-import { configStatus, setupStatus } from "./server/setup";
+import { configStatus, setupStatus } from "./server/setup-status";
 import { AttentionService, type Change } from "./server/service";
-import type { Source } from "./server/source";
+import { contextText } from "./server/session-context";
+import type { Able, Source } from "./server/source";
 import { createStore, DIR, OLD_DIR } from "./server/store";
 import { fixtureUpdates, paseoUpdates, UpdateCheck } from "./server/update";
-import type { AttentionView, Chip, Target } from "./shared/attention";
+import type { AttentionView, Chip, SourceAction, Target } from "./shared/attention";
 import { itemKey } from "./shared/identity";
 import { readyProviders } from "./shared/providers";
 import * as rpc from "./shared/rpc";
@@ -27,8 +28,8 @@ export default function contribute(server: PluginServerContext) {
 
   // A change at the source `target` is on, answered with the list after it; what it does to the card shows right away
   // [FRESH-02]. A preview's does nothing and succeeds, so its shots can show what follows, as Claim & start's.
-  const act = (key: string, target: Pick<Target, "repo"> & Partial<Target>, work: (source: Source) => Promise<void>, change: Change) =>
-    ready(() => attention.act(key, async () => work(attention.source(target.repo)), change, target)).then(shown);
+  const act = <A extends SourceAction>(key: string, target: Pick<Target, "repo"> & Partial<Target>, does: A, work: (source: Able<A>) => Promise<void>, change: Change | ((source: Source) => Change)) =>
+    ready(() => attention.act(key, async () => work(attention.source(target.repo, does)), typeof change === "function" ? change(attention.source(target.repo)) : change, target)).then(shown);
   // Merge, Update branch and auto-merge go ahead only on the head I saw, so a target without one is refused [PRS-04].
   const seen = (target: Target): Target => {
     if (!target.headRefOid) throw new Error(`Attention Span doesn't know the latest commit of ${itemKey(target.repo, target.number)}. Refresh and try again.`);
@@ -49,6 +50,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(rpc.keepOpen, ({ key, on }) => ready(() => attention.keepOpen(key, on)).then(shown));
   server.handle(rpc.undismissItem, ({ key }) => ready(() => attention.undismiss(key)).then(shown));
   server.handle(rpc.gotIt, ({ ids, on }) => ready(() => attention.gotIt(ids, on)).then(shown));
+  server.handle(rpc.gotItHost, ({ host }) => ready(() => attention.gotItHost(host)).then(shown));
   server.handle(rpc.setHistoryFilter, ({ filter }) => ready(() => attention.setHistoryFilter(filter)).then(shown));
   // A session Attention Span started, archived in Paseo itself, even with Attention Span closed [HIS-07, ATT-22]. Each
   // event, and each request for the list, also tries again the ones that failed, as both bring a Paseo connection.
@@ -72,46 +74,44 @@ export default function contribute(server: PluginServerContext) {
   server.on("workspace.archived", ({ workspace }) => void ready(() => attention.forgetKept(workspace.id)));
   server.handle(rpc.restoreDismissed, ({ tab }) => ready(() => attention.restoreDismissed(tab)).then(shown));
   server.handle(rpc.setCodeRepo, ({ issueRepo, codeRepo }) => ready(() => attention.setCodeRepo(issueRepo, codeRepo)).then(shown));
-  server.handle(rpc.setupStatus, () => ready(() => setupStatus(store, async () => (await attention.look(), attention.hosts()))));
+  server.handle(rpc.setupStatus, () => ready(() => setupStatus(store, () => attention.setup())));
   server.handle(rpc.setHost, ({ host, on }) => ready(() => attention.setHost(host, on)).then((switched) => ({ ...switched, view: shown(switched.view) })));
-  server.handle(rpc.getCoverage, () => {
-    void ready(() => attention.look()); // behind it: the hosts are asked for apart
-    return configStatus(store);
-  });
-  server.handle(rpc.checkCoverage, ({ kind, name }) => ready(() => attention.sourceAt().checkCoverage(kind, name)));
-  server.handle(rpc.setCoverage, ({ orgs, repos }) => ready(() => attention.setCoverage(orgs, repos)).then(() => ({ ok: true as const })));
-  server.handle(rpc.setNextUpSources, (sources) => ready(() => attention.setNextUpSources(sources)).then(() => ({ ok: true as const })));
-  server.handle(rpc.issueFields, () => ready(async () => ({ fields: await attention.issueFields() })));
-  server.handle(rpc.setNextUpFields, (fields) => ready(() => attention.setNextUpFields(fields)).then(() => ({ ok: true as const })));
+  server.handle(rpc.getCoverage, () => configStatus(store)); // the hosts are asked for apart
+  server.handle(rpc.checkCoverage, ({ host, kind, name }) => ready(async () => (await attention.sourceAt(host).checkCoverage?.(kind, name)) ?? { name: null, error: "It can't be checked there yet" }));
+  server.handle(rpc.setCoverage, ({ host, orgs, repos }) => ready(() => attention.setCoverage(orgs, repos, host)).then(() => ({ ok: true as const })));
+  server.handle(rpc.setNextUpSources, ({ host, ...sources }) => ready(() => attention.setNextUpSources(sources, host)).then(() => ({ ok: true as const })));
+  server.handle(rpc.issueFields, ({ host }) => ready(async () => ({ fields: await attention.issueFields(host) })));
+  server.handle(rpc.setNextUpFields, ({ host, ...fields }) => ready(() => attention.setNextUpFields(fields, host)).then(() => ({ ok: true as const })));
   server.handle(rpc.setFollowThreads, ({ on }) => ready(() => attention.setFollowThreads(on)).then(() => ({ ok: true as const })));
   server.handle(rpc.setOnlyQuestionsWait, ({ on }) => ready(() => attention.setOnlyQuestionsWait(on)).then(() => ({ ok: true as const })));
-  server.handle(rpc.myOrgs, () => ready(async () => ({ orgs: await attention.sourceAt().myOrgs() })));
+  server.handle(rpc.myOrgs, ({ host }) => ready(async () => ({ orgs: (await attention.sourceAt(host).myOrgs?.()) ?? [] })));
   server.handle(rpc.setScopes, ({ scopes }) => ready(() => attention.setScopes(scopes)).then(shown));
   server.handle(rpc.setSources, ({ sources }) => ready(() => attention.setSources(sources)).then(shown));
   server.handle(rpc.setProjectFilter, ({ projects }) => ready(() => attention.setProjectFilter(projects)).then(shown));
   server.handle(rpc.setUnclaimedByRepo, ({ on }) => ready(() => attention.setUnclaimedByRepo(on)).then(shown));
   server.handle(rpc.setNewIssueChoice, ({ repo, profileId }) => ready(() => attention.setNewIssueChoice(repo, profileId)).then(shown));
   server.handle(rpc.projectsAccess, () => ready(() => attention.projectsAccess(true)));
-  server.handle(rpc.updateBranch, ({ key, target }) => act(key, target, (at) => at.updateBranch(seen(target)), chip("updating")));
-  server.handle(rpc.mergePullRequest, ({ key, target }) => act(key, target, (at) => at.merge(seen(target)), { kind: "finished" }));
-  server.handle(rpc.closePullRequest, ({ key, target, comment }) => act(key, target, (at) => at.close(target, comment), { kind: "gone" }));
-  server.handle(rpc.claimIssue, ({ key, target }) => act(key, target, (at) => at.claim(target), { kind: "claimed" }));
-  server.handle(rpc.unclaimIssue, ({ key, target }) => act(key, target, (at) => at.unclaim(target), { kind: "unclaimed" }));
-  server.handle(rpc.closeIssue, ({ key, target, reason, comment }) => act(key, target, (at) => at.closeIssue(target, reason, comment), { kind: "finished", notPlanned: reason === "not_planned" }));
-  server.handle(rpc.reopenIssue, ({ key, target }) => act(key, target, (at) => at.reopenIssue(target), null));
-  server.handle(rpc.setReady, ({ key, target, ready }) => act(key, target, (at) => at.setReady(target, ready), ready ? chip("ready for review", "good") : null));
-  server.handle(rpc.setAutoMerge, ({ key, target, on }) => act(key, target, (at) => at.setAutoMerge(on ? seen(target) : target, on), on ? chip("auto-merge on", "good") : null));
+  server.handle(rpc.updateBranch, ({ key, target }) => act(key, target, "updateBranch", (at) => at.updateBranch(seen(target)), (at) => (at.followsUpdates ? { kind: "fetched" } : chip("updating"))));
+  server.handle(rpc.mergePullRequest, ({ key, target }) => act(key, target, "merge", (at) => at.merge(seen(target)), { kind: "finished" }));
+  server.handle(rpc.closePullRequest, ({ key, target, comment }) => act(key, target, "close", (at) => at.close(target, comment), { kind: "gone" }));
+  server.handle(rpc.reopenPullRequest, ({ key, target }) => act(key, target, "reopen", (at) => at.reopen(target), null));
+  server.handle(rpc.claimIssue, ({ key, target }) => act(key, target, "claim", (at) => at.claim(target), { kind: "claimed" }));
+  server.handle(rpc.unclaimIssue, ({ key, target }) => act(key, target, "claim", (at) => at.unclaim(target), { kind: "unclaimed" }));
+  server.handle(rpc.closeIssue, ({ key, target, reason, comment }) => act(key, target, "closeIssue", (at) => at.closeIssue(target, reason, comment), { kind: "finished", notPlanned: reason === "not_planned" }));
+  server.handle(rpc.reopenIssue, ({ key, target }) => act(key, target, "closeIssue", (at) => at.reopenIssue(target), null));
+  server.handle(rpc.setReady, ({ key, target, ready }) => act(key, target, "setReady", (at) => at.setReady(target, ready), ready ? chip("ready for review", "good") : null));
+  server.handle(rpc.setAutoMerge, ({ key, target, on }) => act(key, target, "setAutoMerge", (at) => at.setAutoMerge(on ? seen(target) : target, on), on ? chip("auto-merge on", "good") : null));
   server.handle(rpc.requestReviewers, ({ key, target, reviewers, on }) =>
-    act(key, target, (at) => at.requestReviewers(target, reviewers, on), on ? chip("review requested", "good") : null),
+    act(key, target, "requestReviewers", (at) => at.requestReviewers(target, reviewers, on), on ? chip("review requested", "good") : null),
   );
   server.handle(rpc.reviewerChoices, ({ target }) =>
     ready(async () => {
       const { recent, login } = attention.reviewers(target.repo);
-      return attention.source(target.repo).reviewerChoices(target, recent, login);
+      return attention.source(target.repo, "requestReviewers").reviewerChoices(target, recent, login);
     }),
   );
-  server.handle(rpc.react, ({ key, target, subjectIds, on }) => act(key, target, (at) => at.react(subjectIds, on), on ? chip("acknowledged", "neutral", "thumbUp") : null));
-  server.handle(rpc.rerunFailed, ({ key, target, runIds }) => act(key, target, (at) => at.rerunFailed(target.repo, runIds), chip("rerunning")));
+  server.handle(rpc.react, ({ key, target, subjectIds, on }) => act(key, target, "react", (at) => at.react(subjectIds, on), on ? chip("acknowledged", "neutral", "thumbUp") : null));
+  server.handle(rpc.rerunFailed, ({ key, target, failing }) => act(key, target, "rerunFailed", (at) => at.rerunFailed(target, failing), chip("rerunning")));
   server.handle(rpc.itemDetails, ({ subject, target, checks }) => ready(async () => {
     const at = attention.source(subject.repo);
     // One request asks for both.
@@ -129,7 +129,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(rpc.skipUpdate, ({ latest }) => ready(() => attention.skipUpdate(latest)).then(() => ({ ok: true as const })));
   // The server's Paseo connection expands the snapshot; the app's may not (getpaseo compact snapshots) [SES-06].
   server.handle(rpc.readyProviders, async (_input, { paseo }) => ({ providers: readyProviders((await paseo.providers.snapshot()).entries) }));
-  server.handle(rpc.sessionContext, ({ kind, target }) => ready(async () => ({ context: await attention.source(target.repo).sessionContext(kind, target) })));
+  server.handle(rpc.sessionContext, ({ kind, target }) => ready(async () => ({ context: contextText(await attention.source(target.repo).sessionContext(kind, target)) })));
 
   return () => attention.stop();
 }

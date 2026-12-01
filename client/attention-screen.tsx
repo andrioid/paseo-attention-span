@@ -2,15 +2,16 @@ import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
-import { liftActive, type Section, type SectionId, SECTIONS, TAB_FEED, type TabId, type WaitingGroup, waitingKey } from "../shared/attention";
+import { liftActive, type NewHost, type Section, type SectionId, SECTIONS, TAB_FEED, type TabId, type WaitingGroup, waitingKey } from "../shared/attention";
 import { inProgressEntries, type StartedIssue, withInProgress } from "../shared/in-progress";
-import { nextUpSources } from "../shared/config";
+import { nextUpSources, sourceRepo } from "../shared/config";
 import { ago, linkList } from "../shared/format";
 import { historyClear, isClear, nextUpClear, waitingClear } from "../shared/still";
 import { type FeedbackKind, themeName } from "../shared/feedback";
-import { blocks } from "../shared/hosts";
+import { blocks, hostNotice } from "../shared/hosts";
 import { cleanSingle, unreadChanges, wrapItems } from "../shared/wrap-up";
 import { nudgeLead, tabCounts } from "../shared/item-view";
+import { waitingName } from "../shared/places";
 import { useAttention, useScreenOpened, useSetup } from "./data";
 import type { IconName } from "./icons";
 import { type Actions, type Undoable, useItemActions } from "./item-actions";
@@ -21,6 +22,7 @@ import { CodeRepoPicker, SessionOptions } from "./pickers";
 import { Still } from "./still";
 import { FeedbackAsk, FeedbackLine, type FeedbackScreen, FeedbackSheet } from "./feedback";
 import { NewIssueSheet, type NewIssueRequest, takeNewIssueRequest } from "./new-issue";
+import { ViewPlaces } from "./places";
 import { useSessions } from "./sessions";
 import { History } from "./history";
 import { WrapUp } from "./wrap-up";
@@ -60,7 +62,9 @@ const TABS: { id: TabId; label: string; icon: IconName }[] = [
 export function AttentionScreen({ theme, layout, navigation, params, openSettings }: PluginScreenProps & { openSettings?: () => void }) {
   return (
     <StylesProvider theme={theme} compact={layout.compact}>
-      <AttentionList navigation={navigation} params={params} openSettings={openSettings} device={{ device: layout.compact ? "phone" : "desktop", platform: layout.platform, theme: themeName(theme.colors.surface0) }} />
+      <ViewPlaces>
+        <AttentionList navigation={navigation} params={params} openSettings={openSettings} device={{ device: layout.compact ? "phone" : "desktop", platform: layout.platform, theme: themeName(theme.colors.surface0) }} />
+      </ViewPlaces>
     </StylesProvider>
   );
 }
@@ -192,6 +196,7 @@ function AttentionList({
       </View>
       <FeedLine feed={feed} setup={failing ? setup.data : undefined} />
       <UpdateNotice />
+      <HostNotice of={view.newHost} busy={act.busy.has("host")} onGotIt={act.gotItHost} openSettings={openSettings} />
 
       {act.undoable.map((row) => (
         <View key={row.id} style={[styles.panel, styles.row, { justifyContent: "space-between" }]}>
@@ -244,7 +249,7 @@ function AttentionList({
               {view.doing.length || shown.started.length ? <Sections sections={view.doing} started={shown.started} actions={actions} issueRow={issueRow} /> : null}
             </>
           ) : !feed.fetchedAt && !feed.error ? (
-            <Loading text="Checking GitHub…" />
+            <Loading text={Object.keys(view.hosts ?? {}).length > 1 ? "Checking your hosts…" : "Checking GitHub…"} />
           ) : agents.isError ? (
             <Text style={styles.muted}>Couldn't check your sessions, so Wrap up isn't known yet.</Text>
           ) : !sessionsKnown ? (
@@ -267,7 +272,7 @@ function AttentionList({
           unclaimed={shown.unclaimed}
           unclaimedFrom={view.unclaimedFrom}
           selected={view.scopes}
-          sources={nextUpSources(view.config)}
+          sources={nextUpSources(view.config, view.hosts)}
           selectedSources={view.sources}
           projects={view.projects}
           selectedProjects={view.projectFilter}
@@ -275,7 +280,7 @@ function AttentionList({
           byRepo={view.unclaimedByRepo ?? false}
           onByRepo={(on) => act.groupNextUp(view, on)}
           // Narrowed to one repository, a new issue starts there [ISS-01].
-          onNewIssue={() => setNewIssue({ nextUp: view.sources.length === 1 && view.sources[0].startsWith("repo:") ? view.sources[0].slice(5) : undefined })}
+          onNewIssue={() => setNewIssue({ nextUp: view.sources.length === 1 ? sourceRepo(view.sources[0]) : undefined })}
           agents={actions.agents}
           viewer={view}
           busy={act.busy}
@@ -300,6 +305,21 @@ function AttentionList({
       {act.options ? <SessionOptions spec={act.options} config={view.config} onStart={act.startWithChoice} onClose={act.closeOptions} /> : null}
       {act.placing ? <CodeRepoPicker issueRepo={act.placing.target.repo} missing={act.placing.missing} onPick={act.place} onClose={act.cancelPlacing} /> : null}
     </ScrollView>
+  );
+}
+
+// Work on a host beside GitHub shows without having been asked for, so it's said once, with the way to switch it off [SRC-07].
+function HostNotice({ of, busy, onGotIt, openSettings }: { of?: NewHost; busy: boolean; onGotIt: (host: string) => void; openSettings?: () => void }) {
+  const styles = useStyles();
+  if (!of) return null;
+  return (
+    <View style={[styles.card, styles.wrap, { paddingVertical: 11, paddingHorizontal: 14, gap: 12 }]} accessibilityRole="summary" accessibilityLiveRegion="polite">
+      <Text style={[styles.text, { flexGrow: 1, flexShrink: 1, flexBasis: 220, fontSize: 13 }]}>{hostNotice(of)}</Text>
+      <View style={styles.wrap}>
+        <Button label="Got it" variant="calm" busy={busy} disabled={busy} onPress={() => onGotIt(of.host)} />
+        {openSettings ? <Button label="Settings" variant="ghost" onPress={openSettings} /> : null}
+      </View>
+    </View>
   );
 }
 
@@ -366,18 +386,19 @@ function Waiting({ groups, actions }: { groups: WaitingGroup[]; actions: Actions
   return groups.map((group) => {
     const { who, items } = group;
     const links = `${items.length} link${items.length === 1 ? "" : "s"}`;
-    const nudge = (login: string) =>
-      copy(linkList(items.map((item) => ({ ...item, lead: nudgeLead(item) }))), `Copied ${links} for ${login}`);
+    const name = who && waitingName(who, groups);
+    const nudge = (name: string) =>
+      copy(linkList(items.map((item) => ({ ...item, lead: nudgeLead(item) }))), `Copied ${links} for ${name}`);
     return (
       <View key={who ? waitingKey(who) : "nobody"}>
         <SectionHeader
           icon={who ? <Avatar url={who.avatarUrl} team={who.team} bot={who.bot} /> : "clock"}
-          title={who?.login ?? "Not on a person"}
+          title={name ?? "Not on a person"}
           count={items.length}
           action={
-            who && !who.bot ? (
+            name && !who.bot ? (
               <View style={styles.overCard}>
-                <Button icon="copy" variant="ghost" accessibilityLabel={`Copy what waits on ${who.login}`} onPress={() => nudge(who.login)} />
+                <Button icon="copy" variant="ghost" accessibilityLabel={`Copy what waits on ${name}`} onPress={() => nudge(name)} />
               </View>
             ) : null
           }

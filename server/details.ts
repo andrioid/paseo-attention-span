@@ -1,13 +1,8 @@
 import { type FailingChecks, type ItemDetails, ownStack, type Target } from "../shared/attention";
 import { graphql, runGh } from "./gh";
+import type { Subject } from "./source";
 
 // What an item's sheet shows beyond the card, fetched when it opens [ATT-06, GH-01].
-
-export interface Subject {
-  kind: "pr" | "issue";
-  repo: string;
-  number: number;
-}
 
 type Linked = { nodes: { number: number; title: string; url: string; state: string }[] };
 type Context = { __typename: string; name?: string; conclusion?: string | null; checkSuite?: { workflowRun: { databaseId: number } | null } | null; context?: string; state?: string };

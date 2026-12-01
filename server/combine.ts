@@ -1,5 +1,5 @@
 import type { Attention, CloseAsk, FeedStatus, Item, NextUpIssue } from "../shared/attention";
-import { GITHUB_HOST } from "../shared/identity";
+import { GITHUB_HOST, shownId } from "../shared/identity";
 import { type ChangeLedger, EMPTY_LEDGER } from "./changes";
 import { compareIssues, compareItems } from "./classify";
 import { groupAcross } from "./group";
@@ -28,13 +28,6 @@ function interleave<T>(lists: T[][], compare: (a: T, b: T) => number): T[] {
     return [...out, ...merged.slice(at)];
   }, lists[0] ?? []);
 }
-
-// A source's own ids, as the view has them: a note's, a Next up source's, a board's. GitHub's are bare, as they were saved
-// and the app has sent them back since before there were others; another's start with its host, so they can't be GitHub's.
-const prefix = (host: string) => (host === GITHUB_HOST ? "" : `${host}/`);
-export const shownId = (host: string, id: string): string => `${prefix(host)}${id}`;
-// The other way: those of `ids` that are this source's, as it knows them. GitHub's ledger doesn't know another's id.
-export const ownIds = (host: string, ids: string[]): string[] => ids.filter((id) => id.startsWith(prefix(host))).map((id) => id.slice(prefix(host).length));
 
 // Its ids qualified; GitHub's as they are.
 function qualified({ host, attention }: Part): Attention | null {
@@ -111,10 +104,12 @@ export function combineStatuses(parts: { host: string; status: FeedStatus }[], c
   const said = (host: string, problem: string) => (problem === configError ? problem : `${host}: ${problem}`);
   const errors = parts.flatMap(({ host, status }) => (status.error ? [said(host, status.error)] : []));
   const problems = parts.flatMap(({ host, status }) => (status.problems ?? []).map((problem) => said(host, problem)));
+  const lacked = errors.length ? parts.flatMap(({ host, status }) => ((status.error ? status.lacked : status.problems) ?? []).map((problem) => said(host, problem))) : [];
+  const waiting = errors.length > 0 && statuses.every(({ error, waiting }) => !error || waiting);
   return {
     fetchedAt: times.includes(null) ? null : (times.sort()[0] ?? null),
     refreshing: statuses.some(({ refreshing }) => refreshing),
     error: errors.length ? [...new Set(errors)].join("; ") : null,
-    ...(problems.length ? { problems: [...new Set(problems)], ...(statuses.every(({ problems, settled }) => !problems || settled) ? { settled: true as const } : {}) } : {}),
+    ...(problems.length ? { problems: [...new Set(problems)], ...(lacked.length ? { lacked: [...new Set(lacked)] } : {}), ...(waiting ? { waiting } : {}), ...(statuses.every(({ problems, settled }) => !problems || settled) ? { settled: true as const } : {}) } : {}),
   };
 }

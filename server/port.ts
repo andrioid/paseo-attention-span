@@ -1,15 +1,15 @@
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import type { ArchiveResult } from "../shared/archive";
-import { githubRepoOf } from "../shared/identity";
+import { repoOfProject } from "../shared/identity";
 import type { SessionWorkspaceEntry } from "../shared/item-sessions";
 import type { PaseoAgentEntry } from "../shared/linked-sessions";
 import { everyPage } from "../shared/paging";
 import { archiveSessions } from "./archive";
 import type { ChangeLedger } from "./changes";
-import { gitHub } from "./fetch";
-import { graphql, graphqlResult } from "./gh";
-import { gitHubActions, gitHubSource } from "./github-source";
-import type { Source } from "./source";
+import { gitLabHost } from "./gitlab-source";
+import { gitHubOnGh } from "./github-source";
+import { runGlab } from "./glab";
+import type { Adapter, Source } from "./source";
 import type { Store } from "./store";
 
 type Paseo = PluginHandlerContext["paseo"];
@@ -19,11 +19,10 @@ type Paseo = PluginHandlerContext["paseo"];
 export interface Port {
   // The hosts always listed, one source each: GitHub's, signed in or not, so setup can say what's missing.
   sources: Source[];
-  // Every other kind of adapter, none so far: its sources on the hosts its CLI is signed in to now, each time it's asked. It
-  // fails when it can't tell, which changes nothing, and gives up on a CLI that doesn't answer.
-  adapters?: (() => Promise<Source[]>)[];
+  // Every other kind of source.
+  adapters?: Adapter[];
   paseo: {
-    // My Paseo projects' GitHub repos [NXT-08].
+    // My Paseo projects' repositories, on any host [NXT-08].
     projectRepos(paseo: Paseo): Promise<string[]>;
     // Archives sessions, and `worktrees` kept before, tried again on their own [ATT-22].
     archive(paseo: Paseo, agentIds: string[], confirm: boolean, terminals: string[], worktrees: string[]): Promise<ArchiveResult>;
@@ -36,7 +35,7 @@ export interface Port {
   // starts over on every live fetch, bringing back what a scenario dismissed, and its checks never finish.
   backgroundRefreshes: boolean;
   // A refresh's ledger, for previews to put their notes in [HIS-07].
-  ledger?(ledger: ChangeLedger, now: Date): ChangeLedger;
+  ledger?(ledger: ChangeLedger, now: Date, host: string): ChangeLedger;
   now(): number;
   // Runs `run` once after `ms`; calling the answer cancels it.
   setTimer(run: () => void, ms: number): () => void;
@@ -49,11 +48,12 @@ export function setTimer(run: () => void, ms: number): () => void {
 
 export function realPort(store: Store): Port {
   return {
-    sources: [gitHubSource(gitHub({ graphql, graphqlResult }), gitHubActions, Date.now)],
+    sources: [gitHubOnGh(Date.now)],
+    adapters: [gitLabHost(runGlab)],
     paseo: {
       projectRepos: async (paseo) => {
         const { projects } = await paseo.projects.list();
-        return [...new Set(projects.map((project) => githubRepoOf(project.projectKey)).filter((repo): repo is string => !!repo))].sort();
+        return [...new Set(projects.map((project) => repoOfProject(project.projectKey)).filter((repo): repo is string => !!repo))].sort();
       },
       archive: archiveSessions,
       sessions: async (paseo) => {

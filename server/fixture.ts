@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AttentionView, GithubColor, ItemDetails, Reviewer, ReviewerChoices, Target } from "../shared/attention";
 import type { ArchiveResult, KeptRow } from "../shared/archive";
@@ -6,13 +6,15 @@ import { fixtureEntries } from "../shared/fixture-sessions";
 import { subAgentsOf } from "../shared/linked-sessions";
 import type { OthersChange } from "../shared/changes";
 import type { CliStatus, CoverageCheck, CoverageKind, IssueField } from "../shared/setup";
-import { sameName } from "../shared/names";
+import { GITHUB_HOST } from "../shared/identity";
+import { cantTellBehind, sameName } from "../shared/names";
 import type { Actor, Comment, Details, IssueNode, MentionNode, PickableNode, PullRequestNode, SearchResult } from "./github-types";
-import { gitHubSource } from "./github-source";
+import { fixtureGitLab } from "./fixture-gitlab";
+import { type GitHubActions, gitHubSource } from "./github-source";
 import type { Port } from "./port";
 import { setTimer } from "./port";
 import { checkCoverage } from "./setup";
-import type { Actions } from "./source";
+import type { Asks } from "./source";
 import { State, type Store } from "./store";
 
 // Made-up GitHub data for tests and for previews without GitHub (PASEO_ATTENTION_SPAN_FIXTURE=1).
@@ -435,7 +437,21 @@ export function fixturePort(store: Store, dir: string): Port {
   const quiet = () => existsSync(join(dir, "fixture-quiet"));
   // Signed out of GitHub while this exists [SRC-07].
   const signedOut = () => existsSync(join(dir, "fixture-signed-out"));
+  // Signed in to GitLab too while this exists, or with "down" in it, GitLab doesn't answer, with "out" it's signed out of, and with "partly" or "waiting" that's how its refresh went: only its own shots show it.
+  const glab = join(dir, "fixture-gitlab");
+  const gitLab = fixtureGitLab({ ...fixtureActions, reopen: did }, async () => (readFileSync(glab, "utf8") === "out" ? { found: true, login: null, error: "it isn't signed in to gitlab.com" } : fixtureAnswers.ghStatus()), () => readFileSync(glab, "utf8"));
   return {
+    adapters: [
+      {
+        provider: "gitlab",
+        source: () => gitLab,
+        hosts: async () => {
+          if (!existsSync(glab)) return [];
+          if (readFileSync(glab, "utf8") === "down") throw new Error("GitLab didn't answer within 10 s");
+          return [gitLab.host];
+        },
+      },
+    ],
     sources: [
       gitHubSource(
         {
@@ -445,7 +461,7 @@ export function fixturePort(store: Store, dir: string): Port {
           live: async (_config, now, _unclaimed, _projects, partly) => {
             // The last refresh failed, or went without something, while these exist.
             if (existsSync(join(dir, "fixture-failing"))) throw new Error("GitHub didn't answer within 60 s");
-            if (existsSync(join(dir, "fixture-partly"))) for (const one of [`Couldn't tell how far it's behind: ${REPO}#103.`, "Something in your review requests is no longer on GitHub."]) partly?.(one);
+            if (existsSync(join(dir, "fixture-partly"))) for (const one of [cantTellBehind([`${REPO}#103`]), "Something in your review requests is no longer on GitHub."]) partly?.(one);
             return dismissedKept.clear(), fixtureNow(now, quiet());
           },
           hands: async () => new Map(),
@@ -471,7 +487,7 @@ export function fixturePort(store: Store, dir: string): Port {
     // fetch it [FRESH-01, FRESH-02].
     backgroundRefreshes: false,
     // Previews start each layout with a refresh, which brings the notes back: Got it would otherwise outlive a layout.
-    ledger: (ledger, now) => ({ ...ledger, events: quiet() ? [] : fixtureChanges(now), gotIt: fixtureGotIt(now) }),
+    ledger: (ledger, now, host) => ({ ...ledger, events: quiet() || host !== GITHUB_HOST ? [] : fixtureChanges(now), gotIt: fixtureGotIt(now) }),
     now: Date.now,
     setTimer,
   };
@@ -532,7 +548,14 @@ export const fixtureAnswers = {
 
 // A preview's changes do nothing and succeed, and what's fetched on demand is made up. Nothing here runs a CLI.
 const did = async () => {};
-export const fixtureActions: Actions = {
+const fixtureAsks: Asks = {
+  itemDetails: async (subject, target, checks) => fixtureDetails(subject, target, checks),
+  defaultBranch: async () => "main",
+  sessionContext: async (_kind, { url }) => ({ provider: "github", url, first: [FIXTURE_CONTEXT] }),
+  cliStatus: fixtureAnswers.ghStatus,
+};
+export const fixtureActions: GitHubActions = {
+  ...fixtureAsks,
   updateBranch: did,
   merge: did,
   close: did,
@@ -546,10 +569,6 @@ export const fixtureActions: Actions = {
   requestReviewers: did,
   rerunFailed: did,
   reviewerChoices: async (_target, recent) => fixtureReviewerChoices(recent),
-  itemDetails: async (subject, target, checks) => fixtureDetails(subject, target, checks),
-  defaultBranch: async () => "main",
-  sessionContext: async () => FIXTURE_CONTEXT,
-  cliStatus: fixtureAnswers.ghStatus,
   myOrgs: fixtureAnswers.myOrgs,
   checkCoverage: (kind, input) => checkCoverage(kind, input, fixtureAnswers.coverageOnGitHub),
 };

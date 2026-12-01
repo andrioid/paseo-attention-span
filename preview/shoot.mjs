@@ -33,6 +33,8 @@ const noStartedPath = `${process.env.HOME}/.config/paseo-attention-span/fixture-
 const signedOutPath = `${process.env.HOME}/.config/paseo-attention-span/fixture-signed-out`;
 // While one exists, the last refresh went without something, or failed.
 const [partlyPath, failingPath] = ["partly", "failing"].map((name) => `${process.env.HOME}/.config/paseo-attention-span/fixture-${name}`);
+// While this exists, glab is signed in to gitlab.com with work there, or with "down" in it, GitLab doesn't answer.
+const gitLabPath = `${process.env.HOME}/.config/paseo-attention-span/fixture-gitlab`;
 const seconds = (since) => `${((Date.now() - since) / 1000).toFixed(1)}s`;
 
 const browser = await chromium.launch({ executablePath: "/usr/bin/chromium", args: ["--no-sandbox"] });
@@ -136,7 +138,7 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
   const start = async () => {
     await writeFile(configPath, originalConfig);
     await rm(quietPath, { force: true });
-    for (const path of [noStartedPath, signedOutPath, partlyPath, failingPath]) await rm(path, { force: true });
+    for (const path of [noStartedPath, signedOutPath, gitLabPath, partlyPath, failingPath]) await rm(path, { force: true });
     // The container's daemon serves the web app and is the only host it knows.
     await page.goto("http://127.0.0.1:6767/", { waitUntil: "domcontentloaded" });
     await openAttention();
@@ -194,7 +196,7 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
     if ((await card.getByRole("button", { name: /, more$/ }).count()) !== 1) throw new Error(`"${title}" has no ${label}`);
     return card.getByRole("button", { name: label, exact: true }).first();
   };
-  const sheetOpen = () => page.getByText(/^Open (issue|PR)( on GitHub)?$/).last();
+  const sheetOpen = () => page.getByText(/^Open (issue|PR|MR)( on (GitHub|GitLab))?$/).last();
   const openSheet = async (title) => {
     await page.getByRole("button", { name: `${title}, more` }).first().click();
     await sheetOpen().waitFor({ timeout: 10000 });
@@ -688,6 +690,121 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
         for (const add of await page.getByLabel(/^Add a/).and(page.getByRole("textbox")).all()) if (await add.isEditable()) throw new Error("something can be added while signed out");
         await top("settings-signed-out");
       } finally {
+        await start();
+      }
+    },
+    // GitLab beside GitHub, after Settings said it couldn't be checked. Hosts are looked for as Settings opens, so it lists them and,
+    // afterwards, leaves them out again.
+    gitlab: async () => {
+      const look = async (shown) => {
+        await tab("Doing");
+        await page.getByRole("button", { name: "Attention Span settings" }).click();
+        await page.getByText(/Signed in as me with gh/).first().waitFor({ timeout: 15000 });
+        await page.getByRole("switch", { name: "gitlab.com" }).waitFor({ state: shown ? "visible" : "detached", timeout: 15000 });
+        await settled();
+      };
+      try {
+        await writeFile(gitLabPath, "down");
+        await look(false);
+        await page.getByText("GitLab couldn't be checked: GitLab didn't answer within 10 s").waitFor({ timeout: 15000 });
+        await top("gitlab-settings-unchecked");
+        await start();
+        await writeFile(gitLabPath, "");
+        await look(true);
+        await top("gitlab-settings");
+        // Inside its row: a group covered, and one Next up looks in, saved beside what's github.com's [SRC-02, NXT-04].
+        const inside = async () => ({ ...fold(), y: Math.max(0, (await page.getByText("gitlab.com", { exact: true }).last().boundingBox()).y - 24), height: 1080 });
+        await page.getByRole("button", { name: "Open gitlab.com" }).click();
+        const addGroup = page.getByRole("textbox", { name: "Add a group" });
+        await addGroup.fill("opps");
+        await addGroup.press("Enter");
+        await page.getByText(/opps wasn't found as a group on gitlab\.com/).waitFor({ timeout: 10000 });
+        await addGroup.fill("OPS");
+        await addGroup.press("Enter");
+        await page.getByText("ops", { exact: true }).waitFor({ timeout: 10000 });
+        await page.getByText("Choose…", { exact: true }).click();
+        await page.getByText("acme", { exact: true }).last().click();
+        await until(async () => (await config()).gitlab?.nextUp?.groups?.[0] === "acme", "config.json to save GitLab's Next up");
+        const saved = await config();
+        if (saved.gitlab.groups?.[0] !== "ops" || saved.orgs?.[0] !== "acme" || !saved.nextUp?.effort) throw new Error(`config.json after GitLab's settings: ${JSON.stringify(saved)}`);
+        await page.getByText(/Picked by its name/).first().waitFor({ timeout: 10000 });
+        await settled();
+        await capture("gitlab-settings-inside", inside);
+        await page.goto("http://127.0.0.1:6767/", { waitUntil: "domcontentloaded" });
+        await openAttention();
+        await tab("Doing");
+        await page.getByText(/^Attention Span now shows your work on gitlab\.com too/).waitFor({ timeout: 15000 });
+        await page.getByRole("button", { name: "Round invoices per currency, more" }).first().waitFor({ timeout: 15000 });
+        await settled();
+        await capture("gitlab-notice", { ...fold(), height: 420 });
+        await page.getByRole("button", { name: "Got it", exact: true }).first().click();
+        await page.getByText(/^Attention Span now shows your work/).waitFor({ state: "detached", timeout: 10000 });
+        await settled();
+        for (const [how, text, shot] of [["partly", "Partly updated", "partly"], ["waiting", "Waiting to update", "limited"]]) {
+          await writeFile(gitLabPath, how);
+          await page.getByRole("button", { name: "Refresh now" }).click();
+          await page.locator(`text="${text}" >> visible=true`).first().waitFor({ timeout: 10000 });
+          await settled();
+          await capture(`gitlab-${shot}`, { ...fold(), height: 400 });
+          await page.getByRole("button", { name: "Details", exact: true }).click();
+          await page.getByText("Copy command", { exact: true }).waitFor({ timeout: 10000 });
+          await settled();
+          await modalShot(`gitlab-${shot}-details`);
+          await closeModal();
+        }
+        await writeFile(gitLabPath, "");
+        await page.getByRole("button", { name: "Refresh now" }).click();
+        await page.locator('text="Waiting to update"').first().waitFor({ state: "detached", timeout: 10000 });
+        await bandShot("gitlab-doing", "Waiting for your reply", "Answered");
+        await bandShot("gitlab-review", "Review requested", "CI failing");
+        await bandShot("gitlab-ci", "CI failing", "Ready to merge");
+        await bandShot("gitlab-ready", "Post payouts nightly", "Needs upstream");
+        await (await cardButton("Post payouts nightly", "Merge")).click();
+        await settled();
+        await bandShot("gitlab-merge-confirm", "Post payouts nightly", "Show tax per line");
+        await page.getByRole("button", { name: "Cancel" }).click();
+        await sheet("Doing", "Move the exporter off cron", "gitlab-rerun-sheet")();
+        await sheet("Doing", "Cache the toolchain", "gitlab-problem-sheet")();
+        await bandShot("gitlab-in-progress", "In progress", "Enjoying Attention Span");
+        await sheet("Waiting", "Pin the runner image", "gitlab-sheet")();
+        await tab("Waiting");
+        await shot("gitlab-waiting");
+        await tab("History");
+        await page.getByRole("button", { name: "Load the tax tables once, more" }).first().waitFor({ timeout: 15000 });
+        await shot("gitlab-history");
+        await tab("Next up");
+        await shot("gitlab-next-up");
+        await openSheet("Invoices without a due date");
+        await modalShot("gitlab-next-up-sheet");
+        await page.getByRole("button", { name: "Close issue" }).click();
+        await page.locator('[role="button"][aria-label="Cancel"] >> visible=true').first().waitFor({ timeout: 10000 });
+        await settled();
+        await bandShot("gitlab-next-up-close", "Invoices without a due date", "Keep runner logs for a month");
+        await page.locator('[role="button"][aria-label="Cancel"] >> visible=true').first().click();
+        await filter([]);
+        await modalShot("gitlab-next-up-filter");
+        await done();
+        await page.getByRole("button", { name: "New issue" }).click();
+        await page.getByPlaceholder(/Export fails/).fill("Payouts stop when a month has no entries");
+        await page.getByRole("button", { name: "gitlab.com/acme/platform/billing", exact: true }).click();
+        await page.getByRole("button", { name: /^gitlab\.com\/acme\/platform\/billing · Default profile$/ }).click();
+        await page.getByText(/as its GitLab remote/).waitFor({ timeout: 10000 });
+        await settled();
+        await modalShot("gitlab-new-issue");
+        await closeModal();
+        // Signed out: what's chosen stays, to be removed, and nothing can be added.
+        await writeFile(gitLabPath, "out");
+        await look(true);
+        await page.getByRole("button", { name: "Open gitlab.com" }).click();
+        await addGroup.waitFor({ timeout: 10000 });
+        await settled();
+        for (const add of await page.getByLabel(/^Add a/).and(page.getByRole("textbox")).all()) if (await add.isEditable()) throw new Error("something can be added on GitLab while signed out");
+        await capture("gitlab-settings-out", inside);
+        await page.goto("http://127.0.0.1:6767/", { waitUntil: "domcontentloaded" });
+        await openAttention();
+      } finally {
+        await rm(gitLabPath, { force: true });
+        await look(false);
         await start();
       }
     },

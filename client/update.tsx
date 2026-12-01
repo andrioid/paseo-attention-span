@@ -108,11 +108,13 @@ export function FeedLine({ feed, setup }: { feed: FeedStatus; setup?: SetupStatu
   const [open, setOpen] = useState(false);
   const line = feedLine(feed, setup);
   if (!line) return null;
-  const details = [...line.problems.map((problem) => <Text key={problem} selectable style={styles.text}>{problem}</Text>), <Text key="log" style={styles.muted}>The log says more. Run this on the machine that runs Paseo:</Text>];
+  const said = (problem: string) => <Text key={problem} selectable style={styles.text}>{problem}</Text>;
+  const lacked = line.lacked.length ? [<Text key="lacked" style={styles.muted}>The list shown also lacked:</Text>, ...line.lacked.map(said)] : [];
+  const details = [...line.problems.map(said), ...lacked, <Text key="log" style={styles.muted}>The log says more. Run this on the machine that runs Paseo:</Text>];
   return (
     <View style={{ gap: 4 }} accessibilityLiveRegion="polite">
       <View style={styles.row}>
-        <Text style={feed.error ? styles.danger : styles.muted}>{line.text}</Text>
+        <Text style={feed.error && !feed.waiting ? styles.danger : styles.muted}>{line.text}</Text>
         <Button label="Details" variant="ghost" onPress={() => setOpen(true)} />
       </View>
       {line.plain.map((text) => <Text key={text} style={styles.danger}>{text}</Text>)}

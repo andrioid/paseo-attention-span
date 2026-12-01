@@ -3,20 +3,26 @@ import { Modal } from "@getpaseo/plugin/client/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef } from "react";
 import { Animated, Platform, Pressable, Text, View } from "react-native";
-import type { Chip, ItemDetails } from "../shared/attention";
+import type { Chip, Hosts, ItemDetails, Target } from "../shared/attention";
+import { type BesideIssue, openLabels } from "../shared/item-view";
 import type { FilterGroup, FilterOption } from "../shared/next-up-filter";
+import { numberOf, wordsAt } from "../shared/words";
 import { type ItemQueries, prefetchDetails } from "./details";
 import { githubColor } from "./entity";
-import type { IconName } from "./icons";
+import { type IconName, providerIcon } from "./icons";
+import { PlacesProvider, usePlaces } from "./places";
 import { Button, CheckRow, Hint, HintArea, KeepStyles, LINE_HEIGHT, REST_MS, Signal, Skeleton, TablerIcon, toneColor, useCopy, useHover, useStyles } from "./ui";
 
 // Every dialog and sheet in the plugin is Paseo's Modal: a bottom sheet on phones, a dialog on desktop.
 export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const styles = useStyles();
+  const places = usePlaces();
   return (
     <Modal title={title} open onOpenChange={(open) => (open ? null : onClose())}>
       <Modal.Content>
-        <KeepStyles styles={styles}>{children}</KeepStyles>
+        <KeepStyles styles={styles}>
+          <PlacesProvider places={places}>{children}</PlacesProvider>
+        </KeepStyles>
       </Modal.Content>
     </Modal>
   );
@@ -239,37 +245,21 @@ function Half({ entry, corners }: { entry: SheetEntry; corners: { topLeft?: bool
   );
 }
 
-// The line that opens an item on GitHub, for anything Attention Span doesn't cover [ATT-12], with its link to share [ATT-15].
+// The line that opens an item where it is, for anything Attention Span doesn't cover [ATT-12], with its link to share [ATT-15].
 // An issue with a PR has the PR beside it, with the same weight, so reaching the PR doesn't mean going through the issue;
 // in a stack it's the PR the actions apply to, and says where it sits.
 export function githubEntry(
   item: { kind: "pr" | "issue"; repo: string; number: number; url: string },
   onOpen: (url: string) => void,
-  pr?: { number: number; url: string; stack?: { number: number }[] },
+  hosts: Hosts | undefined,
+  pr?: BesideIssue,
 ): SheetEntry {
-  const copy = (number: number, url: string) => ({ text: url, label: `Copy link to #${number}`, done: `Copied link to #${number}` });
-  if (!pr || item.kind !== "issue") {
-    return { key: "github", icon: "github", label: `Open ${item.kind === "issue" ? "issue" : "PR"} on GitHub`, detail: `${item.repo}#${item.number}`, onPress: () => onOpen(item.url), copy: copy(item.number, item.url) };
-  }
-  // The repo is on the sheet's top line already, so each half says only its number.
-  const place = pr.stack && pr.stack.length > 1 ? pr.stack.findIndex((p) => p.number === pr.number) : -1;
-  return {
-    key: "github",
-    icon: "github",
-    label: "Open issue",
-    detail: `#${item.number}`,
-    accessibilityLabel: `Open issue #${item.number} on GitHub`,
-    onPress: () => onOpen(item.url),
-    copy: copy(item.number, item.url),
-    beside: {
-      icon: "github",
-      label: "Open PR",
-      detail: place >= 0 ? `#${pr.number} · ${place + 1} of ${pr.stack!.length}` : `#${pr.number}`,
-      accessibilityLabel: `Open PR #${pr.number} on GitHub${place >= 0 ? `, ${place + 1} of ${pr.stack!.length} in its stack` : ""}`,
-      onPress: () => onOpen(pr.url),
-      copy: copy(pr.number, pr.url),
-    },
-  };
+  const { copy, beside, ...line } = openLabels(item, pr, hosts);
+  const icon = providerIcon(item.repo, hosts);
+  const entry = { key: "github", icon, ...line, onPress: () => onOpen(item.url), copy: { text: item.url, ...copy } };
+  if (!beside) return entry;
+  const { repo, copy: copyPr, ...half } = beside;
+  return { ...entry, beside: { icon: providerIcon(repo, hosts), ...half, onPress: () => onOpen(pr!.url), copy: { text: pr!.url, ...copyPr } } };
 }
 
 // A state as a pill on a soft tint of its tone.
@@ -319,35 +309,37 @@ const SKELETON_DELAY_MS = 150;
 
 // The PR's size and the linked issues or PRs, once fetched. Until then skeleton lines hold the room of the lines the card
 // expects (`expected`: a PR's size, the PRs it knows close an issue), so the sheet doesn't jump when they arrive [ATT-06].
-// `sizeOf` names the PR the size is of, where the sheet is an issue's.
+// The issues a change closes, or the changes that close an issue. `sizeOf` names the PR the size is of, where the sheet is an issue's.
 export function DetailLines({
   details,
   loading,
   error,
-  linkedLabel,
+  of,
   expected,
   sizeOf,
 }: {
   details?: ItemDetails;
   loading: boolean;
   error: unknown;
-  linkedLabel: string;
+  of: { kind: "pr" | "issue"; repo: string };
   expected: number;
-  sizeOf?: number;
+  sizeOf?: Pick<Target, "repo" | "number">;
 }) {
   const styles = useStyles();
   const arrived = useArrived(loading);
+  const { hosts } = usePlaces();
+  const linked = { kind: of.kind === "issue" ? ("pr" as const) : ("issue" as const), repo: of.repo };
   const line = [styles.muted, { lineHeight: LINE_HEIGHT }];
   if (loading) return <Skeleton lines={expected} label="Loading details" delayMs={SKELETON_DELAY_MS} />;
   if (!details) return error ? <Text style={line}>Couldn't load details: {(error as Error).message}</Text> : null;
   const size = sizeText(details.size);
   return (
     <FadeIn active={arrived}>
-      {size ? <Text style={line}>{sizeOf ? `PR #${sizeOf} · ${size}` : size}</Text> : null}
+      {size ? <Text style={line}>{sizeOf ? `${wordsAt(sizeOf.repo, hosts).pr} ${numberOf({ kind: "pr", ...sizeOf }, hosts)} · ${size}` : size}</Text> : null}
       {details.linked.map((link) => (
         <Pressable key={link.url} accessibilityRole="link" onPress={() => void openExternalUrl(link.url)}>
           <Text style={line} numberOfLines={1}>
-            {linkedLabel} #{link.number} {link.title} · {link.state.toLowerCase()}
+            {linked.kind === "pr" ? wordsAt(of.repo, hosts).pr : "Closes"} {numberOf({ ...linked, number: link.number }, hosts)} {link.title} · {link.state.toLowerCase()}
           </Text>
         </Pressable>
       ))}

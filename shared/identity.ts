@@ -15,6 +15,16 @@ export const GITHUB_HOST = "github.com";
 
 export type Sigil = "#" | "!" | "-";
 
+// A source's own ids, as the view has them: a note's, a Next up source's, a board's. GitHub's are bare, as they were saved
+// and the app has sent them back since before there were others; another's start with its host, so they can't be GitHub's.
+const prefix = (host: string) => (host === GITHUB_HOST ? "" : `${host}/`);
+export const shownId = (host: string, id: string): string => `${prefix(host)}${id}`;
+// The other way: those of `ids` that are this source's, as it knows them. GitHub's ledger doesn't know another's id.
+export const ownIds = (host: string, ids: string[]): string[] => ids.filter((id) => id.startsWith(prefix(host))).map((id) => id.slice(prefix(host).length));
+
+// Whether a path is in a group or any of its subgroups.
+export const within = (path: string, group: string): boolean => path.toLowerCase().startsWith(`${group.toLowerCase()}/`);
+
 export interface RepoPlace {
   host: string;
   path: string;
@@ -33,12 +43,20 @@ export function repoPlace(repo: string): RepoPlace {
 export const onGitHub = (repo: string): boolean => repoPlace(repo).host === GITHUB_HOST;
 
 // The provider a repository's host runs, for what's said without its source: its words in prompts and Paseo's name for it.
-// Only GitHub's are known so far.
-export type ProviderId = "github";
+// A host's name doesn't say, as GitLab runs on anyone's, so it's what the view says of the hosts listed; github.com needs none.
+export type ProviderId = "github" | "gitlab";
 
-export function providerOf(repo: string): ProviderId {
-  if (onGitHub(repo)) return "github";
-  throw new Error(`Attention Span doesn't work with ${repoPlace(repo).host} yet.`);
+export function providerOf(repo: string, hosts: Record<string, { provider: ProviderId }> = {}): ProviderId {
+  const host = repoPlace(repo).host.toLowerCase();
+  if (host === GITHUB_HOST) return "github";
+  if (Object.hasOwn(hosts, host)) return hosts[host].provider;
+  throw new Error(`Attention Span doesn't work with ${host} yet.`);
+}
+
+// An issue's page, for one known only by its key; none where the provider isn't known.
+export function issueUrl({ repo, number }: { repo: string; number: number }, provider: ProviderId | null): string | null {
+  const { host, path } = repoPlace(repo);
+  return provider && `https://${host}/${path}/${provider === "gitlab" ? "-/" : ""}issues/${number}`;
 }
 
 export function itemKey(repo: string, number: number, sigil: Sigil = "#"): string {
@@ -75,12 +93,6 @@ export function repoOfProject(projectKey: string | null | undefined): string | n
   return match ? repoOf({ host: match[1], path: match[2] }) : null;
 }
 
-// The same for a project on github.com, the only host covered so far.
-export function githubRepoOf(projectKey: string | null | undefined): string | null {
-  const repo = repoOfProject(projectKey);
-  return repo && onGitHub(repo) ? repo : null;
-}
-
 // The repository of a git remote, https or ssh, in either spelling; a port isn't part of the host's name.
 export function repoOfRemote(url: string | null | undefined): string | null {
   const remote = (url ?? "").trim();
@@ -89,8 +101,11 @@ export function repoOfRemote(url: string | null | undefined): string | null {
   return repoOf({ host: match[1], path: match[2] });
 }
 
-// The key of the pull request at a GitHub URL.
+// The key of the change at a URL: a pull request's on GitHub, or a merge request's on any other host, whose path tells it
+// from anything else.
 export function changeKeyOfUrl(url: string): string | null {
   const match = /^https?:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/i.exec(url);
-  return match ? itemKey(match[1], Number(match[2])) : null;
+  if (match) return itemKey(match[1], Number(match[2]));
+  const merge = /^https?:\/\/([^/:@\s]+)(?::\d+)?\/([\w.-]+(?:\/(?!-\/)[\w.-]+)+)\/-\/merge_requests\/(\d+)(?![^/?#])/i.exec(url);
+  return merge && merge[1].toLowerCase() !== GITHUB_HOST ? itemKey(repoOf({ host: merge[1], path: merge[2] }), Number(merge[3]), "!") : null;
 }

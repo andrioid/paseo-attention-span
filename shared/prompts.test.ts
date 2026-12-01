@@ -55,6 +55,22 @@ describe("prompts", () => {
     expect(renderPrompt("fix", target, "", custom)).toBe("Pull request o/r#7, a PR on GitHub: a pull request of many pull requests, or PR");
   });
 
+  it.each(["gitlab.com", "git.example.com"])("SES-04: the built-in templates speak of merge requests on %s, where that's what it has", (host) => {
+    const repo = `${host}/group/sub/app`;
+    const hosts = { [host]: { provider: "gitlab" as const, supports: [] } };
+    const stack = target.stack.map((pr) => ({ ...pr, review: true as const }));
+    for (const kind of SessionKind.options) {
+      const issue = kind === "start";
+      for (const of of [target, { ...target, stack: [] }, { ...target, stack }]) {
+        const prompt = renderPrompt(kind, { ...of, repo, kind: issue ? "issue" : "pr" }, "", config, hosts);
+        expect(prompt, kind).not.toMatch(/GitHub|pull request|\bPRs?\b|\{\{/i);
+        if (issue) expect(prompt).toContain(`${repo}#7`);
+        else expect(prompt).toMatch(/[Mm]erge requests? .*!7\b/);
+        expect(prompt).not.toMatch(issue ? /!7/ : /#[78]\b/);
+      }
+    }
+  });
+
   it("SES-04: no template is filled with GitHub's words for another host's target", () => {
     expect(() => renderPrompt("fix", { ...target, repo: "gitlab.com/group/app" }, "", config)).toThrow("Attention Span doesn't work with gitlab.com yet.");
   });

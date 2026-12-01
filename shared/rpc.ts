@@ -1,6 +1,6 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
-import { type AttentionView, FeedId, HistoryFilter, IssueCloseReason, type ItemDetails, type ProjectsAccess, type ReviewerChoices, type Target } from "./attention";
+import { type AttentionView, type FailingChecks, FeedId, HistoryFilter, IssueCloseReason, type ItemDetails, type ProjectsAccess, type ReviewerChoices, type Target } from "./attention";
 import { type ArchiveOutcome, ArchiveTarget } from "./archive";
 import { SessionKind } from "./config";
 import { type ConfigStatus, type CoverageCheck, CoverageKind, type HostSwitched, type IssueField, type SetupStatus } from "./setup";
@@ -31,6 +31,8 @@ export const undismissItem = defineRpc({ name: "attention.undismiss", input: z.o
 export const keepOpen = defineRpc({ name: "issue.keep-open", input: z.object({ key: z.string(), on: z.boolean() }), output: view });
 // Clears Changed by others notes, one or all of them; `on: false` brings them back for Undo. Nothing changes on GitHub [HIS-07].
 export const gotIt = defineRpc({ name: "attention.got-it", input: z.object({ ids: z.array(z.string()), on: z.boolean() }), output: view });
+// Got it on the notice of a host newly listed beside GitHub. Kept in state.json; nothing is sent anywhere.
+export const gotItHost = defineRpc({ name: "host.got-it", input: z.object({ host: z.string() }), output: view });
 // Reviewed and Changed by others in History's weeks; remembered in state.json [HIS-07].
 export const setHistoryFilter = defineRpc({ name: "history.filter", input: z.object({ filter: z.array(HistoryFilter) }), output: view });
 // Archives a Wrap up row's sessions, acknowledging what others did to the work [ATT-22]. `confirm` is the sheet that named
@@ -59,22 +61,24 @@ export const setCodeRepo = defineRpc({ name: "config.set-code-repo", input: z.ob
 export const setupStatus = defineRpc({ name: "setup.status", input: z.object({}), output: z.custom<SetupStatus>() });
 // A host on or off, from settings or the checklist [SRC-07].
 export const setHost = defineRpc({ name: "config.set-host", input: z.object({ host: z.string(), on: z.boolean() }), output: z.custom<HostSwitched>() });
-// The settings screen: the orgs and repos in config.json, each checked on GitHub as it's added [SRC-02].
+// A host's settings; GitHub's without one.
+const at = { host: z.string().optional() };
+// The settings screen: the orgs and repos in config.json, each checked on their host as it's added [SRC-02].
 export const getCoverage = defineRpc({ name: "config.coverage", input: z.object({}), output: z.custom<ConfigStatus>() });
-export const checkCoverage = defineRpc({ name: "config.check-coverage", input: z.object({ kind: CoverageKind, name: z.string() }), output: z.custom<CoverageCheck>() });
-export const setCoverage = defineRpc({ name: "config.set-coverage", input: z.object({ orgs: z.array(z.string()), repos: z.array(z.string()) }), output: done });
+export const checkCoverage = defineRpc({ name: "config.check-coverage", input: z.object({ ...at, kind: CoverageKind, name: z.string() }), output: z.custom<CoverageCheck>() });
+export const setCoverage = defineRpc({ name: "config.set-coverage", input: z.object({ ...at, orgs: z.array(z.string()), repos: z.array(z.string()) }), output: done });
 // Where Next up looks, chosen in settings [NXT-04]; orgs are picked from the ones I belong to.
-export const setNextUpSources = defineRpc({ name: "config.set-next-up", input: z.object({ mine: z.boolean(), orgs: z.array(z.string()), repos: z.array(z.string()) }), output: done });
+export const setNextUpSources = defineRpc({ name: "config.set-next-up", input: z.object({ ...at, mine: z.boolean(), orgs: z.array(z.string()), repos: z.array(z.string()) }), output: done });
 // The org issue fields settings offers for Next up, and which one each role uses [NXT-04].
-export const issueFields = defineRpc({ name: "config.issue-fields", input: z.object({}), output: z.custom<{ fields: IssueField[] }>() });
+export const issueFields = defineRpc({ name: "config.issue-fields", input: z.object(at), output: z.custom<{ fields: IssueField[] }>() });
 // Only the roles given change; one left out keeps what config.json says, including finding its field by name.
 const fieldChoice = z.string().nullable().optional();
-export const setNextUpFields = defineRpc({ name: "config.set-next-up-fields", input: z.object({ priority: fieldChoice, effort: fieldChoice, scope: fieldChoice }), output: done });
+export const setNextUpFields = defineRpc({ name: "config.set-next-up-fields", input: z.object({ ...at, priority: fieldChoice, effort: fieldChoice, scope: fieldChoice }), output: done });
 // Replies on others' threads without a tag, from settings [ATT-17].
 export const setFollowThreads = defineRpc({ name: "config.set-follow-threads", input: z.object({ on: z.boolean() }), output: done });
 // Only questions wait, from settings [WAI-01].
 export const setOnlyQuestionsWait = defineRpc({ name: "config.set-only-questions-wait", input: z.object({ on: z.boolean() }), output: done });
-export const myOrgs = defineRpc({ name: "config.my-orgs", input: z.object({}), output: z.object({ orgs: z.array(z.string()) }) });
+export const myOrgs = defineRpc({ name: "config.my-orgs", input: z.object(at), output: z.object({ orgs: z.array(z.string()) }) });
 // Remember the scopes and sources ticked in Next up's filter [NXT-03, NXT-09].
 export const setScopes = defineRpc({ name: "next-up.scopes", input: z.object({ scopes: z.array(z.string()) }), output: view });
 export const setSources = defineRpc({ name: "next-up.sources", input: z.object({ sources: z.array(z.string()) }), output: view });
@@ -90,10 +94,12 @@ export const projectsAccess = defineRpc({ name: "config.projects-access", input:
 export const updateBranch = defineRpc({ name: "pr.update-branch", input: z.object({ key: z.string(), target }), output: view });
 export const mergePullRequest = defineRpc({ name: "pr.merge", input: z.object({ key: z.string(), target }), output: view });
 export const closePullRequest = defineRpc({ name: "pr.close", input: z.object({ key: z.string(), target, comment: z.string().optional() }), output: view });
+// Its Undo, where the source has it.
+export const reopenPullRequest = defineRpc({ name: "pr.reopen", input: z.object({ key: z.string(), target }), output: view });
 export const claimIssue = defineRpc({ name: "issue.claim", input: z.object({ key: z.string(), target }), output: view });
 export const unclaimIssue = defineRpc({ name: "issue.unclaim", input: z.object({ key: z.string(), target }), output: view });
-// Close an issue from Next up; reopen is its Undo [NXT-11].
-export const closeIssue = defineRpc({ name: "issue.close", input: z.object({ key: z.string(), target, reason: IssueCloseReason, comment: z.string().optional() }), output: view });
+// Close an issue from Next up, with a reason where its provider has them; reopen is its Undo [NXT-11].
+export const closeIssue = defineRpc({ name: "issue.close", input: z.object({ key: z.string(), target, reason: IssueCloseReason.optional(), comment: z.string().optional() }), output: view });
 export const reopenIssue = defineRpc({ name: "issue.reopen", input: z.object({ key: z.string(), target }), output: view });
 // `ready: false` and `on: false` are the Undo of each.
 export const setReady = defineRpc({ name: "pr.ready", input: z.object({ key: z.string(), target, ready: z.boolean() }), output: view });
@@ -102,7 +108,8 @@ export const setAutoMerge = defineRpc({ name: "pr.auto-merge", input: z.object({
 export const requestReviewers = defineRpc({ name: "pr.request-reviewers", input: z.object({ key: z.string(), target, reviewers: z.array(z.string()), on: z.boolean() }), output: view });
 // `target` is what the comments are on: the ids alone don't say whose they are.
 export const react = defineRpc({ name: "comment.react", input: z.object({ key: z.string(), target: z.object({ key: z.string(), repo: z.string() }), subjectIds: z.array(z.string()), on: z.boolean() }), output: view });
-export const rerunFailed = defineRpc({ name: "checks.rerun", input: z.object({ key: z.string(), target, runIds: z.array(z.number()) }), output: view });
+// With the failing checks the sheet knows, its stack's too.
+export const rerunFailed = defineRpc({ name: "checks.rerun", input: z.object({ key: z.string(), target, failing: z.array(z.custom<FailingChecks>()) }), output: view });
 
 // What an item's sheet shows beyond the card [ATT-06]. `checks` asks for failing checks too, for Rerun.
 export const itemDetails = defineRpc({

@@ -1,8 +1,9 @@
-import { type AgentSummary, type AttentionView, baseItem, type CloseAsk, isIdle, type Item, matchSessions, memberKeys, type RememberedGroups, type WrapItem } from "./attention";
+import { type AgentSummary, type AttentionView, baseItem, type CloseAsk, type Hosts, isIdle, type Item, matchSessions, memberKeys, type RememberedGroups, type WrapItem } from "./attention";
 import { type UnsavedSession, unsavedOf } from "./archive";
 import { ago } from "./format";
 import { changeText } from "./changes";
 import { keySet } from "./names";
+import { wordsAt } from "./words";
 
 // Wrap up: finished or out-of-my-hands work whose unarchived Paseo sessions are all idle [ATT-22]. Pure, so the rules are
 // testable. It's assembled on the client, which already polls Paseo's sessions for the screen and the sidebar's count; the
@@ -76,13 +77,14 @@ function candidates(view: WrapView): Item[] {
 }
 
 // What Wrap up reads from the view.
-export type WrapView = Pick<AttentionView, "history" | "doing" | "waiting"> & Partial<Pick<AttentionView, "activeKeys" | "groups" | "ownClosed" | "closeAsks">>;
+export type WrapView = Pick<AttentionView, "history" | "doing" | "waiting"> & Partial<Pick<AttentionView, "activeKeys" | "groups" | "ownClosed" | "closeAsks" | "hosts">>;
 
 // "#34 merged 2h ago", "#34 and #35 merged 2h ago", "4 PRs merged 2h ago": what's done under an issue asked about, by its
 // latest merge [ATT-24].
-export function askText(ask: CloseAsk, now: Date): string {
-  const numbers = ask.prs.map((pr) => `#${pr.number}`);
-  const which = numbers.length > 3 ? `${numbers.length} PRs` : numbers.length > 1 ? `${numbers.slice(0, -1).join(", ")} and ${numbers.at(-1)}` : numbers[0];
+export function askText(ask: CloseAsk, now: Date, hosts?: Hosts): string {
+  const { prs, sigil } = wordsAt(ask.repo, hosts);
+  const numbers = ask.prs.map((pr) => `${sigil.pr}${pr.number}`);
+  const which = numbers.length > 3 ? `${numbers.length} ${prs}` : numbers.length > 1 ? `${numbers.slice(0, -1).join(", ")} and ${numbers.at(-1)}` : numbers[0];
   return `${which} merged ${ago(ask.mergedAt, now)} ago`;
 }
 
@@ -110,7 +112,7 @@ export function wrapItems(view: WrapView, agents: AgentSummary[], now = new Date
     for (const agent of sessions) used.add(agent.id);
     for (const key of keys) asked.add(key.toLowerCase());
     const base = baseItem({ key: `wrap:${ask.key}`, section: "wrap", kind: "issue", repo: ask.repo, number: ask.number, title: ask.title, url: ask.url }, ask.mergedAt);
-    rows.push({ item: { ...base, section: "wrap", children: ask.prs, wrap: { sessions, itemKey: ask.key, keys, finish: askText(ask, now), ask: true } }, at: ask.mergedAt });
+    rows.push({ item: { ...base, section: "wrap", children: ask.prs, wrap: { sessions, itemKey: ask.key, keys, finish: askText(ask, now, view.hosts), ask: true } }, at: ask.mergedAt });
   }
   for (const item of candidates(view)) {
     const keys = memberKeys(item);

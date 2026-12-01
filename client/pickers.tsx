@@ -6,11 +6,14 @@ import { Text, View } from "react-native";
 import { checkoutPr, type Item, type Reviewer } from "../shared/attention";
 import type { AttentionConfig } from "../shared/config";
 import { ago } from "../shared/format";
+import { GITHUB_HOST, repoPlace } from "../shared/identity";
 import { renderPrompt } from "../shared/prompts";
+import { asksTeams, wordsAt } from "../shared/words";
 import * as rpc from "../shared/rpc";
 import type { OptionsChoice, OptionsSpec } from "./item-actions";
-import { branchWorkspaces, findCheckout, githubProjects, listProfiles, noProjectMessage, resolveAgentConfig, useStartRpcs } from "./sessions";
+import { branchWorkspaces, findCheckout, listProfiles, noProjectMessage, projectsOn, resolveAgentConfig, useStartRpcs } from "./sessions";
 import { useAttention } from "./data";
+import { usePlaces } from "./places";
 import { useSessionSource } from "./session-source";
 import { Dialog } from "./sheet";
 import { Avatar, Button, CheckRow, Loading, TablerIcon, Toggle, useStyles } from "./ui";
@@ -55,7 +58,7 @@ export function AcknowledgeSheet({ item, onReact, onClose }: { item: Item; onRea
   );
 }
 
-// Who should review a PR: GitHub's suggestions, who reviewed my other PRs in the repo, its teams, or anyone typed in.
+// Who should review a PR: the provider's suggestions, who reviewed my other PRs in the repo, its teams, or anyone typed in.
 // All start unticked; requesting keeps whoever is already asked [PRS-12].
 export function ReviewerSheet({
   item,
@@ -69,6 +72,8 @@ export function ReviewerSheet({
   onClose: () => void;
 }) {
   const styles = useStyles();
+  const { hosts } = usePlaces();
+  const words = wordsAt(item.target.repo, hosts);
   const fetchReviewers = useRpc(rpc.reviewerChoices);
   const choices = useQuery({ queryKey: ["attention-span", "reviewers", item.target.repo, item.target.number], queryFn: () => fetchReviewers({ target: item.target }), staleTime: 60_000 });
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
@@ -80,9 +85,10 @@ export function ReviewerSheet({
   const once = (list: Reviewer[]) => list.filter((reviewer) => !seen.has(reviewer.login.toLowerCase()) && seen.add(reviewer.login.toLowerCase()));
   const groups = [
     { title: "Added", list: once(typed) },
-    { title: "Suggested by GitHub", list: once(choices.data?.suggested ?? []) },
-    { title: "Recent on your PRs here", list: once(choices.data?.recent ?? []) },
+    { title: `Suggested by ${words.provider}`, list: once(choices.data?.suggested ?? []) },
+    { title: `Recent on your ${words.prs} here`, list: once(choices.data?.recent ?? []) },
     { title: "Teams", list: once(choices.data?.teams ?? []) },
+    { title: "In the project", list: once(choices.data?.members ?? []) },
   ];
   const add = () => {
     const login = text.trim().replace(/^@/, "");
@@ -94,7 +100,7 @@ export function ReviewerSheet({
   const count = `${picked.size} reviewer${picked.size === 1 ? "" : "s"}`;
   return (
     <Dialog title={`${afterReady ? "Ready for review" : "Request review"}: ${item.title}`} onClose={onClose}>
-      <Text style={styles.muted}>{afterReady ? `PR ${item.target.number} is out of draft. Who should review it?` : `Who should review PR ${item.target.number}?`}</Text>
+      <Text style={styles.muted}>{afterReady ? `${words.pr} ${item.target.number} is out of draft. Who should review it?` : `Who should review ${words.pr} ${item.target.number}?`}</Text>
       {choices.isLoading ? <Loading text="Loading suggestions…" /> : null}
       {choices.error ? <Text style={styles.danger}>Couldn't load suggestions: {(choices.error as Error).message}</Text> : null}
       {groups.map(({ title, list }) =>
@@ -114,7 +120,7 @@ export function ReviewerSheet({
       <View style={styles.row}>
         <TextInput
           style={[styles.input, { flex: 1 }]}
-          placeholder="Login, or org/team"
+          placeholder={asksTeams(item.target.repo, hosts) ? "Login, or org/team" : "Username"}
           placeholderTextColor={styles.c.foregroundMuted}
           value={text}
           onChangeText={setText}
@@ -153,7 +159,8 @@ export function SessionOptions({
 }) {
   const styles = useStyles();
   const paseo = usePaseo();
-  const sessionSource = useSessionSource(useAttention().data);
+  const { data: view } = useAttention();
+  const sessionSource = useSessionSource(view);
   const { fetchContext, defaultBranch, fetchProviders } = useStartRpcs();
   const { itemKey, kind, target } = spec;
   const options = useQuery({
@@ -167,7 +174,7 @@ export function SessionOptions({
         resolveAgentConfig(paseo, sessionSource!, fetchProviders, kind, config).catch(() => ({ label: "No agent provider is ready" })),
       ]);
       const workspaces = checkout.project ? await branchWorkspaces(paseo, checkout.project.projectId, checkoutPr(kind, target).head) : [];
-      return { prompt: renderPrompt(kind, target, context, config), profiles, checkout, workspaces, defaultLabel: defaults.label };
+      return { prompt: renderPrompt(kind, target, context, config, view?.hosts), profiles, checkout, workspaces, defaultLabel: defaults.label };
     },
     staleTime: 60_000,
     enabled: !!sessionSource,
@@ -190,7 +197,7 @@ export function SessionOptions({
     <Dialog title={spec.title} onClose={onClose}>
       {options.isLoading ? <Loading text="Loading context…" /> : null}
       {!options.isLoading && !data ? <Text style={styles.danger}>{(options.error as Error)?.message ?? "No options"}</Text> : null}
-      {data && !data.checkout.project ? <Text style={styles.danger}>{noProjectMessage(data.checkout, target)}</Text> : null}
+      {data && !data.checkout.project ? <Text style={styles.danger}>{noProjectMessage(data.checkout, target, view?.hosts)}</Text> : null}
       {data?.checkout.project ? (
         <View style={{ gap: 10 }}>
           <Text style={styles.muted}>Workspace</Text>
@@ -223,13 +230,15 @@ export function SessionOptions({
 export function CodeRepoPicker({ issueRepo, missing, onPick, onClose }: { issueRepo: string; missing: string; onPick: (repo: string) => void; onClose: () => void }) {
   const styles = useStyles();
   const paseo = usePaseo();
-  const projects = useQuery({ queryKey: ["attention-span", "github-projects"], queryFn: () => githubProjects(paseo) });
+  const { host } = repoPlace(issueRepo);
+  const { provider } = wordsAt(missing, usePlaces().hosts);
+  const projects = useQuery({ queryKey: ["attention-span", "projects", host], queryFn: () => projectsOn(paseo, host) });
   return (
     <Dialog title={`Where does the code for ${issueRepo} live?`} onClose={onClose}>
       <View style={{ gap: 10 }}>
-        <Text style={styles.text}>No Paseo project has {missing} as its GitHub remote. Pick the project that holds the code for issues in {issueRepo}.</Text>
+        <Text style={styles.text}>No Paseo project has {missing} as its {provider} remote. Pick the project that holds the code for issues in {issueRepo}.</Text>
         {projects.isLoading ? <Loading text="Loading projects…" /> : null}
-        {projects.data?.length === 0 ? <Text style={styles.danger}>No Paseo project has a GitHub remote. Add the code repository as a project first.</Text> : null}
+        {projects.data?.length === 0 ? <Text style={styles.danger}>No Paseo project has {host === GITHUB_HOST ? "a GitHub remote" : `a remote on ${host}`}. Add the code repository as a project first.</Text> : null}
         <View style={styles.wrap}>
           {projects.data?.map((project) => (
             <Button key={project.projectId} label={project.repo} icon="play" variant="calm" onPress={() => onPick(project.repo)} />

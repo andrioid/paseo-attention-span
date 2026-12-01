@@ -1,5 +1,6 @@
 import { ago } from "./format";
 import type { IssueCloseReason } from "./attention";
+import { asReason } from "./words";
 
 // What someone else did to my work without asking me: merged or closed my PR, closed an issue assigned to me, reopened a PR
 // of mine that was closed, took work over or handed it on, or unassigned me from an issue [HIS-07]. Others' pushes and my
@@ -52,7 +53,7 @@ export function changeText(change: Pick<OthersChange, "kind" | "actor" | "to" | 
     case "closed":
       return actor ? `closed by ${actor} ${age}, not merged` : `closed ${age}, not merged`;
     case "issue_closed": {
-      const as = change.reason === "not_planned" ? " as not planned" : change.reason === "completed" ? " as completed" : "";
+      const as = asReason(change.reason);
       return actor ? `closed by ${actor} ${age}${as}` : `closed ${age}${as}`;
     }
     case "reopened":

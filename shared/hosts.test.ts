@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { GH } from "../server/setup";
-import { checklistIntro, feedLine, hostLines, hostRows } from "./hosts";
+import { checklistIntro, coverageTitle, feedLine, hostLines, hostRows, projectsLine } from "./hosts";
 import { feed } from "./test-builders";
 import type { CliStatus, HostStatus, SetupStatus } from "./setup";
 
 const IN: CliStatus = { found: true, login: "me", error: null };
 const OUT: CliStatus = { found: true, login: null, error: "not logged in" };
 const NONE: CliStatus = { found: false, login: null, error: "no gh" };
-const github = (status: CliStatus | null = IN, off = false): HostStatus => ({ host: "github.com", off, cli: GH, status, covers: true });
-const forge = (off = false): HostStatus => ({ host: "git.example.com", off, cli: { ...GH, name: "forge" }, status: off ? null : IN, covers: false });
+const github = (status: CliStatus | null = IN, off = false): HostStatus => ({ host: "github.com", provider: "github", off, cli: GH, status, covers: true });
+const forge = (off = false): HostStatus => ({ host: "git.example.com", provider: "gitlab", off, cli: { ...GH, name: "forge" }, status: off ? null : IN, covers: false });
 const chosen = { orgs: ["acme"], repos: ["acme/web"] };
 const rows = (hosts: HostStatus[], opened: string[] = [], config = chosen) => hostRows(hosts, config, new Set(opened));
 const setup = (...hosts: HostStatus[]) => ({ hosts, config: { error: null } }) as SetupStatus;
@@ -21,6 +21,14 @@ describe("settings' hosts", () => {
     expect(text({ orgs: [], repos: [] })).toBe("Signed in as me with gh · everything that involves you");
     // What's chosen in config.json is GitHub's.
     expect(rows([github(), forge()])[1].text).toBe("Signed in as me with forge · everything that involves you");
+  });
+
+  it("SRC-07: what's chosen on GitLab is said of its host in its words, and can be opened, signed out too", () => {
+    const gitlab = { orgs: ["acme"], repos: ["ops/infra", "ops/app"], nextUp: { mine: false, orgs: [], repos: [] }, fields: {} };
+    const on = (status: CliStatus, config: Parameters<typeof hostRows>[1]) => hostRows([github(), { ...forge(), status, covers: true }], config, new Set(["git.example.com"]))[1];
+    expect(on(IN, { ...chosen, gitlab }).text).toBe("Signed in as me with forge · 1 group, 2 projects");
+    expect(on(IN, chosen).text).toBe("Signed in as me with forge · everything that involves you");
+    expect(on(OUT, { ...chosen, gitlab })).toMatchObject({ open: true, canAdd: false });
   });
 
   it("SRC-07: a lone host is open and can't be folded; of several none is until I open it", () => {
@@ -44,12 +52,16 @@ describe("settings' hosts", () => {
 
 describe("the line above the lists", () => {
   const error = "GitHub didn't answer";
-  const [failed, partly] = [feed({ error, problems: [error, "Couldn't look up acme/shop#1."] }), feed({ problems: ["Couldn't look up acme/shop#1."] })];
+  const [failed, partly] = [feed({ error, problems: [error, "Couldn't look up acme/shop#1."], lacked: ["Couldn't look up acme/shop#1."] }), feed({ problems: ["Couldn't look up acme/shop#1."] })];
 
   it("FRESH-01: says in short whether the last refresh failed or went without something, each problem behind Details; nothing when it worked", () => {
     expect(feedLine(feed())).toBeNull();
-    expect(feedLine(failed)).toEqual({ text: "Couldn't update", problems: failed.problems, plain: [] });
-    expect(feedLine(partly)).toEqual({ text: "Partly updated", problems: partly.problems, plain: [] });
+    expect(feedLine(failed)).toEqual({ text: "Couldn't update", problems: [error], lacked: failed.lacked, plain: [] });
+    expect(feedLine(partly)).toEqual({ text: "Partly updated", problems: partly.problems, lacked: [], plain: [] });
+  });
+
+  it("GH-01: says it's waiting where a provider asked for that", () => {
+    expect(feedLine(feed({ error, problems: [error], waiting: true }))?.text).toMatch(/waiting/i);
   });
 
   it("SET-01: says without a tap why a feed never loaded, and what to do where I'm signed out", () => {
@@ -73,5 +85,28 @@ describe("the checklist's hosts", () => {
     expect(hostLines(off)).toMatchObject(["github.com", "git.example.com"].map((host) => ({ state: "optional", title: `${host} is switched off`, help: { label: "Switch on", switchOn: host } })));
     expect(checklistIntro(off)).toBe("Every host is switched off, so there's nothing to show.");
     expect(checklistIntro(setup(github(OUT)))).toBe("A few things are needed before it can show what's waiting on you.");
+  });
+});
+
+describe("the checklist on what's covered", () => {
+  const covering = (hosts: HostStatus[], config: typeof chosen) => coverageTitle({ hosts, config } as SetupStatus);
+  const none = { orgs: [], repos: [] };
+
+  it("SET-01: what's chosen is GitHub's; any other host is covered whole, and one that's off isn't said", () => {
+    expect(covering([github()], none)).toBe("Covering everything on GitHub that involves you");
+    expect(covering([github()], chosen)).toBe("Covering acme, acme/web");
+    expect(covering([github(), forge()], chosen)).toBe("Covering acme, acme/web, and everything on git.example.com that involves you");
+    expect(covering([github(), forge(true)], chosen)).toBe("Covering acme, acme/web");
+    const gitlab = { ...none, orgs: ["ops"] } as never;
+    expect(coverageTitle({ hosts: [github(), { ...forge(), covers: true }], config: { ...chosen, gitlab } } as unknown as SetupStatus)).toBe("Covering acme, acme/web, ops on git.example.com");
+    expect(coverageTitle({ hosts: [github(), { ...forge(), covers: true }], config: { ...none, gitlab } } as unknown as SetupStatus)).toBe("Covering ops on git.example.com, and everything on GitHub that involves you");
+    expect(covering([github(null, true), forge()], chosen)).toBe("Covering everything on git.example.com that involves you");
+  });
+
+  it("SET-01: a project counts on any host that's on, and what having none means is true there", () => {
+    const says = (hosts: HostStatus[], ...repos: string[]) => projectsLine({ hosts }, repos);
+    expect(says([github()], "acme/shop", "git.example.com/acme/shop")).toMatchObject({ state: "done", title: "1 Paseo project with a GitHub remote" });
+    expect(says([github(), forge()], "git.example.com/acme/shop")).toMatchObject({ state: "done", title: expect.stringMatching(/^1 Paseo project with .*github\.com or git\.example\.com/) });
+    expect(says([github(null, true), forge()], "acme/shop")).toMatchObject({ state: "optional", detail: expect.not.stringContaining("Next up") });
   });
 });

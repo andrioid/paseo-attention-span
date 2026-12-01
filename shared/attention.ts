@@ -4,8 +4,9 @@ import { keySet, uniqueKeys } from "./names";
 import type { KeptRow } from "./archive";
 import type { NewIssueInfo } from "./new-issue";
 import type { AttentionConfig, MergeMethod, SessionKind } from "./config";
-import { GITHUB_HOST, repoPlace } from "./identity";
+import { GITHUB_HOST, type ProviderId, repoPlace } from "./identity";
 import type { Work } from "./work";
+import { wordsAt } from "./words";
 
 // Tabs tell the story of my work: what I finished, what needs me, what waits on others, what's next.
 export type TabId = "history" | "doing" | "waiting" | "next";
@@ -55,6 +56,8 @@ export type ActionId =
   | "review"
   | "fix"
   | "rerun"
+  // Opens the pipeline that waits for a job to be started by hand.
+  | "start_job"
   | "address"
   | "update"
   | "rebase"
@@ -158,11 +161,13 @@ export interface ReviewerChoices {
   // Who reviewed or was asked on my other PRs in the repo.
   recent: Reviewer[];
   teams: Reviewer[];
-  // Why teams are missing, when GitHub wouldn't list them.
+  // Who's in the project, where the provider suggests nobody.
+  members?: Reviewer[];
+  // Why some are missing, when the provider wouldn't list them.
   teamsNote?: string;
 }
 
-// GitHub's reasons for closing an issue that Next up offers [NXT-11].
+// The reasons for closing an issue that Next up offers, where its provider has them [NXT-11].
 export const IssueCloseReason = z.enum(["completed", "not_planned"]);
 export type IssueCloseReason = z.infer<typeof IssueCloseReason>;
 
@@ -181,10 +186,21 @@ export interface Target {
   baseRefName?: string;
   headRefOid?: string;
   defaultBranch?: string;
+  pipelineUrl?: string;
+  // It has none yet, and that's the page of all.
+  pipelineMissing?: true;
   // Missing where there's none to choose [PRS-04].
   mergeMethod?: MergeMethod;
+  // Merged with its project's method, which says whether its commits are squashed, or leaves that to it.
+  merging?: Merging;
   // Every PR in the stack, bottom first: mine, and others' that ask for my review [ATT-04].
   stack?: StackPr[];
+}
+
+export interface Merging {
+  // Unknown where the provider doesn't say.
+  squash?: boolean;
+  fixed?: boolean;
 }
 
 export interface StackPr {
@@ -220,8 +236,8 @@ export function checkoutPr(kind: SessionKind, target: Pick<Target, "number" | "h
 }
 
 // The name of a session and its new workspace; a review says so, apart from work on my own PRs [SES-09].
-export function sessionTitle(kind: SessionKind, target: Pick<Target, "kind" | "number" | "title">): string {
-  const item = `${target.kind === "pr" ? "PR" : "Issue"} ${target.number}: ${target.title}`;
+export function sessionTitle(kind: SessionKind, target: Pick<Target, "kind" | "repo" | "number" | "title">, hosts?: Hosts): string {
+  const item = `${target.kind === "pr" ? wordsAt(target.repo, hosts).pr : "Issue"} ${target.number}: ${target.title}`;
   return (kind === "review" ? `Review ${item}` : item).slice(0, 120);
 }
 
@@ -261,6 +277,8 @@ export interface Item {
   // Whom it waits on: in Waiting, and on my PRs in Doing whom I asked that hasn't reviewed yet [WAI-02, PRS-15].
   waitingOn?: WaitingOn[];
   wait?: Wait;
+  // Why its provider couldn't merge or rebase what its actions apply to, in its words.
+  problem?: string;
   actions: ActionId[];
   // Linked PRs under an issue, or the PRs above the bottom of a stack.
   children: SubRow[];
@@ -433,8 +451,9 @@ export interface ItemDetails {
 
 export interface FailingChecks {
   pr: number;
-  // Checks from GitHub Actions can be rerun; other status checks can't.
+  // On GitHub, checks from GitHub Actions can be rerun; other status checks can't.
   checks: { name: string; rerunnable: boolean }[];
+  // What's rerun: GitHub's workflow runs, or GitLab's pipeline.
   runs: { id: number; attempt: number }[];
 }
 
@@ -564,6 +583,10 @@ export interface FeedStatus {
   // What's wrong with what it shows, a short sentence each: why the last refresh failed, what the one that filled the lists
   // went without. Without an error, it's partly updated.
   problems?: string[];
+  // Those of the problems the lists shown lacked already, beside why the last refresh failed.
+  lacked?: string[];
+  // The last refresh failed only as a provider wants to be asked nothing for a while.
+  waiting?: true;
   // Nothing that could need me, and no Merge, is in doubt by them.
   settled?: true;
   // When the server next refreshes it by itself, on its schedule or an extra refresh: the screen reads the view again
@@ -574,12 +597,59 @@ export interface FeedStatus {
 // The tabs whose items can be dismissed [ATT-08].
 export type DismissTab = "doing" | "waiting";
 
+// The changes a source may support, each with its Undo, in words for when it doesn't (server/source.ts).
+export const SOURCE_ACTIONS = {
+  updateBranch: "update a branch",
+  merge: "merge",
+  close: "close a change",
+  reopen: "reopen a change",
+  claim: "claim or unclaim an issue",
+  closeIssue: "close or reopen an issue",
+  setReady: "mark a change ready for review",
+  setAutoMerge: "turn auto-merge on or off",
+  react: "react to a comment",
+  requestReviewers: "ask for a review",
+  rerunFailed: "rerun failed jobs",
+};
+export type SourceAction = keyof typeof SOURCE_ACTIONS;
+export const EVERY_ACTION = Object.keys(SOURCE_ACTIONS) as SourceAction[];
+
+// What a card's actions need of its source. The rest need nothing: sessions, opening, and notes of my own.
+export const ACTION_NEEDS: Partial<Record<ActionId, SourceAction>> = {
+  acknowledge: "react",
+  rerun: "rerunFailed",
+  update: "updateBranch",
+  ready: "setReady",
+  request_review: "requestReviewers",
+  automerge: "setAutoMerge",
+  merge: "merge",
+  close: "close",
+};
+
+export type Hosts = Record<string, { provider: ProviderId; supports: readonly SourceAction[] }>;
+
+// Whether something can be done where a repository is; everything on github.com, also before a view says.
+export function can(viewer: Pick<AttentionView, "hosts"> | null | undefined, repo: string, action: SourceAction): boolean {
+  const host = repoPlace(repo).host.toLowerCase();
+  return viewer?.hosts?.[host]?.supports.includes(action) ?? host === GITHUB_HOST;
+}
+
+// A host beside GitHub whose work shows since it was listed, and the CLI it shows through.
+export interface NewHost {
+  host: string;
+  cli: string;
+}
+
 // What the client renders: dismissed items removed, grouped per tab.
 export interface AttentionView {
   feeds: Record<FeedId, FeedStatus>;
   // My account on GitHub, and by host on any others.
   login: string | null;
   logins?: Record<string, string>;
+  // What's said of a host's items without its source, by the hosts listed.
+  hosts?: Hosts;
+  // A host to say once that its work shows now too, until Got it.
+  newHost?: NewHost;
   // Items in Doing that need me; the sidebar shows it, adding Wrap up's rows client-side [ATT-09, ATT-22].
   count: number;
   doing: Section[];
@@ -628,8 +698,8 @@ export interface AttentionView {
   revision: number;
 }
 
-// Who I am, where a repository is.
-export type Viewer = Pick<AttentionView, "login" | "logins">;
+// Who I am, and what can be done, where a repository is.
+export type Viewer = Pick<AttentionView, "login" | "logins" | "hosts">;
 export function loginAt({ login, logins }: Viewer, repo: string): string | null {
   const { host } = repoPlace(repo);
   return host === GITHUB_HOST ? login : (logins?.[host] ?? null);

@@ -1,4 +1,5 @@
 import type { FailingChecks } from "./attention";
+import { WORDS, type Words } from "./words";
 
 // What Rerun failed jobs says about a PR's failing checks, in one line: how many failed, which, and whether they were rerun
 // before, so a flaky check can be told from a real failure [PRS-09].
@@ -7,13 +8,13 @@ export interface CheckGroup {
   // A matrix's jobs share the name before " (": e2e (chromium) and e2e (firefox) are e2e. A job alone keeps its full name.
   name: string;
   count: number;
-  // Checks from GitHub Actions can be rerun; other status checks can't.
+  // On GitHub, checks from GitHub Actions can be rerun; other status checks can't.
   rerunnable: boolean;
 }
 
 export interface RerunSummary {
   failed: number;
-  // Of those, the ones from GitHub Actions.
+  // Of those, the ones that can be rerun.
   rerunnable: number;
   // How often the failing runs were rerun already: the most of any run.
   reruns: number;
@@ -57,10 +58,10 @@ export const rerunHistory = (reruns: number) => (reruns === 0 ? "not rerun" : re
 
 // Every failing check by its full name, one per line, under its PR in a stack, saying which can't rerun: the hint, and what a
 // screen reader hears.
-export function failingList(failing: FailingChecks[]): string {
+export function failingList(failing: FailingChecks[], words: Words = WORDS.github): string {
   const stack = failing.filter((f) => f.checks.length > 0).length > 1;
   return failing
     .filter((f) => f.checks.length > 0)
-    .flatMap((f) => [...(stack ? [`#${f.pr}`] : []), ...f.checks.map((check) => `${stack ? "  " : ""}${check.name}${check.rerunnable ? "" : " · not GitHub Actions, can't rerun"}`)])
+    .flatMap((f) => [...(stack ? [`${words.sigil.pr}${f.pr}`] : []), ...f.checks.map((check) => `${stack ? "  " : ""}${check.name}${check.rerunnable ? "" : ` · ${words.ci.not}, can't rerun`}`)])
     .join("\n");
 }

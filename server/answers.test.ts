@@ -21,7 +21,7 @@ let answer: (ask: Ask, data: Record<string, unknown>) => Answer = () => ({});
 vi.mock("node:child_process", async (original) => ({
   ...(await original<object>()),
   spawn: () => {
-    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), kill: () => void running.delete(child), stdin: { end: (input: string) => void reply(input) } });
+    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), kill: () => void running.delete(child), stdin: { on: () => {}, end: (input: string) => void reply(input) } });
     const reply = (input: string) => {
       const { query, variables } = JSON.parse(input) as { query: string; variables: object };
       const asked = Object.keys(variables)[0] ?? query.match(/query (\w+)/)?.[1] ?? "login";
@@ -29,7 +29,7 @@ vi.mock("node:child_process", async (original) => ({
       if (!found) return;
       running.delete(child);
       const body = { data: found.data === null ? null : { ...usual(query, Object.keys(variables)), ...found.data }, errors: found.errors };
-      child.stdout.emit("data", JSON.stringify(body));
+      child.stdout.emit("data", Buffer.from(JSON.stringify(body)));
       child.emit("close", found.errors ? 1 : 0);
     };
     running.add(child);

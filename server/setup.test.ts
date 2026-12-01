@@ -5,7 +5,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { blocks } from "../shared/hosts";
 import type { CliStatus, HostStatus, SetupStatus } from "../shared/setup";
 import { fixtureAnswers } from "./fixture";
-import { checkCoverage, GH, setupStatus } from "./setup";
+import { checkCoverage, GH } from "./setup";
+import { setupStatus } from "./setup-status";
 import { createStore, type Store } from "./store";
 
 // Previews' answers: names are checked against made-up GitHub data, and gh counts as signed in.
@@ -16,7 +17,7 @@ beforeAll(async () => {
   store = createStore(dir);
 });
 
-const github = (status: CliStatus | null): HostStatus => ({ host: "github.com", off: !status, cli: GH, status, covers: true });
+const github = (status: CliStatus | null): HostStatus => ({ host: "github.com", provider: "github", off: !status, cli: GH, status, covers: true });
 const status = (gh: Partial<CliStatus>, error: string | null = null): SetupStatus => ({
   hosts: [github({ found: true, login: "me", error: null, ...gh })],
   config: { error, orgs: [], repos: [], nextUp: { mine: false, orgs: [], repos: [] }, fields: {}, followThreads: false, onlyQuestionsWait: false },
@@ -39,7 +40,7 @@ describe("setup", () => {
 
   it("SET-01: reports a broken config.json with the reason", async () => {
     await writeFile(join(dir, "config.json"), "{ not json");
-    const result = await setupStatus(store, async () => [github(await fixtureAnswers.ghStatus())]);
+    const result = await setupStatus(store, async () => ({ hosts: [github(await fixtureAnswers.ghStatus())] }));
     expect(result.hosts[0].status?.login).toBe("me");
     expect(result.config.error).toMatch(/Can't read .*config\.json/);
   });

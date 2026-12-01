@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { Target } from "../shared/attention";
+import type { Hosts, Target } from "../shared/attention";
 import { AttentionConfig } from "../shared/config";
 import { paseoAgent, paseoWorkspace } from "../shared/test-builders";
 import type { SessionSource, WorkspaceCreateOptions } from "./session-source";
-import { findCheckout, githubProjects, startSession } from "./sessions";
+import { findCheckout, projectsOn, startSession } from "./sessions";
 
 const config = AttentionConfig.parse({});
 // Paseo with a project per key, as its daemon makes them: host, port unless it's the usual one, and path.
@@ -30,15 +30,16 @@ describe("an item's project", () => {
     expect(await projectOf("gitlab.com/group/sub/app", "remote:gitlab.com/group/sub", "remote:gitlab.com/group/sub/app/more", "remote:gitlab.com/sub/app", "remote:github.com/sub/app")).toBeNull();
   });
 
-  it("SES-07, NXT-08: the projects to choose from are GitHub's only", async () => {
-    const projects = await githubProjects(paseo("remote:gitlab.com/group/app", "remote:github.com/acme/shop", "path:/src"));
-    expect(projects.map((project) => project.repo)).toEqual(["acme/shop"]);
+  it("SES-07, NXT-08: the projects to choose from are GitHub's only for a new issue, and the issue's own host's for where its code lives", async () => {
+    const host = paseo("remote:gitlab.com/group/app", "remote:github.com/acme/shop", "path:/src");
+    expect((await projectsOn(host, "github.com")).map((project) => project.repo)).toEqual(["acme/shop"]);
+    expect((await projectsOn(host, "gitlab.com")).map((project) => project.repo)).toEqual(["gitlab.com/group/app"]);
   });
 });
 
 describe("a start's checkout", () => {
   // Starts a review on a PR in `repo`, which has a project; answers with the worktree asked for.
-  async function checkedOut(repo: string, key: string) {
+  async function checkedOut(repo: string, key: string, hosts?: Hosts) {
     const asked: WorkspaceCreateOptions[] = [];
     const source = {
       createWorkspace: async (options) => (asked.push(options), paseoWorkspace("w1", "feature")),
@@ -48,12 +49,20 @@ describe("a start's checkout", () => {
     const host = paseo(key);
     const target = pr(repo);
     const checkout = await findCheckout(host, config, target, async () => null);
-    await startSession(host, source, { itemKey: `${repo}#7`, kind: "review", target, prompt: "", config, fetchProviders: async () => [], checkout });
-    return asked[0].source;
+    await startSession(host, source, { itemKey: `${repo}#7`, kind: "review", target, prompt: "", config, hosts, fetchProviders: async () => [], checkout });
+    return { ...asked[0].source, title: asked[0].title };
   }
 
   it("SES-01: is of the PR, at its repository's provider", async () => {
     expect(await checkedOut("acme/shop", "remote:github.com/acme/shop")).toMatchObject({ action: "checkout", checkoutSource: { kind: "change_request", forge: "github", number: 7 } });
+    const listed = { "git.example.com": { provider: "gitlab" as const, supports: [] } };
+    expect(await checkedOut("git.example.com/group/app", "remote:git.example.com/group/app", listed)).toMatchObject({ checkoutSource: { kind: "change_request", forge: "gitlab", number: 7 } });
+  });
+
+  it("SES-09: names the session and its workspace as its provider does", async () => {
+    expect((await checkedOut("acme/shop", "remote:github.com/acme/shop")).title).toBe("Review PR 7: T");
+    const listed = { "git.example.com": { provider: "gitlab" as const, supports: [] } };
+    expect((await checkedOut("git.example.com/group/app", "remote:git.example.com/group/app", listed)).title).toBe("Review MR 7: T");
   });
 
   it("SES-01: never takes another host's number for a GitHub PR", async () => {

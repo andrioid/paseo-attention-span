@@ -2,14 +2,16 @@ import { openExternalUrl, type PluginScreenProps, usePaseo, useRpc } from "@getp
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import type { ActionId, AgentSummary, AttentionView, DismissTab, HistoryFilter, IssueCloseReason, Item, NextUpIssue, Target, Viewer, WrapItem } from "../shared/attention";
+import { type ActionId, type AgentSummary, type AttentionView, can, type DismissTab, type FailingChecks, type HistoryFilter, type IssueCloseReason, type Item, type NextUpIssue, type Target, type Viewer, type WrapItem } from "../shared/attention";
 import type { AttentionConfig, SessionKind } from "../shared/config";
 import { summarizeRerun } from "../shared/checks";
 import { ALL_NOTES, ALL_WRAP } from "../shared/got-it";
 import { type ArchiveOutcome, archiveTarget, type KeptRow } from "../shared/archive";
 import { parseKey } from "../shared/identity";
+import { actionUrl } from "../shared/item-view";
 import type { FilterChange } from "../shared/next-up-filter";
 import { ACTION_SESSION, renderPrompt } from "../shared/prompts";
+import { asReason, closeReasons, numberOf, wordsAt } from "../shared/words";
 import * as rpc from "../shared/rpc";
 import { type useAttention, VIEW_QUERY_KEY, writeView } from "./data";
 import { type FetchDetails, fetchTarget, itemDetailsQueries } from "./details";
@@ -73,8 +75,8 @@ export interface Actions {
   fetchDetails: FetchDetails;
   act: (item: Item, action: ActionId) => void;
   requestReviewers: (item: Item, reviewers: string[]) => void;
-  // Without run ids, it finds them first: Rerun pressed before the sheet had the failing checks.
-  rerun: (item: Item, runIds?: number[]) => void;
+  // Without the failing checks, it finds them first: Rerun pressed before the sheet had the failing checks.
+  rerun: (item: Item, failing?: FailingChecks[]) => void;
   acknowledge: (item: Item, commentIds: string[]) => void;
   confirm: (item: Item, action: "merge" | "close", comment?: string) => void;
   dismiss: (item: Item) => void;
@@ -98,6 +100,7 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
   const undismiss = useRpc(rpc.undismissItem);
   const restore = useRpc(rpc.restoreDismissed);
   const gotIt = useRpc(rpc.gotIt);
+  const gotItHost = useRpc(rpc.gotItHost);
   const saveHistoryFilter = useRpc(rpc.setHistoryFilter);
   const archiveSessions = useRpc(rpc.archiveSessions);
   const archiveWorktreeRpc = useRpc(rpc.archiveWorktree);
@@ -112,6 +115,7 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
   const update = useRpc(rpc.updateBranch);
   const merge = useRpc(rpc.mergePullRequest);
   const close = useRpc(rpc.closePullRequest);
+  const reopen = useRpc(rpc.reopenPullRequest);
   const claim = useRpc(rpc.claimIssue);
   const unclaim = useRpc(rpc.unclaimIssue);
   const setReady = useRpc(rpc.setReady);
@@ -129,6 +133,8 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
   const [placing, setPlacing] = useState<Placing | null>(null);
   const [options, setOptions] = useState<OptionsSpec | null>(null);
   const view = attention.data;
+  const hosts = view?.hosts;
+  const prOf = (item: Item) => wordsAt(item.target.repo, hosts).pr;
 
   // Every action runs here, so that when it finishes, everything that shows what it changed already does: the screen, the
   // sidebar's count, every tab [FRESH-04]. Busy while it runs (the card's spinner), and nothing changes before its answer:
@@ -176,9 +182,9 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
   // [SES-10]. Paseo's own entries for the agent and its worktree are written before the spinner stops, so the card offers
   // it at once and Next up's issue is in In progress, without waiting for Paseo's stream [FRESH-04, SES-11].
   async function startOn(write: Write, itemKey: string, kind: SessionKind, target: Target, config: AttentionConfig, choice: OptionsChoice) {
-    const created = await startSession(paseo, sessionSource!, { itemKey, kind, target, config, fetchProviders, ...choice });
+    const created = await startSession(paseo, sessionSource!, { itemKey, kind, target, config, hosts: view?.hosts, fetchProviders, ...choice });
     write({ sessions: createdResult(created) });
-    toast.show(`Session started on #${target.number}`, { variant: "success" });
+    toast.show(`Session started on ${numberOf(target, hosts)}`, { variant: "success" });
   }
 
   // One tap: start a session with defaults [SES-01]. An open one is offered first, by the card [SES-03].
@@ -193,7 +199,7 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
     if (!checkout.project && target.kind === "issue") return setPlacing({ itemKey, kind, target, missing: checkout.repo, before });
     if (before) write({ view: await before() });
     const { context } = await fetchContext({ kind, target });
-    await startOn(write, itemKey, kind, target, config, { prompt: renderPrompt(kind, target, context, config), checkout });
+    await startOn(write, itemKey, kind, target, config, { prompt: renderPrompt(kind, target, context, config, view?.hosts), checkout });
   }
 
   function place(codeRepo: string) {
@@ -252,7 +258,7 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
         const sessions = new Set(items.flatMap((item) => item.wrap.sessions.map((session) => session.id))).size;
         // A worktree that stayed lingers as a row saying why; the toast only confirms [ATT-22].
         const kept = outcome.kept.length ? ` · ${outcome.kept.length === 1 ? "worktree" : "worktrees"} kept` : "";
-        toast.show(`${sessions === 1 ? `Archived the session on #${items[0].number}` : `Archived ${sessions} sessions`}${kept}`, { variant: "success" });
+        toast.show(`${sessions === 1 ? `Archived the session on ${numberOf(items[0], hosts)}` : `Archived ${sessions} sessions`}${kept}`, { variant: "success" });
       } else if (outcome.reason === "working") {
         toast.error(`Couldn't archive: ${outcome.message}`);
       }
@@ -285,20 +291,24 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
       act: (item, action) => {
         const session = ACTION_SESSION[action];
         const { target } = item;
-        if (action === "reply") return void openExternalUrl(item.person?.url ?? item.url);
+        const pr = prOf(item);
+        const url = actionUrl(action, item);
+        if (url) return void openExternalUrl(url);
         // [HIS-07]
         if (action === "got_it" && item.change) {
           const { id } = item.change;
           return change(item.key, "Got it", () => gotIt({ ids: [id], on: true }), `Cleared the note on “${item.title}”`, () => gotIt({ ids: [id], on: false }));
         }
         if (session) return void startWithDefaults(item.key, session, target);
-        if (action === "update") change(item.key, "Update", () => update({ key: item.key, target }), `Updating PR ${target.number} with ${target.baseRefName}`);
+        // Failed, what the provider says of it is on the card by then.
+        const updating = () => update({ key: item.key, target }).catch((error) => (void queryClient.invalidateQueries({ queryKey: VIEW_QUERY_KEY }), Promise.reject(error)));
+        if (action === "update") change(item.key, "Update", updating, `Updating ${pr} ${target.number} with ${target.baseRefName}`);
         // [PRS-11]
         if (action === "ready")
-          change(item.key, "Ready for review", () => setReady({ key: item.key, target, ready: true }), `PR ${target.number} is ready for review`, () => setReady({ key: item.key, target, ready: false }));
+          change(item.key, "Ready for review", () => setReady({ key: item.key, target, ready: true }), `${pr} ${target.number} is ready for review`, () => setReady({ key: item.key, target, ready: false }));
         // [PRS-10]
         if (action === "automerge")
-          change(item.key, "Auto-merge", () => setAutoMerge({ key: item.key, target, on: true }), `PR ${target.number} merges once checks pass`, () => setAutoMerge({ key: item.key, target, on: false }));
+          change(item.key, "Auto-merge", () => setAutoMerge({ key: item.key, target, on: true }), `${pr} ${target.number} merges once checks pass`, () => setAutoMerge({ key: item.key, target, on: false }));
       },
       // [PRS-09]
       rerun: (item, known) => {
@@ -307,18 +317,18 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
           item.key,
           "Rerun",
           async () => {
-            const runIds = known ?? summarizeRerun((await fetchTarget(queryClient, itemDetailsQueries(item, fetchDetails))).failing).runIds;
-            if (runIds.length === 0) throw new Error("no failed GitHub Actions jobs to rerun");
-            return rerunFailed({ key: item.key, target: item.target, runIds });
+            const failing = known ?? (await fetchTarget(queryClient, itemDetailsQueries(item, fetchDetails))).failing;
+            if (summarizeRerun(failing).runIds.length === 0) throw new Error(`no failed ${wordsAt(item.target.repo, hosts).ci.name} jobs to rerun`);
+            return rerunFailed({ key: item.key, target: item.target, failing });
           },
-          `Rerunning the failed jobs of PR ${item.target.number}`,
+          `Rerunning the failed jobs of ${prOf(item)} ${item.target.number}`,
         );
       },
       // [PRS-12]
       requestReviewers: (item, reviewers) => {
         const { target } = item;
         const names = reviewers.length === 1 ? reviewers[0] : `${reviewers.length} reviewers`;
-        change(item.key, "Request review", () => requestReviewers({ key: item.key, target, reviewers, on: true }), `Asked ${names} to review PR ${target.number}`, () =>
+        change(item.key, "Request review", () => requestReviewers({ key: item.key, target, reviewers, on: true }), `Asked ${names} to review ${prOf(item)} ${target.number}`, () =>
           requestReviewers({ key: item.key, target, reviewers, on: false }),
         );
       },
@@ -326,12 +336,18 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
       acknowledge: (item, ids) => {
         const { key = item.key } = item.person ?? {};
         const set = (on: boolean) => react({ key: item.key, target: { key, repo: parseKey(key)?.repo ?? item.repo }, subjectIds: ids, on });
-        change(item.key, "Acknowledge", () => set(true), `Acknowledged ${ids.length === 1 ? "a comment" : `${ids.length} comments`} on #${item.number}`, () => set(false));
+        change(item.key, "Acknowledge", () => set(true), `Acknowledged ${ids.length === 1 ? "a comment" : `${ids.length} comments`} on ${numberOf(item, hosts)}`, () => set(false));
       },
       confirm: (item, action, comment) =>
         action === "merge"
-          ? change(item.key, "Merge", () => merge({ key: item.key, target: item.target }), `PR ${item.target.number} merged`)
-          : change(item.key, "Close", () => close({ key: item.key, target: item.target, comment }), `PR ${item.target.number} closed`),
+          ? change(item.key, "Merge", () => merge({ key: item.key, target: item.target }), `${prOf(item)} ${item.target.number} merged`)
+          : change(
+              item.key,
+              "Close",
+              () => close({ key: item.key, target: item.target, comment }),
+              `${prOf(item)} ${item.target.number} closed`,
+              can(view, item.target.repo, "reopen") ? () => reopen({ key: item.key, target: item.target }) : undefined,
+            ),
       // Got it on every Changed by others note at once; one Undo brings them all back [HIS-07].
       gotItAll: (items) => {
         const ids = items.flatMap((item) => (item.change ? [item.change.id] : []));
@@ -357,12 +373,12 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
     onClaim: (issue: NextUpIssue, on: boolean) => {
       const target = issueTarget(issue);
       const [take, giveBack] = [() => claim({ key: issue.key, target }), () => unclaim({ key: issue.key, target })];
-      change(issue.key, on ? "Claim" : "Unclaim", on ? take : giveBack, `${on ? "Claimed" : "Unclaimed"} #${issue.number}`, on ? giveBack : take);
+      change(issue.key, on ? "Claim" : "Unclaim", on ? take : giveBack, `${on ? "Claimed" : "Unclaimed"} ${numberOf(issueTarget(issue), hosts)}`, on ? giveBack : take);
     },
     // Undo reopens; a comment already posted stays [NXT-11].
-    onCloseIssue: (issue: NextUpIssue, reason: IssueCloseReason, comment: string) => {
+    onCloseIssue: (issue: NextUpIssue, reason: IssueCloseReason | undefined, comment: string) => {
       const target = issueTarget(issue);
-      const done = `Closed #${issue.number} as ${reason === "completed" ? "completed" : "not planned"}`;
+      const done = `Closed ${numberOf(target, hosts)}${asReason(reason)}`;
       change(issue.key, "Close", () => closeIssue({ key: issue.key, target, reason, comment: comment || undefined }), done, () => reopenIssue({ key: issue.key, target }));
     },
   };
@@ -376,11 +392,12 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
     onCloseIssue: (item: WrapItem) => {
       const key = item.wrap.itemKey;
       const target: Target = { kind: "issue", repo: item.repo, number: item.number, title: item.title, url: item.url };
-      change(item.key, "Close", () => closeIssue({ key, target, reason: "completed" }), `Closed #${item.number} as completed`, () => reopenIssue({ key, target }));
+      const [reason] = closeReasons(target.repo, hosts);
+      change(item.key, "Close", () => closeIssue({ key, target, reason }), `Closed ${numberOf(target, hosts)}${asReason(reason)}`, () => reopenIssue({ key, target }));
     },
     onKeepOpen: (item: WrapItem) => {
       const key = item.wrap.itemKey;
-      change(item.key, "Keep open", () => keepOpen({ key, on: true }), `Kept #${item.number} open`, () => keepOpen({ key, on: false }));
+      change(item.key, "Keep open", () => keepOpen({ key, on: true }), `Kept ${numberOf(item, hosts)} open`, () => keepOpen({ key, on: false }));
     },
   };
 
@@ -444,6 +461,7 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
     archiveRows,
     archiveWorktree,
     dismissKept: (row: KeptRow) => void settle(`kept:${row.workspaceId}`, "Dismiss", async (write) => write({ view: await dismissKept({ workspaceId: row.workspaceId }) })),
+    gotItHost: (host: string) => void settle("host", "Got it", async (write) => write({ view: await gotItHost({ host }) })),
     itemActions,
     issueActions,
     askActions,

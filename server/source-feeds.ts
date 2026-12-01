@@ -1,14 +1,14 @@
-import { type Attention, baseItem, type CloseAsk, type FeedId, type FeedStatus, type Item, memberKeys } from "../shared/attention";
+import { ACTION_NEEDS, type ActionId, type Attention, baseItem, type CloseAsk, type FeedId, type FeedStatus, type Item, memberKeys } from "../shared/attention";
 import type { AttentionConfig } from "../shared/config";
 import { hostOfKey, parseKey } from "../shared/identity";
 import { rememberGroups } from "../shared/wrap-up";
-import { named, sameName } from "../shared/names";
+import { cantTellMerge, named, sameName } from "../shared/names";
 import { acknowledge, changeCandidates, type ChangeLedger, EMPTY_LEDGER, nextLedger, ownClosed, reopenCandidates, withGotIt } from "./changes";
 import { classify, classifyCloseAsks, classifyHistory } from "./classify";
 import type { Change as ChangeFacts, LiveData, ReferencedIssue } from "./model";
 import type { Port } from "./port";
-import { historySince } from "./queries";
-import { OtherAccount, type Partly, type Source } from "./source";
+import { historySince } from "./time-zone";
+import { canDo, OtherAccount, type Partly, type Source, Waiting } from "./source";
 import { SourceState } from "./store";
 import { applyPending, doneItem, type Effect, isPending, onEveryChange, type Pending, takenOff } from "./view";
 
@@ -27,6 +27,9 @@ const CHECKS_MS = 5 * 60_000;
 // Opening the screen fetches a live feed older than this [FRESH-01].
 const OPENED_MAX_AGE_MS = 5 * 60_000;
 
+// As often as that in a row, a provider that wants to be asked nothing for a while is asked as soon as it may be.
+const WAITS = 3;
+
 // What a refresh goes without, as it's said: in doubt if any of the same words is.
 function hearing() {
   const heard = new Map<string, boolean>();
@@ -38,8 +41,12 @@ function hearing() {
 // Why an extra live refresh is wanted, and from when on a refresh would do.
 type Want = { why: "turn" | "checks" | "opened"; at: number };
 
-// What a change does to the lists: an effect, Finished (merged or closed, so off the lists and maybe into History), or nothing.
-export type Change = Effect | { kind: "finished"; notPlanned?: boolean } | null;
+// An action that shows what's fetched after it waits no longer than this for that.
+const FETCHED_MS = 10_000;
+
+// What a change does to the lists: an effect, Finished (merged or closed, so off the lists and maybe into History), only what's
+// fetched after it, whether it worked or not, or nothing.
+export type Change = Effect | { kind: "finished"; notPlanned?: boolean } | { kind: "fetched" } | null;
 
 interface Feed {
   inFlight: Promise<void> | null;
@@ -47,6 +54,11 @@ interface Feed {
   next: Promise<void> | null;
   lastAttemptAt: number;
   error: string | null;
+  // Why it failed last, as the provider wants to be asked nothing for a while, when it's refreshed again, and how often in a row
+  // it was asked and said so.
+  waiting: Waiting | null;
+  wait: { at: number; cancel: () => void } | null;
+  waits: number;
 }
 
 // What a source's feeds need of the service they're in.
@@ -82,8 +94,8 @@ export class SourceFeeds {
   // Merged PRs of mine a History fetch was asked for, once each, so a search slow to show one doesn't fetch on every refresh.
   private historyAskedFor = new Set<string>();
   private feeds: Record<FeedId, Feed> = {
-    live: { inFlight: null, next: null, lastAttemptAt: 0, error: null },
-    history: { inFlight: null, next: null, lastAttemptAt: 0, error: null },
+    live: { inFlight: null, next: null, lastAttemptAt: 0, error: null, waiting: null, wait: null, waits: 0 },
+    history: { inFlight: null, next: null, lastAttemptAt: 0, error: null, waiting: null, wait: null, waits: 0 },
   };
   private followUps: Partial<Record<FeedId, () => void>> = {};
   // Extra live refreshes still wanted, the one waiting for its time, and when the last one began [FRESH-01, FRESH-04].
@@ -114,6 +126,7 @@ export class SourceFeeds {
   stop(): void {
     this.stopped = true;
     for (const cancel of Object.values(this.followUps)) cancel();
+    for (const feed of Object.values(this.feeds)) feed.wait?.cancel();
     this.extra?.cancel();
     this.extra = null;
   }
@@ -226,20 +239,37 @@ export class SourceFeeds {
       const now = new Date(this.now());
       if (id === "live") await this.fetchLive(now);
       else await this.fetchHistory(now);
-      feed.error = null;
+      feed.wait?.cancel();
+      Object.assign(feed, { error: null, waiting: null, wait: null, waits: 0 });
       await this.service.save();
     } catch (error) {
       // A CLI may say more than a line; the log has it all.
       const { message } = error as Error;
       const before = feed.error;
+      const stillWaits = !!feed.waiting && error instanceof Waiting;
       feed.error = message.trim().split("\n")[0].slice(0, 200);
+      if (error instanceof Waiting) this.waitFor(feed, id, error);
+      else Object.assign(feed, { waiting: null, waits: 0 });
       this.service.changed();
       this.service.failed();
-      if (feed.error !== before) console.error(`Attention Span ${id} refresh of ${this.host} failed:`, message);
+      if (feed.error !== before && !stillWaits) console.error(`Attention Span ${id} refresh of ${this.host} failed:`, message);
       throw error;
     } finally {
       if (id === "live") this.followChecks();
     }
+  }
+
+  // Refreshed again once its provider may be asked, a few times in a row; then its schedule does it. Asked sooner, nothing is
+  // sent, which is none of them.
+  private waitFor(feed: Feed, id: FeedId, waiting: Waiting): void {
+    feed.waiting = waiting;
+    if (waiting.sent) feed.waits += 1;
+    feed.wait?.cancel();
+    feed.wait = null;
+    if (this.stopped || !this.service.port.backgroundRefreshes || feed.waits > WAITS) return;
+    const at = Math.max(waiting.until, this.now());
+    const again = () => ((feed.wait = null), void this.refresh(id).catch(() => {}));
+    feed.wait = { at, cancel: this.service.port.setTimer(again, at - this.now()) };
   }
 
   private async fetchLive(now: Date): Promise<void> {
@@ -255,34 +285,47 @@ export class SourceFeeds {
     const askOff = await this.askOff(partly);
     if (!this.from(login, "live", accounts)) return;
     const finished = ownClosed(found.data);
+    const untold: string[] = [];
     const attention: Attention = {
-      ...classify({ data: this.withPushes(found.data, now), config: this.service.config(), now }),
+      ...classify({ data: this.withPushes(found.data, now), config: this.service.config(), now, untold: (key) => untold.push(key) }),
       ...(found.unclaimedFrom ? { unclaimedFrom: found.unclaimedFrom } : {}),
       ...(finished.length ? { ownClosed: finished } : {}),
       ...(askOff.length ? { askOff } : {}),
     };
+    if (untold.length) partly(cantTellMerge(untold));
     this.fetched({ live: { fetchedAt: now.toISOString(), attention, ...went() } });
-    const { mentionDays, historyWeeks } = this.service.config();
     // With the issues leading them from elsewhere, each member where it's from.
     const across = this.service.grouped().filter((item) => memberKeys(item).some((key) => hostOfKey(key) === this.host) && memberKeys(item).some((key) => hostOfKey(key) !== this.host));
-    const groups = rememberGroups(this.state.groups, [...attention.items, ...across], now, Math.max(mentionDays, historyWeeks * 7 + 7));
+    const groups = rememberGroups(this.state.groups, [...attention.items, ...across], now, this.keepDays);
     this.state.groups = across.length ? Object.fromEntries(Object.entries(groups).filter(([key]) => hostOfKey(key) === this.host)) : groups;
     this.followMerges();
   }
 
+  // How long what isn't listed any more is remembered: long enough for History.
+  private get keepDays(): number {
+    const { mentionDays, historyWeeks } = this.service.config();
+    return Math.max(mentionDays, historyWeeks * 7 + 7);
+  }
+
   // When each open change was pushed, where the source doesn't know: its last commit's date or when its head was first seen
-  // to have changed, whichever is later, as an amend or a rebase can keep the commit's date [PRS-02]. Only what's listed now
-  // is remembered.
+  // to have changed, whichever is later, as an amend or a rebase can keep the commit's date [PRS-02]. One not listed for
+  // a while is remembered too, as it may come back with another head.
   private withPushes(data: LiveData, now: Date): LiveData {
     const { heads = {} } = this.state;
-    const seen: typeof heads = {};
+    const at = now.toISOString();
+    const since = new Date(now.getTime() - this.keepDays * 86_400_000).toISOString();
+    const seen: typeof heads = Object.fromEntries(Object.entries(heads).map(([key, head]) => [key, { at, ...head }] as const).filter(([, head]) => head.at >= since));
     const withPush = (change: ChangeFacts): ChangeFacts => {
-      if (change.pushedAt) return change;
-      const { key, headCommit: head, lastCommitAt = "" } = change;
+      if (change.pushedAt) return delete seen[change.key], change;
+      const { key, headCommit: head, lastCommitAt = "", mergeError, ...rest } = change;
       const before = heads[key];
-      const pushedAt = before && before.head !== head ? now.toISOString() : before?.pushedAt;
-      seen[key] = { head, pushedAt };
-      return pushedAt && pushedAt > lastCommitAt ? { ...change, pushedAt } : change;
+      const moved = !!before && before.head !== head;
+      const pushedAt = moved ? at : before?.pushedAt;
+      // What went wrong at an earlier head isn't this one's, unless it's said anew.
+      const old = mergeError && !change.rebasing && mergeError === (moved ? before.error : before?.old) ? mergeError : undefined;
+      seen[key] = { head, pushedAt, at, ...(mergeError ? { error: mergeError } : {}), ...(old ? { old } : {}) };
+      const known = old ? { ...rest, key, headCommit: head, lastCommitAt: change.lastCommitAt } : change;
+      return pushedAt && pushedAt > lastCommitAt ? { ...known, pushedAt } : known;
     };
     const { mine, reviews } = data;
     const pushed = { ...data, mine: mine.map(withPush), reviews: reviews.map(withPush) };
@@ -295,7 +338,7 @@ export class SourceFeeds {
   // two lookups run together [GH-01]. Kept long enough for History.
   private async nextChanges(data: LiveData, now: Date, partly: Partly): Promise<ChangeLedger> {
     const ledger = this.state.changes;
-    const { mentionDays, historyWeeks } = this.service.config();
+    const { mentionDays } = this.service.config();
     const unseen: string[] = [];
     const missed = (id: string) => void unseen.push([...data.mine, ...data.ended].find((of) => of.id === id)?.key ?? ledger.tracked[id]?.key ?? ledger.assigned?.[id] ?? id);
     const [lookups, reopens] = await Promise.all([this.source.hands(changeCandidates(ledger, data), missed), this.source.reopenings(reopenCandidates(ledger, data), missed)]);
@@ -303,8 +346,8 @@ export class SourceFeeds {
     // A Got it tapped, or an archive acknowledging, while the lookups ran still counts, and decides too, so a handover
     // cleared meanwhile survives its work coming back.
     const { gotIt } = this.state.changes;
-    const next = withGotIt(nextLedger({ ...ledger, gotIt }, data, lookups, now, mentionDays, Math.max(mentionDays, historyWeeks * 7 + 7), reopens), gotIt);
-    return this.service.port.ledger?.(next, now) ?? next;
+    const next = withGotIt(nextLedger({ ...ledger, gotIt }, data, lookups, now, mentionDays, this.keepDays, reopens), gotIt);
+    return this.service.port.ledger?.(next, now, this.host) ?? next;
   }
 
   // History, the issues to ask about closing, and which issues my merged PRs refer to were found open [ATT-24].
@@ -335,6 +378,7 @@ export class SourceFeeds {
     if (accounts !== this.accounts) return sameName(login, account);
     if (!login) return true;
     this.state.account = login;
+    this.source.cardsOf?.(login);
     if (!account || sameName(login, account)) return true;
     this.accounts += 1;
     for (const entry of Object.values(this.state.dismissed)) entry.account ??= account;
@@ -369,10 +413,10 @@ export class SourceFeeds {
   // or with anyone's PR open for it, stops asking until History says otherwise [ATT-24, GH-01]. One that can't be looked
   // up keeps asking.
   private async askOff(partly: Partly): Promise<string[]> {
-    const asks = this.state.history?.asks ?? [];
+    const { asks } = this;
     if (asks.length === 0) return [];
     const found = await this.source.issues(asks.map((ask) => ({ repo: ask.repo, number: ask.number })), partly).catch((error) => {
-      if (error instanceof OtherAccount) throw error;
+      if (error instanceof OtherAccount || error instanceof Waiting) throw error;
       partly("Couldn't check the issues Wrap up asks to close.");
       return {} as Record<string, ReferencedIssue>;
     });
@@ -421,18 +465,34 @@ export class SourceFeeds {
   // so its effect shows until a fetch can [FRESH-02]; no change (Undo) clears it.
   async act(key: string, card: string, work: () => Promise<void>, change: Change): Promise<void> {
     const { accounts } = this;
-    await work();
+    const fetched = change?.kind === "fetched";
+    if (this.state.account) this.source.cardsOf?.(this.state.account); // as saved, before any fetch
+    let done = false;
+    try {
+      await work();
+    } catch (error) {
+      // Answered for another account, whose lists take the place of these cards.
+      const other = error instanceof OtherAccount;
+      if (fetched || other) await this.fetchNow();
+      done = other && error.done;
+      if (!done) throw error;
+    }
     // Another account's state by now, or the host is gone: only a fetch may show or clear anything [PRIV-01].
-    if (this.stopped || accounts !== this.accounts) {
+    if (done || this.stopped || accounts !== this.accounts) {
       this.followUp("live");
       this.followUp("history");
+      // These cards are still here, so nothing else shows that it was.
+      if (done && !this.stopped && accounts === this.accounts) {
+        this.state.pending[key] = { at: new Date(this.now()).toISOString(), card, effect: { kind: "chip", chip: { text: "done as another account", tone: "warn" } } };
+        await this.service.save();
+      }
       return;
     }
     const before = this.state.pending[key];
     const wasClosed = key in this.state.closedAsks;
     const at = new Date(this.now()).toISOString();
-    if (change) this.state.pending[key] = { at, card, effect: change.kind === "finished" ? this.finished(key, card, at, change.notPlanned) : change };
-    else delete this.state.pending[key];
+    if (change && change.kind !== "fetched") this.state.pending[key] = { at, card, effect: change.kind === "finished" ? this.finished(key, card, at, change.notPlanned) : change };
+    else if (!change) delete this.state.pending[key];
     // History's search only finds closed issues assigned to me, so one Wrap up asked to close is kept here, its merged PRs
     // under it, for its week and its sessions' row; Undo forgets it [ATT-24, HIS-01].
     const effect = this.state.pending[key]?.effect;
@@ -441,8 +501,16 @@ export class SourceFeeds {
     await this.service.save();
     // Undo of a close brings back its ask once History is fetched, even after the close stopped pending [ATT-24].
     const history = change?.kind === "finished" || before?.effect.kind === "done" || (!change && wasClosed);
+    if (fetched) await this.fetchNow();
     this.followUp("live");
     if (history) this.followUp("history");
+  }
+
+  private async fetchNow(): Promise<void> {
+    if (this.stopped || !this.service.port.backgroundRefreshes) return;
+    let cancel = () => {};
+    await Promise.race([this.refresh("live", true).catch(() => {}), new Promise<void>((resolve) => (cancel = this.service.port.setTimer(resolve, FETCHED_MS)))]);
+    cancel();
   }
 
   // Into History if it's mine: a PR in my lists, or an issue assigned to me [HIS-01]. Else just off the lists.
@@ -476,21 +544,40 @@ export class SourceFeeds {
   }
 
   status(id: FeedId, configError: string | null): FeedStatus {
-    const error = this.feeds[id].error ?? configError;
+    const { waiting: wait } = this.feeds[id];
+    const error = wait?.left(this.now()) ?? this.feeds[id].error ?? configError;
     const partly = this.state[id]?.partly ?? [];
-    const problems = [...(error ? [error] : []), ...partly.map(({ text }) => text)];
+    const lacked = partly.map(({ text }) => text);
+    const problems = [...(error ? [error] : []), ...lacked];
+    const waiting = !!wait;
     const settled = !error && partly.every((problem) => "settled" in problem && problem.settled);
-    return { fetchedAt: this.state[id]?.fetchedAt ?? null, refreshing: this.feeds[id].inFlight !== null, error, ...(problems.length ? { problems, ...(settled ? { settled } : {}) } : {}) };
+    return { fetchedAt: this.state[id]?.fetchedAt ?? null, refreshing: this.feeds[id].inFlight !== null, error, ...(problems.length ? { problems, ...(error && lacked.length ? { lacked } : {}), ...(waiting ? { waiting } : {}), ...(settled ? { settled } : {}) } : {}) };
   }
 
-  // When its next extra refresh is due.
+  // When its next refresh beside the schedule is due.
   get extraAt(): number {
-    return this.extra?.at ?? Infinity;
+    return Math.min(this.extra?.at ?? Infinity, this.feeds.live.wait?.at ?? Infinity, this.feeds.history.wait?.at ?? Infinity);
   }
 
   shown(now: number): Shown {
     const pending = Object.fromEntries(Object.entries(this.state.pending).filter(([, entry]) => this.waits(entry, now)));
-    return { ...applyPending(this.state.live?.attention ?? null, this.historyItems(), pending), closeAsks: this.closeAsks(pending), pending: Object.keys(pending).length };
+    const { attention, history } = applyPending(this.state.live?.attention ?? null, this.historyItems(), pending);
+    return { attention: attention && { ...attention, items: attention.items.map((item) => this.supported(item)) }, history, closeAsks: this.closeAsks(pending), pending: Object.keys(pending).length };
+  }
+
+  // A card with only what can be done here. Left out as it's shown rather than as it's fetched, so that what's supported since
+  // is offered at once; and before cards are grouped across sources, as each one's actions are then its own source's.
+  private supported(item: Item): Item {
+    const offered = (action: ActionId) => {
+      const needs = ACTION_NEEDS[action];
+      return !needs || canDo(this.source, needs);
+    };
+    return { ...item, actions: item.actions.filter(offered) };
+  }
+
+  // The issues to ask about closing: none where that can't be done.
+  private get asks(): CloseAsk[] {
+    return canDo(this.source, "closeIssue") ? (this.state.history?.asks ?? []) : [];
   }
 
   get ledger(): ChangeLedger {
@@ -500,7 +587,7 @@ export class SourceFeeds {
   // History's asks, less those kept open since their latest merge, and an issue I just closed until History shows it [ATT-24].
   private closeAsks(pending: Record<string, Pending>): CloseAsk[] {
     const off = takenOff(pending);
-    return (this.state.history?.asks ?? []).filter((ask) => !off.has(ask.key) && !((this.state.keptOpen[ask.key] ?? "") >= ask.mergedAt));
+    return this.asks.filter((ask) => !off.has(ask.key) && !((this.state.keptOpen[ask.key] ?? "") >= ask.mergedAt));
   }
 
   // History as fetched, with the issues closed when Wrap up asked, which its search can't find, and their PRs under them

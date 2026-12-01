@@ -1,28 +1,12 @@
-import { type ActionId, ownStack, reviewAgain, type Target } from "./attention";
+import { type ActionId, type Hosts, ownStack, reviewAgain, type Target } from "./attention";
 import type { AttentionConfig, SessionKind } from "./config";
-import { type ProviderId, providerOf } from "./identity";
+import { providerOf } from "./identity";
+import { WORDS } from "./words";
 
 // Built-in prompt templates, one set for every provider [SES-04]. A template in config.json replaces one.
 // Placeholders: {{repo}} {{number}} {{title}} {{url}} {{head}} {{base}} {{stack}} {{review}} {{context}}
 // For Review of a stack, {{head}} is its top branch and {{review}} the PRs asking for my review.
-// And the provider's words, from WORDS: {{provider}} {{change}} {{Change}} {{changes}} {{pr}} {{aPr}} {{sigil}}
-
-interface Words {
-  provider: string;
-  // A pull request, at the start of a sentence, and several.
-  change: string;
-  Change: string;
-  changes: string;
-  // …and for short, alone and after "For".
-  pr: string;
-  aPr: string;
-  // What its number follows; {{sigil}} is the target's own.
-  sigil: { pr: string; issue: string };
-}
-
-const WORDS: Record<ProviderId, Words> = {
-  github: { provider: "GitHub", change: "pull request", Change: "Pull request", changes: "pull requests", pr: "PR", aPr: "a PR", sigil: { pr: "#", issue: "#" } },
-};
+// And the provider's words, from shared/words.ts: {{provider}} {{change}} {{Change}} {{changes}} {{pr}} {{aPr}} {{prs}} {{sigil}}, the target's own
 
 const SWEEP = `Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.`;
 
@@ -126,6 +110,7 @@ export function renderPrompt(
   target: Target,
   context: string,
   config: Pick<AttentionConfig, "prompts">,
+  hosts?: Hosts,
 ): string {
   const stack = target.stack ?? [];
   const reviewStack = kind === "review" && stack.length > 1;
@@ -135,7 +120,7 @@ export function renderPrompt(
   // Review reads the whole stack; the rest act on my PRs in it [ATT-04].
   const shown = kind === "review" ? stack : ownStack(target);
   const asking = stack.filter((pr) => pr.review);
-  const { sigil, ...words } = WORDS[providerOf(target.repo)];
+  const { sigil, ci: _, covers: __, ...words } = WORDS[providerOf(target.repo, hosts)];
   const numbers = (prs: { number: number }[], join: string) => (prs.length ? prs.map((pr) => `${sigil.pr}${pr.number}`) : [`${sigil[target.kind]}${target.number}`]).join(join);
   const values: Record<string, string> = {
     ...words,

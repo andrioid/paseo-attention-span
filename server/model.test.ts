@@ -22,7 +22,6 @@ describe("unknown facts", () => {
     for (const fields of [{ behindBy: undefined }, { behindBy: undefined, checks: "pending" as const }, { checks: undefined }]) {
       const item = mine({ ...fields, unread: true, autoMergeAllowed: true });
       expect([item.section, item.actions]).toEqual(["ready", []]);
-      expect(item.chips.map(({ text }) => text)).not.toContain("can't tell if it can merge");
       expect(item.chips.map(({ text }) => text)).not.toContain("CI passed");
     }
   });
@@ -30,7 +29,7 @@ describe("unknown facts", () => {
   it.each(["checks", "conflicts", "mergeBlocked", "behindBy"] as const)("PRS-04, PRS-14: an approved change with unknown %s is neither offered Merge nor said to have passed", (fact) => {
     const item = mine({ [fact]: undefined });
     expect(item).toMatchObject({ section: "ready", actions: [] });
-    expect(item.chips).toMatchObject([{ text: "approved" }, { text: "can't tell if it can merge", tone: "neutral" }]);
+    expect(item.chips).toMatchObject([{ text: "approved" }]);
   });
 
   it("PRS-12, PRS-04: an unknown review decision isn't an approval; with nobody asked, only asking someone is offered", () => {

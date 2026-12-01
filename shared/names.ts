@@ -18,3 +18,7 @@ export const keySet = (keys: Iterable<string>): Set<string> => new Set([...keys]
 
 // Some of them by name, for a sentence.
 export const named = (names: string[]): string => (names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : names.join(", "));
+
+// What isn't known of changes, in the words of every provider.
+export const cantTellBehind = (keys: string[]): string => `Couldn't tell how far ${named(keys)} ${keys.length > 1 ? "are behind their base" : "is behind its base"}.`;
+export const cantTellMerge = (keys: string[]): string => `Couldn't tell if ${named(keys)} can merge.`;

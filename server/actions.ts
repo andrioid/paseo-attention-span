@@ -1,4 +1,4 @@
-import type { IssueCloseReason, Reviewer, ReviewerChoices, Target } from "../shared/attention";
+import type { FailingChecks, IssueCloseReason, Reviewer, ReviewerChoices, Target } from "../shared/attention";
 import { itemKey } from "../shared/identity";
 import { graphql, runGh } from "./gh";
 import { sameName } from "../shared/names";
@@ -49,8 +49,9 @@ export async function claim(target: Target): Promise<void> {
 }
 
 // Close an issue I won't pick up, as completed or not planned; comment only when I wrote one [NXT-11].
-export async function closeIssue(target: Target, reason: IssueCloseReason, comment?: string): Promise<void> {
-  const args = ["issue", "close", String(target.number), "--repo", target.repo, "--reason", reason === "not_planned" ? "not planned" : "completed"];
+export async function closeIssue(target: Target, reason: IssueCloseReason | undefined, comment?: string): Promise<void> {
+  const args = ["issue", "close", String(target.number), "--repo", target.repo];
+  if (reason) args.push("--reason", reason === "not_planned" ? "not planned" : "completed");
   if (comment?.trim()) args.push("--comment", comment.trim());
   const { code, stderr } = await runGh(args);
   if (code !== 0) throw new Error(stderr.trim() || "Closing the issue failed");
@@ -98,8 +99,8 @@ export async function react(subjectIds: string[], on: boolean): Promise<void> {
 }
 
 // Rerun only the failed jobs of each run [PRS-09].
-export async function rerunFailed(repo: string, runIds: number[]): Promise<void> {
-  for (const id of runIds) {
+export async function rerunFailed({ repo }: Target, failing: FailingChecks[]): Promise<void> {
+  for (const { id } of failing.flatMap(({ runs }) => runs)) {
     const { code, stderr } = await runGh(["run", "rerun", String(id), "--failed", "--repo", repo]);
     if (code !== 0) throw new Error(stderr.trim() || `Rerunning run ${id} failed`);
   }

@@ -1,12 +1,12 @@
 import { usePaseo, useRpc } from "@getpaseo/plugin/client";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo } from "react";
-import { type AttentionView, checkoutPr, sessionTitle, type Target } from "../shared/attention";
+import { type AttentionView, checkoutPr, type Hosts, sessionTitle, type Target } from "../shared/attention";
 import { closedBranches } from "../shared/linked-sessions";
 import { ITEM_LABEL, KIND_LABEL, LABEL } from "../shared/item-sessions";
 import { chooseAgent, type ReadyProvider } from "../shared/providers";
 import { type AttentionConfig, codeRepoFor, SessionKind } from "../shared/config";
-import { onGitHub, providerOf, repoOfProject } from "../shared/identity";
+import { providerOf, repoOfProject, repoPlace } from "../shared/identity";
 import * as rpc from "../shared/rpc";
 import type { SessionWorkspaceEntry } from "../shared/item-sessions";
 import type { PaseoAgentEntry } from "../shared/linked-sessions";
@@ -22,6 +22,7 @@ import {
 } from "../shared/session-cache";
 import { VIEW_QUERY_KEY, writeView } from "./data";
 import { sameName } from "../shared/names";
+import { wordsAt } from "../shared/words";
 import { type SessionSource, type SessionSubscription, useSessionSource } from "./session-source";
 
 type Paseo = ReturnType<typeof usePaseo>;
@@ -193,7 +194,7 @@ export interface RemoteProject extends ProjectMatch {
 }
 
 // Registered Paseo projects with a remote, on any host.
-async function remoteProjects(paseo: Paseo): Promise<RemoteProject[]> {
+export async function remoteProjects(paseo: Paseo): Promise<RemoteProject[]> {
   const { projects } = await paseo.projects.list();
   return projects.flatMap((project) => {
     const repo = repoOfProject(project.projectKey);
@@ -201,9 +202,9 @@ async function remoteProjects(paseo: Paseo): Promise<RemoteProject[]> {
   });
 }
 
-// The ones on GitHub, to choose from.
-export async function githubProjects(paseo: Paseo): Promise<RemoteProject[]> {
-  return (await remoteProjects(paseo)).filter((project) => onGitHub(project.repo));
+// The ones on a host, to choose from.
+export async function projectsOn(paseo: Paseo, host: string): Promise<RemoteProject[]> {
+  return (await remoteProjects(paseo)).filter((project) => repoPlace(project.repo).host === host);
 }
 
 // The local checkout is the registered Paseo project whose remote is the repo, host and path [SES-05].
@@ -231,9 +232,9 @@ export async function findCheckout(
   return { repo, project, baseBranch: project ? ((await defaultBranch(repo)) ?? undefined) : undefined };
 }
 
-export function noProjectMessage(checkout: Checkout, target: Target): string {
+export function noProjectMessage(checkout: Checkout, target: Target, hosts?: Hosts): string {
   const where = sameName(checkout.repo, target.repo) ? checkout.repo : `${checkout.repo}, where ${target.repo}'s code lives,`;
-  return `No Paseo project has ${where} as its GitHub remote. Add the repository as a project first.`;
+  return `No Paseo project has ${where} as its ${wordsAt(checkout.repo, hosts).provider} remote. Add the repository as a project first.`;
 }
 
 export interface WorkspaceChoice {
@@ -307,6 +308,7 @@ export interface StartSession {
   target: Target;
   prompt: string;
   config: AttentionConfig;
+  hosts?: Hosts;
   fetchProviders: FetchProviders;
   checkout: Checkout;
   profileId?: string;
@@ -326,9 +328,9 @@ export const createdResult = ({ agent, workspace }: Created): SessionResult => (
 export async function startSession(paseo: Paseo, source: SessionSource, input: StartSession): Promise<Created> {
   const { target, checkout } = input;
   const project = checkout.project;
-  if (!project) throw new Error(noProjectMessage(checkout, target));
+  if (!project) throw new Error(noProjectMessage(checkout, target, input.hosts));
   const { agent: agentConfig } = await resolveAgentConfig(paseo, source, input.fetchProviders, input.kind, input.config, input.profileId);
-  const title = sessionTitle(input.kind, target);
+  const title = sessionTitle(input.kind, target, input.hosts);
 
   const workspace = input.workspaceId
     ? undefined
@@ -341,7 +343,7 @@ export async function startSession(paseo: Paseo, source: SessionSource, input: S
                 cwd: project.rootPath,
                 projectId: project.projectId,
                 action: "checkout",
-                checkoutSource: { kind: "change_request", forge: providerOf(target.repo), number: checkoutPr(input.kind, target).number },
+                checkoutSource: { kind: "change_request", forge: providerOf(target.repo, input.hosts), number: checkoutPr(input.kind, target).number },
               }
             : {
                 kind: "worktree",

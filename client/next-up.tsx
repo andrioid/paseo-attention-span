@@ -5,6 +5,7 @@ import { ago } from "../shared/format";
 import {
   type AgentSummary,
   type Chip,
+  type Hosts,
   type IssueCloseReason,
   matchSessions,
   type NextUpIssue,
@@ -13,7 +14,8 @@ import {
   type Viewer,
 } from "../shared/attention";
 import type { NextUpSource } from "../shared/config";
-import { sessionSignal } from "../shared/item-view";
+import { issueOffers, sessionSignal } from "../shared/item-view";
+import { closeReasons, numberOf, wordsAt } from "../shared/words";
 import { CLEAR_FILTER, type FilterChange, nextUpFilter, repoGroups } from "../shared/next-up-filter";
 import type { WorkKind } from "../shared/work";
 import type { IconName } from "./icons";
@@ -21,9 +23,10 @@ import { type FetchDetails, issueDetailsQueries, useDetails } from "./details";
 import { CardList, CardRow, type Tone } from "./card";
 import { sessionEntry, startAnotherEntry } from "./session-menu";
 import { ActionSheet, DetailLines, FilterSheet, githubEntry, type SheetEntry, usePrefetchOnRest } from "./sheet";
-import { IssuePills, PlaceText, RepoText } from "./entity";
+import { IssuePills, PlaceMeta, RepoText } from "./entity";
+import { usePlaces } from "./places";
 import { Still } from "./still";
-import { Button, FilterButton, Meta, SectionHeader, TablerIcon, useStyles } from "./ui";
+import { Button, FilterButton, SectionHeader, TablerIcon, useStyles } from "./ui";
 
 const KIND_ICONS: Record<WorkKind, IconName> = { bug: "bug", feature: "feature", epic: "epic", debt: "debt", task: "task" };
 
@@ -58,7 +61,7 @@ interface Props {
   // Claim without starting, or give an assigned issue back [NXT-07].
   onClaim: (issue: NextUpIssue, on: boolean) => void;
   // Close it, once I've confirmed the reason [NXT-11].
-  onCloseIssue: (issue: NextUpIssue, reason: IssueCloseReason, comment: string) => void;
+  onCloseIssue: (issue: NextUpIssue, reason: IssueCloseReason | undefined, comment: string) => void;
   onOpenAgent: (agentId: string) => void;
   // The New issue sheet [ISS-01].
   onNewIssue: () => void;
@@ -178,11 +181,12 @@ function IssueList({ issues, claim, ...rowProps }: RowProps & { issues: NextUpIs
 
 // An open PR that closes it means someone may already be on it [NXT-10]; my PRs under it all merged mean it may be done,
 // while Wrap up asks [ATT-24].
-function prSignal(issue: NextUpIssue): Chip[] {
-  if (issue.prsMerged) return [{ text: "PRs merged", tone: "good" }];
+function prSignal(issue: NextUpIssue, hosts?: Hosts): Chip[] {
+  const { pr, prs } = wordsAt(issue.repo, hosts);
+  if (issue.prsMerged) return [{ text: `${prs} merged`, tone: "good" }];
   const [first, ...more] = issue.openPrs;
   if (!first) return [];
-  return [{ text: `PR by ${first.author ?? "someone"}${more.length ? ` +${more.length}` : ""}`, tone: "warn" }];
+  return [{ text: `${pr} by ${first.author ?? "someone"}${more.length ? ` +${more.length}` : ""}`, tone: "warn" }];
 }
 
 // The kind as the card's mark: red bugs, green features and epics, amber debt, the rest quiet [NXT-15].
@@ -200,16 +204,18 @@ export function IssueRow({ issue, claim, first, agents, viewer, busy, fetchDetai
   const [closing, setClosing] = useState(false);
   // An open session leads; without one, Start does [SES-03].
   const sessions = matchSessions(agents, [issue.key]);
-  const startLabel = claim ? "Claim & start" : "Start";
+  const offers = issueOffers(issue, claim, viewer);
   const kind = issue.work?.kind;
-  const close = (reason: IssueCloseReason) => (comment: string) => (setClosing(false), onCloseIssue(issue, reason, comment));
+  const place = { kind: "issue" as const, repo: issue.repo, number: issue.number };
+  const name = numberOf(place, viewer?.hosts);
+  const close = (reason?: IssueCloseReason) => (comment: string) => (setClosing(false), onCloseIssue(issue, reason, comment));
   return (
     <CardRow
       first={first}
       mark={{ icon: kind ? KIND_ICONS[kind] : "issue", tone: (kind && KIND_TONES[kind]) ?? "neutral" }}
       title={issue.title}
       accessibilityLabel={`${issue.work ? `${issue.work.name}: ` : ""}${issue.title}, more`}
-      meta={{ place: { repo: issue.repo, number: issue.number, viewer }, when: issueFacts(issue).join(" · "), signals: sessions[0] ? [...prSignal(issue), sessionSignal(sessions[0])] : prSignal(issue) }}
+      meta={{ place: { ...place, viewer }, when: issueFacts(issue).join(" · "), signals: sessions[0] ? [...prSignal(issue, viewer?.hosts), sessionSignal(sessions[0])] : prSignal(issue, viewer?.hosts) }}
       extra={<IssuePills issue={issue} />}
       onOpen={open}
       hover={prefetch}
@@ -218,18 +224,20 @@ export function IssueRow({ issue, claim, first, agents, viewer, busy, fetchDetai
         sessions[0]
           ? { label: "Open session", icon: "agent", onPress: () => onOpenAgent(sessions[0].id) }
           : // Claim first so teammates see it's taken [NXT-05].
-            { label: startLabel, accessibilityLabel: `${startLabel} ${issue.title}`, icon: "agent", onPress: () => onStart(issue, claim) }
+            { label: offers.start, accessibilityLabel: `${offers.start} ${issue.title}`, icon: "agent", onPress: () => onStart(issue, offers.claims) }
       }
-      secondary={[{ label: `Details for #${issue.number}`, icon: "chevronRight", onPress: open }]}
+      secondary={[{ label: `Details for ${name}`, icon: "chevronRight", onPress: open }]}
       confirm={
         closing
           ? {
-              text: `Close #${issue.number}? A comment is only posted if you write one.`,
+              text: `Close ${name}? A comment is only posted if you write one.`,
               comment: true,
-              choices: [
-                { label: "Completed", icon: "issueClosed", solid: true, onConfirm: close("completed") },
-                { label: "Not planned", icon: "notPlanned", onConfirm: close("not_planned") },
-              ],
+              choices: closeReasons(issue.repo, viewer?.hosts).length
+                ? [
+                    { label: "Completed", icon: "issueClosed", solid: true, onConfirm: close("completed") },
+                    { label: "Not planned", icon: "notPlanned", onConfirm: close("not_planned") },
+                  ]
+                : [{ label: "Close issue", icon: "issueClosed", solid: true, onConfirm: close() }],
               onCancel: () => setClosing(false),
             }
           : null
@@ -238,7 +246,7 @@ export function IssueRow({ issue, claim, first, agents, viewer, busy, fetchDetai
         sheet ? (
           <IssueSheet
             issue={issue}
-            claim={claim}
+            offers={offers}
             sessions={sessions}
             fetchDetails={fetchDetails}
             onOptions={onOptions}
@@ -255,7 +263,7 @@ export function IssueRow({ issue, claim, first, agents, viewer, busy, fetchDetai
 
 function IssueSheet({
   issue,
-  claim,
+  offers,
   sessions,
   fetchDetails,
   onOptions,
@@ -265,15 +273,16 @@ function IssueSheet({
   onClose,
 }: Pick<Props, "fetchDetails" | "onOptions" | "onClaim" | "onOpenAgent"> & {
   issue: NextUpIssue;
-  claim: boolean;
+  offers: ReturnType<typeof issueOffers>;
   sessions: AgentSummary[];
   onCloseIssue: () => void;
   onClose: () => void;
 }) {
+  const { hosts } = usePlaces();
+  const place = { kind: "issue" as const, repo: issue.repo, number: issue.number };
   const details = useDetails(issueDetailsQueries(issue, fetchDetails));
   const close = (then: () => void) => () => (onClose(), then());
-  const startLabel = claim ? "Claim & start" : "Start";
-  const withOptions = close(() => onOptions(issue, claim, startLabel));
+  const withOptions = close(() => onOptions(issue, offers.claims, offers.start));
   // Its sessions in Start's place; until there's one, Start asks first, since the card's button is the one-tap start [SES-01, SES-02, SES-03].
   const entries: SheetEntry[] = [
     ...(sessions.length
@@ -282,19 +291,22 @@ function IssueSheet({
           {
             key: "start",
             icon: "agent" as const,
-            label: `${startLabel}…`,
-            detail: `${claim ? "Assigns you, then an agent" : "An agent"} reads the issue and proposes a plan`,
+            label: `${offers.start}…`,
+            detail: `${offers.claims ? "Assigns you, then an agent" : "An agent"} reads the issue and proposes a plan`,
             onPress: withOptions,
           },
         ]),
-    claim
-      ? { key: "claim", icon: "claim", label: "Claim", detail: "Assigns you, without starting a session", onPress: close(() => onClaim(issue, true)) }
-      : { key: "unclaim", icon: "unclaim", label: "Unclaim", detail: "Removes you as assignee, so it goes back to Unclaimed", housekeeping: true, onPress: close(() => onClaim(issue, false)) },
+    ...(offers.claims ? [{ key: "claim", icon: "claim" as const, label: "Claim", detail: "Assigns you, without starting a session", onPress: close(() => onClaim(issue, true)) }] : []),
+    ...(offers.unclaims
+      ? [{ key: "unclaim", icon: "unclaim" as const, label: "Unclaim", detail: "Removes you as assignee, so it goes back to Unclaimed", housekeeping: true, onPress: close(() => onClaim(issue, false)) }]
+      : []),
     // Someone's PR open against it sits beside the issue [ATT-12].
-    githubEntry({ kind: "issue", ...issue }, (url) => close(() => void openExternalUrl(url))(), issue.openPrs[0]),
+    githubEntry({ kind: "issue", ...issue }, (url) => close(() => void openExternalUrl(url))(), hosts, issue.openPrs[0]),
     ...(sessions.length ? [startAnotherEntry(true, withOptions)] : []),
     // Giving it up or closing it sits apart, below the work [ATT-06].
-    { key: "close", icon: "issueClosed", label: "Close issue", detail: "Asks first: as completed or not planned, with an optional comment", housekeeping: true, onPress: close(onCloseIssue) },
+    ...(offers.closes
+      ? [{ key: "close", icon: "issueClosed" as const, label: "Close issue", detail: `Asks first${closeReasons(issue.repo, hosts).length ? ": as completed or not planned" : ""}, with an optional comment`, housekeeping: true, onPress: close(onCloseIssue) }]
+      : []),
   ];
   return (
     <ActionSheet
@@ -303,13 +315,13 @@ function IssueSheet({
       top={
         <>
           {/* The sheet always names the owner, even of my own repos. */}
-          <Meta lead={<PlaceText place={{ repo: issue.repo, number: issue.number, viewer: null }} />} facts={issueFacts(issue)} chips={prSignal(issue)} />
+          <PlaceMeta place={{ ...place, viewer: null }} facts={issueFacts(issue)} chips={prSignal(issue, hosts)} />
           <IssuePills issue={issue} full />
         </>
       }
       entries={entries}
       // One line per open PR the card already knows closes it [ATT-06].
-      bottom={<DetailLines details={details.data} loading={details.isLoading} error={details.error} linkedLabel="PR" expected={issue.openPrs.length} />}
+      bottom={<DetailLines details={details.data} loading={details.isLoading} error={details.error} of={place} expected={issue.openPrs.length} />}
     />
   );
 }

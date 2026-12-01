@@ -8,18 +8,20 @@ import type { SessionKind } from "../shared/config";
 import { failingList, groupLabel, rerunHistory, summarizeRerun } from "../shared/checks";
 import { ago } from "../shared/format";
 import { noteBusy } from "../shared/got-it";
-import { actionLabel, alsoWaitingOn, byMethod, cardStack, cardWhen, copiesLink, rerunState, sessionSignal, type SheetStep, sheetPlan, soleStep, stackMetaChips, targetUrl, waitChips, waitedSince } from "../shared/item-view";
+import { actionLabel, alsoWaitingOn, asksReviewers, cardStack, cardWhen, copiesLink, mergeQuestion, rerunState, sessionSignal, type SheetStep, sheetPlan, soleStep, stackMetaChips, targetUrl, waitChips, waitedSince } from "../shared/item-view";
+import { numberOf, type Words, wordsAt } from "../shared/words";
 import { CardList, CardRow } from "./card";
-import { PlaceText } from "./entity";
+import { PlaceMeta } from "./entity";
 import type { IconName } from "./icons";
 import { itemDetailsQueries, useDetails } from "./details";
 import type { Actions } from "./item-actions";
 import { stateMark } from "./mark";
+import { usePlaces } from "./places";
 import { StackLine } from "./stack";
 import { AcknowledgeSheet, ReviewerSheet } from "./pickers";
 import { sessionEntry, startAnotherEntry } from "./session-menu";
 import { ActionSheet, DetailLines, FadeIn, githubEntry, type SheetEntry, useArrived, usePrefetchOnRest } from "./sheet";
-import { Avatar, Hint, LINE_HEIGHT, Meta, mix, TablerIcon, useCopy, useStrongText, useStyles } from "./ui";
+import { Avatar, Hint, LINE_HEIGHT, mix, TablerIcon, useCopy, useStrongText, useStyles } from "./ui";
 
 // The agent icon marks every action that starts an agent session; the rest act on GitHub right away [ATT-13].
 const ACTION_ICONS: Record<ActionId, IconName> = {
@@ -28,6 +30,7 @@ const ACTION_ICONS: Record<ActionId, IconName> = {
   review: "agent",
   fix: "agent",
   rerun: "reload",
+  start_job: "play",
   address: "agent",
   update: "update",
   rebase: "agent",
@@ -43,12 +46,12 @@ const ACTION_ICONS: Record<ActionId, IconName> = {
 
 // Rerun failed jobs as a sheet line: which checks failed and whether they were rerun before, flaky or real? [PRS-09]
 // It can be pressed before the checks are in: the sheet closes, and the rerun goes ahead once they are.
-function rerunEntry(label: string, details: SheetDetails | undefined, rerun: (runIds?: number[]) => void): SheetEntry {
+function rerunEntry(label: string, words: Words, details: SheetDetails | undefined, rerun: (failing?: FailingChecks[]) => void): SheetEntry {
   const base = { key: "rerun", icon: ACTION_ICONS.rerun, label, live: true };
-  const line = rerunState(details);
-  if (line.state === "ready") return { ...base, detailNode: <RerunDetail failing={line.failing} arrived={!!details?.arrived} />, hint: failingList(line.failing), onPress: () => rerun(line.runIds) };
-  if (line.state === "checking") return { ...base, detail: line.detail, onPress: () => rerun() };
-  return { ...base, detail: line.detail, ...(line.state === "elsewhere" ? { hint: failingList(line.failing) } : {}), disabled: true, onPress: () => {} };
+  const line = rerunState(details, words);
+  if (line.state === "ready") return { ...base, detailNode: <RerunDetail failing={line.failing} words={words} note={line.note} arrived={!!details?.arrived} />, hint: [failingList(line.failing, words), line.note].filter(Boolean).join("\n"), onPress: () => rerun(line.failing) };
+  if (line.state === "checking") return { ...base, detail: [line.detail, line.note].filter(Boolean).join(" "), onPress: () => rerun() };
+  return { ...base, detail: line.detail, ...(line.state === "elsewhere" ? { hint: failingList(line.failing, words) } : {}), disabled: true, onPress: () => {} };
 }
 
 // What an item's sheet has fetched, as its lines need it; `arrived` once it came in while the sheet was open.
@@ -61,7 +64,7 @@ interface SheetDetails {
 // "7 failed · lint, e2e ×3, unit ×2 · ↻ rerun once": the count and names quiet, as the card's red already says CI failed; checks
 // that can't rerun dimmer; the history amber once rerun, a hint it may not be flaky. One line on desktop, where the names give way
 // and the hint has them all; two on phones, which can't point at a hint [PRS-09].
-function RerunDetail({ failing, arrived }: { failing: FailingChecks[]; arrived: boolean }) {
+function RerunDetail({ failing, words, note, arrived }: { failing: FailingChecks[]; words: Words; note?: string; arrived: boolean }) {
   const styles = useStyles();
   const summary = summarizeRerun(failing);
   const strong = useStrongText();
@@ -71,7 +74,7 @@ function RerunDetail({ failing, arrived }: { failing: FailingChecks[]; arrived: 
   const names = summary.prs.map(({ pr, groups }, index) => (
     <Text key={pr}>
       {index > 0 ? " · " : null}
-      {stack ? <Text style={strong}>#{pr} </Text> : null}
+      {stack ? <Text style={strong}>{words.sigil.pr}{pr} </Text> : null}
       {groups.map((group, at) => (
         <Text key={`${group.name}-${group.rerunnable}`} style={group.rerunnable ? null : dimmer}>
           {at > 0 ? ", " : null}
@@ -86,19 +89,22 @@ function RerunDetail({ failing, arrived }: { failing: FailingChecks[]; arrived: 
   const line = [styles.muted, { lineHeight: LINE_HEIGHT }];
   return (
     <FadeIn active={arrived}>
-      {styles.compact ? (
-        <Text style={line} numberOfLines={2}>
-          {summary.failed} failed · {names} · {history}
-        </Text>
-      ) : (
-        <View style={{ flexDirection: "row", minWidth: 0 }}>
-          <Text style={line}>{summary.failed} failed · </Text>
-          <Text style={[line, { flexShrink: 1 }]} numberOfLines={1}>
-            {names}
+      <View>
+        {styles.compact ? (
+          <Text style={line} numberOfLines={2}>
+            {summary.failed} failed · {names} · {history}
           </Text>
-          <Text style={line}> · {history}</Text>
-        </View>
-      )}
+        ) : (
+          <View style={{ flexDirection: "row", minWidth: 0 }}>
+            <Text style={line}>{summary.failed} failed · </Text>
+            <Text style={[line, { flexShrink: 1 }]} numberOfLines={1}>
+              {names}
+            </Text>
+            <Text style={line}> · {history}</Text>
+          </View>
+        )}
+        {note ? <Text style={line}>{note}</Text> : null}
+      </View>
     </FadeIn>
   );
 }
@@ -130,6 +136,9 @@ export function ItemRow({ item, first, actions, group }: { item: Item; first: bo
   const [sheet, setSheet] = useState<Sheet>(null);
   const [confirm, setConfirm] = useState<"merge" | "close" | null>(null);
   const main = item.actions[0];
+  const { hosts } = usePlaces();
+  const name = numberOf(item, hosts);
+  const { pr } = wordsAt(item.target.repo, hosts);
   const { rows: children, target: targetRow } = cardStack(item);
   const shown = [...waits, ...stackMetaChips(item, targetRow)];
   const chips = sessions[0] ? [...shown, sessionSignal(sessions[0])] : shown;
@@ -144,12 +153,12 @@ export function ItemRow({ item, first, actions, group }: { item: Item; first: bo
     else if (action === "acknowledge") setSheet("acknowledge");
     else if (action === "request_review") setSheet("reviewers");
     // A draft made ready goes straight on to who should review it [PRS-11].
-    else if (action === "ready") (actions.act(item, action), setSheet("reviewers-after-ready"));
+    else if (action === "ready" && asksReviewers(item, actions.viewer)) (actions.act(item, action), setSheet("reviewers-after-ready"));
     else actions.act(item, action);
   }
   const handlers: SheetHandlers = { onPerform: perform, onClose: () => setSheet(null) };
   // One action shows instead of ›; the card still opens the sheet, quiet lines and all [ATT-06].
-  const sole = soleStep(sheetPlan(item, sessions));
+  const sole = soleStep(sheetPlan(item, sessions, actions.viewer));
   const only = sole && sheetEntry(sole, item, actions, handlers);
   const confirmed = (action: "merge" | "close") => (comment: string) => (setConfirm(null), actions.confirm(item, action, comment));
 
@@ -159,7 +168,7 @@ export function ItemRow({ item, first, actions, group }: { item: Item; first: bo
       mark={stateMark(item)}
       title={item.title}
       meta={{
-        place: { repo: item.repo, number: item.number, viewer: actions.viewer },
+        place: { ...item, viewer: actions.viewer },
         when: cardWhen(item),
         signals: chips,
       }}
@@ -184,21 +193,21 @@ export function ItemRow({ item, first, actions, group }: { item: Item; first: bo
             : undefined
       }
       secondary={[
-        only ? { label: only.label, accessibilityLabel: only.accessibilityLabel, icon: only.icon, onPress: only.onPress } : { label: `Details for #${item.number}`, icon: "chevronRight", onPress: open },
-        ...(copiesLink(item) ? [{ label: `Copy link to #${item.number}`, icon: "copy" as const, onPress: () => copy(item.url, `Copied link to #${item.number}`) }] : []),
+        only ? { label: only.label, accessibilityLabel: only.accessibilityLabel, icon: only.icon, onPress: only.onPress } : { label: `Details for ${name}`, icon: "chevronRight", onPress: open },
+        ...(copiesLink(item) ? [{ label: `Copy link to ${name}`, icon: "copy" as const, onPress: () => copy(item.url, `Copied link to ${name}`) }] : []),
       ]}
       confirm={
         confirm === "merge"
           ? {
-              text: `Merge PR ${item.target.number} into ${item.target.baseRefName}${byMethod(item.target)}?`,
+              text: mergeQuestion(item, hosts),
               choices: [{ label: "Merge", icon: "merge", solid: true, onConfirm: confirmed("merge") }],
               onCancel: () => setConfirm(null),
             }
           : confirm === "close"
             ? {
-                text: `Close PR ${item.target.number}? A comment is only posted if you write one.`,
+                text: `Close ${pr} ${item.target.number}? A comment is only posted if you write one.`,
                 comment: true,
-                choices: [{ label: "Close PR", icon: "close", solid: true, onConfirm: confirmed("close") }],
+                choices: [{ label: `Close ${pr}`, icon: "close", solid: true, onConfirm: confirmed("close") }],
                 onCancel: () => setConfirm(null),
               }
             : null
@@ -228,14 +237,16 @@ interface SheetHandlers {
 
 // What the card already knows on top, then every action, then what's fetched when it opens, so nothing jumps as it loads [ATT-06, GH-01].
 function ItemSheet({ item, waitChips, sessions, actions, ...handlers }: { item: Item; waitChips: Chip[]; sessions: AgentSummary[]; actions: Actions } & SheetHandlers) {
+  const styles = useStyles();
   const details = useDetails(itemDetailsQueries(item, actions.fetchDetails));
   const arrived = useArrived(details.target.isLoading);
   const elsewhere = !!targetUrl(item);
   // The row of the PR its actions apply to, where it's in the stack line: marked there instead of named on top.
+  const { hosts } = usePlaces();
   const targetRow = elsewhere ? item.children.find((child) => child.url === item.target.url) : undefined;
   // How it finished, as its card says it ("closed 1d ago by bob as not planned"), so the sheet keeps the close reason [HIS-07].
   const when = cardWhen(item);
-  const meta = [...(when ? [when] : []), ...(elsewhere && !targetRow ? [`actions apply to PR #${item.target.number}`] : [])];
+  const meta = [...(when ? [when] : []), ...(elsewhere && !targetRow ? [`actions apply to ${wordsAt(item.target.repo, hosts).pr} ${numberOf(item.target, hosts)}`] : [])];
   // PRs already in the stack line link from there; list only the rest, like someone else's PR closing the same issue.
   const shown = new Set(item.children.map((child) => child.url));
   const extra = details.data && { ...details.data, linked: details.data.linked.filter((link) => !shown.has(link.url)) };
@@ -246,7 +257,8 @@ function ItemSheet({ item, waitChips, sessions, actions, ...handlers }: { item: 
       top={
         <>
           {/* Number first, as on the card; the sheet always names the owner, even of my own repos [ATT-20]. */}
-          <Meta lead={<PlaceText place={{ repo: item.repo, number: item.number, viewer: null }} />} facts={meta} chips={[...waitChips, ...stackMetaChips(item, targetRow)]} />
+          <PlaceMeta place={{ ...item, viewer: null }} facts={meta} chips={[...waitChips, ...stackMetaChips(item, targetRow)]} />
+          {item.problem ? <Text style={styles.danger}>{`${wordsAt(item.target.repo, hosts).provider} says: ${item.problem}`}</Text> : null}
           {item.person ? <PersonQuote person={item.person} expanded /> : null}
           {item.waitingOn ? <WaitingOnLine people={item.waitingOn} reason={item.wait?.reason} expanded /> : null}
           {item.children.length > 0 ? <StackLine rows={[...item.children, ...(item.related ?? [])]} links target={targetRow?.key} /> : null}
@@ -260,9 +272,9 @@ function ItemSheet({ item, waitChips, sessions, actions, ...handlers }: { item: 
           details={extra}
           loading={details.isLoading}
           error={details.error}
-          linkedLabel={item.kind === "issue" ? "PR" : "Closes"}
+          of={item}
           expected={item.target.kind === "pr" ? 1 : 0}
-          sizeOf={elsewhere ? item.target.number : undefined}
+          sizeOf={elsewhere ? item.target : undefined}
         />
       }
     />
@@ -271,7 +283,7 @@ function ItemSheet({ item, waitChips, sessions, actions, ...handlers }: { item: 
 
 // Everything an item's sheet offers, each saying what it will do [ATT-06]. Rerun's line says more once the checks are in.
 function sheetEntries(item: Item, sessions: AgentSummary[], actions: Actions, handlers: SheetHandlers, details?: SheetDetails): SheetEntry[] {
-  return sheetPlan(item, sessions).map((step) => sheetEntry(step, item, actions, handlers, details));
+  return sheetPlan(item, sessions, actions.viewer).map((step) => sheetEntry(step, item, actions, handlers, details));
 }
 
 function sheetEntry(step: SheetStep, item: Item, actions: Actions, { onPerform, onClose }: SheetHandlers, details?: SheetDetails): SheetEntry {
@@ -284,11 +296,11 @@ function sheetEntry(step: SheetStep, item: Item, actions: Actions, { onPerform, 
     case "ask":
       return { key: step.action, icon: "agent", label: `${step.label}…`, detail: step.detail, onPress: withOptions(step.label, step.session) };
     case "rerun":
-      return rerunEntry(step.label, details, (runIds) => close(() => actions.rerun(item, runIds))());
+      return rerunEntry(step.label, wordsAt(item.target.repo, actions.viewer?.hosts), details, (failing) => close(() => actions.rerun(item, failing))());
     case "action":
       return { key: step.action, icon: ACTION_ICONS[step.action], label: step.label, detail: step.detail, housekeeping: step.housekeeping, onPress: () => onPerform(step.action) };
     case "github":
-      return githubEntry(item, (url) => close(() => void openExternalUrl(url))(), step.pr);
+      return githubEntry(item, (url) => close(() => void openExternalUrl(url))(), actions.viewer?.hosts, step.pr);
     case "start":
       return startAnotherEntry(step.any, withOptions("Start session", step.session));
     case "dismiss":
