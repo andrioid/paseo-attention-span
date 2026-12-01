@@ -4,7 +4,7 @@ import type { AttentionView } from "../shared/attention";
 import { gitHub } from "./fetch";
 import { bob, builders, REPO } from "./fixture";
 import { graphql, graphqlResult } from "./gh";
-import { at, harness, MINUTE, now, START } from "./test-harness";
+import { at, harness, MINUTE, now, settle, START } from "./test-harness";
 
 // What GitHub leaves out of an answer, from what gh prints to what the view then shows.
 
@@ -72,6 +72,38 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => void vi.restoreAllMocks());
+
+describe("a gh that never answers", () => {
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }));
+  afterEach(() => void vi.useRealTimers());
+
+  it.each([["live", "mine"], ["live", "mentions"], ["live", "Details"], ["history", "merged"]] as const)("FRESH-01: fails the %s refresh when asked for %s, the last list stays, and a later one works", async (feed, request) => {
+    const list = feed === "live" ? "mine" : "merged";
+    const h = await onGh();
+    answer = ({ asked }) => (asked === request ? null : {});
+    const refreshed = vi.fn();
+    void h.refresh(feed).then(refreshed);
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    await settle();
+    expect(refreshed).toHaveBeenCalled();
+    const view = await now(h.service);
+    expect(view.feeds[feed]).toMatchObject({ refreshing: false, error: expect.stringContaining("didn't answer") });
+    expect(listed(view, list)).toEqual(listed(h.view, list));
+    answer = () => ({});
+    expect((await h.refresh(feed)).feeds[feed]).toMatchObject({ refreshing: false, error: null });
+  });
+
+  it("FRESH-01, PRS-13: a lookup costs only what it asks", async () => {
+    const h = await onGh();
+    answer = ({ asked }) => (asked === "MergeState" ? null : {});
+    const refreshed = vi.fn();
+    void h.refresh().then(refreshed);
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    await settle();
+    expect(refreshed).toHaveBeenCalled();
+    expect((await now(h.service)).feeds.live).toMatchObject({ refreshing: false, error: null });
+  });
+});
 
 describe("an answer with an error", () => {
   const lists = Object.entries({ mine: [1, 2], reviews: [11, 12], assigned: [21, 22], merged: [31, 32] });

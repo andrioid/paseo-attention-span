@@ -69,8 +69,8 @@ export async function graphqlResult<T>(
 export type Tolerates = (failure: GraphqlFailure, data: object) => boolean;
 
 // The data that resolved, whatever errors came beside it. With `tolerates`, any it doesn't fails the call.
-export async function graphql<T>(query: string, variables: Record<string, unknown> = {}, { tolerates }: { tolerates?: Tolerates } = {}): Promise<T> {
-  const { data, failures } = await graphqlResult<T>(query, variables);
+export async function graphql<T>(query: string, variables: Record<string, unknown> = {}, { tolerates, ...options }: { tolerates?: Tolerates; timeoutMs?: number } = {}): Promise<T> {
+  const { data, failures } = await graphqlResult<T>(query, variables, options);
   const failed = tolerates ? failures.filter((failure) => !tolerates(failure, data as object)) : [];
   if (failed.length) throw new Error([...new Set(failed.map(({ message }) => message))].join("; "));
   return data as T;

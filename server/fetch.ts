@@ -65,6 +65,8 @@ export interface GitHub {
   issueFields(owners: string[]): Promise<IssueField[]>;
 }
 
+// Anything a refresh waits on, without a shorter limit of its own, so a stuck gh fails it and a later one can start.
+const ANSWER_TIMEOUT_MS = 60_000;
 // The check waits this long at most, as the refresh waits on it.
 const PROBE_TIMEOUT_MS = 10_000;
 // A search with projects, or a batch of boards' statuses, waits this long at most before the refresh goes on without them.
@@ -73,15 +75,16 @@ const BOARDS_PER_REQUEST = 50;
 // Batches of boards asked at once, so many boards don't burst requests [GH-01].
 const BOARD_BATCHES_AT_ONCE = 2;
 
+type Asking = { tolerates: Tolerates; timeoutMs: number };
 // The errors beside an answer a refresh goes on with, as they only mean something's hidden from me or not there; any other
 // fails it, so the last list stays. In a search, what an org's SAML or OAuth restrictions hide, unless that's the whole list;
 // in the details request also a branch, repository or org that isn't there.
-const SEARCH: { tolerates: Tolerates } = { tolerates: ({ type }, data) => type === "FORBIDDEN" && Object.values(data).every(Boolean) };
-const DETAILS: { tolerates: Tolerates } = { tolerates: ({ type }) => type === "FORBIDDEN" || type === "NOT_FOUND" };
+const SEARCH: Asking = { timeoutMs: ANSWER_TIMEOUT_MS, tolerates: ({ type }, data) => type === "FORBIDDEN" && Object.values(data).every(Boolean) };
+const DETAILS: Asking = { timeoutMs: ANSWER_TIMEOUT_MS, tolerates: ({ type }) => type === "FORBIDDEN" || type === "NOT_FOUND" };
 
 export function gitHub(gh: Gh): GitHub {
   return {
-    login: async () => (await gh.graphql<{ viewer: { login: string } }>("{ viewer { login } }")).viewer.login,
+    login: async () => (await gh.graphql<{ viewer: { login: string } }>("{ viewer { login } }", {}, { timeoutMs: ANSWER_TIMEOUT_MS })).viewer.login,
     // Given PROBE_TIMEOUT_MS, so a stuck gh can't hold up the refresh waiting on it.
     probeProjects: () => gh.graphqlResult<{ viewer: { projectsV2: unknown } | null }>(PROJECTS_PROBE, {}, { timeoutMs: PROBE_TIMEOUT_MS }).catch((error: Error) => error),
     live: (config, now, unclaimed, projects) => searchLive(gh, config, now, unclaimed, projects),
@@ -236,12 +239,12 @@ export async function lookupBatches<T, N>(
   items: T[],
   prefix: string,
   query: (batch: T[]) => string,
-  { size, atOnce = 1, timeoutMs, problem }: { size: number; atOnce?: number; timeoutMs?: number; problem?: (message: string) => void },
+  { size, atOnce = 1, timeoutMs = ANSWER_TIMEOUT_MS, problem }: { size: number; atOnce?: number; timeoutMs?: number; problem?: (message: string) => void },
 ): Promise<Map<T, N | null>> {
   const batches = Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
   const read = async (batch: T[]): Promise<[T, N | null][]> => {
     try {
-      const { data, errors, failures } = await gh.graphqlResult<Record<string, N | null>>(query(batch), {}, timeoutMs ? { timeoutMs } : {});
+      const { data, errors, failures } = await gh.graphqlResult<Record<string, N | null>>(query(batch), {}, { timeoutMs });
       if (errors.length) problem?.(errors.join("; "));
       return batch.flatMap((item, index) => {
         const alias = `${prefix}${index}`;

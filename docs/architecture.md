@@ -271,6 +271,8 @@ Then, only for PRs whose assignees changed to someone else and issues that left 
 | Merge states, boards' statuses | Any: what couldn't be read is left to search's answer, or out of the filter |
 | Lookups | Any: what couldn't be read is left out and asked again |
 
+**A `gh` that doesn't answer** within 60 s fails the refresh when it was asked a search or the details, so a later one can start; a lookup is left out. Projects have their own, shorter limits. What no refresh waits on has none.
+
 A live refresh is 10 requests and about 87 points, of the 5,000 GitHub allows per hour. Points depend on how much a query asks for, not how many requests carry it; my PRs (34) and review requests (20) cost the most.
 
 ### History
