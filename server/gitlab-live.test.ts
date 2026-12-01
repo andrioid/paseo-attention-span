@@ -42,7 +42,7 @@ const issueThread = (iid: number, fields: Partial<IssueThread> = {}): IssueThrea
 
 // What GitLab has: lists a test changes, the fields it's too old for, who it takes the token for, and who closed each.
 function gitLab(has: Partial<{ mine: MergeRequest[]; reviews: MergeRequest[]; merged: EndedMergeRequest[]; closed: EndedMergeRequest[]; todos: { createdAt: string; target: unknown }[]; issues: { iid: string }[] }> = {}) {
-  const site = { mine: [], reviews: [], merged: [], closed: [], todos: [], issues: [], me: "me" as string | null, lacks: [] as [type: string, field: string][], closers: {} as Record<number, unknown>, broken: null as GlabAnswer | null, leftOut: false, requests: [] as string[], written: [] as string[], ...has };
+  const site = { mine: [], reviews: [], merged: [], closed: [], todos: [], issues: [], me: "me" as string | null, lacks: [] as [type: string, field: string][], closers: {} as Record<number, unknown>, broken: null as GlabAnswer | null, partial: null as { asked: string; message: string; path: unknown[] } | null, leftOut: false, requests: [] as string[], written: [] as string[], ...has };
   const run: RunGlab = async (args, { input }) => {
     const host = args[args.indexOf("--hostname") + 1];
     const answer = (body: unknown, code = 0) => ({ code, stdout: JSON.stringify(body), stderr: "" });
@@ -62,7 +62,8 @@ function gitLab(has: Partial<{ mine: MergeRequest[]; reviews: MergeRequest[]; me
       : query.includes("todos(") ? { todos: nodes(...site.todos) }
       : query.includes("state: merged") ? { merged: nodes(...site.merged), closed: nodes(...site.closed) }
       : query.includes("reviewRequestedMergeRequests") ? { reviews: nodes(...site.reviews) } : { mine: site.leftOut ? null : nodes(...site.mine) };
-    return answer({ data: { currentUser, list: currentUser && list } });
+    const { asked = null, ...error } = site.partial ?? {};
+    return answer({ data: { currentUser, list: currentUser && list }, ...(asked !== null && query.includes(asked) ? { errors: [error] } : {}) });
   };
   return Object.assign(site, { run });
 }
@@ -331,5 +332,32 @@ describe("the rest of a refresh", () => {
     expect(card(view, 1)).toBeDefined();
     expect(doing(view).length).toBeGreaterThan(1);
     said.mockRestore();
+  });
+
+  const left = (asked: string, ...path: unknown[]) => ({ asked, message: "Request timed out", path: ["list", ...path] });
+  it.each<[string, (site: ReturnType<typeof gitLab>) => void]>([
+    ["a merge request of mine", (site) => Object.assign(site, { mine: [null], partial: left("mine:", "mine", "nodes", 0) })],
+    ["its pipeline", (site) => Object.assign(site, { mine: [mr(1, { headPipeline: null })], partial: left("mine:", "mine", "nodes", 0, "headPipeline") })],
+    ["a review request", (site) => void (site.partial = left("reviews:", "reviews", "nodes", 0))],
+    ["one that ended", (site) => void (site.partial = left("state: merged", "merged", "nodes", 0))],
+    ["a to-do", (site) => void (site.partial = left("todos(", "todos", "nodes", 0, "target"))],
+    ["an issue", (site) => void (site.partial = left("issues(", "nodes", 0))],
+  ])("FRESH-01, PRS-04: where an error left out %s, the last lists stay and it says so", async (_what, fail) => {
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    const site = gitLab({ mine: [mr(1, { headPipeline: { status: "FAILED" } })] });
+    const h = await shown(site);
+    fail(site);
+    const view = await h.refresh();
+    expect(view.feeds.live.error).toMatch(/gitlab\.com: .*Request timed out/);
+    expect(chips(view, 1)).toContain("CI failing");
+    said.mockRestore();
+  });
+
+  it("FRESH-01: one that's only hidden from me is left out, and the rest is shown", async () => {
+    const site = gitLab();
+    const mine = [null, mr(2)] as MergeRequest[];
+    Object.assign(site, { mine, partial: { ...left("mine:", "mine", "nodes", 0), message: "The resource that you are attempting to access does not exist or you don't have permission to perform this action" } });
+    const { view } = await shown(site);
+    expect([ours(view), view.feeds.live.error]).toEqual([[key(2)], null]);
   });
 });

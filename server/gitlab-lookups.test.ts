@@ -44,7 +44,7 @@ function gitLab() {
     mine: [] as object[], reviews: [] as object[], closed: [] as object[], assigned: [] as object[], closedIssues: [] as object[],
     history: { merged: [] as { mergedAt: string }[], reviewed: [] as { mergedAt: string; state: string }[], approved: [] as { mergedAt: string }[], closed: [] as object[] },
     byId: {} as Record<string, object>, mrs: {} as Record<number, object>, issues: {} as Record<number, object>, rest: {} as Record<string, unknown>,
-    lacks: [] as [type: string, field: string][], broken: new Set<string>(), down: false, requests: [] as string[],
+    lacks: [] as [type: string, field: string][], broken: new Set<string>(), partial: null as string | null, down: false, requests: [] as string[],
   };
   const run: RunGlab = async (args, { input }) => {
     const answer = (body: unknown, code = 0) => ({ code, stdout: typeof body === "string" ? body : JSON.stringify(body), stderr: "" });
@@ -86,6 +86,7 @@ function gitLab() {
         : query.includes("issues(") ? (Object.assign(data, closing), nodes(...(mineToo ? (query.includes("state: closed, closedAfter: $since, first: 100") ? site.history.closed : site.assigned) : [])))
         : query.includes("reviewRequested") ? { reviews: nodes(...site.reviews) } : { mine: nodes(...site.mine) };
       data.list = list;
+      if (site.partial && query.includes(site.partial)) errors.push({ message: "Request timed out", path: ["list"] });
     }
     return answer({ data, errors });
   };
@@ -236,6 +237,16 @@ describe("History", () => {
     const { view } = await shown(site);
     expect(week(view, "reviewed")).toEqual(["!1", "!2", "!8"]);
     expect(view.history.find((item) => item.key === `${REPO}!1`)).toMatchObject({ mergedBy: "bob", person: { login: "bob" } });
+  });
+
+  it.each([["what I merged", "mrs: authored"], ["what I reviewed", "reviewStates"], ["what I approved", "approvedBy:"], ["what I closed", "closed, closedAfter: $since, first: 100"]])("HIS-01: where an error left out some of %s, the last weeks stay and it says so", async (_what, query) => {
+    const site = gitLab();
+    site.history.merged = [merged(1)];
+    const h = await shown(site);
+    Object.assign(site, { partial: query, history: { merged: [], reviewed: [], approved: [], closed: [] } });
+    const view = await h.refresh("history");
+    expect(week(view, "done")).toEqual(["!1"]);
+    expect(view.feeds.history.error).toContain("Request timed out");
   });
 
   it("HIS-01: the oldest week starts on its Monday at midnight in the device's time zone", async () => {
