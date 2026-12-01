@@ -150,8 +150,8 @@ export interface Issue extends ItemRef {
   type?: string;
   labels: string[];
   // Single-select fields: the option chosen, and as its owner set the field up, the options' order and their colors. No
-  // colors where the owner colored none [NXT-02, NXT-10].
-  fields: { name: string; value?: string; options?: string[]; colors?: Record<string, GithubColor> }[];
+  // colors where the owner colored none [NXT-02, NXT-10]. Where nobody ordered them, the value's own place, best 0.
+  fields: { name: string; value?: string; options?: string[]; colors?: Record<string, GithubColor>; rank?: number }[];
   defaultBranch?: string;
   // The Next up sources that found it [NXT-09].
   sources: string[];
@@ -247,8 +247,9 @@ export interface ClosedIssue extends ItemRef {
 // An issue a merged change of mine refers to.
 export interface ReferencedIssue extends ItemRef {
   open: boolean;
-  // Anyone's change the provider links to it is still open.
+  // Anyone's change the provider links to it is still open, and which, where it was asked.
   openChange: boolean;
+  openChanges?: Issue["openChanges"];
 }
 
 export interface HistoryData {

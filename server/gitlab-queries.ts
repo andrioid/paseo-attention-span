@@ -124,7 +124,7 @@ export const UNCLAIMED = ({ kind, path }: Place, missing: ReadonlySet<string>) =
 export const ISSUES = {
   size: 4,
   query: ({ path, numbers }: { path: string; numbers: number[] }) => `project(fullPath: ${JSON.stringify(path)}) { fullPath workItems(iids: ${JSON.stringify(numbers.map(String))}, first: 20) { nodes {
-    iid title webUrl state widgets(onlyTypes: [DEVELOPMENT]) { ... on WorkItemWidgetDevelopment { closingMergeRequests(first: 20) { nodes { mergeRequest { iid title webUrl state } } } } }
+    iid title webUrl state widgets(onlyTypes: [DEVELOPMENT]) { ... on WorkItemWidgetDevelopment { closingMergeRequests(first: 20) { nodes { mergeRequest { iid title webUrl state author { ${WHO} } } } } } }
   } } }`,
 };
 

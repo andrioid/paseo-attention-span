@@ -716,8 +716,11 @@ function rankIssues(nodes: Issue[], config: AttentionConfig): (NextUpIssue & { e
     const found = fieldOf(node, ranked?.field);
     const value = found?.value;
     if (!value || !ranked) return Infinity;
-    const order = ranked.order ?? found.options ?? [];
-    const index = order.findIndex((name) => value.toLowerCase().includes(name.toLowerCase()));
+    const order = ranked.order ?? found.options;
+    if (!order) return found.rank ?? Infinity;
+    // Named in full first, so "10" isn't taken for "1".
+    const full = order.findIndex((name) => sameName(value, name));
+    const index = full < 0 ? order.findIndex((name) => value.toLowerCase().includes(name.toLowerCase())) : full;
     return index < 0 ? Infinity : index;
   };
   return nodes

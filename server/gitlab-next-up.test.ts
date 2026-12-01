@@ -137,3 +137,62 @@ describe("where unclaimed issues on GitLab come from", () => {
     expect(many.queries.filter((query) => query.includes("NONE")).length).toBeLessThanOrEqual(10);
   });
 });
+
+describe("what a GitLab issue says on its card", () => {
+  const P = "acme/shop";
+  const list = async (issues: ReturnType<typeof issue>[], nextUp: object = {}, more: Partial<Site> = {}) =>
+    (await shown(Object.assign(gitLab(), { places: { [P]: from(issues) }, ...more }), { projects: [P], nextUp })).view;
+  const order = async (...asked: Parameters<typeof list>) => (await list(...asked)).unclaimed.map(({ number }) => number);
+
+  it("NXT-02, NXT-10: scoped labels are its priority, effort and scope, whatever their case", async () => {
+    const [found] = (await list([issue(P, 1, ["Priority::2", "effort::3 days", "scope::Checkout", "backend"])])).unclaimed;
+    expect(found).toMatchObject({ priority: "2", effort: "3 days", scope: "Checkout" });
+  });
+
+  it("NXT-02: a number in the label orders it, then its name, then those without", async () => {
+    expect(await order([issue(P, 1), issue(P, 2, ["priority::10"]), issue(P, 3, ["priority::P2"]), issue(P, 4, ["priority::1"]), issue(P, 5, ["priority::later"])])).toEqual([4, 3, 2, 5, 1]);
+    expect(await order([issue(P, 1, ["priority::low"]), issue(P, 2, ["priority::high"])])).toEqual([2, 1]);
+    // Ties go by effort, then age, the oldest first.
+    expect(await order([issue(P, 1, ["priority::1", "effort::2"]), issue(P, 2, ["priority::1", "effort::1"]), issue(P, 3, ["priority::1", "effort::1"])])).toEqual([3, 2, 1]);
+  });
+
+  it("NXT-04: other scopes rank, in the order set, or none do", async () => {
+    const issues = [issue(P, 1, ["priority::1", "severity::10"]), issue(P, 2, ["priority::2", "severity::1"])];
+    expect(await order(issues, { priority: { field: "severity" } })).toEqual([2, 1]);
+    expect(await order(issues, { priority: { field: "severity", order: ["10", "1"] } })).toEqual([1, 2]);
+    // Neither ranks, so the oldest is first.
+    expect(await order(issues, { priority: null })).toEqual([2, 1]);
+    expect((await list(issues, { priority: null })).unclaimed.map(({ priority }) => priority)).toEqual([undefined, undefined]);
+  });
+
+  it("NXT-03: scope filters", async () => {
+    const view = await list([issue(P, 1, ["scope::app"]), issue(P, 2, ["scope::api"])]);
+    const { groups, shown: left } = nextUpFilter({ unclaimed: view.unclaimed, selected: ["api"], sources: [], selectedSources: [], projects: [], selectedProjects: [] });
+    expect([groups.map(({ title, options }) => [title, options.map(({ label }) => label)]), left.map(({ number }) => number)]).toEqual([[["Scope", ["api", "app"]]], [2]]);
+  });
+
+  it("NXT-02: the same numbers rank the same whichever of them are there", async () => {
+    const alone = (await list([issue(P, 1, ["priority::3"])])).unclaimed[0].priorityRank;
+    const among = (await list([issue(P, 1, ["priority::3"]), issue(P, 2, ["priority::1"])])).unclaimed.find(({ number }) => number === 1)!.priorityRank;
+    expect(alone).toBe(among);
+  });
+
+  it("NXT-15, HIS-04: its kind is its type where that says one, else its labels, and the same in History", async () => {
+    const kinds = [issue(P, 1, [], { type: "INCIDENT" }), issue(P, 2, ["bug"], { type: "TASK" }), issue(P, 3, ["type::bug"]), issue(P, 4, [], { title: "fix: rounding" }), issue(P, 5, [], { type: "EPIC" })];
+    const view = await list(kinds, {}, { closed: kinds.map((one) => ({ ...one, closedAt: at(-MINUTE) })) });
+    const names = ["incident", "task", "bug", "bug", "epic"];
+    expect(view.unclaimed.toSorted((a, b) => a.number - b.number).map(({ work }) => work?.name)).toEqual(names);
+    expect(view.history.filter(({ kind }) => kind === "issue").toSorted((a, b) => a.number - b.number).map(({ work }) => work?.name)).toEqual(names);
+  });
+
+  it("NXT-15: a GitLab that doesn't say types still has its labels", async () => {
+    expect((await list([issue(P, 1, ["bug"], { type: undefined })], {}, { lacksType: true })).unclaimed[0].work?.name).toBe("bug");
+  });
+
+  it("NXT-10: the merge requests open for it, whoever's, on mine too, and nothing of those that ended", async () => {
+    const closer = (iid: number, state: string) => ({ mergeRequest: { iid: String(iid), title: "t", webUrl: url(P, iid, "merge_requests"), state, author: who("bob") } });
+    const closers = { [P]: [1, 2].map((iid) => ({ iid: String(iid), title: "t", webUrl: url(P, iid), state: "OPEN", widgets: [{ closingMergeRequests: nodes(closer(iid * 10, "opened"), closer(iid * 10 + 1, "merged")) }] })) };
+    const view = await list([issue(P, 1)], {}, { closers, assigned: [issue(P, 2)] });
+    expect([view.unclaimed[0].openPrs, view.assigned[0].openPrs]).toEqual([10, 20].map((number) => [{ number, url: url(P, number, "merge_requests"), author: "bob" }]));
+  });
+});

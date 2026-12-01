@@ -1,7 +1,7 @@
 import { GITHUB_HOST, repoPlace } from "../shared/identity";
 import { sameName } from "../shared/names";
 import type { CliStatus, HostCli } from "../shared/setup";
-import { type AssignedIssue, asksMe, assigned, change, type ClosedWorkItem, type Context, conversation, ended, endedIssue, type EndedMergeRequest, involved, type IssueThread, listed, type MergeRequest, type MergeRequestThread, type Nodes, person, type User } from "./gitlab-adapter";
+import { type AssignedIssue, asksMe, assigned, change, type ClosedWorkItem, type Context, conversation, ended, endedIssue, type EndedMergeRequest, involved, type IssueThread, listed, type MergeRequest, type MergeRequestThread, type Nodes, person, scopesRanked, type User } from "./gitlab-adapter";
 import { gitLabActions } from "./gitlab-actions";
 import { type Ask, contextOf, gitLabAsk, signIn } from "./gitlab-ask";
 import { gitLabContext, gitLabDefaultBranch, gitLabDetails } from "./gitlab-context";
@@ -147,21 +147,26 @@ function gitLabLive(ask: Ask, login: () => string | null): Source["live"] {
     const looked = new Map([...candidates, ...ofMine, ...asksForMe].filter(({ updatedAt }) => updatedAt >= since).map((node) => [node.id, node]));
     const of = (found: MergeRequest[]) => present(found.map((mr) => change(mr, at))).filter(covered);
     const changes = { mine: of(ofMine), reviews: of(asksForMe) };
-    // What descriptions close that GitLab doesn't link, as in a stack's upper ones: usually none.
+    // What descriptions close that GitLab doesn't link, as in a stack's upper ones.
     const all = [...changes.mine, ...changes.reviews];
     const linked = new Set(all.flatMap(({ linkedIssues }) => linkedIssues.map(({ key }) => key)));
-    const named = await lookUpIssues(ask, refsOf(all.flatMap(({ closing }) => closing).filter((key) => !linked.has(key))));
+    const described = new Set(all.flatMap((of) => of.closing).filter((key) => !linked.has(key)));
+    const mineToDo = listed(own.list).map((issue) => assigned(issue, at)).filter(covered);
+    // With what's open to close each issue to pick up [NXT-10]. What isn't read of them isn't said.
+    const pickable = scopesRanked([...mineToDo, ...unclaimed.issues]);
+    const named = await lookUpIssues(ask, refsOf([...described, ...pickable.map(({ key }) => key)]));
+    const withChanges = pickable.map((issue) => ({ ...issue, openChanges: named[issue.key]?.openChanges ?? [] }));
     return {
       data: {
         viewer: person(me as User, at)!,
         ...changes,
         mentions: present([...looked.values()].map((node) => conversation(node, at))).filter(covered),
         involved: present(ofMine.map((mr) => conversation(mr, at))).filter(covered).map(involved),
-        assigned: listed(own.list).map((issue) => assigned(issue, at)).filter(covered),
-        unclaimed: unclaimed.issues,
+        assigned: withChanges.slice(0, mineToDo.length),
+        unclaimed: withChanges.slice(mineToDo.length),
         ended: [...merged, ...closedBy],
         endedIssues: present(closersOf(own.closedIssues).map((item) => endedIssue(item, at))).filter(covered),
-        issues: Object.fromEntries(Object.entries(named).filter(([, { open }]) => open)),
+        issues: Object.fromEntries(Object.entries(named).filter(([key, { open }]) => open && described.has(key))),
         boardStatuses: {},
       },
       unclaimedFrom: from,

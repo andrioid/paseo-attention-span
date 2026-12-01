@@ -108,6 +108,8 @@ export interface EndedMergeRequest extends Brief {
 export interface AssignedIssue extends Brief {
   createdAt: string;
   reference: string;
+  // "ISSUE", "INCIDENT", "TASK" and others.
+  type?: string | null;
   labels: Nodes<{ title: string }> | null;
 }
 
@@ -139,9 +141,10 @@ export interface DoneIssue extends Brief {
   closedAt: string | null;
   moved: boolean | null;
   reference: string;
+  type?: string | null;
   labels: Nodes<{ title: string }> | null;
 }
-export type Linked = Omit<Brief, "id"> & { state: string };
+export type Linked = Omit<Brief, "id"> & { state: string; author?: User | null };
 export interface ProjectIssues {
   fullPath: string;
   workItems: Nodes<Linked & { widgets: { closingMergeRequests?: Nodes<{ mergeRequest: Linked | null }> | null }[] | null }> | null;
@@ -368,13 +371,46 @@ export const assigned = (issue: AssignedIssue, at: Context): Issue => ({
   ...ref(issue, pathOf(issue.reference), "#", at),
   id: issue.id,
   createdAt: issue.createdAt,
+  type: typeOf(issue.type),
   labels: titles(issue.labels),
-  fields: [],
+  fields: scopedLabels(titles(issue.labels)),
   sources: [],
   openChanges: [],
 });
 
 const titles = (labels: Nodes<{ title: string }> | null) => listed(labels).map(({ title }) => title);
+
+// "incident"; a plain issue is of no type.
+const typeOf = (type: string | null | undefined) => (type && type !== "ISSUE" ? type.toLowerCase().replaceAll("_", " ") : undefined);
+
+// Scoped labels, "priority::1", as fields: the scope is all before the last "::". GitLab doesn't order a scope's labels, so a
+// number in one does (`scopesRanked`).
+export const scopeOf = (label: string): { name: string; value: string } | null => {
+  const [, name, value] = /^(.+)::(.+)$/.exec(label) ?? [];
+  return name && value ? { name: name.trim(), value: value.trim() } : null;
+};
+const scopedLabels = (labels: string[]): Issue["fields"] => labels.flatMap((label) => scopeOf(label) ?? []);
+export const byNumber = (a: string, b: string): number => numberIn(a) - numberIn(b) || a.localeCompare(b);
+function numberIn(value: string): number {
+  const [digits] = /\d+/.exec(value) ?? [];
+  return digits ? Number(digits) : Number.MAX_SAFE_INTEGER;
+}
+
+// Every issue's scopes with their place among the values seen: numbers first, the best being 0 where one is and otherwise 1,
+// then the rest by name. One with two labels of a scope, which a free plan allows, goes by the better.
+export function scopesRanked(issues: Issue[]): Issue[] {
+  const values = new Map<string, string[]>();
+  for (const { name, value } of issues.flatMap(({ fields }) => fields)) values.set(name.toLowerCase(), [...(values.get(name.toLowerCase()) ?? []), value!]);
+  const rank = ({ name, value = "" }: Issue["fields"][number]) => {
+    const seen = values.get(name.toLowerCase())!;
+    const numbers = seen.map(numberIn).filter((number) => number < Number.MAX_SAFE_INTEGER);
+    const number = numberIn(value);
+    if (number < Number.MAX_SAFE_INTEGER) return number - (numbers.includes(0) ? 0 : 1);
+    const words = [...new Set(seen.map((one) => one.toLowerCase()).filter((one) => numberIn(one) === Number.MAX_SAFE_INTEGER))].sort(byNumber);
+    return (numbers.length ? Math.max(...numbers) + 1 : 0) + words.indexOf(value.toLowerCase());
+  };
+  return issues.map((issue) => ({ ...issue, fields: issue.fields.map((field) => ({ ...field, rank: rank(field) })).sort((a, b) => a.rank - b.rank) }));
+}
 
 // ---- Changed by others ----
 
@@ -429,7 +465,7 @@ export function reviewedChange(mr: FinishedMergeRequest, at: Context): ReviewedC
 // GitLab has no reason an issue closed for. `closedBy` by its id.
 export function closedIssue(issue: DoneIssue, closedBy: Map<string, Person | null>, at: Context): ClosedIssue | null {
   if (!issue.closedAt || issue.moved) return null;
-  return { ...ref(issue, pathOf(issue.reference), "#", at), closedAt: issue.closedAt, notPlanned: false, closedBy: closedBy.get(issue.id) ?? null, labels: titles(issue.labels) };
+  return { ...ref(issue, pathOf(issue.reference), "#", at), closedAt: issue.closedAt, notPlanned: false, closedBy: closedBy.get(issue.id) ?? null, type: typeOf(issue.type), labels: titles(issue.labels) };
 }
 
 // A project's issues that were looked up, each with whether any merge request closing it is open.
@@ -437,6 +473,9 @@ export function projectIssues({ fullPath, workItems }: ProjectIssues, at: Contex
   return listed(workItems).flatMap((issue): ReferencedIssue[] => {
     const closers = issue.widgets?.find(({ closingMergeRequests }) => closingMergeRequests)?.closingMergeRequests;
     // Whether one is open isn't known without them.
-    return closers ? [{ ...ref(issue, fullPath, "#", at), open: issue.state === "OPEN", openChange: listed(closers).some(({ mergeRequest }) => mergeRequest && stateOf(mergeRequest.state) === "open") }] : [];
+    if (!closers) return [];
+    const open = listed(closers).flatMap(({ mergeRequest: mr }) => (mr && stateOf(mr.state) === "open" ? [mr] : []));
+    const openChanges = open.map((mr) => ({ number: Number(mr.iid), url: mr.webUrl, author: person(mr.author, at) }));
+    return [{ ...ref(issue, fullPath, "#", at), open: issue.state === "OPEN", openChange: open.length > 0, openChanges }];
   });
 }
