@@ -26,6 +26,7 @@ import { nextUpSources, type SessionKind } from "./config";
 import { ago } from "./format";
 import { nextUpFilter } from "./next-up-filter";
 import { ACTION_SESSION } from "./prompts";
+import { shownName } from "./names";
 import { asksTeams, numberOf, rowOf, WORDS, type Words, wordsAt } from "./words";
 import { doingCount, finishText } from "./wrap-up";
 
@@ -99,7 +100,7 @@ export function actionDetail(action: Exclude<ActionId, "rerun">, item: Item, vie
   const asking = (target.stack ?? []).filter((p) => p.review);
   const comments = item.person?.comments ?? [];
   return {
-    reply: item.person ? `Opens ${item.person.login}'s comment on ${wordsAt(item.repo, viewer?.hosts).provider}` : `Opens it on ${wordsAt(item.repo, viewer?.hosts).provider}`,
+    reply: item.person ? `Opens ${shownName(item.person)}'s comment on ${wordsAt(item.repo, viewer?.hosts).provider}` : `Opens it on ${wordsAt(item.repo, viewer?.hosts).provider}`,
     acknowledge: comments.length === 1 ? `Reacts to ${comments[0].author}'s comment, which clears it` : `Pick which of the ${comments.length} waiting comments to react to`,
     review: reviewAgain(target).length
       ? "An agent reviews what changed since your last review and checks your earlier comments. Nothing is posted"
@@ -259,7 +260,7 @@ export function nudgeLead(item: Item, now = new Date()): string | undefined {
 // In a Waiting group, the card names whom else it waits on; the group names one [WAI-02].
 export function alsoWaitingOn(item: Item, groupWho: WaitingOn | undefined): string[] {
   if (!groupWho) return [];
-  return (item.waitingOn ?? []).filter((who) => waitingKey(who) !== waitingKey(groupWho)).map((who) => who.login);
+  return (item.waitingOn ?? []).filter((who) => waitingKey(who) !== waitingKey(groupWho)).map(shownName);
 }
 
 // The card's "when": a note's change, or how it finished, in the words Wrap up uses [HIS-05, HIS-07].

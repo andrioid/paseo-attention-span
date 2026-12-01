@@ -1,5 +1,5 @@
 import type { FeedStatus, NewHost } from "./attention";
-import { GITHUB_HOST, type ProviderId, repoPlace } from "./identity";
+import { GITHUB_HOST, type OtherProvider, type ProviderId, repoPlace } from "./identity";
 import type { Chosen, ConfigStatus, HostStatus, HostSwitched, SetupStatus } from "./setup";
 import { WORDS } from "./words";
 
@@ -63,7 +63,10 @@ export function hostLines(status: SetupStatus): ChecklistLine[] {
     if (late) return [{ key: `${host}:login`, state: "optional", title: late }];
     const key = `${host}:${is.found ? "login" : "cli"}`;
     const installed: ChecklistLine[] = is.found ? [{ key: `${host}:cli`, state: "done", title: `${cli.title} installed` }] : [];
-    return [...installed, missing ? { key, state: "missing", ...missing } : { key, state: "done", title: `Signed in to ${cli.site} as ${is.login}`, ...(is.warning ? { detail: is.warning } : {}) }];
+    return [
+      ...installed,
+      missing ? { key, state: "missing", ...missing } : { key, state: "done", title: `Signed in to ${cli.site} as ${is.name ?? is.login}`, ...(is.warning ? { detail: is.warning } : {}) },
+    ];
   });
   return [...lines, ...unchecked];
 }
@@ -88,11 +91,11 @@ export function feedLine(
 }
 
 // What's chosen of a host; nothing of one whose provider can't be chosen from.
-type Config = Pick<ConfigStatus, "orgs" | "repos" | "gitlab">;
+type Config = Pick<ConfigStatus, "orgs" | "repos" | OtherProvider>;
 const NOTHING: Chosen = { orgs: [], repos: [], nextUp: { mine: false, orgs: [], repos: [] }, fields: {} };
 export function chosenAt({ provider, covers }: Pick<HostStatus, "provider" | "covers">, config: Config): Pick<Chosen, "orgs" | "repos"> & Partial<Chosen> {
   if (!covers) return NOTHING;
-  return provider === "github" ? config : (config.gitlab ?? NOTHING);
+  return provider === "github" ? config : (config[provider] ?? NOTHING);
 }
 
 // The checklist on what's covered: what's chosen, and the hosts where nothing is, which are covered whole.
@@ -153,7 +156,7 @@ export function hostRows(hosts: HostStatus[], config: Config, opened: ReadonlySe
       : missing
         ? `${missing.title}. ${missing.detail}`
         : status
-          ? (unanswered(of) ?? `Signed in as ${status.login} with ${cli.name} · ${coverage(of, config)}${status.warning ? `. ${status.warning}` : ""}`)
+          ? (unanswered(of) ?? `Signed in as ${status.name ?? status.login} with ${cli.name} · ${coverage(of, config)}${status.warning ? `. ${status.warning}` : ""}`)
           : "Checking…";
     return {
       host,

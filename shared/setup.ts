@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { AttentionView } from "./attention";
 import type { FieldRole } from "./config";
-import type { ProviderId } from "./identity";
+import type { OtherProvider, ProviderId } from "./identity";
 
 // What getting started needs, for the setup checklist [SET-01] and the settings screen [SRC-02].
 
@@ -15,11 +15,11 @@ export interface Chosen {
   fields: Partial<Record<FieldRole, string | null>>;
 }
 
-// GitHub's, with GitLab's beside it and what's everyone's.
-export interface ConfigStatus extends Chosen {
+// GitHub's, with each other provider's beside it by name and what's everyone's. An app that's still open from before an update
+// reads it too, and saves over what it doesn't find.
+export interface ConfigStatus extends Chosen, Partial<Record<OtherProvider, Chosen>> {
   // Why config.json can't be read, if it can't. The settings screen won't overwrite it then.
   error: string | null;
-  gitlab?: Chosen;
   // Replies on others' threads count without a tag [ATT-17].
   followThreads: boolean;
   // A tag waits only if it asks a question [WAI-01].
@@ -31,6 +31,8 @@ export interface CliStatus {
   found: boolean;
   // The account it's signed in as; null when it isn't, with its reason in `error`.
   login: string | null;
+  // What that account is called, where the login is only an id.
+  name?: string;
   error: string | null;
   // It didn't answer in time, which says nothing of the sign-in.
   unanswered?: boolean;

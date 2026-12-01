@@ -25,7 +25,7 @@ import {
 import type { AttentionConfig } from "../shared/config";
 import type { KeptRow } from "../shared/archive";
 import type { NewIssueInfo } from "../shared/new-issue";
-import { keySet } from "../shared/names";
+import { keySet, shownName } from "../shared/names";
 import { workChip, workOf } from "../shared/work";
 import { type ChangeLedger, changeItems, EMPTY_LEDGER, handedKeys } from "./changes";
 import { historySince } from "./time-zone";
@@ -202,7 +202,9 @@ function waitingGroups(items: Item[]): WaitingGroup[] {
   }
   const byWait = (a: Item, b: Item) => (a.wait?.since ?? "").localeCompare(b.wait?.since ?? "");
   const groups = [...people.values()].map((group) => ({ ...group, items: group.items.sort(byWait) }));
-  groups.sort((a, b) => Number(!!a.who!.bot) - Number(!!b.who!.bot) || b.items.length - a.items.length || oldest(a.items).localeCompare(oldest(b.items)) || a.who!.login.localeCompare(b.who!.login));
+  groups.sort(
+    (a, b) => Number(!!a.who!.bot) - Number(!!b.who!.bot) || b.items.length - a.items.length || oldest(a.items).localeCompare(oldest(b.items)) || shownName(a.who!).localeCompare(shownName(b.who!)),
+  );
   return nobody.length ? [...groups, { items: nobody.sort(byWait) }] : groups;
 }
 

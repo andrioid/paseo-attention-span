@@ -96,7 +96,7 @@ function Coverage() {
     const gitHub = provider === "github";
     const several = (setup.data?.hosts.length ?? 0) > 1;
     const keep = async (next: Partial<Chosen>, send: () => Promise<unknown>) => {
-      await write(host, gitHub ? next : { gitlab: { ...chosen, ...next } }, send);
+      await write(host, gitHub ? next : { [provider]: { ...chosen, ...next } }, send);
       // Other orgs may have other fields.
       if (!next.fields) void queryClient.invalidateQueries({ queryKey: fieldsKey(host) });
     };

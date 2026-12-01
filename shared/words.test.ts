@@ -52,6 +52,12 @@ describe("an item in its provider's words", () => {
     expect(closeReasons(GITLAB, hosts)).toEqual([]);
   });
 
+  it("ATT-20: an issue with a name of its own is called by it, and any other by its number", () => {
+    const called = (kind: "pr" | "issue", repo: string) => numberOf({ kind, repo, number: 87 }, hosts);
+    expect(called("issue", "acme.atlassian.net/OPS")).toBe("OPS-87");
+    expect([called("issue", "acme/shop"), called("pr", "acme/shop"), called("issue", GITLAB), called("pr", GITLAB)]).toEqual(["#87", "#87", "#87", "!87"]);
+  });
+
   it("SES-11: an issue known only by its key opens at its provider", () => {
     const url = (repo: string) => issueUrl({ repo, number: 5 }, providerAt(repo, hosts));
     expect(url(GITLAB)).toBe("https://git.example.com/acme/shop/-/issues/5");

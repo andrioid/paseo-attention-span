@@ -8,6 +8,7 @@ import type { AttentionConfig } from "../shared/config";
 import { ago } from "../shared/format";
 import { GITHUB_HOST, repoPlace } from "../shared/identity";
 import { renderPrompt } from "../shared/prompts";
+import { shownName } from "../shared/names";
 import { asksTeams, wordsAt } from "../shared/words";
 import * as rpc from "../shared/rpc";
 import type { OptionsChoice, OptionsSpec } from "./item-actions";
@@ -98,9 +99,9 @@ export function ReviewerSheet({ item, afterReady, onRequest, onClose }: { item: 
           <View key={title} style={{ gap: 4 }}>
             <Text style={[styles.muted, { fontSize: 12 }]}>{title}</Text>
             {list.map((reviewer) => (
-              <CheckRow key={reviewer.login} checked={picked.has(reviewer.login)} label={reviewer.login} onPress={() => toggle(reviewer.login)} style={[styles.row, { paddingVertical: 4 }]}>
+              <CheckRow key={reviewer.login} checked={picked.has(reviewer.login)} label={shownName(reviewer)} onPress={() => toggle(reviewer.login)} style={[styles.row, { paddingVertical: 4 }]}>
                 {reviewer.team ? <TablerIcon name="claim" size={18} color={styles.c.foregroundMuted} /> : <Avatar url={reviewer.avatarUrl} />}
-                <Text style={{ color: styles.c.foreground, fontSize: 13 }}>{reviewer.login}</Text>
+                <Text style={{ color: styles.c.foreground, fontSize: 13 }}>{shownName(reviewer)}</Text>
               </CheckRow>
             ))}
           </View>

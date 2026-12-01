@@ -1,7 +1,7 @@
-import { type AttentionView, type Hosts, loginAt, type Viewer, waitingKey, type WaitingGroup, type WaitingOn } from "./attention";
+import { type AttentionView, type Hosts, loginAt, type Viewer, type WaitingGroup, type WaitingOn } from "./attention";
 import { repoLabel } from "./format";
 import { GITHUB_HOST } from "./identity";
-import { sameName } from "./names";
+import { sameName, shownName } from "./names";
 
 // How an item's place is told from others, once there are several providers to take it for [ATT-05].
 export interface Places {
@@ -22,8 +22,8 @@ export function placeText(repo: string, viewer: Viewer | null): { owner: string;
   return { owner: label.slice(0, cut), name: label.slice(cut) };
 }
 
-// Who a group of Waiting is, told from someone with the same login on another host [WAI-01].
+// Who a group of Waiting is, told from someone called the same on another host [WAI-01].
 export function waitingName(who: WaitingOn, groups: WaitingGroup[]): string {
-  const twin = groups.some((group) => group.who && group.who.team === who.team && sameName(group.who.login, who.login) && waitingKey(group.who) !== waitingKey(who));
-  return twin ? `${who.login} · ${who.host ?? GITHUB_HOST}` : who.login;
+  const twin = groups.some((group) => group.who && group.who.team === who.team && sameName(shownName(group.who), shownName(who)) && (group.who.host ?? GITHUB_HOST) !== (who.host ?? GITHUB_HOST));
+  return twin ? `${shownName(who)} · ${who.host ?? GITHUB_HOST}` : shownName(who);
 }

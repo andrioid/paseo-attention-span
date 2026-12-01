@@ -53,6 +53,9 @@ describe("identity", () => {
     ["git@gitlab.com:group/sub/app.git", "gitlab.com/group/sub/app"],
     ["ssh://git@git.example.com:2222/group/app.git", "git.example.com/group/app"],
     ["https://git.example.com:8443/group/app.git", "git.example.com/group/app"],
+    ["ssh://git@ssh.github.com:443/acme/shop.git", "acme/shop"],
+    ["ssh://git@altssh.gitlab.com:443/group/app.git", "gitlab.com/group/app"],
+    ["ssh://git@altssh.bitbucket.org:443/acme/shop.git", "bitbucket.org/acme/shop"],
   ])("SES-08: the remote %s is %s", (remote, repo) => {
     expect(repoOfRemote(remote)).toBe(repo);
   });
@@ -65,6 +68,8 @@ describe("identity", () => {
     expect(repoOfProject("remote:github.com/acme/shop")).toBe("acme/shop");
     expect(repoOfProject("remote:gitlab.com/group/app")).toBe("gitlab.com/group/app");
     expect(repoOfProject("remote:git.example.com:2222/group/sub/app")).toBe("git.example.com/group/sub/app");
+    expect(repoOfProject("remote:ssh.github.com/acme/shop")).toBe("acme/shop");
+    expect(repoOfProject("remote:ssh.bitbucket.org/acme/shop")).toBe("bitbucket.org/acme/shop");
     expect(repoOfProject("path:/home/me/shop")).toBeNull();
   });
 

@@ -1,7 +1,7 @@
 import { isFinishedChange, isHandover, type OthersChange } from "../shared/changes";
 import { baseItem, type Item, type SectionId } from "../shared/attention";
 import { type EndedChange, type EndedIssue, type Hands, type ItemRef, type LiveData, type Person, type Reopening, samePerson } from "./model";
-import { keySet } from "../shared/names";
+import { keySet, shownName } from "../shared/names";
 
 // Changed by others: what someone else did to my work, kept between refreshes so a note stays until Got it or an archive
 // acknowledges it, and so History can list work that left my hands [HIS-06, HIS-07, ATT-22]. Pure, so every rule is
@@ -113,7 +113,7 @@ export function ownClosed({ ended, viewer: me }: Pick<LiveData, "ended" | "viewe
       // Its branch, so a session left on it finds its row in Wrap up [ATT-22].
       const target = { ...item.target, ...(pr.head ? { headRefName: pr.head } : {}) };
       if (!pr.merged) return { ...item, target, closedAt: pr.closedAt, closedUnmerged: true as const };
-      return { ...item, target, closedAt: pr.mergedAt ?? pr.closedAt, ...(pr.by && !samePerson(pr.by, me) ? { mergedBy: pr.by.login } : {}) };
+      return { ...item, target, closedAt: pr.mergedAt ?? pr.closedAt, ...(pr.by && !samePerson(pr.by, me) ? { mergedBy: shownName(pr.by) } : {}) };
     });
 }
 
@@ -142,8 +142,8 @@ function change(subject: ItemRef & { id: string }, kind: "pr" | "issue", what: O
     number: subject.number,
     title: subject.title,
     url: subject.url,
-    ...(by ? { actor: by.login } : {}),
-    ...(to ? { to: to.login } : {}),
+    ...(by ? { actor: shownName(by) } : {}),
+    ...(to ? { to: shownName(to) } : {}),
     at,
   };
 }

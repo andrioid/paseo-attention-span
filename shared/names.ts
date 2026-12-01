@@ -6,6 +6,9 @@ export function sameName(a: string | null | undefined, b: string | null | undefi
   return !!a && !!b && a.toLowerCase() === b.toLowerCase();
 }
 
+// What someone is called on screen; a login is what tells accounts apart, and where it isn't a name, there's one beside it.
+export const shownName = ({ login, name }: { login: string; name?: string }): string => name ?? login;
+
 // Each name once, ignoring case, in the first spelling seen.
 export function uniqueKeys(keys: string[]): string[] {
   const unique = new Map<string, string>();

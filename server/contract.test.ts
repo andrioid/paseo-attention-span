@@ -10,7 +10,7 @@ import { feedLine } from "../shared/hosts";
 import { isClear } from "../shared/still";
 import { at, harness, MINUTE, notes, now, settle, START } from "./test-harness";
 
-// What every source keeps to, GitHub's and GitLab's alike, from what their CLIs answer to what the view then shows.
+// What every source keeps to, GitHub's and GitLab's alike, and one with only changes or only issues in its part, from what their CLIs answer to what the view then shows.
 
 type Answer = { code: number; stdout: string };
 // What gh and glab answer; one that never does answers null.
@@ -40,7 +40,9 @@ const nodes = <T>(...found: T[]) => ({ nodes: found });
 
 // What a site has: open changes of mine, whose CI fails, with who took which; others' asking for my review; issues assigned
 // to me; mine that others merged or closed; and what I merged, in History.
-type List = "mine" | "reviews" | "assigned" | "merged";
+const CHANGES = ["mine", "reviews", "merged"] as const;
+const ISSUES = ["assigned"] as const;
+type List = (typeof CHANGES | typeof ISSUES)[number];
 const has = () => ({
   mine: [1, 2],
   reviews: [11, 12],
@@ -350,21 +352,20 @@ const feedOf = (list: List) => (list === "merged" ? "history" : "live");
 beforeEach(() => void vi.spyOn(console, "error").mockImplementation(() => {}));
 afterEach(() => void vi.restoreAllMocks());
 
-describe.each([
-  ["GitHub", gitHubSite],
-  ["GitLab", gitLabSite],
-] as const)("%s", (name, made) => {
+const SITES = [
+  ["GitHub", gitHubSite, [...CHANGES, ...ISSUES]],
+  ["GitLab", gitLabSite, [...CHANGES, ...ISSUES]],
+] as const;
+
+describe.each(SITES)("%s", (_name, made, lists) => {
   it("SRC-01: what's answered is what's shown", async () => {
     const site = made();
     const { view } = await shown(site);
-    expect(listed(view)).toEqual({ mine: site.mine, reviews: site.reviews, assigned: site.assigned, merged: site.merged });
-    expect(chips(view, site.key(1))).toContain("CI failing");
-    expect(view.doing.flatMap(({ items }) => items).find(({ key }) => key === site.key(1))!.title).toBe("Café 1");
+    for (const list of lists) expect(listed(view)[list]).toEqual(site[list]);
     expect([view.feeds.live.error, view.feeds.history.error]).toEqual([null, null]);
   });
 
-  const LISTS = ["mine", "reviews", "assigned", "merged"] as const;
-  it.each(LISTS)("FRESH-01: an error that leaves one out of %s fails the refresh, and the last list stays", async (list) => {
+  it.each(lists)("FRESH-01: an error that leaves one out of %s fails the refresh, and the last list stays", async (list) => {
     const site = made();
     const h = await shown(site);
     const before = listed(h.view)[list];
@@ -374,6 +375,47 @@ describe.each([
     expect(listed(view)[list]).toEqual(before);
   });
 
+  it.each(lists)("FRESH-01: what's hidden from me of %s is left out, and the rest is shown", async (list) => {
+    const site = made();
+    site.left = { list, what: "item", hidden: true };
+    const { view } = await shown(site);
+    expect(listed(view)[list]).toEqual(site[list].slice(1));
+    expect(feedLine(view.feeds[feedOf(list)])).toBeNull();
+  });
+
+  describe("a CLI that never answers", () => {
+    beforeEach(() => void vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }));
+    afterEach(() => void vi.useRealTimers());
+
+    it("FRESH-01: fails the refresh, the last list stays, and the next one is asked", async () => {
+      const site = made();
+      const live = lists.find((list) => feedOf(list) === "live")!;
+      const h = await shown(site);
+      site.hangs = true;
+      const refreshed = vi.fn();
+      void h.refresh().then(refreshed);
+      for (let minute = 0; minute < 3; minute++) {
+        await vi.advanceTimersByTimeAsync(MINUTE);
+        await settle();
+      }
+      expect(refreshed).toHaveBeenCalled();
+      const view = await now(h.service);
+      expect(view.feeds.live).toMatchObject({ refreshing: false, error: expect.stringContaining("didn't answer") });
+      expect(listed(view)[live]).toEqual(site[live]);
+      Object.assign(site, { hangs: false, [live]: [3] });
+      expect(listed(await h.refresh())[live]).toEqual([3]);
+    });
+  });
+});
+
+describe.each(SITES.filter(([, , lists]) => CHANGES.every((list) => lists.includes(list))))("%s's changes", (name, made) => {
+  it("PRS-01: what's answered of a change is what its card says", async () => {
+    const site = made();
+    const { view } = await shown(site);
+    expect(chips(view, site.key(1))).toContain("CI failing");
+    expect(view.doing.flatMap(({ items }) => items).find(({ key }) => key === site.key(1))!.title).toBe("Café 1");
+  });
+
   it("FRESH-01, PRS-04: an error that leaves out a change's checks fails the refresh, and it's still failing", async () => {
     const site = made();
     const h = await shown(site);
@@ -381,14 +423,6 @@ describe.each([
     const view = await h.refresh();
     expect(view.feeds.live.error).not.toBeNull();
     expect(chips(view, site.key(1))).toContain("CI failing");
-  });
-
-  it.each(LISTS)("FRESH-01: what's hidden from me of %s is left out, and the rest is shown", async (list) => {
-    const site = made();
-    site.left = { list, what: "item", hidden: true };
-    const { view } = await shown(site);
-    expect(listed(view)[list]).toEqual(site[list].slice(1));
-    expect(feedLine(view.feeds[feedOf(list)])).toBeNull();
   });
 
   it("HIS-07: who merged or closed mine is said", async () => {
@@ -492,29 +526,6 @@ describe.each([
     expect(said(await h.refresh())).toEqual([]);
     site.broken = [];
     expect(said(await h.refresh())).toEqual(["took_over 1 bob"]);
-  });
-
-  describe("a CLI that never answers", () => {
-    beforeEach(() => void vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }));
-    afterEach(() => void vi.useRealTimers());
-
-    it("FRESH-01: fails the refresh, the last list stays, and the next one is asked", async () => {
-      const site = made();
-      const h = await shown(site);
-      site.hangs = true;
-      const refreshed = vi.fn();
-      void h.refresh().then(refreshed);
-      for (let minute = 0; minute < 3; minute++) {
-        await vi.advanceTimersByTimeAsync(MINUTE);
-        await settle();
-      }
-      expect(refreshed).toHaveBeenCalled();
-      const view = await now(h.service);
-      expect(view.feeds.live).toMatchObject({ refreshing: false, error: expect.stringContaining("didn't answer") });
-      expect(listed(view).mine).toEqual(site.mine);
-      Object.assign(site, { hangs: false, mine: [3] });
-      expect(listed(await h.refresh()).mine).toEqual([3]);
-    });
   });
 });
 

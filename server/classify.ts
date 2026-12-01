@@ -28,7 +28,7 @@ import { excerpt, plainText } from "./markdown";
 import { type Change, type Conversation, type HistoryData, type Issue, type ItemRef, type LiveData, type Message, type Person, samePerson } from "./model";
 import { issueFor } from "./references";
 import { ISSUE_RULES, type IssueState, nudgeable, pick, PR_RULES, type PrState, replyActions, rulesBlock } from "./rules";
-import { sameName } from "../shared/names";
+import { sameName, shownName } from "../shared/names";
 import { wordsOfKey } from "../shared/words";
 
 // Turns one refresh worth of facts, in our own models, into what needs me. Pure, so every rule is testable.
@@ -65,7 +65,8 @@ const latest = (...dates: (string | null | undefined)[]) => dates.reduce<string>
 const chip = (text: string, tone: Chip["tone"] = "neutral"): Chip => ({ text, tone });
 // Behind is shown on rows that appear anyway, neutral and never a reason by itself; conflicts are what's flagged [UPS-07].
 const behindChip = (count: number | true, base: string) => chip(count === true ? `behind ${base}` : `${count} behind ${base}`);
-const person = (who: Person | null, since: string): ShownPerson | undefined => (who ? { login: who.login, avatarUrl: who.avatarUrl, bot: who.kind === "bot", since } : undefined);
+const asCalled = ({ login, name }: Person) => ({ login, ...(name ? { name } : {}) });
+const person = (who: Person | null, since: string): ShownPerson | undefined => (who ? { ...asCalled(who), avatarUrl: who.avatarUrl, bot: who.kind === "bot", since } : undefined);
 
 // Who opened it, which their line says with an icon rather than a quote [ATT-19].
 const author = (who: Person | null, since: string): ShownPerson | undefined => {
@@ -558,7 +559,7 @@ export function underIssue(lead: ItemRef, cards: { card: Item; rows: SubRow[] }[
 }
 
 // Whoever merged or closed it, when it wasn't me and I know who I am [HIS-05, HIS-07].
-const notMe = (who: Person | null, viewer: Person | undefined) => (who && viewer && !samePerson(who, viewer) ? who.login : undefined);
+const notMe = (who: Person | null, viewer: Person | undefined) => (who && viewer && !samePerson(who, viewer) ? shownName(who) : undefined);
 
 // My merged PRs under the closed issues they worked on, closed issues, and reviews [HIS-01, HIS-02, ATT-03].
 export function classifyHistory(data: HistoryData): Item[] {
@@ -690,19 +691,19 @@ export function threadState(
     tagged,
     person: {
       key: thread.key,
-      login: last.author.login,
+      ...asCalled(last.author),
       avatarUrl: last.author.avatarUrl,
       bot: false,
       since: last.createdAt,
       snippet: snippetAround(plainText(last.body ?? ""), 0),
       url: last.url ?? thread.url,
-      comments: unread.filter((c) => c.id).map((c) => ({ id: c.id!, author: c.author!.login, body: excerpt(c.body, 4000) ?? "", createdAt: c.createdAt, url: c.url })),
+      comments: unread.filter((c) => c.id).map((c) => ({ id: c.id!, author: shownName(c.author!), body: excerpt(c.body, 4000) ?? "", createdAt: c.createdAt, url: c.url })),
     },
   };
 }
 
 // Someone's account: a login, and its host where it isn't github.com.
-const account = ({ host, login }: Person): Pick<WaitingOn, "login" | "host"> => ({ login, ...(host === GITHUB_HOST ? {} : { host }) });
+const account = (who: Person): Pick<WaitingOn, "login" | "name" | "host"> => ({ ...asCalled(who), ...(who.host === GITHUB_HOST ? {} : { host: who.host }) });
 
 // Who my words since someone else last spoke tag, each from the first that tags them; only the fetched comments
 // count [WAI-02].
@@ -730,7 +731,7 @@ function recentReviewers(mine: Change[], isOther: (who: Person | null | undefine
       if (!who || !isOther(who) || who.kind === "bot") return;
       const seen = list.find((reviewer) => reviewer.login === who.login);
       if (seen) seen.at = seen.at > at ? seen.at : at;
-      else list.push({ login: who.login, avatarUrl: who.avatarUrl, team: who.kind === "team", at });
+      else list.push({ ...asCalled(who), avatarUrl: who.avatarUrl, team: who.kind === "team", at });
     };
     for (const review of pr.reviews) add(review.by, review.at ?? EPOCH);
     for (const who of pr.requested) add(who, EPOCH);
@@ -803,7 +804,7 @@ function rankIssues(nodes: Issue[], config: AttentionConfig): (NextUpIssue & { e
         priorityRank: Number.isFinite(rank) ? rank : undefined,
         ...(priorityColor ? { priorityColor } : {}),
         ...(boards ? { projects: boards } : {}),
-        openPrs: node.openChanges.map(({ number, url, author }) => ({ number, url, author: author?.login ?? null })),
+        openPrs: node.openChanges.map(({ number, url, author }) => ({ number, url, author: author ? shownName(author) : null })),
       };
     })
     .sort(compareIssues);
@@ -851,13 +852,13 @@ export function waitingMention(node: Conversation, viewer: Person): ShownPerson 
   if (!last?.author || !last.mention) return null;
   return {
     key: node.key,
-    login: last.author.login,
+    ...asCalled(last.author),
     avatarUrl: last.author.avatarUrl,
     bot: waiting.every((c) => c.author?.kind === "bot"),
     since: waiting[0].createdAt,
     // Cut around the mention, so it's plain text; the 👍 picker renders whole comments as Markdown.
     snippet: snippetAround(last.mention.text, last.mention.at),
     url: last.url ?? node.url,
-    comments: waiting.filter((c) => c.id).map((c) => ({ id: c.id!, author: c.author!.login, body: excerpt(c.body, 4000) ?? "", createdAt: c.createdAt, url: c.url })),
+    comments: waiting.filter((c) => c.id).map((c) => ({ id: c.id!, author: shownName(c.author!), body: excerpt(c.body, 4000) ?? "", createdAt: c.createdAt, url: c.url })),
   };
 }

@@ -81,11 +81,21 @@ export type AttentionConfig = z.infer<typeof AttentionConfig>;
 
 // What a provider's hosts cover, in one shape: on GitLab an org is a group and a repo a project.
 export type Coverage = Pick<AttentionConfig, "orgs" | "repos" | "nextUp">;
-export function coverageOf(config: Coverage & Pick<AttentionConfig, "gitlab">, provider: ProviderId): Coverage {
-  if (provider === "github") return { orgs: config.orgs, repos: config.repos, nextUp: config.nextUp };
-  const { groups = [], projects = [], nextUp: { groups: from = [], projects: single = [], mine = false, ...fields } = {} } = config.gitlab ?? {};
-  return { orgs: groups, repos: projects, nextUp: { mine, orgs: from, repos: single, ...fields } };
-}
+type Covering = Coverage & Pick<AttentionConfig, "gitlab">;
+const COVERAGE: Record<ProviderId, (config: Covering) => Coverage> = {
+  github: ({ orgs, repos, nextUp }) => ({ orgs, repos, nextUp }),
+  gitlab: ({ gitlab }) => {
+    const { groups = [], projects = [], nextUp: { groups: from = [], projects: single = [], mine = false, ...fields } = {} } = gitlab ?? {};
+    return { orgs: groups, repos: projects, nextUp: { mine, orgs: from, repos: single, ...fields } };
+  },
+};
+export const coverageOf = (config: Covering, provider: ProviderId): Coverage => COVERAGE[provider](config);
+
+// Where that's in the file, GitHub's at its top, and what it's called there.
+export const COVERAGE_KEYS: Record<ProviderId, { under?: string; orgs: string; repos: string }> = {
+  github: { orgs: "orgs", repos: "repos" },
+  gitlab: { under: "gitlab", orgs: "groups", repos: "projects" },
+};
 
 // The hosts switched off, for looking up [SRC-07].
 export const offHosts = ({ hostsOff }: Pick<AttentionConfig, "hostsOff">): Set<string> => keySet((hostsOff ?? []).map((host) => host.trim()));
@@ -97,7 +107,7 @@ export interface NextUpSource {
 }
 
 // Every host's, each told from another's once several have some.
-export function nextUpSources(config: Parameters<typeof coverageOf>[0], hosts: Hosts = {}): NextUpSource[] {
+export function nextUpSources(config: Covering, hosts: Hosts = {}): NextUpSource[] {
   const others = Object.entries(hosts).filter(([host]) => host !== GITHUB_HOST);
   const each = [[GITHUB_HOST, "github"] as const, ...others.map(([host, { provider }]) => [host, provider] as const)].map(([host, provider]) => {
     const { nextUp } = coverageOf(config, provider);

@@ -13,6 +13,8 @@ export interface Person {
   host: string;
   // A team by its path, "org/team".
   login: string;
+  // What they're called, where the login is only an id.
+  name?: string;
   // Unknown where the provider wasn't asked.
   kind?: "person" | "bot" | "team";
   avatarUrl?: string;
