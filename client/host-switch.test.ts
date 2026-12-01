@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { AttentionView } from "../shared/attention";
 import { hostRows, type HostTap, withTaps } from "../shared/hosts";
 import type { HostStatus, HostSwitched, SetupStatus } from "../shared/setup";
-import { viewMeta } from "../shared/test-builders";
+import { chosenOf, viewMeta } from "../shared/test-builders";
 import { SETUP_QUERY_KEY, SWITCH_HOST_KEY, switchHostMutation } from "./host-switch";
 import { VIEW_QUERY_KEY } from "./view-query";
 
@@ -39,7 +39,7 @@ function settings(on: boolean) {
         .getMutationCache()
         .findAll({ mutationKey: SWITCH_HOST_KEY, status: "pending" })
         .map(({ state }) => state.variables as HostTap);
-      return hostRows(withTaps(client.getQueryData<SetupStatus>(SETUP_QUERY_KEY)!.hosts, taps), { orgs: [], repos: [] }, new Set())[0].on;
+      return hostRows(withTaps(client.getQueryData<SetupStatus>(SETUP_QUERY_KEY)!.hosts, taps), chosenOf(), new Set())[0].on;
     },
     revision: () => client.getQueryData<AttentionView>(VIEW_QUERY_KEY)?.revision,
   };

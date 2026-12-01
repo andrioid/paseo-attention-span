@@ -90,13 +90,13 @@ function Coverage() {
     );
   // What's inside a host's row, saved as that host's.
   const inside = ({ host, provider, canAdd }: HostRow) => {
-    const chosen = chosenAt({ provider, covers: true }, coverage.data) as Chosen;
+    const chosen = chosenAt({ provider, covers: true }, coverage.data);
     const { orgs, repos, nextUp, fields } = chosen;
     const words = WORDS[provider];
     const gitHub = provider === "github";
     const several = (setup.data?.hosts.length ?? 0) > 1;
     const keep = async (next: Partial<Chosen>, send: () => Promise<unknown>) => {
-      await write(host, gitHub ? next : { gitlab: { ...chosen, ...next } }, send);
+      await write(host, { chosen: { ...coverage.data.chosen, [provider]: { ...chosen, ...next } } }, send);
       // Other orgs may have other fields.
       if (!next.fields) void queryClient.invalidateQueries({ queryKey: fieldsKey(host) });
     };

@@ -15,11 +15,11 @@ export interface Chosen {
   fields: Partial<Record<FieldRole, string | null>>;
 }
 
-// GitHub's, with GitLab's beside it and what's everyone's.
-export interface ConfigStatus extends Chosen {
+// What's chosen of each provider, and what's everyone's.
+export interface ConfigStatus {
   // Why config.json can't be read, if it can't. The settings screen won't overwrite it then.
   error: string | null;
-  gitlab?: Chosen;
+  chosen: Record<ProviderId, Chosen>;
   // Replies on others' threads count without a tag [ATT-17].
   followThreads: boolean;
   // A tag waits only if it asks a question [WAI-01].
@@ -31,6 +31,8 @@ export interface CliStatus {
   found: boolean;
   // The account it's signed in as; null when it isn't, with its reason in `error`.
   login: string | null;
+  // What that account is called, where the login is only an id.
+  name?: string;
   error: string | null;
   // It didn't answer in time, which says nothing of the sign-in.
   unanswered?: boolean;

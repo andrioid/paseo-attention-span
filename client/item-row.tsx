@@ -26,6 +26,7 @@ import {
   waitChips,
   waitedSince,
 } from "../shared/item-view";
+import { shownName } from "../shared/names";
 import { numberOf, type Words, wordsAt } from "../shared/words";
 import { CardList, CardRow } from "./card";
 import { PlaceMeta } from "./entity";
@@ -345,10 +346,10 @@ function Badged({ role, children }: { role: keyof typeof ROLE_ICON; children: Re
 // Who is waiting on me, or who I'm waiting on.
 function PersonQuote({ person, expanded }: { person: NonNullable<Item["person"]>; expanded: boolean }) {
   const styles = useStyles();
-  const name = <Text style={{ color: styles.c.foreground, fontSize: 12, fontWeight: "600" }}>{person.login}</Text>;
+  const name = <Text style={{ color: styles.c.foreground, fontSize: 12, fontWeight: "600" }}>{shownName(person)}</Text>;
   // An author line says who, not when: its time meant something different on each tab [ATT-19].
   if (!person.snippet && person.role) {
-    const text = person.role === "author" ? `Opened by ${person.login}` : `${person.login}'s comments are left to address, since your last push ${ago(person.since)} ago`;
+    const text = person.role === "author" ? `Opened by ${shownName(person)}` : `${shownName(person)}'s comments are left to address, since your last push ${ago(person.since)} ago`;
     return (
       <Hint text={text}>
         <View style={styles.row}>
@@ -387,23 +388,23 @@ const MAX_FACES = 5;
 function WaitingOnLine({ people, reason, expanded }: { people: WaitingOn[]; reason: string | undefined; expanded: boolean }) {
   const styles = useStyles();
   const [hovered, setHovered] = useState<string | null>(null);
-  const name = (login: string) => (
+  const name = (text: string) => (
     <Text style={{ color: styles.c.foreground, fontSize: 12, fontWeight: "600", flexShrink: 1 }} numberOfLines={1}>
-      {login}
+      {text}
     </Text>
   );
   const since = (at: string) => <Text style={styles.muted}>· {ago(at)}</Text>;
-  const explain = (logins: string[], at: string) => `Waiting on ${logins.join(", ")} since ${waitedSince(reason)}, ${ago(at)} ago`;
+  const explain = (names: string[], at: string) => `Waiting on ${names.join(", ")} since ${waitedSince(reason)}, ${ago(at)} ago`;
   if (expanded || people.length === 1) {
     return (
       <View style={{ gap: 6 }}>
         {people.map((who) => (
-          <Hint key={who.login} text={explain([who.login], who.since)}>
+          <Hint key={who.login} text={explain([shownName(who)], who.since)}>
             <View style={styles.row}>
               <Badged role="waiting">
                 <Avatar url={who.avatarUrl} team={who.team} />
               </Badged>
-              {name(who.login)}
+              {name(shownName(who))}
               {since(who.since)}
             </View>
           </Hint>
@@ -411,14 +412,10 @@ function WaitingOnLine({ people, reason, expanded }: { people: WaitingOn[]; reas
       </View>
     );
   }
+  const over = people.find((who) => who.login === hovered);
   const earliest = people.map((who) => who.since).sort()[0];
   return (
-    <Hint
-      text={explain(
-        people.map((who) => who.login),
-        earliest,
-      )}
-    >
+    <Hint text={explain(people.map(shownName), earliest)}>
       <View style={styles.row}>
         <Badged role="waiting">
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
@@ -430,7 +427,7 @@ function WaitingOnLine({ people, reason, expanded }: { people: WaitingOn[]; reas
             {people.length > MAX_FACES ? <Text style={styles.muted}>+{people.length - MAX_FACES}</Text> : null}
           </View>
         </Badged>
-        {hovered ? name(hovered) : null}
+        {over ? name(shownName(over)) : null}
         {since(earliest)}
       </View>
     </Hint>

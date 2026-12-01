@@ -3,9 +3,9 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { type Attention, changeKeys, type CloseAsk, type HistoryFilter, type Item, memberKeys, type RememberedGroups, type SectionId, SECTIONS } from "../shared/attention";
-import { AttentionConfig, FIELD_ROLES, type FieldRole } from "../shared/config";
+import { AttentionConfig, COVERAGE_KEYS, FIELD_ROLES, type FieldRole } from "../shared/config";
 import type { KeptRow } from "../shared/archive";
-import { GITHUB_HOST, hostOfKey, parseKey, type ProviderId } from "../shared/identity";
+import { GITHUB_HOST, hostOfKey, parseKey, type ProviderId, PROVIDERS } from "../shared/identity";
 import type { OthersChange } from "../shared/changes";
 import { type ChangeLedger, EMPTY_LEDGER } from "./changes";
 import { isDismissed, nothingNew, onEveryChange, type Pending } from "./view";
@@ -72,7 +72,7 @@ const sourceFields = {
   // The login its cached feeds, pending changes and notes are from; a state from before this was saved has it in its live feed.
   account: z.string().optional().catch(undefined),
   // What it was listed with, as its name doesn't say, and whether its adapter lists another since. None on GitHub.
-  provider: z.enum(["github", "gitlab"]).optional().catch(undefined),
+  provider: z.enum(PROVIDERS).optional().catch(undefined),
   unlisted: z.boolean().optional().catch(undefined),
   dismissed: z.record(z.string(), savedDismissal).default(() => ({})),
   // Item key -> what I just changed there, until a fetch shows it [FRESH-02].
@@ -298,12 +298,13 @@ export function createStore(dir: string, oldDir?: string) {
     });
   }
 
-  // Changes a provider's part of the file: GitHub's is the file itself, GitLab's is under its name. The rest of it is kept.
+  // Changes a provider's part of the file: GitHub's is the file itself, another's is under its name. The rest of it is kept.
   function updateAt(provider: ProviderId, change: (part: Record<string, unknown>) => Record<string, unknown>): Promise<AttentionConfig> {
-    return updateConfig((file) => (provider === "github" ? { ...file, ...change(file) } : { ...file, [provider]: { ...partOf(file, provider), ...change(partOf(file, provider)) } }));
+    const { under } = COVERAGE_KEYS[provider];
+    return updateConfig((file) => ({ ...file, ...(under ? { [under]: { ...partOf(file, under), ...change(partOf(file, under)) } } : change(file)) }));
   }
   const partOf = (file: Record<string, unknown>, key: string) => (file[key] && typeof file[key] === "object" ? (file[key] as Record<string, unknown>) : {});
-  const named = (provider: ProviderId, orgs: string[], repos: string[]) => (provider === "github" ? { orgs, repos } : { groups: orgs, projects: repos });
+  const named = (provider: ProviderId, orgs: string[], repos: string[]) => ({ [COVERAGE_KEYS[provider].orgs]: orgs, [COVERAGE_KEYS[provider].repos]: repos });
 
   // The orgs and repos chosen in settings, or on GitLab groups and projects [SRC-02].
   function saveCoverage(orgs: string[], repos: string[], provider: ProviderId = "github"): Promise<AttentionConfig> {

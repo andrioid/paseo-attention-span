@@ -18,8 +18,7 @@ const chosen = ({ orgs, repos, nextUp }: Coverage): Chosen => ({
 export async function configStatus(store: Pick<Store, "loadConfig">): Promise<ConfigStatus> {
   const status = (config: AttentionConfig, error: string | null = null): ConfigStatus => ({
     error,
-    ...chosen(coverageOf(config, "github")),
-    gitlab: chosen(coverageOf(config, "gitlab")),
+    chosen: { github: chosen(coverageOf(config, "github")), gitlab: chosen(coverageOf(config, "gitlab")) },
     followThreads: config.followThreads,
     onlyQuestionsWait: config.onlyQuestionsWait,
   });

@@ -90,6 +90,8 @@ export type PersonRole = "author" | "changes";
 // The person (or bot) I'm waiting on, or who is waiting on me.
 export interface Person {
   login: string;
+  // What they're called, where the login is only an id; the same on a reviewer and whom work waits on.
+  name?: string;
   // What they are to the item, where no quote says it: who opened it, or whose comments are left to address [ATT-19].
   role?: PersonRole;
   avatarUrl?: string;
@@ -106,6 +108,7 @@ export interface Person {
 // Someone my waiting work waits on: a reviewer I asked, one who asked for changes, or someone I tagged. Never a guess [WAI-02].
 export interface WaitingOn {
   login: string;
+  name?: string;
   // The host the account is on, where it isn't github.com: the same login there is someone else.
   host?: string;
   avatarUrl?: string;
@@ -150,6 +153,7 @@ export interface WaitingComment {
 // Someone who can be asked to review: a person, or a team as "org/slug" [PRS-12].
 export interface Reviewer {
   login: string;
+  name?: string;
   avatarUrl?: string;
   team: boolean;
 }

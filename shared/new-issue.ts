@@ -128,6 +128,8 @@ function gitLab(repo: string): ReturnType<typeof gitHub> {
   };
 }
 
+const FILING: Record<ProviderId, typeof gitHub> = { github: gitHub, gitlab: gitLab };
+
 function sourceText(source: SourceSession | null): string {
   if (!source) return "";
   const where = [source.title ? `the Paseo session "${source.title}"` : "a Paseo session", source.workspace ? `in ${source.workspace}` : null, source.branch ? `on branch ${source.branch}` : null]
@@ -143,7 +145,7 @@ export function newIssuePrompt(input: NewIssueInput): string {
     input.codeRepo.toLowerCase() === input.repo.toLowerCase()
       ? `You are in my checkout of ${input.repo} at ${input.dir}.`
       : `You are in my checkout of ${input.codeRepo} at ${input.dir}, where ${input.repo}'s code lives; the issue goes to ${input.repo}.`;
-  const { inCheckout, fromApi, ...cli } = input.provider === "gitlab" ? gitLab(input.repo) : gitHub(input.repo);
+  const { inCheckout, fromApi, ...cli } = FILING[input.provider ?? "github"](input.repo);
   // The checkout holds the code repository's templates, which aren't the issues' when the two are apart [SES-07].
   const templates =
     input.codeRepo.toLowerCase() === input.repo.toLowerCase()

@@ -1,5 +1,5 @@
 import type { Hosts, IssueCloseReason, SubRow } from "./attention";
-import { type ProviderId, parseKey, providerOf, repoPlace } from "./identity";
+import { issueName, itemKey, type ProviderId, parseKey, providerOf, repoPlace } from "./identity";
 
 // What each provider calls things, for everything said of one item: its card, sheet, toasts, sessions and prompts. Text that
 // isn't about one item names no provider.
@@ -97,8 +97,8 @@ export interface Named {
   number: number;
 }
 
-// "#12", or "!12" for a merge request.
-export const numberOf = ({ kind, repo, number }: Named, hosts?: Hosts): string => `${wordsAt(repo, hosts).sigil[kind]}${number}`;
+// "#12", "!12" for a merge request, or "OPS-87" where an issue has a name of its own.
+export const numberOf = ({ kind, repo, number }: Named, hosts?: Hosts): string => (kind === "issue" && issueName(itemKey(repo, number, "-"))) || `${wordsAt(repo, hosts).sigil[kind]}${number}`;
 
 // A row under an item, which may be at another host than it.
 export const rowOf = ({ key, issue, number }: Pick<SubRow, "key" | "issue" | "number">): Named => ({ kind: issue ? "issue" : "pr", repo: parseKey(key)?.repo ?? key, number });

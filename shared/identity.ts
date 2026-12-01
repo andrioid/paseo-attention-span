@@ -42,7 +42,8 @@ export function repoPlace(repo: string): RepoPlace {
 
 // The provider a repository's host runs, for what's said without its source: its words in prompts and Paseo's name for it.
 // A host's name doesn't say, as GitLab runs on anyone's, so it's what the view says of the hosts listed; github.com needs none.
-export type ProviderId = "github" | "gitlab";
+export const PROVIDERS = ["github", "gitlab"] as const;
+export type ProviderId = (typeof PROVIDERS)[number];
 
 export function providerOf(repo: string, hosts: Record<string, { provider: ProviderId }> = {}): ProviderId {
   const host = repoPlace(repo).host.toLowerCase();
@@ -51,10 +52,12 @@ export function providerOf(repo: string, hosts: Record<string, { provider: Provi
   throw new Error(`Attention Span doesn't work with ${host} yet.`);
 }
 
+const ISSUES_AT: Record<ProviderId, string> = { github: "issues", gitlab: "-/issues" };
+
 // An issue's page, for one known only by its key; none where the provider isn't known.
 export function issueUrl({ repo, number }: { repo: string; number: number }, provider: ProviderId | null): string | null {
   const { host, path } = repoPlace(repo);
-  return provider && `https://${host}/${path}/${provider === "gitlab" ? "-/" : ""}issues/${number}`;
+  return provider && `https://${host}/${path}/${ISSUES_AT[provider]}/${number}`;
 }
 
 export function itemKey(repo: string, number: number, sigil: Sigil = "#"): string {
@@ -85,10 +88,19 @@ export function hostOfKey(key: string): string {
   return parsed ? repoPlace(parsed.repo).host.toLowerCase() : GITHUB_HOST;
 }
 
+// Where ssh over port 443 is answered, as a remote may name it, and the host that's of.
+const SSH_HOSTS = new Map([
+  ["ssh.github.com", GITHUB_HOST],
+  ["altssh.gitlab.com", "gitlab.com"],
+  ["altssh.bitbucket.org", "bitbucket.org"],
+  ["ssh.bitbucket.org", "bitbucket.org"],
+]);
+const hostOfRemote = (host: string): string => SSH_HOSTS.get(host.toLowerCase()) ?? host;
+
 // The repository of a Paseo project with a remote, from its project key "remote:host/path", where the host may have a port.
 export function repoOfProject(projectKey: string | null | undefined): string | null {
   const match = /^remote:([^/:]+)(?::\d+)?\/(.+)$/i.exec(projectKey ?? "");
-  return match ? repoOf({ host: match[1], path: match[2] }) : null;
+  return match ? repoOf({ host: hostOfRemote(match[1]), path: match[2] }) : null;
 }
 
 // The repository of a git remote, https or ssh, in either spelling; a port isn't part of the host's name.
@@ -96,7 +108,7 @@ export function repoOfRemote(url: string | null | undefined): string | null {
   const remote = (url ?? "").trim();
   const match = /^(?:https?|ssh):\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/(.+?)(?:\.git)?\/?$/i.exec(remote) ?? /^(?:[^@/\s]+@)?([^/:\s]+):(?!\/)(.+?)(?:\.git)?\/?$/.exec(remote);
   if (!match || !/^[^/\s]+(?:\/[^/\s]+)+$/.test(match[2])) return null;
-  return repoOf({ host: match[1], path: match[2] });
+  return repoOf({ host: hostOfRemote(match[1]), path: match[2] });
 }
 
 // The key of the change at a URL: a pull request's on GitHub, or a merge request's on any other host, whose path tells it
