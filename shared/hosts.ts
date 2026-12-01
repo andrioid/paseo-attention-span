@@ -47,7 +47,7 @@ export function hostLines(status: SetupStatus): ChecklistLine[] {
     const missing = need(of);
     const key = `${host}:${is.found ? "login" : "cli"}`;
     const installed: ChecklistLine[] = is.found ? [{ key: `${host}:cli`, state: "done", title: `${cli.title} installed` }] : [];
-    return [...installed, missing ? { key, state: "missing", ...missing } : { key, state: "done", title: `Signed in to ${cli.site} as ${is.login}` }];
+    return [...installed, missing ? { key, state: "missing", ...missing } : { key, state: "done", title: `Signed in to ${cli.site} as ${is.login}`, ...(is.warning ? { detail: is.warning } : {}) }];
   });
 }
 
@@ -96,7 +96,7 @@ export function hostRows(hosts: HostStatus[], config: Pick<ConfigStatus, "orgs" 
       : missing
         ? `${missing.title}. ${missing.detail}`
         : status
-          ? `Signed in as ${status.login} with ${cli.name} · ${coverage(of, config)}`
+          ? `Signed in as ${status.login} with ${cli.name} · ${coverage(of, config)}${status.warning ? `. ${status.warning}` : ""}`
           : "Checking…";
     return { host, text, help: missing?.help ?? null, on: !off, open: inside && (hosts.length === 1 || opened.has(host)), folds: inside && hosts.length > 1, canAdd: !off && !!status?.login };
   });

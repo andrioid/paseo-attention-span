@@ -25,6 +25,8 @@ export interface CliStatus {
   // The account it's signed in as; null when it isn't, with its reason in `error`.
   login: string | null;
   error: string | null;
+  // What's amiss though it's signed in.
+  warning?: string;
 }
 
 // What a host's CLI is called and needs, as the checklist and settings say it.

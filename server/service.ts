@@ -7,7 +7,7 @@ import type { ArchiveOutcome, ArchiveTarget, KeptRow, KeptWorktree } from "../sh
 import { combineParts, combineStatuses, ownIds } from "./combine";
 import type { Port } from "./port";
 import { isTimeZone } from "./queries";
-import type { Source } from "./source";
+import type { SavedHost, Source } from "./source";
 import { type Change, SourceFeeds } from "./source-feeds";
 import { type Dismissed, type Memory, SourceState, State, toMemory, toSaved } from "./store";
 import { buildView, dismissedIn, dismissing } from "./view";
@@ -79,7 +79,10 @@ export class AttentionService {
     const added = this.sources.filter((feeds) => !before.includes(feeds));
     const gone = before.filter((feeds) => !this.sources.includes(feeds));
     for (const feeds of gone) feeds.stop();
-    for (const feeds of added) feeds.state = this.state.hosts[feeds.host] ??= SourceState.parse({});
+    for (const feeds of added) {
+      feeds.state = this.state.hosts[feeds.host] ??= SourceState.parse({});
+      if (feeds.host !== GITHUB_HOST) feeds.state.provider = feeds.source.provider;
+    }
     if (gone.length) this.changed(); // one added is, as it's fetched
     if (this.timer) for (const feeds of added) feeds.tick();
   }
@@ -88,9 +91,10 @@ export class AttentionService {
   // after a fetch of theirs failed. Each is asked once at a time, so one that's late holds up no other. GitHub is always
   // listed, so it's never asked for [GH-01].
   async look(): Promise<void> {
-    const ask = async (signedIn: () => Promise<Source[]>, at: number) => {
+    const saved = Object.entries(this.state.hosts).flatMap(([host, { provider }]): SavedHost[] => (provider ? [{ host, provider }] : []));
+    const ask = async (signedIn: (saved: SavedHost[]) => Promise<Source[]>, at: number) => {
       try {
-        this.found[at] = await signedIn();
+        this.found[at] = await signedIn(saved);
         this.list();
       } catch (error) {
         console.error("Couldn't tell which hosts I'm signed in to:", (error as Error).message);

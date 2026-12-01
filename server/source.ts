@@ -17,6 +17,12 @@ export class OtherAccount extends Error {}
 // `settled` when nothing that could need me, and no Merge, is in doubt, so the lists may still be calm.
 export type Partly = (sentence: string, settled?: boolean) => void;
 
+// A host something is saved of, and the provider it was listed with, so one signed out of since is still known for what it is.
+export interface SavedHost {
+  host: string;
+  provider: ProviderId;
+}
+
 // What a live refresh asks with.
 export interface LiveAsk {
   config: AttentionConfig;

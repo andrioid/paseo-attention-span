@@ -68,6 +68,8 @@ const partly = z.array(z.object({ text: z.string(), settled: z.boolean().optiona
 const sourceFields = {
   // The login its cached feeds, pending changes and notes are from; a state from before this was saved has it in its live feed.
   account: z.string().optional().catch(undefined),
+  // What it was listed with, for a host whose name doesn't say and that's signed out of since. None on GitHub.
+  provider: z.enum(["github", "gitlab"]).optional().catch(undefined),
   dismissed: z.record(z.string(), savedDismissal).default(() => ({})),
   // Item key -> what I just changed there, until a fetch shows it [FRESH-02].
   pending: z.record(z.string(), z.custom<Pending>((value) => typeof (value as Pending)?.at === "string" && !!(value as Pending)?.effect)).default(() => ({})).catch(() => ({})),

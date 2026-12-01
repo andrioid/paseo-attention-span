@@ -8,8 +8,10 @@ import { archiveSessions } from "./archive";
 import type { ChangeLedger } from "./changes";
 import { gitHub } from "./fetch";
 import { graphql, graphqlResult } from "./gh";
+import { gitLabHosts } from "./gitlab-source";
 import { gitHubActions, gitHubSource } from "./github-source";
-import type { Source } from "./source";
+import { runGlab } from "./glab";
+import type { SavedHost, Source } from "./source";
 import type { Store } from "./store";
 
 type Paseo = PluginHandlerContext["paseo"];
@@ -19,9 +21,10 @@ type Paseo = PluginHandlerContext["paseo"];
 export interface Port {
   // The hosts always listed, one source each: GitHub's, signed in or not, so setup can say what's missing.
   sources: Source[];
-  // Every other kind of adapter, none so far: its sources on the hosts its CLI is signed in to now, each time it's asked. It
-  // fails when it can't tell, which changes nothing, and gives up on a CLI that doesn't answer.
-  adapters?: (() => Promise<Source[]>)[];
+  // Every other kind of adapter, each time it's asked: its sources on the hosts its CLI is signed in to now, and on those of
+  // the hosts saved that it was, if it lists them still. It fails when it can't tell, which changes nothing, and gives up on a
+  // CLI that doesn't answer.
+  adapters?: ((saved: SavedHost[]) => Promise<Source[]>)[];
   paseo: {
     // My Paseo projects' GitHub repos [NXT-08].
     projectRepos(paseo: Paseo): Promise<string[]>;
@@ -50,6 +53,7 @@ export function setTimer(run: () => void, ms: number): () => void {
 export function realPort(store: Store): Port {
   return {
     sources: [gitHubSource(gitHub({ graphql, graphqlResult }), gitHubActions, Date.now)],
+    adapters: [gitLabHosts(runGlab)],
     paseo: {
       projectRepos: async (paseo) => {
         const { projects } = await paseo.projects.list();
