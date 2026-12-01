@@ -561,6 +561,9 @@ export interface FeedStatus {
   fetchedAt: string | null;
   refreshing: boolean;
   error: string | null;
+  // What's wrong with what it shows, a short sentence each: why the last refresh failed, what the one that filled the lists
+  // went without. Without an error, it's partly updated.
+  problems?: string[];
   // When the server next refreshes it by itself, on its schedule or an extra refresh: the screen reads the view again
   // shortly after [FRESH-01, FRESH-04].
   nextAt?: string;

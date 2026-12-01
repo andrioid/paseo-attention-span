@@ -1,7 +1,7 @@
 import type { GithubColor } from "../shared/attention";
 import { type AttentionConfig, nextUpField } from "../shared/config";
 import { itemKey } from "../shared/identity";
-import { sameName } from "../shared/names";
+import { named, sameName } from "../shared/names";
 import type { IssueField } from "../shared/setup";
 import type { graphql, GraphqlFailure, graphqlResult } from "./gh";
 import { issueBoardIds } from "./github-adapter";
@@ -33,6 +33,7 @@ import {
   type UnclaimedSearch,
 } from "./queries";
 import { type IssueRef, mergedToLookUp, toLookUp } from "./references";
+import type { Partly } from "./source";
 
 // What the service asks GitHub, one request shape each [GH-01]. Previews answer from made-up data instead (fixture.ts).
 
@@ -59,21 +60,15 @@ export interface GitHub {
   live(config: AttentionConfig, now: Date, unclaimed: UnclaimedSearch[], projects: ProjectsReport, partly?: Partly): Promise<{ data: LiveResult; details: Details }>;
   // Who has these PRs and issues, and which of these PRs reopened, by node id [HIS-07]: null when it's gone or hidden, left
   // out when the lookup failed. A batch per request [GH-01].
-  hands(ids: string[]): Promise<Map<string, AssignmentSubject | null>>;
-  reopenings(ids: string[]): Promise<Map<string, ReopenSubject | null>>;
+  hands(ids: string[], missed?: (id: string) => void): Promise<Map<string, AssignmentSubject | null>>;
+  reopenings(ids: string[], missed?: (id: string) => void): Promise<Map<string, ReopenSubject | null>>;
   // From the oldest week's Monday in the device's `timeZone` [HIS-01].
   history(config: AttentionConfig, now: Date, timeZone: string, partly?: Partly): Promise<HistoryResult>;
   // The issues Wrap up asks to close, looked up again on the live refresh: closed since, or a PR opened for them [ATT-24].
-  issues(refs: IssueRef[]): Promise<Record<string, ReferencedIssue>>;
+  issues(refs: IssueRef[], partly?: Partly): Promise<Record<string, ReferencedIssue>>;
   // The single-select fields of these orgs, merged by name [NXT-04].
   issueFields(owners: string[]): Promise<IssueField[]>;
 }
-
-// Hears what a refresh that worked went without, a short sentence each.
-export type Partly = (sentence: string) => void;
-
-// Some of them by name, for such a sentence.
-const named = (names: string[]) => (names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : names.join(", "));
 
 // Anything a refresh waits on, without a shorter limit of its own, so a stuck gh fails it and a later one can start.
 const ANSWER_TIMEOUT_MS = 60_000;
@@ -114,13 +109,13 @@ export function gitHub(gh: Gh): GitHub {
       account = live.data.viewer.login;
       return live;
     },
-    hands: (ids) =>
-      lookupBatches(oneAccount(gh, account), ids, "a", assignmentsQuery, { size: ASSIGNMENT_BATCH, problem: (message) => console.error("Couldn't look up who changed my work:", message) }),
-    reopenings: (ids) =>
-      lookupBatches(oneAccount(gh, account), ids, "a", reopenQuery, { size: ASSIGNMENT_BATCH, problem: (message) => console.error("Couldn't check whether a closed PR reopened:", message) }),
+    hands: (ids, missed) =>
+      lookupBatches(oneAccount(gh, account), ids, "a", assignmentsQuery, { size: ASSIGNMENT_BATCH, missed, problem: (message) => console.error("Couldn't look up who changed my work:", message) }),
+    reopenings: (ids, missed) =>
+      lookupBatches(oneAccount(gh, account), ids, "a", reopenQuery, { size: ASSIGNMENT_BATCH, missed, problem: (message) => console.error("Couldn't check whether a closed PR reopened:", message) }),
     history: (config, now, timeZone, partly = () => {}) => searchHistory(oneAccount(gh), config, now, timeZone, partly),
     issueFields: (owners) => issueFields(gh, owners),
-    issues: (refs) => lookUpIssues(oneAccount(gh, account), refs),
+    issues: (refs, partly = () => {}) => lookUpIssues(oneAccount(gh, account), refs, partly),
   };
 }
 
@@ -289,17 +284,20 @@ async function searchHistory(gh: Gh, config: AttentionConfig, now: Date, timeZon
   // Search answers {} for what isn't a PR or issue.
   const refs = mergedToLookUp(data.merged.nodes.filter((pr) => pr?.repository), data.closed.nodes.filter((issue) => issue?.repository));
   if (refs.length === 0) return data;
-  return { ...data, referenced: await lookUpIssues(gh, refs) };
+  return { ...data, referenced: await lookUpIssues(gh, refs, partly) };
 }
 
 // Issues by reference, a batch per request: whether each is open, and the open PRs GitHub links to it [ATT-24, GH-01].
 // What a failed request asked about is left out, so it's taken as unknown, never as closed or free.
-async function lookUpIssues(gh: Gh, refs: IssueRef[]): Promise<Record<string, ReferencedIssue>> {
+async function lookUpIssues(gh: Gh, refs: IssueRef[], partly: Partly): Promise<Record<string, ReferencedIssue>> {
   if (refs.length === 0) return {};
+  const missed: IssueRef[] = [];
   const found = await lookupBatches<IssueRef, { issueOrPullRequest: Partial<ReferencedIssue> | null }>(gh, refs, "i", referencedIssuesQuery, {
     size: REFERENCED_BATCH,
+    missed: (ref) => missed.push(ref),
     problem: (message) => console.error("Couldn't check the issues my merged PRs close:", message),
   });
+  if (missed.length) partly(`Couldn't tell whether it's still open: ${named(missed.map(({ repo, number }) => itemKey(repo, number)))}.`);
   return Object.fromEntries([...found].flatMap(([, node]) => (node?.issueOrPullRequest?.repository ? [[prKey(node.issueOrPullRequest as ReferencedIssue), node.issueOrPullRequest as ReferencedIssue]] : [])));
 }
 
@@ -312,6 +310,7 @@ async function mergeStates(gh: Gh, prs: PullRequestNode[], partly: Partly): Prom
     size: MERGE_STATE_BATCH,
     atOnce: Infinity,
     missed: (pr) => missed.push(pr),
+    problem: (message) => console.error("Couldn't check whether my PRs can merge:", message),
   });
   if (missed.length) partly(`Couldn't tell whether it can merge: ${named(missed.map(prKey))}.`);
   const unknown = missed.filter((pr) => prs.length > MERGE_STATE_BATCH && pr.mergeStateStatus === "BLOCKED").map((pr) => [prKey(pr), null]);

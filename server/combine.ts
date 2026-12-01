@@ -100,18 +100,21 @@ export function combineParts(parts: Part[]) {
   };
 }
 
-// One feed of every source as one: as old as the oldest, failed when any failed, so a tab is calm only once each source's
-// last fetch worked (shared/still.ts) [ATT-18]. An error says whose it is, unless it's everyone's, like a broken config.json.
+// One feed of every source as one: as old as the oldest, failed when any failed, partly updated when any was, so a tab is
+// calm only once each source's last fetch worked (shared/still.ts) [ATT-18]. An error or problem says whose it is, unless it's everyone's, like a broken config.json.
 export function combineStatuses(parts: { host: string; status: FeedStatus }[], configError: string | null): FeedStatus {
   if (parts.length === 1) return parts[0].status;
   // Nothing is fetched, so nothing is calm.
   if (parts.length === 0) return { fetchedAt: null, refreshing: false, error: configError ?? "Nowhere to look yet." };
   const statuses = parts.map(({ status }) => status);
   const times = statuses.map(({ fetchedAt }) => fetchedAt);
-  const errors = parts.flatMap(({ host, status }) => (status.error ? [status.error === configError ? status.error : `${host}: ${status.error}`] : []));
+  const said = (host: string, problem: string) => (problem === configError ? problem : `${host}: ${problem}`);
+  const errors = parts.flatMap(({ host, status }) => (status.error ? [said(host, status.error)] : []));
+  const problems = parts.flatMap(({ host, status }) => (status.problems ?? []).map((problem) => said(host, problem)));
   return {
     fetchedAt: times.includes(null) ? null : (times.sort()[0] ?? null),
     refreshing: statuses.some(({ refreshing }) => refreshing),
     error: errors.length ? [...new Set(errors)].join("; ") : null,
+    ...(problems.length ? { problems: [...new Set(problems)] } : {}),
   };
 }

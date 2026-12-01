@@ -110,6 +110,14 @@ describe("one source failing", () => {
     expect(isClear({ ...again, doing: [] })).toBe(true);
   });
 
+  it("FRESH-01: one partly updated says which, beside another's failure", async () => {
+    const { service, source, fail } = await both();
+    source.live.mockImplementation(async ({ now: when, partly }) => (partly("Something's missing."), found(when)));
+    expect((await service.get("live")).feeds.live).toMatchObject({ error: null, problems: [`${HOST}: Something's missing.`] });
+    fail("github");
+    expect((await service.get("live")).feeds.live).toMatchObject({ error: "github.com: down", problems: ["github.com: down", `${HOST}: Something's missing.`] });
+  });
+
   it("ATT-18, ATT-20: GitHub never fetched yet, the other's items show, nothing is calm, and the other's account isn't taken for mine there", async () => {
     const { service, github, start } = await both({ start: false });
     github.live.mockImplementation(never);

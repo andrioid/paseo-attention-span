@@ -610,7 +610,7 @@ describe("asking to close an issue", () => {
     expect(asked(await service.get(undefined, true))).toEqual([[ISSUE, [901]]]);
     github.issues.mockResolvedValue({ [ISSUE]: { ...open, closedByPullRequestsReferences: { nodes: [{ state: "OPEN" }] } } });
     expect(asked(await service.get("live"))).toEqual([]);
-    expect(github.issues).toHaveBeenLastCalledWith([{ repo: REPO, number: 900 }]);
+    expect(github.issues.mock.lastCall?.[0]).toEqual([{ repo: REPO, number: 900 }]);
   });
 
   it("ATT-24: closing an issue assigned to me keeps my merged PRs under it", async () => {

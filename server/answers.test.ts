@@ -4,7 +4,8 @@ import type { AttentionView } from "../shared/attention";
 import { gitHub } from "./fetch";
 import { bob, builders, REPO } from "./fixture";
 import { graphql, graphqlResult } from "./gh";
-import { at, harness, MINUTE, notes, now, settle, START } from "./test-harness";
+import { historyClear, isClear } from "../shared/still";
+import { at, harness, MINUTE, never, notes, now, settle, START } from "./test-harness";
 
 // What GitHub leaves out of an answer, from what gh prints to what the view then shows.
 
@@ -43,7 +44,8 @@ const LISTS: Record<string, unknown[]> = {
 };
 function usual(query: string, names: string[]): Record<string, unknown> {
   if (query.includes("ProjectsProbe")) return { viewer: { projectsV2: null } };
-  return { ...(query.includes("viewer {") ? { viewer: { login: "me", id: "U_me" } } : {}), ...Object.fromEntries(names.map((name) => [name, nodes(...(LISTS[name] ?? []))])) };
+  const states = [...query.matchAll(/\b(m\d+):/g)].map(([, alias]) => [alias, { pullRequest: { mergeStateStatus: "CLEAN" } }]);
+  return { ...Object.fromEntries(states), ...(query.includes("viewer {") ? { viewer: { login: "me", id: "U_me" } } : {}), ...Object.fromEntries(names.map((name) => [name, nodes(...(LISTS[name] ?? []))])) };
 }
 const without = (list: string) => ({ [list]: nodes(null, ...LISTS[list].slice(1)) });
 const first = (list: string) => [list, "nodes", 0];
@@ -207,6 +209,48 @@ describe("a lookup that fails", () => {
     expect((await h.refresh("history")).closeAsks?.map(({ number }) => number)).toEqual([900]);
     read = false;
     expect((await h.refresh()).closeAsks?.map(({ number }) => number)).toEqual([900]);
+  });
+});
+
+describe("a refresh partly updated", () => {
+  const problems = (view: AttentionView, feed: "live" | "history" = "live") => view.feeds[feed].problems?.join(" ") ?? "";
+  const closing = { merged: nodes({ ...merged, body: "Closes #900" }) };
+  const handed = { mine: nodes(pr(3, { assignees: nodes({ login: "bob" }) })) };
+  const about = (list: string, data: object, request: string): typeof answer => ({ asked }) => (asked === list ? { data: { ...data } } : asked === request ? { errors: [TIMEOUT] } : {});
+  const gone = { errors: [{ type: "NOT_FOUND", message: TIMEOUT.message, path: first("mine") }], data: without("mine") };
+  const cases: [string, "live" | "history", typeof answer, string][] = [
+    ["an item that's gone", "live", ({ asked }) => (asked === "mine" ? gone : {}), "your pull requests"],
+    ["an error beside a whole list", "history", ({ asked }) => (asked === "merged" ? { errors: [TIMEOUT] } : {}), "your merged pull requests"],
+    ["a PR's behind count", "live", ({ asked }) => (asked === "Details" ? { data: { c0: { ref: null } }, errors: [TIMEOUT] } : {}), `${REPO}#1`],
+    ["a PR's merge state", "live", about("", {}, "MergeState"), `${REPO}#1`],
+    ["a handover's lookup", "live", about("mine", handed, "Assignments"), `${REPO}#3`],
+    ["an issue's lookup", "history", about("merged", closing, "Referenced"), `${REPO}#900`],
+  ];
+
+  it.each(cases)("FRESH-01, ATT-18: by %s says so, plainly and by name, with no calm, until a full refresh", async (_by, feed, partial, name) => {
+    const h = await onGh();
+    expect(problems(h.view, feed)).toBe("");
+    answer = partial;
+    const view = await h.refresh(feed);
+    expect(view.feeds[feed].error).toBeNull();
+    expect(problems(view, feed)).toContain(name);
+    expect(problems(view, feed)).not.toContain(TIMEOUT.message);
+    expect(feed === "live" ? isClear({ ...view, doing: [] }) : historyClear({ ...view, history: [] }, 0)).toBe(false);
+    // Still so after a restart, and beside a later failure, as the list is the same.
+    const again = harness({ refreshMinutes: 600 }, never, { state: JSON.parse(JSON.stringify(h.saved.at(-1))) });
+    again.github.live.mockRejectedValue(new Error("down"));
+    again.github.history.mockRejectedValue(new Error("down"));
+    await again.start();
+    expect(problems(await now(again.service), feed)).toContain(name);
+    again.jump(MINUTE);
+    expect(problems(await again.service.get(feed), feed)).toMatch(new RegExp(`^down .*${name}`));
+    answer = () => ({});
+    expect(problems(await h.refresh(feed), feed)).toBe("");
+  });
+
+  it("FRESH-01, HIS-07: what's hidden from me isn't said", async () => {
+    answer = ({ asked }) => (asked === "mine" ? { data: handed, errors: [{ ...HIDDEN, path: first("reviews") }] } : asked === "Assignments" ? { data: { a0: null }, errors: [{ ...HIDDEN, path: ["a0"] }] } : {});
+    expect(problems((await onGh()).view)).toBe("");
   });
 });
 

@@ -55,15 +55,16 @@ export function gitHubSource(github: GitHub, actions: Actions, now: () => number
   }
 
   // The live searches, reading projects when they can, and what went wrong with them for Settings [NXT-12].
-  async function search({ config, now: at }: LiveAsk, unclaimed: UnclaimedSearch[]): Promise<{ data: LiveResult; details: Details }> {
+  async function search({ config, now: at }: LiveAsk, unclaimed: UnclaimedSearch[]): Promise<{ data: LiveResult; details: Details; said: string[] }> {
     const on = (await probe(false)).state === "on";
     // What goes wrong reading projects this refresh.
     const problems: string[] = [];
+    const said: string[] = [];
     const failed = (failure: string) => (projects = { access: { ...projectsFailure(failure), token: tokenSource() }, checkedAt: now() });
     try {
-      const found = await github.live(config, at, unclaimed, { on, problems, failed }, (sentence) => console.error(sentence));
+      const found = await github.live(config, at, unclaimed, { on, problems, failed }, (sentence) => said.push(sentence));
       if (on) warning = projectsWarning(problems);
-      return found;
+      return { ...found, said };
     } catch (error) {
       // Another search failing doesn't lose what went wrong with projects so far; it can't say they went well either.
       if (on && problems.length) warning = projectsWarning(problems);
@@ -81,17 +82,18 @@ export function gitHubSource(github: GitHub, actions: Actions, now: () => number
       // My repos needs my login [NXT-04]: asked once, unless the last fetch already says.
       const login = ask.config.nextUp.mine ? ask.login || (await github.login()) : null;
       const unclaimed = unclaimedSearches(ask.config, ask.projectRepos, login);
-      let { data, details } = await search(ask, unclaimed.searches);
+      let { data, details, said } = await search(ask, unclaimed.searches);
       // Signed in as someone else since: My repos are theirs now.
       const me = data.viewer.login;
-      if (login && !sameName(login, me)) ({ data, details } = await search(ask, unclaimedSearches(ask.config, ask.projectRepos, me).searches));
+      if (login && !sameName(login, me)) ({ data, details, said } = await search(ask, unclaimedSearches(ask.config, ask.projectRepos, me).searches));
       if (login && !sameName(data.viewer.login, me)) throw new Error("gh changed accounts during the refresh.");
+      said.forEach(ask.partly);
       return { data: liveData(data, details), unclaimedFrom: unclaimed.from };
     },
-    hands: async (ids) => each(await github.hands(ids), hands),
-    reopenings: async (ids) => each(await github.reopenings(ids), reopening),
-    history: async (config, at, timeZone) => historyData(await github.history(config, at, timeZone)),
-    issues: async (refs) => referencedIssues(await github.issues(refs)),
+    hands: async (ids, missed) => each(await github.hands(ids, missed), hands),
+    reopenings: async (ids, missed) => each(await github.reopenings(ids, missed), reopening),
+    history: async (config, at, timeZone, partly) => historyData(await github.history(config, at, timeZone, partly)),
+    issues: async (refs, partly) => referencedIssues(await github.issues(refs, partly)),
     issueFields: (owners) => github.issueFields(owners),
     // What went wrong reading projects on the last refresh, while they're on, like boards an org's SSO hides, rides along for
     // Settings; a later probe that works doesn't clear it, only a refresh that reads them cleanly.

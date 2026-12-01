@@ -2,13 +2,13 @@ import { type Attention, baseItem, type CloseAsk, type FeedId, type FeedStatus, 
 import type { AttentionConfig } from "../shared/config";
 import { hostOfKey, parseKey } from "../shared/identity";
 import { rememberGroups } from "../shared/wrap-up";
-import { sameName } from "../shared/names";
+import { named, sameName } from "../shared/names";
 import { acknowledge, changeCandidates, type ChangeLedger, EMPTY_LEDGER, nextLedger, ownClosed, reopenCandidates, withGotIt } from "./changes";
 import { classify, classifyCloseAsks, classifyHistory } from "./classify";
 import type { Change as ChangeFacts, LiveData, ReferencedIssue } from "./model";
 import type { Port } from "./port";
 import { historySince } from "./queries";
-import type { Source } from "./source";
+import type { Partly, Source } from "./source";
 import { SourceState } from "./store";
 import { applyPending, doneItem, type Effect, isPending, onEveryChange, type Pending, takenOff } from "./view";
 
@@ -212,10 +212,12 @@ export class SourceFeeds {
       feed.error = null;
       await this.service.save();
     } catch (error) {
-      feed.error = (error as Error).message;
+      // A CLI may say more than a line; the log has it all.
+      const { message } = error as Error;
+      feed.error = message.trim().split("\n")[0].slice(0, 200);
       this.service.changed();
       this.service.failed();
-      console.error(`Attention Span ${id} refresh of ${this.host} failed:`, feed.error);
+      console.error(`Attention Span ${id} refresh of ${this.host} failed:`, message);
       throw error;
     } finally {
       if (id === "live") this.followChecks();
@@ -224,14 +226,16 @@ export class SourceFeeds {
 
   private async fetchLive(now: Date): Promise<void> {
     const { accounts } = this;
+    const went = new Set<string>();
+    const partly: Partly = (sentence) => void went.add(sentence);
     const projectRepos = await this.service.projectRepos(this.host);
-    const found = await this.source.live({ config: this.service.config(), now, projectRepos, login: this.state.account ?? null });
+    const found = await this.source.live({ config: this.service.config(), now, projectRepos, login: this.state.account ?? null, partly });
     const { login } = found.data.viewer;
     if (!this.from(login, "live", accounts)) return;
-    const changes = await this.nextChanges(found.data, now);
+    const changes = await this.nextChanges(found.data, now, partly);
     if (!this.from(login, "live", accounts)) return;
     this.state.changes = changes;
-    const askOff = await this.askOff();
+    const askOff = await this.askOff(partly);
     if (!this.from(login, "live", accounts)) return;
     const finished = ownClosed(found.data);
     const attention: Attention = {
@@ -240,7 +244,7 @@ export class SourceFeeds {
       ...(finished.length ? { ownClosed: finished } : {}),
       ...(askOff.length ? { askOff } : {}),
     };
-    this.fetched({ live: { fetchedAt: now.toISOString(), attention } });
+    this.fetched({ live: { fetchedAt: now.toISOString(), attention, ...(went.size ? { partly: [...went] } : {}) } });
     const { mentionDays, historyWeeks } = this.service.config();
     // With the issues leading them from elsewhere, each member where it's from.
     const across = this.service.grouped().filter((item) => memberKeys(item).some((key) => hostOfKey(key) === this.host) && memberKeys(item).some((key) => hostOfKey(key) !== this.host));
@@ -272,10 +276,13 @@ export class SourceFeeds {
   // The ledger after what others did to my work since the last refresh [HIS-07]. Only PRs whose hands changed, issues that
   // left my assigned list and closed PRs that left theirs are looked up, as an item missing from a list proves nothing; the
   // two lookups run together [GH-01]. Kept long enough for History.
-  private async nextChanges(data: LiveData, now: Date): Promise<ChangeLedger> {
+  private async nextChanges(data: LiveData, now: Date, partly: Partly): Promise<ChangeLedger> {
     const ledger = this.state.changes;
     const { mentionDays, historyWeeks } = this.service.config();
-    const [lookups, reopens] = await Promise.all([this.source.hands(changeCandidates(ledger, data)), this.source.reopenings(reopenCandidates(ledger, data))]);
+    const unseen: string[] = [];
+    const missed = (id: string) => void unseen.push([...data.mine, ...data.ended].find((of) => of.id === id)?.key ?? ledger.tracked[id]?.key ?? ledger.assigned?.[id] ?? id);
+    const [lookups, reopens] = await Promise.all([this.source.hands(changeCandidates(ledger, data), missed), this.source.reopenings(reopenCandidates(ledger, data), missed)]);
+    if (unseen.length) partly(`Couldn't tell what others did to it: ${named(unseen)}.`);
     // A Got it tapped, or an archive acknowledging, while the lookups ran still counts, and decides too, so a handover
     // cleared meanwhile survives its work coming back.
     const { gotIt } = this.state.changes;
@@ -286,10 +293,11 @@ export class SourceFeeds {
   // History, the issues to ask about closing, and which issues my merged PRs refer to were found open [ATT-24].
   private async fetchHistory(now: Date): Promise<void> {
     const { accounts } = this;
-    const data = await this.source.history(this.service.config(), now, this.service.timeZone());
+    const partly: string[] = [];
+    const data = await this.source.history(this.service.config(), now, this.service.timeZone(), (sentence) => partly.push(sentence));
     if (!this.from(data.viewer?.login, "history", accounts)) return;
     const items = classifyHistory(data);
-    this.fetched({ history: { fetchedAt: now.toISOString(), items, asks: classifyCloseAsks(data) } });
+    this.fetched({ history: { fetchedAt: now.toISOString(), items, asks: classifyCloseAsks(data), ...(partly.length ? { partly } : {}) } });
     // Keep open, and an issue closed when asked, last as long as History's weeks: an ask missing from one fetch, while
     // someone's PR is open or a lookup failed, may come back. A closed one History lists itself needs no keeping [ATT-24].
     const since = historySince(now, this.service.config().historyWeeks, this.service.timeZone());
@@ -343,10 +351,10 @@ export class SourceFeeds {
   // History is fetched daily, so the issues it asks about are looked up again with each live refresh: one closed since,
   // or with anyone's PR open for it, stops asking until History says otherwise [ATT-24, GH-01]. One that can't be looked
   // up keeps asking.
-  private async askOff(): Promise<string[]> {
+  private async askOff(partly: Partly): Promise<string[]> {
     const asks = this.state.history?.asks ?? [];
     if (asks.length === 0) return [];
-    const found = await this.source.issues(asks.map((ask) => ({ repo: ask.repo, number: ask.number }))).catch(() => ({}) as Record<string, ReferencedIssue>);
+    const found = await this.source.issues(asks.map((ask) => ({ repo: ask.repo, number: ask.number })), partly).catch(() => (partly("Couldn't check the issues Wrap up asks to close."), {} as Record<string, ReferencedIssue>));
     return asks
       .filter((ask) => {
         const issue = Object.entries(found).find(([key]) => key.toLowerCase() === ask.key.toLowerCase())?.[1];
@@ -447,7 +455,9 @@ export class SourceFeeds {
   }
 
   status(id: FeedId, configError: string | null): FeedStatus {
-    return { fetchedAt: this.state[id]?.fetchedAt ?? null, refreshing: this.feeds[id].inFlight !== null, error: this.feeds[id].error ?? configError };
+    const error = this.feeds[id].error ?? configError;
+    const problems = [...(error ? [error] : []), ...(this.state[id]?.partly ?? [])];
+    return { fetchedAt: this.state[id]?.fetchedAt ?? null, refreshing: this.feeds[id].inFlight !== null, error, ...(problems.length ? { problems } : {}) };
   }
 
   // When its next extra refresh is due.
