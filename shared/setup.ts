@@ -32,6 +32,8 @@ export interface CliStatus {
   // The account it's signed in as; null when it isn't, with its reason in `error`.
   login: string | null;
   error: string | null;
+  // It didn't answer in time, which says nothing of the sign-in.
+  unanswered?: boolean;
   // What's amiss though it's signed in.
   warning?: string;
 }

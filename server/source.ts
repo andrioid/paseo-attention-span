@@ -119,8 +119,9 @@ export interface Asks {
   defaultBranch(repo: string): Promise<string | null>;
   sessionContext(kind: SessionKind, target: Target): Promise<SessionContext>;
 
-  // For setup and settings: is the host's CLI there, and who's signed in [SET-01].
-  cliStatus(): Promise<CliStatus>;
+  // For setup and settings: is the host's CLI there, and who's signed in [SET-01]; what it said as its adapter was asked, where
+  // that was just now.
+  cliStatus(justLooked?: boolean): Promise<CliStatus>;
 }
 
 // For settings' coverage: my orgs, or groups [NXT-04], and whether an org or repo (a group or project) exists there, under the exact name it has [SRC-02].

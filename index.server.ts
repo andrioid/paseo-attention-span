@@ -74,12 +74,9 @@ export default function contribute(server: PluginServerContext) {
   server.on("workspace.archived", ({ workspace }) => void ready(() => attention.forgetKept(workspace.id)));
   server.handle(rpc.restoreDismissed, ({ tab }) => ready(() => attention.restoreDismissed(tab)).then(shown));
   server.handle(rpc.setCodeRepo, ({ issueRepo, codeRepo }) => ready(() => attention.setCodeRepo(issueRepo, codeRepo)).then(shown));
-  server.handle(rpc.setupStatus, () => ready(() => setupStatus(store, async () => (await attention.look(), { hosts: await attention.hosts(), unchecked: attention.unchecked }))));
+  server.handle(rpc.setupStatus, () => ready(() => setupStatus(store, () => attention.setup())));
   server.handle(rpc.setHost, ({ host, on }) => ready(() => attention.setHost(host, on)).then((switched) => ({ ...switched, view: shown(switched.view) })));
-  server.handle(rpc.getCoverage, () => {
-    void ready(() => attention.look()); // behind it: the hosts are asked for apart
-    return configStatus(store);
-  });
+  server.handle(rpc.getCoverage, () => configStatus(store)); // the hosts are asked for apart
   server.handle(rpc.checkCoverage, ({ host, kind, name }) => ready(async () => (await attention.sourceAt(host).checkCoverage?.(kind, name)) ?? { name: null, error: "It can't be checked there yet" }));
   server.handle(rpc.setCoverage, ({ host, orgs, repos }) => ready(() => attention.setCoverage(orgs, repos, host)).then(() => ({ ok: true as const })));
   server.handle(rpc.setNextUpSources, ({ host, ...sources }) => ready(() => attention.setNextUpSources(sources, host)).then(() => ({ ok: true as const })));

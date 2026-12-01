@@ -17,7 +17,7 @@ export interface ChecklistLine {
   help?: Help;
 }
 
-// What a host's CLI still needs; null once it's signed in, and while that isn't known.
+// What a host's CLI still needs; null once it's signed in, and while that isn't known, as when it didn't answer.
 function need({ cli, status }: HostStatus): (Pick<ChecklistLine, "title"> & { detail: string; help: Help }) | null {
   if (status && !status.found)
     return {
@@ -25,10 +25,12 @@ function need({ cli, status }: HostStatus): (Pick<ChecklistLine, "title"> & { de
       detail: `On the machine that runs Paseo. Attention Span reads ${cli.site} through it.`,
       help: { label: `${cli.install.replace(/^https:\/\//, "")} ↗`, url: cli.install },
     };
-  if (status && !status.login)
+  if (status && !status.login && !status.unanswered)
     return { title: `Sign in to ${cli.site}`, detail: `Run ${cli.signIn} on the machine that runs Paseo. ${cli.name} says: ${status.error}`, help: { label: "Copy command", command: cli.signIn } };
   return null;
 }
+
+const unanswered = ({ cli, status }: HostStatus) => (status?.unanswered ? `${cli.site} couldn't be checked: ${status.error}` : null);
 
 export const everyHostOff = ({ hosts }: Pick<SetupStatus, "hosts">): boolean => hosts.length > 0 && hosts.every(({ off }) => off);
 
@@ -48,6 +50,8 @@ export function hostLines(status: SetupStatus): ChecklistLine[] {
     const { host, cli, status: is } = of;
     if (!is) return [];
     const missing = need(of);
+    const late = unanswered(of);
+    if (late) return [{ key: `${host}:login`, state: "optional", title: late }];
     const key = `${host}:${is.found ? "login" : "cli"}`;
     const installed: ChecklistLine[] = is.found ? [{ key: `${host}:cli`, state: "done", title: `${cli.title} installed` }] : [];
     return [...installed, missing ? { key, state: "missing", ...missing } : { key, state: "done", title: `Signed in to ${cli.site} as ${is.login}`, ...(is.warning ? { detail: is.warning } : {}) }];
@@ -137,7 +141,7 @@ export function hostRows(hosts: HostStatus[], config: Config, opened: ReadonlySe
       : missing
         ? `${missing.title}. ${missing.detail}`
         : status
-          ? `Signed in as ${status.login} with ${cli.name} · ${coverage(of, config)}${status.warning ? `. ${status.warning}` : ""}`
+          ? unanswered(of) ?? `Signed in as ${status.login} with ${cli.name} · ${coverage(of, config)}${status.warning ? `. ${status.warning}` : ""}`
           : "Checking…";
     return { host, provider: of.provider, text, help: missing?.help ?? null, on: !off, open: inside && (hosts.length === 1 || opened.has(host)), folds: inside && hosts.length > 1, canAdd: !off && !!status?.login };
   });

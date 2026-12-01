@@ -7,6 +7,12 @@ export interface CliAnswer {
   stderr: string;
 }
 
+export class NoAnswer extends Error {
+  constructor(site: string, ms: number) {
+    super(`${site} didn't answer within ${Math.round(ms / 1000)} s`);
+  }
+}
+
 // One run of a provider's command line, with what it printed. `missing` is the failure when it isn't there. `timeoutMs` stops it
 // and fails the call when its site takes longer.
 export function runCli(
@@ -23,7 +29,7 @@ export function runCli(
     const timer = timeoutMs
       ? setTimeout(() => {
           child.kill();
-          reject(new Error(`${site} didn't answer within ${Math.round(timeoutMs / 1000)} s`));
+          reject(new NoAnswer(site, timeoutMs));
         }, timeoutMs)
       : undefined;
     child.stdout.on("data", (chunk) => out.push(chunk));

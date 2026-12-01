@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { hostLines, hostRows, uncheckedLines } from "../shared/hosts";
 import { item } from "../shared/test-builders";
-import type { CliAnswer } from "./cli";
+import { type CliAnswer, NoAnswer } from "./cli";
 import { gitLabHost } from "./gitlab-source";
 import { NoGlab, type RunGlab, runGlab } from "./glab";
 import { at, doing, harness, MINUTE, never, now, settle } from "./test-harness";
@@ -216,6 +216,29 @@ describe("what Settings says of a GitLab sign-in", () => {
     expect(text).toMatch(/Sign in to GitLab.*keyring/);
     expect(text).not.toContain("insecure");
     expect(help).toMatchObject({ command: "glab auth login --hostname gitlab.com" });
+  });
+
+  it.each([new NoAnswer("GitLab", 10_000), json({ hosts: [failed("gitlab.com", "dial tcp: i/o timeout")] }, 1)])("SET-01: a check that timed out isn't said to be a sign-in that's missing", async (broken) => {
+    quiet();
+    const on = machine(signedIn("gitlab.com"));
+    const h = await started(on);
+    on.glab.broken = broken;
+    const { text, help } = (await row(h, "gitlab.com"))!;
+    expect([text, help]).toEqual([expect.stringMatching(/^GitLab couldn't be checked: .*(didn't answer|timeout)/), null]);
+  });
+
+  it("SET-01, GH-01: its sign-in is asked no more than once each time Settings opens, and as it's now", async () => {
+    quiet();
+    const on = machine(signedIn("gitlab.com"));
+    let asked = 0;
+    const h = await started({ run: (args, options) => ((asked += Number(args[0] === "auth")), on.run(args, options)) });
+    for (const user of ["me", "other"]) {
+      on.glab.hosts = [signedIn("gitlab.com", user)];
+      asked = 0;
+      const { hosts } = await h.service.setup();
+      expect(asked).toBeLessThanOrEqual(1);
+      expect(hosts.find(({ host }) => host === "gitlab.com")?.status?.login).toBe(user);
+    }
   });
 
   it.each([

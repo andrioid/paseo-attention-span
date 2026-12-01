@@ -8,6 +8,7 @@ import { gitLabContext, gitLabDefaultBranch, gitLabDetails } from "./gitlab-cont
 import { gitLabCoverage, labelScopes } from "./gitlab-coverage";
 import { closers as closersOf, gitLabHistory, lookUpHands, lookUpIssues, lookUpReopenings, present, refsOf, stillOpen } from "./gitlab-lookups";
 import { covering, type LastRead, unclaimedIssues, unclaimedPlaces } from "./gitlab-unclaimed";
+import { NoAnswer } from "./cli";
 import { glabError, NoGlab, parsed, patient, type RunGlab } from "./glab";
 import type { EndedChange, Person } from "./model";
 import { type Adapter, type LiveAsk, type LiveFound, type Source, Waiting } from "./source";
@@ -52,18 +53,22 @@ async function authStatus(run: RunGlab, host: string): Promise<AuthStatus | unde
 // No token, or one that's turned away.
 const signedOut = ({ token_source, error }: AuthStatus) => token_source === "none" || /\b401\b|unauthorized|invalid token/i.test(error ?? "");
 
+// A timeout in glab's own words.
+const LATE = /time(?:d )?out|deadline exceeded/i;
+
 // glab keeps tokens in the system's keyring where there is one, which a daemon started without my session can't open.
 const KEYRING_HINT = "If glab works in your terminal, its token seems to be in a keyring the daemon can't reach.";
 
-export async function cliStatus(run: RunGlab, host: string, known: string | null = null): Promise<CliStatus> {
+async function cliStatus(run: RunGlab, host: string, known: string | null, asked = authStatus(run, host)): Promise<CliStatus> {
   try {
-    const status = await authStatus(run, host);
+    const status = await asked;
     if (status?.state === "success" && status.user) return { found: true, login: status.user, error: null, ...((await readsOnly(run, host, status)) ? { warning: "Its token can read but not write." } : {}) };
     const error = status?.error ?? `it isn't signed in to ${host}`;
+    if (status && LATE.test(error)) return { found: true, login: null, error, unanswered: true };
     return { found: true, login: null, error: !status || status.token_source === "none" ? `${error}. ${KEYRING_HINT}` : error };
   } catch (error) {
     if (error instanceof Waiting && known) return { found: true, login: known, error: null };
-    return { found: !(error instanceof NoGlab), login: null, error: (error as Error).message };
+    return { found: !(error instanceof NoGlab), login: null, error: (error as Error).message, ...(error instanceof NoAnswer ? { unanswered: true } : {}) };
   }
 }
 
@@ -184,12 +189,12 @@ function gitLabLive(login: () => string | null): (ask: Ask, asked: LiveAsk) => P
   };
 }
 
-// `login` is the account glab said it's signed in with when last asked.
-function gitLabSource(run: RunGlab, host: string, login: () => string | null): Source {
+// `login` is the account glab said it's signed in with when last asked, and `looked` its answer then.
+function gitLabSource(run: RunGlab, host: string, login: () => string | null, looked: () => Promise<AuthStatus | undefined> | undefined): Source {
   const ask = gitLabAsk(run, host);
   const live = gitLabLive(login);
   // Asked to wait, glab can't check its sign-in, which says nothing of it.
-  const status = () => cliStatus(run, host, login());
+  const status = (again = true) => cliStatus(run, host, login(), again ? undefined : looked());
   // The last live refresh's, which its lookups are part of.
   let turn = ask;
   return {
@@ -211,7 +216,7 @@ function gitLabSource(run: RunGlab, host: string, login: () => string | null): S
     itemDetails: (subject, target, checks) => gitLabDetails(ask.tapped, subject, target, checks),
     defaultBranch: (repo) => gitLabDefaultBranch(ask.tapped, repo),
     sessionContext: (kind, target) => gitLabContext(ask.tapped, kind, target),
-    cliStatus: status,
+    cliStatus: (justLooked) => status(!justLooked),
   };
 }
 
@@ -229,15 +234,19 @@ export function gitLabHost(glab: RunGlab, now: () => number = Date.now): Adapter
   const run = patient(glab, now);
   const sources = new Map<string, Source>();
   const logins = new Map<string, string>();
+  const looked = new Map<string, Promise<AuthStatus | undefined>>();
   return {
     provider: "gitlab",
-    source: (host) => sources.get(host) ?? sources.set(host, gitLabSource(run, host, () => logins.get(host) ?? null)).get(host)!,
+    source: (host) => sources.get(host) ?? sources.set(host, gitLabSource(run, host, () => logins.get(host) ?? null, () => looked.get(host))).get(host)!,
     async hosts(listed) {
+      looked.clear();
       try {
         const host = await glabHost(run);
         if (!host) return [];
         const known = listed.includes(host);
-        const status = await authStatus(run, host).catch((error: Error) => {
+        const asked = authStatus(run, host);
+        looked.set(host, asked);
+        const status = await asked.catch((error: Error) => {
           if (known) return undefined;
           throw error;
         });

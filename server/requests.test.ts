@@ -9,7 +9,7 @@ import { historyClear, isClear, nextUpClear, waitingClear } from "../shared/stil
 import type * as Ports from "./port";
 import type { Source } from "./source";
 import type { Store } from "./store";
-import { adapterOf, fixtureSource, only } from "./test-harness";
+import { adapterOf, fixtureSource, never, only, settle } from "./test-harness";
 
 // What the server does with the app's requests, as index.server.ts handles them.
 
@@ -117,9 +117,38 @@ describe("setup and settings", () => {
     expect([...gh.runGh.mock.calls, ...gh.graphql.mock.calls, ...gh.graphqlResult.mock.calls]).toEqual([]);
   });
 
+  it("SRC-02, NXT-04: what's saved of GitHub keeps all that's GitLab's, and what it doesn't know", async () => {
+    const before = { $note: 1, gitlab: { $kept: 1, groups: ["acme"], nextUp: { projects: ["ops/infra"], priority: { field: "severity", order: ["2"] } } } };
+    const ask = await plugin(false, before);
+    for (const [name, input] of [["config.set-coverage", { orgs: ["ours"], repos: [] }], ["config.set-next-up", { mine: true, orgs: [], repos: [] }], ["config.set-next-up-fields", { effort: "Size" }], ["config.set-follow-threads", { on: true }]] as const) await ask(name, input);
+    const saved = JSON.parse(readFileSync(join(process.env.PASEO_ATTENTION_SPAN_DIR!, "config.json"), "utf8"));
+    expect(saved).toMatchObject({ $note: 1, orgs: ["ours"], nextUp: { mine: true, effort: { field: "Size" } }, followThreads: true });
+    expect(saved.gitlab).toEqual(before.gitlab);
+  });
+
   it("SET-01: hosts that couldn't be told are said with the setup", async () => {
     const ask = await plugin(false, {}, () => Promise.reject(new Error("down")));
     expect(hostLines((await ask("setup.status", {})) as SetupStatus).map(({ title }) => title)).toContain("GitLab couldn't be checked: down");
+  });
+
+  it.each<[string, (forge: Source) => () => Promise<Source[]>, RegExp]>([
+    ["its sign-in", (forge) => async () => [{ ...forge, cliStatus: never }], /^Forge couldn't be checked/],
+    ["which hosts there are", () => never, /^GitLab couldn't be checked/],
+  ])("SET-01: while %s can't be told, GitHub's row isn't held up for longer than 10 s, and nothing says to sign in", async (_what, signedIn, says) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      gh.runGh.mockResolvedValue({ code: 0, stdout: "me\n", stderr: "" });
+      const ask = await plugin(false, {}, signedIn(fixtureSource("git.example.com", 5_000)));
+      await ask("attention.get", { cached: true }); // started
+      const asked = ask("setup.status", {}) as Promise<SetupStatus>;
+      for (let second = 0; second < 10; second++) (await settle(), await vi.advanceTimersByTimeAsync(1000));
+      const titles = hostLines(await asked).map(({ title }) => title);
+      expect(titles).toContain("Signed in to GitHub as me");
+      expect(titles.some((title) => says.test(title))).toBe(true);
+      expect(titles.join()).not.toContain("Sign in to");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("SRC-01: a host signed in to since the start shows once Settings opens", async () => {
@@ -129,7 +158,7 @@ describe("setup and settings", () => {
     await ask("attention.get", { cached: true });
     signedIn.push(fixtureSource("git.example.com", 5_000));
     expect(await shown()).toBe(false);
-    await ask("config.coverage", {});
+    await ask("setup.status", {});
     await vi.waitFor(async () => expect(await shown()).toBe(true));
   });
 });

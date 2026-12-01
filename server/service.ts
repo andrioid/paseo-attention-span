@@ -2,12 +2,14 @@ import { type Attention, type AttentionView, type DismissTab, type FeedId, chang
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { AttentionConfig, coverageOf, type FieldRole, offHosts } from "../shared/config";
 import { newIssueRepos } from "../shared/new-issue";
-import type { HostStatus, HostSwitched, IssueField, Unchecked } from "../shared/setup";
+import type { CliStatus, HostStatus, HostSwitched, IssueField, SetupStatus, Unchecked } from "../shared/setup";
 import type { ArchiveOutcome, ArchiveTarget, KeptRow, KeptWorktree } from "../shared/archive";
 import { combineParts, combineStatuses, type Part } from "./combine";
 import type { Port } from "./port";
 import { isTimeZone } from "./time-zone";
 import { type Able, type Adapter, canDo, type Source, supportsOf } from "./source";
+import { NoAnswer } from "./cli";
+import { WORDS } from "../shared/words";
 import { type Change, SourceFeeds } from "./source-feeds";
 import { type Dismissed, type Memory, SourceState, State, toMemory, toSaved } from "./store";
 import { buildView, dismissedIn, dismissing } from "./view";
@@ -237,11 +239,32 @@ export class AttentionService {
     return Promise.all(this.known.map((source) => this.hostStatus(source)));
   }
 
-  private async hostStatus(source: Source): Promise<HostStatus> {
-    const { host, provider, cli, covers } = source;
-    const off = !this.isListed(host);
-    const status = off ? null : await source.cliStatus().catch((error: Error) => ({ found: true, login: null, error: error.message }));
-    return { host, provider, off, cli, status, covers: !!covers };
+  // The same once it's looked where I'm signed in, all of it within LATE_MS: what hasn't answered by then is said not to have.
+  async setup(): Promise<Pick<SetupStatus, "hosts" | "unchecked">> {
+    let over = false;
+    let cancel = () => {};
+    const late = new Promise<void>((resolve) => (cancel = this.port.setTimer(resolve, LATE_MS))).then(() => void (over = true));
+    const noAnswer = (site: string) => new NoAnswer(site, LATE_MS).message;
+    const asked = async (source: Source, justLooked: boolean): Promise<HostStatus> => {
+      const none = late.then(() => ({ ...this.hostWith(source, null), status: this.isListed(source.host) ? { found: true, login: null, error: noAnswer(source.cli.site), unanswered: true } : null }));
+      return over ? none : Promise.race([this.hostStatus(source, justLooked), none]);
+    };
+    const own = this.port.sources.map((source) => asked(source, false)); // not behind the look
+    await Promise.race([this.look(), late]);
+    const hosts = await Promise.all([...own, ...this.found.flat().map((source) => asked(source, true))]);
+    cancel();
+    const silent = (this.port.adapters ?? []).flatMap(({ provider }, at) => (over && this.looks[at] && !this.failures[at] && !this.found[at]?.length ? [{ provider, error: noAnswer(WORDS[provider].provider) }] : []));
+    return { hosts, unchecked: [...this.unchecked, ...silent] };
+  }
+
+  private hostWith({ host, provider, cli, covers }: Source, status: CliStatus | null): HostStatus {
+    return { host, provider, off: !this.isListed(host), cli, status, covers: !!covers };
+  }
+
+  private async hostStatus(source: Source, justLooked = false): Promise<HostStatus> {
+    const off = !this.isListed(source.host);
+    const status = off ? null : await source.cliStatus(justLooked).catch((error: Error) => ({ found: true, login: null, error: error.message }));
+    return this.hostWith(source, status);
   }
 
   // Switched on or off in settings or the checklist [SRC-07]. Off, it's gone with the answer; on, it's fetched first, and
