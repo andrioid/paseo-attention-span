@@ -49,6 +49,19 @@ export const WORDS: Record<ProviderId, Words> = {
     ci: { name: "GitLab CI", none: "none in a pipeline you can retry", not: "in no pipeline you can retry", note: "Jobs allowed to fail restart too" },
     covers: { org: "group", anOrg: "a group", orgs: "groups", repo: "project", aRepo: "a project", repos: "projects", mine: "My projects" },
   },
+  // Only issues: of changes it says what any host would.
+  jira: {
+    provider: "Jira",
+    change: "change",
+    Change: "Change",
+    changes: "changes",
+    pr: "change",
+    aPr: "a change",
+    prs: "changes",
+    sigil: { pr: "#", issue: "-" },
+    ci: { name: "CI", none: "none that can be retried", not: "not one to retry" },
+    covers: { org: "project", anOrg: "a project", orgs: "projects", repo: "project", aRepo: "a project", repos: "projects", mine: "Assigned to me" },
+  },
 };
 
 // A host that isn't listed, like an old session's, may run anything.

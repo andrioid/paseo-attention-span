@@ -37,6 +37,8 @@ const NAMES = new Map<string, WorkKind>([
   ["technical debt", "debt"],
   ["refactor", "debt"],
   ["task", "task"],
+  ["sub task", "task"],
+  ["subtask", "task"],
   ["chore", "task"],
   ["maintenance", "task"],
 ]);

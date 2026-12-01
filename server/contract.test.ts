@@ -5,6 +5,8 @@ import { bob, builders, REPO as SHOP } from "./fixture";
 import { gitHubOnGh } from "./github-source";
 import { runGlab } from "./glab";
 import { gitLabHost } from "./gitlab-source";
+import { jiraSite } from "./jira-source";
+import { runTwg } from "./twg";
 import type { Port } from "./port";
 import { feedLine } from "../shared/hosts";
 import { isClear } from "../shared/still";
@@ -321,6 +323,26 @@ function gitLabSite(): Site {
   return site;
 }
 
+// Jira answers a whole list or none, and leaves out what's hidden without a word.
+function jiraSiteMade(): Site {
+  const host = "acme.atlassian.net";
+  const site: Site = { ...has(), key: (number) => `${host}/OPS-${number}`, port: { sources: [], adapters: [jiraSite(runTwg)] } };
+  cli = (args) => {
+    if (site.hangs) return null;
+    const ok = (data: object | unknown[]) => answered({ request: { site: host }, data });
+    if (args[0] === "auth") return ok({ profiles: [{ id: "p", name: "work", site: host, userId: site.me("lookup") }], defaults: { prod: "p" }, activeEnvironment: "prod" });
+    if (args.includes("space")) return ok({ projects: [{ key: "OPS" }], isLast: true });
+    if (args.includes("priorities")) return ok([]);
+    const jql = args[args.indexOf("--jql") + 1];
+    if (!jql.startsWith("assignee = currentUser() AND statusCategory != Done")) return ok({ issues: [] });
+    const { left } = site;
+    if (left && !left.hidden) return answered({ ok: false, error: { message: "Something went wrong.", statusCode: 500 }, errors: [] });
+    const numbers = left ? site.assigned.slice(1) : site.assigned;
+    return ok({ issues: numbers.map((n) => ({ key: `OPS-${n}`, summary: `Issue ${n}`, created: at(-DAY), status: { name: "To Do", statusCategory: { key: "new" } } })) });
+  };
+  return site;
+}
+
 async function shown(site: Site, config: object = {}) {
   const h = harness({ refreshMinutes: 600, nextUp: { repos: [] }, ...config }, undefined, site.port);
   await h.start();
@@ -352,10 +374,11 @@ const feedOf = (list: List) => (list === "merged" ? "history" : "live");
 beforeEach(() => void vi.spyOn(console, "error").mockImplementation(() => {}));
 afterEach(() => void vi.restoreAllMocks());
 
-const SITES = [
+const SITES: [name: string, made: () => Site, lists: readonly List[]][] = [
   ["GitHub", gitHubSite, [...CHANGES, ...ISSUES]],
   ["GitLab", gitLabSite, [...CHANGES, ...ISSUES]],
-] as const;
+  ["Jira", jiraSiteMade, [...ISSUES]],
+];
 
 describe.each(SITES)("%s", (_name, made, lists) => {
   it("SRC-01: what's answered is what's shown", async () => {

@@ -10,6 +10,7 @@ import { GITHUB_HOST } from "../shared/identity";
 import { cantTellBehind, sameName } from "../shared/names";
 import type { Actor, Comment, Details, IssueNode, MentionNode, PickableNode, PullRequestNode, SearchResult } from "./github-types";
 import { fixtureGitLab } from "./fixture-gitlab";
+import { fixtureJira } from "./fixture-jira";
 import { type GitHubActions, gitHubSource } from "./github-source";
 import type { Port } from "./port";
 import { setTimer } from "./port";
@@ -491,8 +492,11 @@ export function fixturePort(store: Store, dir: string): Port {
     async () => (readFileSync(glab, "utf8") === "out" ? { found: true, login: null, error: "it isn't signed in to gitlab.com" } : fixtureAnswers.ghStatus()),
     () => readFileSync(glab, "utf8"),
   );
+  // Signed in to Jira too while this exists.
+  const twg = join(dir, "fixture-jira");
   return {
     adapters: [
+      { provider: "jira", source: () => fixtureJira, hosts: async () => (existsSync(twg) ? [fixtureJira.host] : []) },
       {
         provider: "gitlab",
         source: () => gitLab,

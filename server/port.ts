@@ -9,8 +9,10 @@ import type { ChangeLedger } from "./changes";
 import { gitLabHost } from "./gitlab-source";
 import { gitHubOnGh } from "./github-source";
 import { runGlab } from "./glab";
+import { jiraSite } from "./jira-source";
 import type { Adapter, Source } from "./source";
 import type { Store } from "./store";
+import { runTwg } from "./twg";
 
 type Paseo = PluginHandlerContext["paseo"];
 
@@ -49,7 +51,7 @@ export function setTimer(run: () => void, ms: number): () => void {
 export function realPort(store: Store): Port {
   return {
     sources: [gitHubOnGh(Date.now)],
-    adapters: [gitLabHost(runGlab)],
+    adapters: [gitLabHost(runGlab), jiraSite(runTwg)],
     paseo: {
       projectRepos: async (paseo) => {
         const { projects } = await paseo.projects.list();

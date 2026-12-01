@@ -128,7 +128,9 @@ function gitLab(repo: string): ReturnType<typeof gitHub> {
   };
 }
 
-const FILING: Record<ProviderId, typeof gitHub> = { github: gitHub, gitlab: gitLab };
+// None on Jira yet.
+const FILING: Record<ProviderId, typeof gitHub | null> = { github: gitHub, gitlab: gitLab, jira: null };
+export const files = (provider: ProviderId): boolean => !!FILING[provider];
 
 function sourceText(source: SourceSession | null): string {
   if (!source) return "";
@@ -145,7 +147,9 @@ export function newIssuePrompt(input: NewIssueInput): string {
     input.codeRepo.toLowerCase() === input.repo.toLowerCase()
       ? `You are in my checkout of ${input.repo} at ${input.dir}.`
       : `You are in my checkout of ${input.codeRepo} at ${input.dir}, where ${input.repo}'s code lives; the issue goes to ${input.repo}.`;
-  const { inCheckout, fromApi, ...cli } = FILING[input.provider ?? "github"](input.repo);
+  const filing = FILING[input.provider ?? "github"];
+  if (!filing) throw new Error(`Attention Span can't file an issue in ${input.repo} yet.`);
+  const { inCheckout, fromApi, ...cli } = filing(input.repo);
   // The checkout holds the code repository's templates, which aren't the issues' when the two are apart [SES-07].
   const templates =
     input.codeRepo.toLowerCase() === input.repo.toLowerCase()

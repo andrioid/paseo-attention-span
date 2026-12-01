@@ -3,7 +3,7 @@ import type { Hosts, Target } from "../shared/attention";
 import { AttentionConfig } from "../shared/config";
 import { paseoAgent, paseoWorkspace } from "../shared/test-builders";
 import type { SessionSource, WorkspaceCreateOptions } from "./session-source";
-import { findCheckout, projectsOn, startSession } from "./sessions";
+import { findCheckout, projectsFor, startSession } from "./sessions";
 
 const config = AttentionConfig.parse({});
 // Paseo with a project per key, as its daemon makes them: host, port unless it's the usual one, and path.
@@ -32,8 +32,13 @@ describe("an item's project", () => {
 
   it("SES-07, NXT-08: the projects to choose from are GitHub's only for a new issue, and the issue's own host's for where its code lives", async () => {
     const host = paseo("remote:gitlab.com/group/app", "remote:github.com/acme/shop", "path:/src");
-    expect((await projectsOn(host, "github.com")).map((project) => project.repo)).toEqual(["acme/shop"]);
-    expect((await projectsOn(host, "gitlab.com")).map((project) => project.repo)).toEqual(["gitlab.com/group/app"]);
+    expect((await projectsFor(host, "acme/issues")).map((project) => project.repo)).toEqual(["acme/shop"]);
+    expect((await projectsFor(host, "gitlab.com/group/issues")).map((project) => project.repo)).toEqual(["gitlab.com/group/app"]);
+    // A Jira project's code may be on any host that's on, which a session can start from.
+    const on = (...hosts: string[]): Hosts => Object.fromEntries(hosts.map((name) => [name, { provider: name === "gitlab.com" ? "gitlab" : "github", supports: [] }]));
+    const offered = async (hosts: Hosts) => (await projectsFor(host, "acme.atlassian.net/OPS", hosts)).map((project) => project.repo);
+    expect(await offered(on("github.com", "gitlab.com"))).toEqual(["gitlab.com/group/app", "acme/shop"]);
+    expect(await offered(on("github.com"))).toEqual(["acme/shop"]);
   });
 });
 
@@ -63,6 +68,25 @@ describe("a start's checkout", () => {
     expect((await checkedOut("acme/shop", "remote:github.com/acme/shop")).title).toBe("Review PR 7: T");
     const listed = { "git.example.com": { provider: "gitlab" as const, supports: [] } };
     expect((await checkedOut("git.example.com/group/app", "remote:git.example.com/group/app", listed)).title).toBe("Review MR 7: T");
+  });
+
+  it("ATT-03, SES-07: an issue's branch starts where its code lives, and a Jira issue's leads with its name, so its pull request goes under it", async () => {
+    const branch = async (repo: string, number: number) => {
+      const asked: WorkspaceCreateOptions[] = [];
+      const source = {
+        createWorkspace: async (options) => (asked.push(options), paseoWorkspace("w1", "b")),
+        createAgent: async () => paseoAgent("a1"),
+        readyProviders: async () => [{ provider: "p", label: "P", defaultModel: "m" }],
+      } as Partial<SessionSource> as SessionSource;
+      const host = paseo("remote:github.com/acme/shop");
+      const target: Target = { kind: "issue", repo, number, title: "Fix login: timeout", url: "u", defaultBranch: "main" };
+      const mapped = AttentionConfig.parse({ codeRepos: { "acme.atlassian.net/OPS": "acme/shop" } });
+      const checkout = await findCheckout(host, mapped, target, async () => "trunk");
+      await startSession(host, source, { itemKey: "k", kind: "start", target, prompt: "", config: mapped, fetchProviders: async () => [], checkout });
+      return asked[0].source;
+    };
+    expect(await branch("acme.atlassian.net/OPS", 87)).toMatchObject({ action: "branch-off", baseBranch: "trunk", branchName: "OPS-87-fix-login-timeout" });
+    expect(await branch("acme/shop", 87)).toMatchObject({ baseBranch: "main", branchName: "issue-87-fix-login-timeout" });
   });
 
   it("SES-01: never takes another host's number for a GitHub PR", async () => {

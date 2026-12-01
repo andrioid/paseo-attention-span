@@ -6,7 +6,7 @@ import { closedBranches } from "../shared/linked-sessions";
 import { ITEM_LABEL, KIND_LABEL, LABEL } from "../shared/item-sessions";
 import { chooseAgent, type ReadyProvider } from "../shared/providers";
 import { type AttentionConfig, codeRepoFor, SessionKind } from "../shared/config";
-import { providerOf, repoOfProject, repoPlace } from "../shared/identity";
+import { issueName, isProject, itemKey, providerOf, repoOfProject, repoPlace } from "../shared/identity";
 import * as rpc from "../shared/rpc";
 import type { SessionWorkspaceEntry } from "../shared/item-sessions";
 import type { PaseoAgentEntry } from "../shared/linked-sessions";
@@ -193,9 +193,10 @@ export async function remoteProjects(paseo: Paseo): Promise<RemoteProject[]> {
   });
 }
 
-// The ones on a host, to choose from.
-export async function projectsOn(paseo: Paseo, host: string): Promise<RemoteProject[]> {
-  return (await remoteProjects(paseo)).filter((project) => repoPlace(project.repo).host === host);
+// The ones an issue's code may live in, to choose from: its host's, or where its host has only issues, any that's on.
+export async function projectsFor(paseo: Paseo, issueRepo: string, hosts: Hosts = {}): Promise<RemoteProject[]> {
+  const { host } = repoPlace(issueRepo);
+  return (await remoteProjects(paseo)).filter(({ repo }) => (isProject(issueRepo) ? Object.hasOwn(hosts, repoPlace(repo).host) : repoPlace(repo).host === host));
 }
 
 // The local checkout is the registered Paseo project whose remote is the repo, host and path [SES-05].
@@ -219,6 +220,7 @@ export async function findCheckout(paseo: Paseo, config: Pick<AttentionConfig, "
 }
 
 export function noProjectMessage(checkout: Checkout, target: Target, hosts?: Hosts): string {
+  if (isProject(checkout.repo)) return `Choose where the code of ${checkout.repo} lives first.`;
   const where = sameName(checkout.repo, target.repo) ? checkout.repo : `${checkout.repo}, where ${target.repo}'s code lives,`;
   return `No Paseo project has ${where} as its ${wordsAt(checkout.repo, hosts).provider} remote. Add the repository as a project first.`;
 }
@@ -336,7 +338,7 @@ export async function startSession(paseo: Paseo, source: SessionSource, input: S
                 projectId: project.projectId,
                 action: "branch-off",
                 baseBranch: checkout.baseBranch,
-                branchName: `issue-${target.number}-${slug(target.title)}`,
+                branchName: `${issueName(itemKey(target.repo, target.number, "-")) ?? `issue-${target.number}`}-${slug(target.title)}`,
               },
       });
   const agent = await source.createAgent(input.workspaceId ?? workspace!.id, {

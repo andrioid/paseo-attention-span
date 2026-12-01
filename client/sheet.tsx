@@ -1,5 +1,5 @@
 import { openExternalUrl } from "@getpaseo/plugin/client";
-import { Modal } from "@getpaseo/plugin/client/ui";
+import { Markdown, Modal } from "@getpaseo/plugin/client/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Animated, Platform, Pressable, Text, View } from "react-native";
@@ -326,6 +326,7 @@ export function DetailLines({
   const size = sizeText(details.size);
   return (
     <FadeIn active={arrived}>
+      {details.description ? <Markdown>{details.description}</Markdown> : null}
       {size ? <Text style={line}>{sizeOf ? `${wordsAt(sizeOf.repo, hosts).pr} ${numberOf({ kind: "pr", ...sizeOf }, hosts)} · ${size}` : size}</Text> : null}
       {details.linked.map((link) => (
         <Pressable key={link.url} accessibilityRole="link" onPress={() => void openExternalUrl(link.url)}>

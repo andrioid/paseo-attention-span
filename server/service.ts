@@ -15,7 +15,7 @@ import {
 } from "../shared/attention";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { AttentionConfig, coverageOf, type FieldRole, offHosts } from "../shared/config";
-import { newIssueRepos } from "../shared/new-issue";
+import { files, newIssueRepos } from "../shared/new-issue";
 import type { CliStatus, HostStatus, HostSwitched, IssueField, SetupStatus, Unchecked } from "../shared/setup";
 import type { ArchiveOutcome, ArchiveTarget, KeptRow, KeptWorktree } from "../shared/archive";
 import { combineParts, combineStatuses, type Part } from "./combine";
@@ -672,6 +672,7 @@ export class AttentionService {
   private newIssueRepos(parts: Part[]): string[] {
     return parts.flatMap(({ host, attention }) => {
       const feeds = this.listed(host);
+      if (!files(feeds.source.provider)) return [];
       const shown = [...(attention?.items ?? []), ...(feeds.state.history?.items ?? []), ...(attention?.unclaimed ?? []), ...(attention?.assigned ?? [])].map((item) => item.repo);
       const here = shown.filter((repo) => repoPlace(repo).host === host);
       return newIssueRepos(coverageOf(this.config, feeds.source.provider), this.projectsOn(host), here, attention?.login ?? null, host);

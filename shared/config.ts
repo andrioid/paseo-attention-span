@@ -76,25 +76,29 @@ export const AttentionConfig = z.object({
         .default({ mine: false, groups: [], projects: [] }),
     })
     .optional(),
+  // Jira's: the projects, by key, whose unclaimed issues Next up has. What's assigned to me is there from all of them.
+  jira: z.object({ nextUp: z.object({ projects: z.array(z.string()).default([]) }).default({ projects: [] }) }).optional(),
 });
 export type AttentionConfig = z.infer<typeof AttentionConfig>;
 
 // What a provider's hosts cover, in one shape: on GitLab an org is a group and a repo a project.
 export type Coverage = Pick<AttentionConfig, "orgs" | "repos" | "nextUp">;
-type Covering = Coverage & Pick<AttentionConfig, "gitlab">;
+type Covering = Coverage & Pick<AttentionConfig, "gitlab" | "jira">;
 const COVERAGE: Record<ProviderId, (config: Covering) => Coverage> = {
   github: ({ orgs, repos, nextUp }) => ({ orgs, repos, nextUp }),
   gitlab: ({ gitlab }) => {
     const { groups = [], projects = [], nextUp: { groups: from = [], projects: single = [], mine = false, ...fields } = {} } = gitlab ?? {};
     return { orgs: groups, repos: projects, nextUp: { mine, orgs: from, repos: single, ...fields } };
   },
+  jira: ({ jira }) => ({ orgs: [], repos: [], nextUp: { mine: false, orgs: [], repos: jira?.nextUp.projects ?? [] } }),
 };
 export const coverageOf = (config: Covering, provider: ProviderId): Coverage => COVERAGE[provider](config);
 
-// Where that's in the file, GitHub's at its top, and what it's called there.
-export const COVERAGE_KEYS: Record<ProviderId, { under?: string; orgs: string; repos: string }> = {
+// Where that's in the file, GitHub's at its top, and what it's called there; Jira has only projects to look in.
+export const COVERAGE_KEYS: Record<ProviderId, { under?: string; orgs?: string; repos: string }> = {
   github: { orgs: "orgs", repos: "repos" },
   gitlab: { under: "gitlab", orgs: "groups", repos: "projects" },
+  jira: { under: "jira", repos: "projects" },
 };
 
 // The hosts switched off, for looking up [SRC-07].

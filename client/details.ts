@@ -67,7 +67,7 @@ export const fetchTarget = (client: QueryClient, { target }: ItemQueries): Promi
 // Both as one; a part that couldn't be fetched is left out.
 export function joinDetails(subject: ItemDetails | undefined, target: ItemDetails | undefined): ItemDetails | undefined {
   if (subject === target) return subject;
-  return { size: target?.size, linked: subject?.linked ?? [], failing: target?.failing ?? [] };
+  return { size: target?.size, linked: subject?.linked ?? [], failing: target?.failing ?? [], ...(subject?.description ? { description: subject.description } : {}) };
 }
 
 export function useDetails(queries: ItemQueries) {

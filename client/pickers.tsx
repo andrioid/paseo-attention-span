@@ -6,13 +6,13 @@ import { Text, View } from "react-native";
 import { checkoutPr, type Item, type Reviewer } from "../shared/attention";
 import type { AttentionConfig } from "../shared/config";
 import { ago } from "../shared/format";
-import { GITHUB_HOST, repoPlace } from "../shared/identity";
+import { GITHUB_HOST, isProject, repoPlace } from "../shared/identity";
 import { renderPrompt } from "../shared/prompts";
 import { shownName } from "../shared/names";
 import { asksTeams, wordsAt } from "../shared/words";
 import * as rpc from "../shared/rpc";
 import type { OptionsChoice, OptionsSpec } from "./item-actions";
-import { branchWorkspaces, findCheckout, listProfiles, noProjectMessage, projectsOn, resolveAgentConfig, useStartRpcs } from "./sessions";
+import { branchWorkspaces, findCheckout, listProfiles, noProjectMessage, projectsFor, resolveAgentConfig, useStartRpcs } from "./sessions";
 import { useAttention } from "./data";
 import { usePlaces } from "./places";
 import { useSessionSource } from "./session-source";
@@ -216,17 +216,32 @@ export function CodeRepoPicker({ issueRepo, missing, onPick, onClose }: { issueR
   const styles = useStyles();
   const paseo = usePaseo();
   const { host } = repoPlace(issueRepo);
-  const { provider } = wordsAt(missing, usePlaces().hosts);
-  const projects = useQuery({ queryKey: ["attention-span", "projects", host], queryFn: () => projectsOn(paseo, host) });
+  const { hosts } = usePlaces();
+  const { provider } = wordsAt(missing, hosts);
+  // Nothing is missing where only issues are.
+  const anywhere = isProject(missing);
+  const projects = useQuery({ queryKey: ["attention-span", "projects", issueRepo, Object.keys(hosts)], queryFn: () => projectsFor(paseo, issueRepo, hosts) });
   return (
     <Dialog title={`Where does the code for ${issueRepo} live?`} onClose={onClose}>
       <View style={{ gap: 10 }}>
         <Text style={styles.text}>
-          No Paseo project has {missing} as its {provider} remote. Pick the project that holds the code for issues in {issueRepo}.
+          {anywhere ? "" : `No Paseo project has ${missing} as its ${provider} remote. `}Pick the project that holds the code for issues in {issueRepo}.
         </Text>
         {projects.isLoading ? <Loading text="Loading projects…" /> : null}
         {projects.data?.length === 0 ? (
-          <Text style={styles.danger}>No Paseo project has {host === GITHUB_HOST ? "a GitHub remote" : `a remote on ${host}`}. Add the code repository as a project first.</Text>
+          <Text style={styles.danger}>
+            No Paseo project has{" "}
+            {anywhere
+              ? `a remote on ${
+                  Object.keys(hosts)
+                    .filter((on) => on !== host)
+                    .join(" or ") || "a host that's on"
+                }`
+              : host === GITHUB_HOST
+                ? "a GitHub remote"
+                : `a remote on ${host}`}
+            . Add the code repository as a project first.
+          </Text>
         ) : null}
         <View style={styles.wrap}>
           {projects.data?.map((project) => (

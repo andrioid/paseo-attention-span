@@ -62,6 +62,7 @@ describe("an item in its provider's words", () => {
     const url = (repo: string) => issueUrl({ repo, number: 5 }, providerAt(repo, hosts));
     expect(url(GITLAB)).toBe("https://git.example.com/acme/shop/-/issues/5");
     expect(url("acme/shop")).toBe("https://github.com/acme/shop/issues/5");
+    expect(issueUrl({ repo: "acme.atlassian.net/OPS", number: 5 }, "jira")).toBe("https://acme.atlassian.net/browse/OPS-5");
     // Nobody knows what runs there, so it's named and not linked.
     expect(url("other.example.com/acme/shop")).toBeNull();
     expect(wordsAt("other.example.com/acme/shop", hosts).provider).toBe("other.example.com");

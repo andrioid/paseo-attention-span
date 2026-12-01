@@ -2,6 +2,7 @@ import { Text, View } from "react-native";
 import { type GithubColor, type IssueProject, type NextUpIssue, type Viewer } from "../shared/attention";
 import type { FieldRole } from "../shared/config";
 import { shortValue } from "../shared/format";
+import { isProject } from "../shared/identity";
 import { placeText } from "../shared/places";
 import { type Named, numberOf, wordsAt } from "../shared/words";
 import { type IconName, providerIcon } from "./icons";
@@ -37,8 +38,13 @@ function PlaceText({ place }: { place: Place }) {
   return (
     <>
       <NumberText of={place} />
-      {" · "}
-      <RepoText repo={place.repo} viewer={place.viewer} />
+      {/* "OPS-87" names its project already. */}
+      {place.kind === "issue" && isProject(place.repo) ? null : (
+        <>
+          {" · "}
+          <RepoText repo={place.repo} viewer={place.viewer} />
+        </>
+      )}
     </>
   );
 }
