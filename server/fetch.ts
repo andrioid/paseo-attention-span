@@ -1,12 +1,13 @@
 import type { GithubColor } from "../shared/attention";
 import { type AttentionConfig, nextUpField } from "../shared/config";
 import { itemKey } from "../shared/identity";
-import { named, sameName } from "../shared/names";
+import { cantTellBehind, named, sameName } from "../shared/names";
 import type { IssueField } from "../shared/setup";
 import type { graphql, GraphqlFailure, graphqlResult } from "./gh";
 import { issueBoardIds } from "./github-adapter";
 import type { AssignmentSubject, Details, HistoryResult, LinkedIssue, LiveResult, MergeStateStatus, PullRequestNode, ReferencedIssue, ReopenSubject } from "./github-types";
 import { weigh } from "./left-out";
+import { log } from "./log";
 import { searchWithProjects } from "./projects";
 import {
   ASSIGNMENT_BATCH,
@@ -84,14 +85,6 @@ const BOARDS_PER_REQUEST = 50;
 // Batches of boards asked at once, so many boards don't burst requests [GH-01].
 const BOARD_BATCHES_AT_ONCE = 2;
 
-// Problems in GitHub's own words, for the log, once for as long as they stay the same: an error's id and time don't count.
-const logged = new Map<string, string>();
-function log(what: string, problems: string[]): void {
-  const same = problems.map((problem) => problem.replace(/`[^`]*`|\d{2,}/g, "")).sort().join();
-  if (problems.length && same !== logged.get(what)) console.error(`${what}:`, problems.join("; "));
-  if (problems.length) logged.set(what, same);
-  else logged.delete(what);
-}
 // What's only hidden from me isn't one.
 const logErrors = (what: string, failures: GraphqlFailure[]) => log(`GitHub answered ${what} with errors`, failures.filter(({ type }) => type !== "FORBIDDEN").map((failure) => JSON.stringify(failure)));
 
@@ -283,7 +276,8 @@ export function readDetails(
     const of = unread.filter((alias) => alias[0] === kind);
     if (of.length) partly(sentence(named(of.map((alias) => name(alias, Number(alias.slice(1)))))), settled);
   };
-  say("c", (names) => `Couldn't tell how far it's behind: ${names}.`, (alias) => compares[alias]);
+  const behind = unread.filter((alias) => alias[0] === "c").map((alias) => compares[alias]);
+  if (behind.length) partly(cantTellBehind(behind));
   say("r", (names) => `Couldn't tell which checks are required: ${names}.`, (alias) => compares[alias]);
   say("i", (names) => `Couldn't look up ${names}.`, (_alias, index) => itemKey(refs[index].repo, refs[index].number), true);
   say("o", (names) => `Couldn't read the issue fields of ${names}.`, (_alias, index) => orgs[index], true);

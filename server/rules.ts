@@ -30,7 +30,7 @@ export interface PrState {
   answer?: Person;
   ciFailing: boolean;
   ciPending: boolean;
-  // Its pipeline waits for a job I can start, and the merge for that [PRS-01].
+  // Its pipeline waits for a job I can start, or to be run at all, and the merge for that [PRS-01].
   manualJob: boolean;
   changes: boolean;
   approved: boolean;

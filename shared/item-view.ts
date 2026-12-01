@@ -32,7 +32,7 @@ export function actionLabel(action: ActionId, item: Item): string {
     review: `${(item.target.stack?.length ?? 0) > 1 ? "Review stack" : "Review"}${reviewAgain(item.target).length ? " again" : ""}`,
     fix: "Fix CI",
     rerun: "Rerun failed jobs",
-    start_job: "Open pipeline ↗",
+    start_job: item.target.pipelineMissing ? "Open pipelines ↗" : "Open pipeline ↗",
     address: "Address comments",
     update: "Update branch",
     rebase: stacked ? "Rebase stack" : "Rebase",
@@ -87,7 +87,7 @@ export function actionDetail(action: Exclude<ActionId, "rerun">, item: Item, vie
       : (target.stack?.length ?? 0) > 1
         ? `An agent reviews ${asking.map((p) => `${words.sigil.pr}${p.number}`).join(", ") || "the stack"} in a checkout of the stack's top and reports back. Nothing is posted`
         : `An agent reviews the ${words.pr} in a checkout and reports back. Nothing is posted`,
-    start_job: `Opens ${pr}'s pipeline on ${provider}, where its job is started`,
+    start_job: target.pipelineMissing ? `Opens ${pr}'s pipelines on ${provider}, where one is run` : `Opens ${pr}'s pipeline on ${provider}, where its job is started`,
     fix: "An agent reads the failing logs and commits a fix, without pushing",
     address: "An agent works through the unresolved comments and applies the trivial ones, without pushing",
     update: `${provider} rebases ${pr} onto ${base}`,

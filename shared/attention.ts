@@ -187,6 +187,8 @@ export interface Target {
   headRefOid?: string;
   defaultBranch?: string;
   pipelineUrl?: string;
+  // It has none yet, and that's the page of all.
+  pipelineMissing?: true;
   // Missing where there's none to choose [PRS-04].
   mergeMethod?: MergeMethod;
   // Merged with its project's method, which says whether its commits are squashed, or leaves that to it.
@@ -581,6 +583,10 @@ export interface FeedStatus {
   // What's wrong with what it shows, a short sentence each: why the last refresh failed, what the one that filled the lists
   // went without. Without an error, it's partly updated.
   problems?: string[];
+  // Those of the problems the lists shown lacked already, beside why the last refresh failed.
+  lacked?: string[];
+  // The last refresh failed only as a provider wants to be asked nothing for a while.
+  waiting?: true;
   // Nothing that could need me, and no Merge, is in doubt by them.
   settled?: true;
   // When the server next refreshes it by itself, on its schedule or an extra refresh: the screen reads the view again

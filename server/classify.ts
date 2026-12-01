@@ -38,7 +38,12 @@ export interface ClassifyInput {
   data: LiveData;
   config: AttentionConfig;
   now: Date;
+  // Hears each change Merge isn't known of, which nothing else has said [PRS-04].
+  untold?: (key: string) => void;
 }
+
+// How long a pipeline may take to show up after the last that happened there.
+const PIPELINE_MS = 10 * 60_000;
 
 // My PRs in a stack, or others' asking for my review: what each says about the stack's item [ATT-04].
 interface Part {
@@ -113,6 +118,7 @@ function prState(
   const required = pr.requiredChecks;
   const ciFailing = required?.required ? required.failing > 0 : anyFailing;
   const ciPending = !ciFailing && (required?.required ? required.pending > 0 || (anyPending && mergeBlocked) : anyPending);
+  const missing = now.getTime() - Date.parse(pr.updatedAt) >= PIPELINE_MS ? pr.pipelineMissing : undefined;
   const unresolved = pr.threads.filter((thread) => !thread.resolved);
   const last = (thread: (typeof unresolved)[number]) => thread.messages.at(-1);
   const onMe = unresolved.filter((thread) => !isMe(last(thread)?.author));
@@ -121,7 +127,8 @@ function prState(
   return {
     ciFailing,
     ciPending,
-    manualJob: !!pr.manualJob,
+    manualJob: !!pr.manualJob || !!missing,
+    missing,
     optionalFailing: !ciFailing && anyFailing,
     optionalPending: !ciFailing && !ciPending && anyPending,
     // Any check still to report, required or not, failing ones besides, or whether it may merge: the live feed is fetched
@@ -163,7 +170,7 @@ type PrFacts = ReturnType<typeof prState>;
 type ChipFacts = { pr: Change; s: PrFacts; base: string; now: Date; section?: SectionId; rulesBlocked?: boolean; own?: boolean };
 type ChipRule = [when: (c: ChipFacts) => boolean, chip: Chip | ((c: ChipFacts) => Chip)];
 const CI_FAILING: ChipRule = [({ s }) => s.ciFailing, chip("CI failing", "bad")];
-const MANUAL_JOB: ChipRule = [({ s }) => s.manualJob && !s.ciFailing, chip("manual job to start", "warn")];
+const MANUAL_JOB: ChipRule = [({ s }) => s.manualJob && !s.ciFailing, ({ s }) => (s.missing ? chip("required pipeline hasn't run", "warn") : chip("manual job to start", "warn"))];
 const CONFLICTS: ChipRule = [({ s }) => s.conflicts, chip("conflicts", "bad")];
 const BEHIND: ChipRule = [({ s }) => !!s.behindBy, ({ s, base }) => behindChip(s.behindBy, base)];
 const REBASING: ChipRule = [({ pr }) => !!pr.rebasing, chip("rebasing")];
@@ -179,8 +186,8 @@ const PR_CHIPS: ChipRule[] = [
   [({ s }) => s.threadsOnMe > 0, ({ s }) => chip(`${s.threadsOnMe} unresolved`, "warn")],
   REBASING,
   PROBLEM,
-  // Why it has no Merge, where nothing else says [PRS-04].
-  [({ pr, s, section }) => !pr.rebasing && (section === "ready" || section === "needs_reviewer") && s.unknown && !pr.unread, ({ pr }) => chip(pr.checking ? "checking if it can merge" : "can't tell if it can merge")],
+  // Why it has no Merge, where nothing else says; what isn't known is said above the lists [PRS-04].
+  [({ pr, section }) => !pr.rebasing && (section === "ready" || section === "needs_reviewer") && pr.checking && !pr.unread, chip("checking if it can merge")],
   // One CI chip at most: failing, a job to start by hand, running, optional checks failing, or passed once ready on the current base, where something ran [PRS-14].
   CI_FAILING,
   MANUAL_JOB,
@@ -203,7 +210,7 @@ const SUB_CHIPS: ChipRule[] = [
 ];
 const chipsFor = (rules: ChipRule[], facts: ChipFacts) => rules.filter(([when]) => when(facts)).map(([, made]) => (typeof made === "function" ? made(facts) : made));
 
-export function classify({ data, config, now }: ClassifyInput): Attention {
+export function classify({ data, config, now, untold }: ClassifyInput): Attention {
   const isMe = (who: Person | null | undefined) => samePerson(who, data.viewer);
   const isOther = (who: Person | null | undefined) => !!who && !isMe(who);
 
@@ -279,6 +286,7 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
     const section = pick(PR_RULES, flags) ?? "wait_review";
     // What's being rebased isn't rebased again meanwhile.
     const allowed = (action: ActionId) => !bottom.cannot?.some((not) => not === ACTION_NEEDS[action]) && !(bottom.rebasing && (action === "update" || action === "rebase"));
+    if ((section === "ready" || section === "needs_reviewer") && s.unknown && !bottom.unread && !bottom.checking && !bottom.rebasing) untold?.(bottom.key);
     const actions = (PR_RULES[section]?.actions?.(flags) ?? []).filter(allowed);
     const tooLong = daysSince(waitingSince, now) >= config.waitingTooLongDays;
     const rulesBlocked = rulesBlock(flags);
@@ -394,7 +402,7 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
     baseRefName: pr.base,
     headRefOid: pr.headCommit,
     defaultBranch: pr.defaultBranch,
-    ...(pr.manualJob ? { pipelineUrl: pr.manualJob.url } : {}),
+    ...(pr.manualJob ? { pipelineUrl: pr.manualJob.url } : state(pr).missing ? { pipelineUrl: state(pr).missing!.url, pipelineMissing: true as const } : {}),
     mergeMethod: mergeMethodFor(pr, config),
     ...(pr.merging ? { merging: pr.merging } : {}),
     stack: stack.map((p) => {

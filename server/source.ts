@@ -13,6 +13,16 @@ import type { SessionContext } from "./session-context";
 // Answered for someone else than the rest of its refresh: the refresh fails [PRIV-01].
 export class OtherAccount extends Error {}
 
+// The host wants to be asked nothing until `until`. Nothing was sent.
+export class Waiting extends Error {
+  constructor(
+    message: string,
+    readonly until: number,
+  ) {
+    super(message);
+  }
+}
+
 // Hears what a refresh that worked went without, a short plain sentence each; the raw words go to the log.
 // `settled` when nothing that could need me, and no Merge, is in doubt, so the lists may still be calm.
 export type Partly = (sentence: string, settled?: boolean) => void;

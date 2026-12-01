@@ -52,12 +52,16 @@ describe("settings' hosts", () => {
 
 describe("the line above the lists", () => {
   const error = "GitHub didn't answer";
-  const [failed, partly] = [feed({ error, problems: [error, "Couldn't look up acme/shop#1."] }), feed({ problems: ["Couldn't look up acme/shop#1."] })];
+  const [failed, partly] = [feed({ error, problems: [error, "Couldn't look up acme/shop#1."], lacked: ["Couldn't look up acme/shop#1."] }), feed({ problems: ["Couldn't look up acme/shop#1."] })];
 
   it("FRESH-01: says in short whether the last refresh failed or went without something, each problem behind Details; nothing when it worked", () => {
     expect(feedLine(feed())).toBeNull();
-    expect(feedLine(failed)).toEqual({ text: "Couldn't update", problems: failed.problems, plain: [] });
-    expect(feedLine(partly)).toEqual({ text: "Partly updated", problems: partly.problems, plain: [] });
+    expect(feedLine(failed)).toEqual({ text: "Couldn't update", problems: [error], lacked: failed.lacked, plain: [] });
+    expect(feedLine(partly)).toEqual({ text: "Partly updated", problems: partly.problems, lacked: [], plain: [] });
+  });
+
+  it("GH-01: says it's waiting where a provider asked for that", () => {
+    expect(feedLine(feed({ error, problems: [error], waiting: true }))?.text).toMatch(/waiting/i);
   });
 
   it("SET-01: says without a tap why a feed never loaded, and what to do where I'm signed out", () => {

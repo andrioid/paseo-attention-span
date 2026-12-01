@@ -97,6 +97,8 @@ export interface Change extends ItemRef {
   requiredChecks?: { required: number; failing: number; pending: number };
   // Its pipeline has stopped for a job to be started by hand, and the provider won't merge it before; its page. None on GitHub.
   manualJob?: { url: string };
+  // A pipeline its project requires for merging never ran, and where one is run. Left out where it may only be hidden from me.
+  pipelineMissing?: { url: string };
   conflicts?: boolean;
   // The repository's rules block merging it now, whichever they are [PRS-13].
   mergeBlocked?: boolean;

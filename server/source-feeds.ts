@@ -2,13 +2,13 @@ import { ACTION_NEEDS, type ActionId, type Attention, baseItem, type CloseAsk, t
 import type { AttentionConfig } from "../shared/config";
 import { hostOfKey, parseKey } from "../shared/identity";
 import { rememberGroups } from "../shared/wrap-up";
-import { named, sameName } from "../shared/names";
+import { cantTellMerge, named, sameName } from "../shared/names";
 import { acknowledge, changeCandidates, type ChangeLedger, EMPTY_LEDGER, nextLedger, ownClosed, reopenCandidates, withGotIt } from "./changes";
 import { classify, classifyCloseAsks, classifyHistory } from "./classify";
 import type { Change as ChangeFacts, LiveData, ReferencedIssue } from "./model";
 import type { Port } from "./port";
 import { historySince } from "./time-zone";
-import { canDo, OtherAccount, type Partly, type Source } from "./source";
+import { canDo, OtherAccount, type Partly, type Source, Waiting } from "./source";
 import { SourceState } from "./store";
 import { applyPending, doneItem, type Effect, isPending, onEveryChange, type Pending, takenOff } from "./view";
 
@@ -26,6 +26,9 @@ const EXTRA_GAP_MS = 5 * 60_000;
 const CHECKS_MS = 5 * 60_000;
 // Opening the screen fetches a live feed older than this [FRESH-01].
 const OPENED_MAX_AGE_MS = 5 * 60_000;
+
+// As often as that in a row, a provider that wants to be asked nothing for a while is asked as soon as it may be.
+const WAITS = 3;
 
 // What a refresh goes without, as it's said: in doubt if any of the same words is.
 function hearing() {
@@ -51,6 +54,9 @@ interface Feed {
   next: Promise<void> | null;
   lastAttemptAt: number;
   error: string | null;
+  // When it's refreshed again, as the provider wants to be asked nothing before, and how often that's been so in a row.
+  wait: { at: number; cancel: () => void } | null;
+  waits: number;
 }
 
 // What a source's feeds need of the service they're in.
@@ -86,8 +92,8 @@ export class SourceFeeds {
   // Merged PRs of mine a History fetch was asked for, once each, so a search slow to show one doesn't fetch on every refresh.
   private historyAskedFor = new Set<string>();
   private feeds: Record<FeedId, Feed> = {
-    live: { inFlight: null, next: null, lastAttemptAt: 0, error: null },
-    history: { inFlight: null, next: null, lastAttemptAt: 0, error: null },
+    live: { inFlight: null, next: null, lastAttemptAt: 0, error: null, wait: null, waits: 0 },
+    history: { inFlight: null, next: null, lastAttemptAt: 0, error: null, wait: null, waits: 0 },
   };
   private followUps: Partial<Record<FeedId, () => void>> = {};
   // Extra live refreshes still wanted, the one waiting for its time, and when the last one began [FRESH-01, FRESH-04].
@@ -118,6 +124,7 @@ export class SourceFeeds {
   stop(): void {
     this.stopped = true;
     for (const cancel of Object.values(this.followUps)) cancel();
+    for (const feed of Object.values(this.feeds)) feed.wait?.cancel();
     this.extra?.cancel();
     this.extra = null;
   }
@@ -218,6 +225,8 @@ export class SourceFeeds {
   private async fetch(id: FeedId): Promise<void> {
     const feed = this.feeds[id];
     feed.lastAttemptAt = this.now();
+    feed.wait?.cancel();
+    feed.wait = null;
     if (id === "history") this.historyTries = this.isOld(id) ? 0 : this.historyTries + 1;
     // Any live refresh begun now meets what was wanted by now, scheduled, ⟳ or extra; the rest wait on.
     if (id === "live" && this.wants.some((want) => want.at <= feed.lastAttemptAt)) {
@@ -230,13 +239,15 @@ export class SourceFeeds {
       const now = new Date(this.now());
       if (id === "live") await this.fetchLive(now);
       else await this.fetchHistory(now);
-      feed.error = null;
+      Object.assign(feed, { error: null, waits: 0 });
       await this.service.save();
     } catch (error) {
       // A CLI may say more than a line; the log has it all.
       const { message } = error as Error;
       const before = feed.error;
       feed.error = message.trim().split("\n")[0].slice(0, 200);
+      if (error instanceof Waiting) this.waitFor(feed, id, error.until);
+      else feed.waits = 0;
       this.service.changed();
       this.service.failed();
       if (feed.error !== before) console.error(`Attention Span ${id} refresh of ${this.host} failed:`, message);
@@ -244,6 +255,14 @@ export class SourceFeeds {
     } finally {
       if (id === "live") this.followChecks();
     }
+  }
+
+  // Refreshed again once its provider may be asked, a few times in a row; then its schedule does it.
+  private waitFor(feed: Feed, id: FeedId, until: number): void {
+    feed.waits += 1;
+    if (this.stopped || !this.service.port.backgroundRefreshes || feed.waits > WAITS) return;
+    const at = Math.max(until, this.now());
+    feed.wait = { at, cancel: this.service.port.setTimer(() => void this.refresh(id).catch(() => {}), at - this.now()) };
   }
 
   private async fetchLive(now: Date): Promise<void> {
@@ -259,12 +278,14 @@ export class SourceFeeds {
     const askOff = await this.askOff(partly);
     if (!this.from(login, "live", accounts)) return;
     const finished = ownClosed(found.data);
+    const untold: string[] = [];
     const attention: Attention = {
-      ...classify({ data: this.withPushes(found.data, now), config: this.service.config(), now }),
+      ...classify({ data: this.withPushes(found.data, now), config: this.service.config(), now, untold: (key) => untold.push(key) }),
       ...(found.unclaimedFrom ? { unclaimedFrom: found.unclaimedFrom } : {}),
       ...(finished.length ? { ownClosed: finished } : {}),
       ...(askOff.length ? { askOff } : {}),
     };
+    if (untold.length) partly(cantTellMerge(untold));
     this.fetched({ live: { fetchedAt: now.toISOString(), attention, ...went() } });
     // With the issues leading them from elsewhere, each member where it's from.
     const across = this.service.grouped().filter((item) => memberKeys(item).some((key) => hostOfKey(key) === this.host) && memberKeys(item).some((key) => hostOfKey(key) !== this.host));
@@ -387,7 +408,7 @@ export class SourceFeeds {
     const { asks } = this;
     if (asks.length === 0) return [];
     const found = await this.source.issues(asks.map((ask) => ({ repo: ask.repo, number: ask.number })), partly).catch((error) => {
-      if (error instanceof OtherAccount) throw error;
+      if (error instanceof OtherAccount || error instanceof Waiting) throw error;
       partly("Couldn't check the issues Wrap up asks to close.");
       return {} as Record<string, ReferencedIssue>;
     });
@@ -507,14 +528,16 @@ export class SourceFeeds {
   status(id: FeedId, configError: string | null): FeedStatus {
     const error = this.feeds[id].error ?? configError;
     const partly = this.state[id]?.partly ?? [];
-    const problems = [...(error ? [error] : []), ...partly.map(({ text }) => text)];
+    const lacked = partly.map(({ text }) => text);
+    const problems = [...(error ? [error] : []), ...lacked];
+    const waiting = !!this.feeds[id].error && this.feeds[id].waits > 0;
     const settled = !error && partly.every((problem) => "settled" in problem && problem.settled);
-    return { fetchedAt: this.state[id]?.fetchedAt ?? null, refreshing: this.feeds[id].inFlight !== null, error, ...(problems.length ? { problems, ...(settled ? { settled } : {}) } : {}) };
+    return { fetchedAt: this.state[id]?.fetchedAt ?? null, refreshing: this.feeds[id].inFlight !== null, error, ...(problems.length ? { problems, ...(error && lacked.length ? { lacked } : {}), ...(waiting ? { waiting } : {}), ...(settled ? { settled } : {}) } : {}) };
   }
 
-  // When its next extra refresh is due.
+  // When its next refresh beside the schedule is due.
   get extraAt(): number {
-    return this.extra?.at ?? Infinity;
+    return Math.min(this.extra?.at ?? Infinity, this.feeds.live.wait?.at ?? Infinity, this.feeds.history.wait?.at ?? Infinity);
   }
 
   shown(now: number): Shown {
