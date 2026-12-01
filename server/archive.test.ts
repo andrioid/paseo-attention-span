@@ -332,7 +332,7 @@ describe("archive safety", () => {
   it("ATT-22: a terminal opened while the sessions were archived keeps its worktree, and says so", async () => {
     const { paseo, archivedAgents, archivedWorkspaces, open } = paseoFor([{ id: "a1", workspaceId: "w1" }], [worktree({ workspaceDirectory: clone() })], ["t1"]);
     const ref = paseo.agents.ref;
-    paseo.agents.ref = ((id: string) => (open("t2"), ref(id))) as typeof ref;
+    paseo.agents.ref = (id: string) => (open("t2"), ref(id));
     expect(await archiveSessions(paseo, ["a1"], true, ["t1"])).toEqual({
       ok: true,
       kept: [{ workspaceId: "w1", name: "b", reason: "terminal", detail: "t2 shell", sessionIds: ["a1"] }],
@@ -347,7 +347,7 @@ describe("archive safety", () => {
     const { paseo, archivedWorkspaces } = paseoFor([{ id: "a1", workspaceId: "w1" }], [worktree({ workspaceDirectory: clone() })]);
     paseo.terminals.list = (async () => {
       throw new Error("no terminals");
-    }) as typeof paseo.terminals.list;
+    });
     expect(await archiveSessions(paseo, ["a1"], false)).toMatchObject({ ok: true, kept: [], archivedWorkspaces: ["w1"] });
     expect(archivedWorkspaces).toEqual(["w1"]);
   });
@@ -369,7 +369,7 @@ describe("archive safety", () => {
     const { paseo, archivedAgents } = paseoFor([{ id: "a1", workspaceId: "w1" }], [worktree()]);
     paseo.workspaces.archive = (async () => {
       throw new Error("busy");
-    }) as typeof paseo.workspaces.archive;
+    });
     expect(await archiveSessions(paseo, ["a1"], false)).toEqual({
       ok: true,
       kept: [{ workspaceId: "w1", name: "b", reason: "refused", detail: "busy", sessionIds: ["a1"] }],

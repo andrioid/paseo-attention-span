@@ -93,7 +93,7 @@ export async function unclaimedIssues(ask: Ask, places: Place[], last: LastRead,
   for (const place of asked) {
     const node = answers.get(place);
     if (by && node !== undefined) {
-      const projects = node && "namespace" in node ? listed(node.namespace?.projects) : node ? [node as Found] : [];
+      const projects = node && "namespace" in node ? listed(node.namespace?.projects) : node ? [node] : [];
       last.set(idOf(place), { me: by.username, issues: projects.flatMap((project) => (project.archived ? [] : listed(project.issues))).map((issue) => assigned(issue, contextOf(ask.host, by))) });
     }
   }

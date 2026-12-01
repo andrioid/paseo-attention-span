@@ -235,13 +235,13 @@ async function details(gh: Gh, config: AttentionConfig, data: Pick<LiveResult, "
   const refs = toLookUp([...data.mine.nodes, ...data.reviews.nodes].filter((pr) => pr?.repository));
   const mergeState = mergeStates(gh, data.mine.nodes.filter((pr) => pr?.repository), partly, time);
   const statuses = on ? projectStatuses(gh, issueBoardIds(issues), problems, time) : Promise.resolve({});
-  const { query, compares } = detailsQuery(prs, orgs as string[], refs);
+  const { query, compares } = detailsQuery(prs, orgs, refs);
   let failures: GraphqlFailure[] = [];
   const judge = (all: GraphqlFailure[]) => logErrors("my pull requests' details", (failures = all).filter(({ type }) => type !== "NOT_FOUND"));
-  const asked = prs.length === 0 && orgs.length === 0 && refs.length === 0 ? {} : gh.graphql<Record<string, DetailsField>>(query, {}, { judge, timeoutMs: ANSWER_TIMEOUT_MS });
+  const asked = prs.length === 0 && orgs.length === 0 && refs.length === 0 ? Promise.resolve({}) : gh.graphql<Record<string, DetailsField>>(query, {}, { judge, timeoutMs: ANSWER_TIMEOUT_MS });
   const unchecked = new Set(prs.filter((pr) => !pr.commits?.nodes[0]?.commit.statusCheckRollup).map(prKey));
   const [result, states, boards] = await Promise.all([asked, mergeState, statuses]);
-  return { ...readDetails(result, orgs as string[], compares, { failures, partly, refs, unchecked }), mergeState: states, projectStatuses: boards };
+  return { ...readDetails(result, orgs, compares, { failures, partly, refs, unchecked }), mergeState: states, projectStatuses: boards };
 }
 
 type DetailsField = {

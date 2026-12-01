@@ -32,8 +32,15 @@ const AT: Record<List, string[]> = {
   closed: [...CLOSED, "moved"],
 };
 const NAMES: Record<List, string> = {
-  ...{ mine: "your merge requests", reviews: "your review requests", todos: "your mentions", ended: "your closed merge requests", assigned: "your issues" },
-  ...{ merged: "your merged merge requests", reviewed: "merge requests you reviewed", approved: "merge requests you approved", closed: "your closed issues" },
+  mine: "your merge requests",
+  reviews: "your review requests",
+  todos: "your mentions",
+  ended: "your closed merge requests",
+  assigned: "your issues",
+  merged: "your merged merge requests",
+  reviewed: "merge requests you reviewed",
+  approved: "merge requests you approved",
+  closed: "your closed issues",
 };
 export const nameOfList = (list: List) => NAMES[list];
 
@@ -58,7 +65,7 @@ function nulls(value: unknown, path: Path): Path[] {
   const key = path.at(-1) ?? "";
   if (EXTRAS.has(key)) return [];
   if (value === null) return typeof key === "number" || FACTS.has(key) || (key === "headPipeline" && path.includes("mine")) ? [path] : [];
-  return typeof value === "object" ? Object.entries(value as object).flatMap(([step, inner]) => nulls(inner, [...path, Array.isArray(value) ? Number(step) : step])) : [];
+  return typeof value === "object" ? Object.entries(value).flatMap(([step, inner]) => nulls(inner, [...path, Array.isArray(value) ? Number(step) : step])) : [];
 }
 
 // What's missing, as the refresh fails over it, and what's only worth saying, a sentence each with whether it's settled as `Partly` has
@@ -94,8 +101,10 @@ export function weigh(data: object, list: List, errors: GitLabError[], host: str
       for (const one of taken) {
         // A pipeline an error that says no place may have taken, though there may be none.
         const pipeline = path.length === 0 && one.at(-1) === "headPipeline" ? itemAt(data, one) : null;
-        if (pipeline) unread.add(pipeline), doubtful.add(nameOf(one));
-        else missing.add(`GitLab left something out of ${nameOf(one)}.`);
+        if (pipeline) {
+          unread.add(pipeline);
+          doubtful.add(nameOf(one));
+        } else missing.add(`GitLab left something out of ${nameOf(one)}.`);
       }
       if (taken.length === 0) say(`GitLab reported a problem with ${nameOf(path)}.`, at.value !== null || extra);
     }

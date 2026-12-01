@@ -1,7 +1,7 @@
 import { GITHUB_HOST, repoPlace } from "../shared/identity";
 import { named, sameName } from "../shared/names";
 import type { CliStatus, HostCli } from "../shared/setup";
-import { type AssignedIssue, asksMe, assigned, change, type ClosedWorkItem, type Context, conversation, ended, endedIssue, type EndedMergeRequest, involved, type IssueThread, listed, type MergeRequest, type MergeRequestThread, type Nodes, person, scopesRanked, type User } from "./gitlab-adapter";
+import { type AssignedIssue, asksMe, assigned, change, type ClosedWorkItem, type Context, conversation, ended, endedIssue, type EndedMergeRequest, involved, type IssueThread, listed, type MergeRequest, type MergeRequestThread, type Nodes, person, scopesRanked } from "./gitlab-adapter";
 import { gitLabActions } from "./gitlab-actions";
 import { type Ask, contextOf, gitLabAsk, otherAccount, signIn } from "./gitlab-ask";
 import { gitLabContext, gitLabDefaultBranch, gitLabDetails } from "./gitlab-context";
@@ -173,7 +173,7 @@ function gitLabLive(login: () => string | null): (ask: Ask, asked: LiveAsk) => P
     const withChanges = pickable.map((issue) => ({ ...issue, openChanges: found[issue.key]?.openChanges ?? [] }));
     return {
       data: {
-        viewer: person(me as User, at)!,
+        viewer: person(me, at)!,
         ...changes,
         mentions: present([...looked.values()].map((node) => conversation(node, at))).filter(covered),
         involved: present(ofMine.map((mr) => conversation(mr, at))).filter(covered).map(involved),

@@ -1,6 +1,6 @@
 import { openExternalUrl, type PluginScreenProps } from "@getpaseo/plugin/client";
 import { copyText, Icon, useToast } from "@getpaseo/plugin/client/ui";
-import { createContext, type ReactNode, type RefObject, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, type ReactElement, type ReactNode, type RefObject, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Animated, Dimensions, Easing, Image, Platform, Pressable, type PressableProps, type StyleProp, Text, View, type ViewStyle } from "react-native";
 import type { Chip } from "../shared/attention";
 import { HINT_GAP, type HintPlacement, hintPlacement } from "../shared/hint";
@@ -46,7 +46,7 @@ export type Styles = ReturnType<typeof makeStyles>;
 function channels(color: string): [number, number, number] | null {
   const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim())?.[1];
   if (hex) {
-    const full = hex.length === 3 ? [...hex].map((ch) => ch + ch).join("") : hex;
+    const full = hex.length === 3 ? Array.from(hex, (ch) => ch + ch).join("") : hex;
     return [0, 2, 4].map((at) => parseInt(full.slice(at, at + 2), 16)) as [number, number, number];
   }
   const rgb = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/i.exec(color.trim());
@@ -385,11 +385,11 @@ export function CheckRow({ checked, label, children, ...pressable }: { checked: 
 
 // Sentence case, with the count as quiet text.
 // The icon may be a picture instead, like the avatar of whom Waiting's work waits on.
-export function SectionHeader({ icon, title, count, action }: { icon: IconName | ReactNode; title: string; count: number; action?: ReactNode }) {
+export function SectionHeader({ icon, title, count, action }: { icon: IconName | ReactElement; title: string; count: number; action?: ReactNode }) {
   const styles = useStyles();
   return (
     <View style={[styles.row, { marginBottom: 10 }]}>
-      {typeof icon === "string" ? <TablerIcon name={icon as IconName} size={15} /> : icon}
+      {typeof icon === "string" ? <TablerIcon name={icon} size={15} /> : icon}
       <Text style={{ color: styles.c.foreground, fontSize: 13, fontWeight: "600", flex: 1 }}>
         {title}
         <Text style={{ color: styles.c.foregroundMuted, fontWeight: "400" }}> · {count}</Text>

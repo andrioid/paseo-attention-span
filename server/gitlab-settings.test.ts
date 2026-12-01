@@ -62,7 +62,7 @@ async function plugin(config: string = JSON.stringify(before)) {
   });
   const handlers = new Map<string, (input: unknown, context: unknown) => Promise<unknown>>();
   const { default: contribute } = await import("../index.server");
-  stop = contribute({ handle: (rpc: { name: string }, handler: never) => void handlers.set(rpc.name, handler), on: () => {} } as never) as () => void;
+  stop = contribute({ handle: (rpc: { name: string }, handler: never) => void handlers.set(rpc.name, handler), on: () => {} } as never);
   const ask = async <T>(name: string, input: object = {}) => (await handlers.get(name)!({ host: HOST, ...input }, { paseo: {} })) as T;
   await vi.waitFor(async () => expect((await ask<{ hosts: { host: string }[] }>("setup.status")).hosts.map(({ host }) => host)).toContain(HOST));
   return { ask, check: (kind: string, name: string) => ask<CoverageCheck>("config.check-coverage", { kind, name }), chosen: async () => (await ask<ConfigStatus>("config.coverage")).gitlab!, view: () => ask<AttentionView>("attention.get", { cached: true }) };

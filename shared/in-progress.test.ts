@@ -83,7 +83,7 @@ describe("In progress", () => {
   it("SES-11, ATT-09: a started issue adds to Doing's count only while a session waits on me", () => {
     const v = view({ count: 2, assigned: [issue("acme/shop#5"), issue("acme/shop#6")] });
     const agents = [started("a", "acme/shop#5", { status: "running" }), started("b", "acme/shop#6"), started("c", "acme/shop#6", { requiresAttention: true })];
-    const counts = tabCounts(project(v, agents) as never, []);
+    const counts = tabCounts(project(v, agents), []);
     expect(counts.doing).toBe(3);
     expect(counts.next).toBe(0);
   });

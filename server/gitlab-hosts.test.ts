@@ -7,7 +7,7 @@ import { item } from "../shared/test-builders";
 import { type CliAnswer, NoAnswer } from "./cli";
 import { gitLabHost } from "./gitlab-source";
 import { NoGlab, type RunGlab, runGlab } from "./glab";
-import { at, doing, harness, MINUTE, never, now, settle } from "./test-harness";
+import { at, doing, harness, MINUTE, never, now } from "./test-harness";
 
 // Which GitLab host is listed and what Settings says of it, with a made-up glab.
 

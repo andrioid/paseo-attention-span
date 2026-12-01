@@ -102,7 +102,7 @@ export function ReviewerSheet({
     <Dialog title={`${afterReady ? "Ready for review" : "Request review"}: ${item.title}`} onClose={onClose}>
       <Text style={styles.muted}>{afterReady ? `${words.pr} ${item.target.number} is out of draft. Who should review it?` : `Who should review ${words.pr} ${item.target.number}?`}</Text>
       {choices.isLoading ? <Loading text="Loading suggestions…" /> : null}
-      {choices.error ? <Text style={styles.danger}>Couldn't load suggestions: {(choices.error as Error).message}</Text> : null}
+      {choices.error ? <Text style={styles.danger}>Couldn't load suggestions: {choices.error.message}</Text> : null}
       {groups.map(({ title, list }) =>
         list.length > 0 ? (
           <View key={title} style={{ gap: 4 }}>

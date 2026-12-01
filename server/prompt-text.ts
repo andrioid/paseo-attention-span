@@ -5,7 +5,7 @@
 export function clip(text: string | null | undefined, max: number): string {
   const value = (text ?? "").trim();
   if (value.length <= max) return value;
-  const links = (part: string) => [...part.matchAll(/(.?)(https?:\/\/[^\s<>"'`\[\]]+)/gi)].map(([, before, url]) => trimLink(url, before));
+  const links = (part: string) => [...part.matchAll(/(.?)(https?:\/\/[^\s<>"'`[\]]+)/gi)].map(([, before, url]) => trimLink(url, before));
   const kept = new Set(links(value.slice(0, max)));
   // A link the cut splits in half is listed whole.
   const cut = [...new Set(links(value))].filter((url) => !kept.has(url));

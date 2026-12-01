@@ -74,7 +74,7 @@ describe("people on two hosts", () => {
   it("WAI-01, WAI-03: the same login in Waiting is two people, each with the work that waits on them there", async () => {
     const { waiting } = await now((await both()).service);
     const bobs = waiting.filter(({ who }) => who && !who.team && who.login === "bob");
-    const work = bobs.map(({ items }) => items.map((item) => item.key)).sort();
+    const work = bobs.map(({ items }) => items.map((item) => item.key)).sort((a, b) => String(a).localeCompare(String(b)));
     expect(work).toHaveLength(2);
     expect(onGitHub(work[0])).toEqual(work[0]);
     expect(work[1]).toEqual(work[0].map(ours));

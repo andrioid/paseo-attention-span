@@ -10,7 +10,6 @@ import {
   type Item,
   type LastReview,
   type NextUpIssue,
-  type IssueProject,
   type Person as ShownPerson,
   type ProjectInfo,
   type Reviewer,
@@ -92,7 +91,12 @@ function buildStacks(prs: Change[]) {
     for (const child of prs.filter((candidate) => parentOf(candidate) === pr)) walk(child, stack);
   };
   const byNumber = [...prs].sort((a, b) => a.number - b.number);
-  for (const pr of byNumber) if (!parentOf(pr)) stacks.push([]), walk(pr, stacks[stacks.length - 1]);
+  for (const pr of byNumber) {
+    if (parentOf(pr)) continue;
+    const stack: Change[] = [];
+    stacks.push(stack);
+    walk(pr, stack);
+  }
   for (const pr of byNumber) if (!seen.has(pr)) stacks.push([pr]); // cycles, in theory
   return { stacks, parentOf };
 }

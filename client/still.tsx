@@ -89,7 +89,7 @@ export function Still({
   useEffect(() => {
     let cancelled = false;
     const settle = Animated.timing(arrive, { toValue: 1, duration: SETTLE_MS, easing: Easing.out(Easing.cubic), useNativeDriver: native });
-    AccessibilityInfo.isReduceMotionEnabled()
+    void AccessibilityInfo.isReduceMotionEnabled()
       .catch(() => false)
       .then((reduce) => {
         if (cancelled) return;

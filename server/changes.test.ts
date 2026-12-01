@@ -93,13 +93,13 @@ describe("who took my work out of my hands", () => {
   it("HIS-07: someone who unassigns me and assigns themselves took over", () => {
     const change = handedNote(subject("PullRequest", ["phil"], [assigned("me", "me", 30), unassigned("me", "phil", 5), assigned("phil", "phil", 5)]));
     expect(change).toMatchObject({ kind: "took_over", actor: "phil", to: "phil", subject: "pr", at: hoursAgo(5) });
-    expect(changeText(change!, NOW)).toBe("phil took over 5h ago");
+    expect(changeText(change, NOW)).toBe("phil took over 5h ago");
   });
 
   it("HIS-07: someone who moves it to a third person handed it to them; the one named is who took me off", () => {
     const change = handedNote(subject("Issue", ["carol"], [assigned("me", "me", 30), assigned("carol", "dave", 6), unassigned("me", "alice", 5)]));
     expect(change).toMatchObject({ kind: "handed", actor: "alice", to: "carol" });
-    expect(changeText(change!, NOW)).toBe("alice handed it to carol 5h ago");
+    expect(changeText(change, NOW)).toBe("alice handed it to carol 5h ago");
   });
 
   it("HIS-07: my PR with nobody assigned that someone assigns to another is handed over by whoever assigned them", () => {
@@ -109,7 +109,7 @@ describe("who took my work out of my hands", () => {
   it("HIS-07: an issue I'm taken off with nobody on it says who unassigned me", () => {
     const change = handedNote(subject("Issue", [], [assigned("me", "me", 30), unassigned("me", "bob", 72)]));
     expect(change).toMatchObject({ kind: "unassigned", actor: "bob" });
-    expect(changeText(change!, NOW)).toBe("bob unassigned you 3d ago");
+    expect(changeText(change, NOW)).toBe("bob unassigned you 3d ago");
   });
 
   it("HIS-07: stays silent for my own doing, work still mine, an unproven issue, or an issue closed by now", () => {
@@ -123,16 +123,16 @@ describe("who took my work out of my hands", () => {
   });
 
   it("HIS-07: names nobody when GitHub doesn't say who", () => {
-    expect(changeText(handedNote(subject("Issue", [], [unassigned("me", null, 1)]))!, NOW)).toBe("unassigned you 1h ago");
+    expect(changeText(handedNote(subject("Issue", [], [unassigned("me", null, 1)])), NOW)).toBe("unassigned you 1h ago");
   });
 });
 
 describe("my PRs others merged or closed", () => {
   it("HIS-07: a merge or a close by someone else is a note; my own isn't", () => {
-    expect(changeText(endedNote(endedPr("P1", {}))!, NOW)).toBe("merged by dave 2h ago");
+    expect(changeText(endedNote(endedPr("P1", {})), NOW)).toBe("merged by dave 2h ago");
     expect(endedNote(endedPr("P1", { mergedBy: { login: "Me" } }))).toBeNull();
     const closed = endedPr("P2", { merged: false, mergedAt: null, mergedBy: null, timelineItems: { nodes: [{ actor: { login: "alice" } }] } });
-    expect(changeText(endedNote(closed)!, NOW)).toBe("closed by alice 2h ago, not merged");
+    expect(changeText(endedNote(closed), NOW)).toBe("closed by alice 2h ago, not merged");
     expect(endedNote({ ...closed, timelineItems: { nodes: [{ actor: { login: "me" } }] } })).toBeNull();
   });
 
@@ -285,8 +285,8 @@ describe("notes and History", () => {
 
 describe("issues closed and PRs reopened by others", () => {
   it("HIS-07: someone else closing an issue assigned to me is a note, completed or not planned; my own close isn't", () => {
-    expect(changeText(closedNote(closedIssue())!, NOW)).toBe("closed by alice 6h ago as completed");
-    expect(changeText(closedNote(closedIssue({ stateReason: "NOT_PLANNED" }))!, NOW)).toBe("closed by alice 6h ago as not planned");
+    expect(changeText(closedNote(closedIssue()), NOW)).toBe("closed by alice 6h ago as completed");
+    expect(changeText(closedNote(closedIssue({ stateReason: "NOT_PLANNED" })), NOW)).toBe("closed by alice 6h ago as not planned");
     expect(closedNote(closedIssue({ timelineItems: { nodes: [{ actor: { login: "me" } }] } }))).toBeNull();
     const ledger = refresh(EMPTY_LEDGER, { closedIssues: [closedIssue()] });
     expect(ledger.events.map((event) => [event.kind, event.reason, event.actor])).toEqual([["issue_closed", "completed", "alice"]]);

@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import type { PrState } from "../shared/attention";
 import { change, item } from "../shared/test-builders";
 import { prStateMark, stackMark, stateMark } from "./mark";
 
@@ -10,7 +9,7 @@ describe("PR state marks", () => {
     ["CLOSED", "prClosed", "bad", undefined],
     ["MERGED", "merge", "good", "PURPLE"],
   ] as const)("ATT-05, ATT-06: %s has the same mark on a card and in a stack", (state, icon, tone, color) => {
-    const mark = prStateMark(state as PrState);
+    const mark = prStateMark(state);
     expect(mark).toEqual({ icon, tone, ...(color ? { color } : {}) });
     expect(stackMark({ state, draft: true })).toEqual(mark);
   });

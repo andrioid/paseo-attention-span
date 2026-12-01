@@ -130,7 +130,6 @@ export interface SheetEntry {
 }
 
 export function ActionSheet({ title, top, entries, bottom, onClose }: { title: string; top: ReactNode; entries: SheetEntry[]; bottom: ReactNode; onClose: () => void }) {
-  const styles = useStyles();
   const work = entries.filter((entry) => !entry.housekeeping);
   const housekeeping = entries.filter((entry) => entry.housekeeping);
   return (

@@ -5,7 +5,7 @@ import { rememberGroups } from "../shared/wrap-up";
 import { cantTellMerge, named, sameName } from "../shared/names";
 import { acknowledge, changeCandidates, type ChangeLedger, EMPTY_LEDGER, nextLedger, ownClosed, reopenCandidates, withGotIt } from "./changes";
 import { classify, classifyCloseAsks, classifyHistory } from "./classify";
-import type { Change as ChangeFacts, LiveData, ReferencedIssue } from "./model";
+import type { Change as ChangeFacts, LiveData } from "./model";
 import type { Port } from "./port";
 import { historySince } from "./time-zone";
 import { canDo, OtherAccount, type Partly, type Source, Waiting } from "./source";
@@ -418,7 +418,7 @@ export class SourceFeeds {
     const found = await this.source.issues(asks.map((ask) => ({ repo: ask.repo, number: ask.number })), partly).catch((error) => {
       if (error instanceof OtherAccount || error instanceof Waiting) throw error;
       partly("Couldn't check the issues Wrap up asks to close.");
-      return {} as Record<string, ReferencedIssue>;
+      return {};
     });
     return asks
       .filter((ask) => {

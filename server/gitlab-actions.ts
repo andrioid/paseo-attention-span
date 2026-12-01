@@ -224,7 +224,10 @@ export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliS
     // Merges once checks pass, on the head I saw; or not any more. Both names of it, as one that doesn't know either would merge
     // at once. GitLab merges at once too when they've passed by then [PRS-10].
     async setAutoMerge(target: Target, on: boolean) {
-      if (!on) return void (await send("POST", `${restOf(target)}/cancel_merge_when_pipeline_succeeds`, {}));
+      if (!on) {
+        await send("POST", `${restOf(target)}/cancel_merge_when_pipeline_succeeds`, {});
+        return;
+      }
       const after = await merging<Merging & { merge_when_pipeline_succeeds?: boolean }>(target, { sha: seen(target), auto_merge: true, merge_when_pipeline_succeeds: true });
       if (after?.state === "merged") mergedBy(after);
       else if (!after?.merge_when_pipeline_succeeds) throw new Error(after?.merge_error ? `GitLab says: ${after.merge_error}` : "GitLab didn't turn it on.");

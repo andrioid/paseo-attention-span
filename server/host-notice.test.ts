@@ -4,7 +4,7 @@ import type { Source } from "./source";
 import { adapterOf, fixtureSource, harness, MINUTE, now, SETTLES } from "./test-harness";
 
 // GitHub, with another host signed in to as a test says.
-async function screen(first: string[] = [], { state = {}, config = {} as Record<string, unknown> } = {}) {
+async function screen(first: string[] = [], { state = {}, config = {} } = {}) {
   let hosts = first;
   const sources = new Map<string, Source>();
   const source = (host: string) => sources.get(host) ?? sources.set(host, fixtureSource(host, SETTLES)).get(host)!;
@@ -26,7 +26,9 @@ async function screen(first: string[] = [], { state = {}, config = {} as Record<
     async restart() {
       return screen(hosts, { state: JSON.parse(JSON.stringify(h.saved.at(-1))), config });
     },
-    gotIt: async () => void (await h.service.gotItHost((await now(h.service)).newHost!.host)),
+    gotIt: async () => {
+      await h.service.gotItHost((await now(h.service)).newHost!.host);
+    },
   };
 }
 

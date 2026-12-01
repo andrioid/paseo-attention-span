@@ -235,6 +235,7 @@ const LOGS = 2;
 // A job's log without its colors, times and section marks, and each line as it last read.
 const plainLog = (trace: string) =>
   trace
+    // oxlint-disable-next-line no-control-regex -- a log's colors are escape codes
     .replace(/\x1b\[[0-9;]*[A-Za-z]/g, "")
     .replace(/section_(?:start|end):\d+:[^\r\n]*\r?/g, "")
     .split("\n")

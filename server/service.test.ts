@@ -47,7 +47,7 @@ describe("refreshes", () => {
     held.resolve(fixture(new Date(START)));
     await Promise.all([running, fresh]);
     expect(github.live).toHaveBeenCalledTimes(3);
-    expect(github.live.mock.calls[2]![1].getTime()).toBe(START + MINUTE);
+    expect(github.live.mock.calls[2][1].getTime()).toBe(START + MINUTE);
   });
 
   it("FRESH-01: the live feed refreshes every refreshMinutes, and asking in between answers from the cache", async () => {
@@ -210,7 +210,7 @@ describe("History's weeks", () => {
   const pr = { number: 61, title: "Refund button", url: "u61", mergedAt: "2026-11-09T10:00:00Z", repository, closingIssuesReferences: { nodes: [{ number: 60, repository }] } };
   // gh answering History's request as GitHub's search would: only what ended on or after each search's start.
   const searching: Gh = {
-    graphql: (async (_query: string, variables: Record<string, string> = {}) => {
+    graphql: (async (_query: string, variables: Record<string, string>) => {
       const since = (name: string) => Date.parse(variables[name].match(/:>=(\S+)/)![1]);
       return {
         viewer: { login: "me", id: "U_me" },
@@ -437,7 +437,7 @@ describe("projects", () => {
     const { service, github, start, jump } = harness();
     await start();
     expect(github.probeProjects).toHaveBeenCalledTimes(1);
-    expect(github.live.mock.calls[0]![3].on).toBe(true);
+    expect(github.live.mock.calls[0][3].on).toBe(true);
     expect(await service.projectsAccess()).toMatchObject({ state: "on" });
     jump(59 * MINUTE);
     await service.get("live");
@@ -453,7 +453,7 @@ describe("projects", () => {
     const { service, github, start, jump } = harness();
     github.probeProjects.mockResolvedValueOnce(new Error("timeout"));
     await start();
-    expect(github.live.mock.calls[0]![3].on).toBe(false);
+    expect(github.live.mock.calls[0][3].on).toBe(false);
     jump(30 * MINUTE);
     await service.get("live");
     expect(github.probeProjects).toHaveBeenCalledTimes(1);
@@ -470,7 +470,7 @@ describe("projects", () => {
     await start();
     expect(await service.projectsAccess()).toMatchObject({ state: "missing", warning: "missing read:project" });
     await service.get("live");
-    expect(github.live.mock.calls[1]![3].on).toBe(false);
+    expect(github.live.mock.calls[1][3].on).toBe(false);
   });
 });
 

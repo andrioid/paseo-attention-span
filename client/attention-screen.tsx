@@ -121,7 +121,7 @@ function AttentionList({
   if (!view || (view.everyHostOff && !setup.error)) {
     return (
       <View style={[styles.screen, styles.content]}>
-        {attention.error ? <Text style={styles.danger}>Couldn't load Attention Span: {(attention.error as Error).message}</Text> : <Loading text="Loading…" />}
+        {attention.error ? <Text style={styles.danger}>Couldn't load Attention Span: {attention.error.message}</Text> : <Loading text="Loading…" />}
       </View>
     );
   }
