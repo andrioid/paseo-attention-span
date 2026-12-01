@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AttentionView } from "../shared/attention";
-import { actionUrl, issueOffers } from "../shared/item-view";
+import { actionUrl } from "../shared/item-view";
 import type { EndedMergeRequest, IssueThread, MergeRequest } from "./gitlab-adapter";
 import { gitLabHost } from "./gitlab-source";
 import type { CliAnswer } from "./cli";
@@ -72,9 +72,9 @@ function gitLab(has: Partial<{ mine: MergeRequest[]; reviews: MergeRequest[]; me
 }
 
 // The service on it, allowing actions GitLab's source will have, so what it would offer shows; or only its own.
-async function shown(site: ReturnType<typeof gitLab>, config: Record<string, unknown> = {}, own = false) {
+async function shown(site: ReturnType<typeof gitLab>, config: Record<string, unknown> = {}) {
   const adapter = gitLabHost(site.run);
-  const h = harness({ refreshMinutes: 600, ...config }, undefined, { adapters: [own ? adapter : allowing(adapter)] });
+  const h = harness({ refreshMinutes: 600, ...config }, undefined, { adapters: [allowing(adapter)] });
   await h.start();
   const refresh = () => (h.jump(MINUTE), h.service.get("live"));
   return { ...h, refresh, view: await now(h.service) };
@@ -304,18 +304,6 @@ describe("mentions", () => {
   it("SAFE-01: nothing is changed on GitLab by looking, its to-dos included", async () => {
     const site = gitLab({ mine: [mr(1)], todos: [todo(theirs(2, note("bob", "@me")))], closed: [over(3, { closedAt: at(-DAY) })] });
     await shown(site);
-    expect(site.written).toEqual([]);
-  });
-});
-
-describe("what can't be done on GitLab yet", () => {
-  it("SAFE-01, NXT-07, NXT-11: claiming and closing an issue isn't offered, and is refused when asked for, with nothing sent", async () => {
-    const site = gitLab({ issues: [{ id: "gid://gitlab/Issue/8", iid: "8", title: "Issue 8", webUrl: url(8, "issues"), createdAt: at(-DAY), reference: "group/sub/app#8", labels: nodes() } as never] });
-    const { service, view } = await shown(site, {}, true);
-    const issue = view.assigned.find(({ key: of }) => of === `${REPO}#8`)!;
-    expect(issueOffers(issue, false, view)).toMatchObject({ unclaims: false, closes: false });
-    for (const [action, does] of [["claim", /can't claim or unclaim an issue on gitlab\.com/], ["closeIssue", /can't close or reopen an issue on gitlab\.com/]] as const)
-      expect(() => service.source(issue.repo, action)).toThrow(does);
     expect(site.written).toEqual([]);
   });
 });

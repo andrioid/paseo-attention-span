@@ -1,4 +1,4 @@
-import { type FailingChecks, ownStack, type Reviewer, type ReviewerChoices, type Target } from "../shared/attention";
+import { type FailingChecks, type IssueCloseReason, ownStack, type Reviewer, type ReviewerChoices, type Target } from "../shared/attention";
 import { itemKey, repoPlace } from "../shared/identity";
 import { sameName } from "../shared/names";
 import type { CliStatus } from "../shared/setup";
@@ -64,16 +64,17 @@ export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliS
     return body!.data as Payloads<T>;
   }
 
-  // Where a merge request is: only of this host, under its own key.
-  function mergeRequest({ kind, key, repo, number }: Target) {
+  // Where a merge request or an issue is: only of this host, under its own key.
+  function place({ kind, key, repo, number }: Target, wanted: Target["kind"]) {
     const { host: on, path } = repoPlace(repo);
-    const own = itemKey(repo, number, "!");
-    if (kind !== "pr" || on !== host || !/^[\w.-]+(\/[\w.-]+)+$/.test(path) || !Number.isSafeInteger(number) || number < 1 || (key ?? own) !== own) throw new Error(`${itemKey(repo, number)} is not a merge request on ${host}.`);
+    const own = itemKey(repo, number, wanted === "pr" ? "!" : "#");
+    if (kind !== wanted || on !== host || !/^[\w.-]+(\/[\w.-]+)+$/.test(path) || !Number.isSafeInteger(number) || number < 1 || (key ?? own) !== own) throw new Error(`${itemKey(repo, number)} is not ${wanted === "pr" ? "a merge request" : "an issue"} on ${host}.`);
     return { path, iid: String(number) };
   }
-  const restOf = (target: Target) => {
-    const { path, iid } = mergeRequest(target);
-    return `projects/${encodeURIComponent(path)}/merge_requests/${iid}`;
+  const mergeRequest = (target: Target) => place(target, "pr");
+  const restOf = (target: Target, kind: Target["kind"] = "pr") => {
+    const { path, iid } = place(target, kind);
+    return `projects/${encodeURIComponent(path)}/${kind === "pr" ? "merge_requests" : "issues"}/${iid}`;
   };
 
   // The head I saw, which GitLab compares with its own [PRS-04].
@@ -82,9 +83,32 @@ export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliS
     return sha;
   }
 
-  async function turn(target: Target, event: "close" | "reopen", state: string): Promise<void> {
-    const after = await send<{ state?: string }>("PUT", restOf(target), { state_event: event });
+  async function turn(target: Target, event: "close" | "reopen", state: string, kind: Target["kind"] = "pr"): Promise<void> {
+    const after = await send<{ state?: string }>("PUT", restOf(target, kind), { state_event: event });
     if (after?.state !== state) throw new Error(`GitLab left it ${after?.state ?? "as it was"}.`);
+  }
+  async function closing(target: Target, comment: string | undefined, kind: Target["kind"]): Promise<void> {
+    if (comment?.trim()) await send("POST", `${restOf(target, kind)}/notes`, { body: comment.trim() });
+    await turn(target, "close", "closed", kind);
+  }
+
+  // Assigns me, or takes me off, keeping whoever else is assigned. Who I am is read just before, as GitLab wants me by name, and
+  // fails where that's another account than the lists'.
+  async function assign(target: Target, on: boolean): Promise<void> {
+    const at = place(target, "issue");
+    type Assignees = { assignees: Nodes<{ username: string }> | null } | null | undefined;
+    const { found, me } = await ask.each<string, { issue: Assignees }>([at.iid], 1, (iid) => `project(fullPath: ${JSON.stringify(at.path)}) { issue(iid: "${iid}") { assignees(first: 20) { nodes { username } } } }`);
+    const before = found.get(at.iid)?.issue;
+    if (!before || !me) throw new Error(`${itemKey(target.repo, target.number)} couldn't be read on ${host}.`);
+    const mine = (issue: Assignees) => listed(issue?.assignees).some(({ username }) => sameName(username, me.username));
+    if (mine(before) === on) return; // it's so already
+    const { done } = await mutate<{ issue: Assignees }>(
+      `mutation($path: ID!, $iid: String!, $names: [String!]!) { done: issueSetAssignees(input: { projectPath: $path, iid: $iid, assigneeUsernames: $names, operationMode: ${on ? "APPEND" : "REMOVE"} }) { errors issue { assignees(first: 20) { nodes { username } } } } }`,
+      { ...at, names: [me.username] },
+    );
+    // Where an issue has one assignee only, or I may not be one, GitLab leaves it as it was without a word.
+    const others = listed(before.assignees).map(({ username }) => username);
+    if (mine(done.issue) !== on) throw new Error(on ? `GitLab didn't assign you${others.length ? `: ${others.join(", ")} has it` : ""}.` : "GitLab kept you assigned.");
   }
 
   // What merge requests have now, asked just before they're changed.
@@ -150,12 +174,19 @@ export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliS
 
     // Close a stale draft; comment only when I wrote one [PRS-07].
     async close(target: Target, comment?: string) {
-      if (comment?.trim()) await send("POST", `${restOf(target)}/notes`, { body: comment.trim() });
-      await turn(target, "close", "closed");
+      await closing(target, comment, "pr");
     },
 
     // Undo of Close. A comment already posted stays [ATT-14].
     reopen: (target: Target) => turn(target, "reopen", "opened"),
+
+    // Claim an issue, or give it back [NXT-05, NXT-07].
+    claim: (target: Target) => assign(target, true),
+    unclaim: (target: Target) => assign(target, false),
+
+    // GitLab has no reason to close an issue for. A comment already posted stays when it's reopened [NXT-11, ATT-24].
+    closeIssue: (target: Target, _reason?: IssueCloseReason, comment?: string) => closing(target, comment, "issue"),
+    reopenIssue: (target: Target) => turn(target, "reopen", "opened", "issue"),
 
     // Who may be asked: the project's members, as GitLab has no suggestions of its own [PRS-12].
     async reviewerChoices(target: Target, recent: Reviewer[], login: string | null): Promise<ReviewerChoices> {

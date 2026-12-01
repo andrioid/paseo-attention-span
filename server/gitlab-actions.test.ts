@@ -3,8 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type AttentionView, can, type FailingChecks, type Item, type ItemDetails, type ReviewerChoices, type Target } from "../shared/attention";
-import { actionDetail, mergeQuestion, rerunState } from "../shared/item-view";
-import { WORDS } from "../shared/words";
+import { actionDetail, issueOffers, mergeQuestion, rerunState } from "../shared/item-view";
+import { closeReasons, WORDS } from "../shared/words";
+import { finishText } from "../shared/wrap-up";
 import type { CliAnswer } from "./cli";
 import type * as Ports from "./port";
 import type { Store } from "./store";
@@ -40,7 +41,7 @@ interface Sent {
 }
 type Answer = { body?: unknown; code?: number; stderr?: string };
 const gitLab = () => ({
-  mine: [] as object[], todos: [] as object[],
+  mine: [] as object[], todos: [] as object[], assigned: [] as object[],
   // What a write is answered, what a read of one thing is, and the scopes glab's token has.
   write: (_sent: Sent): Answer => ({}),
   rest: {} as Record<string, () => unknown>,
@@ -82,7 +83,7 @@ async function glab(args: string[], { input }: { input?: string }): Promise<CliA
   site.reads.push(query);
   const currentUser = { username: "me", webUrl: `https://${HOST}/me` };
   if (/\ba0: /.test(query)) return said({ body: { data: { currentUser, ...Object.fromEntries([...query.matchAll(/(a\d+): (.*)/g)].map(([, alias, asked]) => [alias, site.found(asked)])) } } });
-  const list = query.includes("mrs:") ? { mrs: nodes() } : query.includes("mergeRequests(approvedBy") || query.includes("issues(") ? nodes() : query.includes("todos(") ? { todos: nodes(...site.todos) }
+  const list = query.includes("mrs:") ? { mrs: nodes() } : query.includes("mergeRequests(approvedBy") ? nodes() : query.includes("issues(") ? (query.includes("closedAt moved") ? nodes() : nodes(...site.assigned)) : query.includes("todos(") ? { todos: nodes(...site.todos) }
     : query.includes("state: merged") ? { merged: nodes(), closed: nodes() } : query.includes("reviewRequested") ? { reviews: nodes() } : { mine: nodes(...site.mine) };
   return said({ body: { data: { currentUser, list } } });
 }
@@ -95,7 +96,7 @@ let dir = "";
 async function plugin() {
   vi.resetModules();
   dir = mkdtempSync(join(tmpdir(), "attention-span-"));
-  writeFileSync(join(dir, "config.json"), JSON.stringify({ hostsOff: ["github.com"] }));
+  writeFileSync(join(dir, "config.json"), JSON.stringify({ hostsOff: ["github.com"], gitlab: { nextUp: { projects: [PATH] } } }));
   vi.stubEnv("PASEO_ATTENTION_SPAN_DIR", dir);
   vi.stubEnv("PASEO_ATTENTION_SPAN_FIXTURE", "");
   vi.doMock("./port", async (original) => {
@@ -576,5 +577,88 @@ describe("Merge", () => {
     const view = await get();
     expect(offered(view)).toEqual(["merge"]);
     expect(view.history.map((item) => item.key)).not.toContain(key(1));
+  });
+});
+
+describe("Issues", () => {
+  const rest = `projects/${encodeURIComponent(PATH)}/issues/5`;
+  const card = { key: `${REPO}#5`, kind: "issue" as const, repo: REPO, number: 5, title: "Issue 5", url: url(5) };
+  const asked = { key: card.key, target: card };
+  const node = { id: "gid://gitlab/Issue/5", iid: "5", title: "Issue 5", webUrl: url(5), createdAt: ago(50), reference: `${PATH}#5`, labels: nodes() };
+  const shown = ({ assigned, unclaimed }: AttentionView) => [assigned, unclaimed].map((of) => of.map(({ key: at }) => at));
+  // Unclaimed, or with these assigned, who the lists say and who it has when I tap.
+  const open = (...assignees: string[]) => {
+    if (assignees.includes("me")) site.assigned = [node];
+    site.found = (query) => (query.includes("issues(state") ? { archived: false, issues: assignees.includes("me") ? nodes() : nodes(node) } : query.includes("issue(iid") ? { issue: { assignees: nodes(...assignees.map(who)) } } : null);
+  };
+  const assigned = (...to: string[]): Answer => ({ body: { data: { done: { errors: [], issue: { assignees: nodes(...to.map(who)) } } } } });
+
+  it("NXT-05, NXT-07, FRESH-02: Claim adds me once and shows it, and Unclaim takes only me off", async () => {
+    open();
+    site.write = () => assigned("me");
+    const { ask, view } = await plugin();
+    expect(shown(await view())).toEqual([[], [card.key]]);
+    expect(issueOffers((await view()).unclaimed[0], true, await view())).toMatchObject({ claims: true, start: "Claim & start", closes: true });
+    expect(shown(await ask("issue.claim", asked))).toEqual([[card.key], []]);
+    expect(site.sent).toEqual([{ what: "issueSetAssignees", with: { path: PATH, iid: "5", names: ["me"] } }]);
+    open("me", "bob");
+    expect(issueOffers((await view()).assigned[0], false, await view())).toMatchObject({ unclaims: true, closes: true });
+    site.write = () => assigned("bob");
+    expect(shown(await ask("issue.unclaim", asked))[0]).toEqual([]);
+    expect(site.sent.slice(1)).toEqual([{ what: "issueSetAssignees", with: { path: PATH, iid: "5", names: ["me"] } }]);
+  });
+
+  it.each<[string, string[], string, Answer, RegExp]>([
+    ["one assignee is all it may have", ["bob"], "issue.claim", assigned("bob"), /GitLab didn't assign you: bob has it/],
+    ["it refuses", [], "issue.claim", { body: { data: { done: { errors: ["Issue is locked"], issue: null } } } }, /GitLab says: Issue is locked/],
+    ["it keeps me", ["me"], "issue.unclaim", assigned("me"), /GitLab kept you assigned/],
+    ["it doesn't let me", [], "issue.claim", { body: { data: { done: null }, errors: [{ message: "The resource that you are attempting to access does not exist or you don't have permission to perform this action" }] }, code: 1 }, /You don't have permission for that/],
+  ])("NXT-07, SAFE-01: where %s, that's said and nothing is shown as done", async (_how, has, name, answer, says) => {
+    open(...has);
+    const { ask, get } = await plugin();
+    const before = shown(await get());
+    site.write = () => answer;
+    await expect(ask(name, asked)).rejects.toThrow(says);
+    expect(shown(await get())).toEqual(before);
+  });
+
+  it("NXT-07, SAFE-01: one claimed already, or that can't be read, is sent nothing", async () => {
+    open("me", "bob");
+    const { ask } = await plugin();
+    await ask("issue.claim", asked);
+    site.found = () => null;
+    await expect(ask("issue.claim", asked)).rejects.toThrow(/couldn't be read/);
+    expect(site.sent).toEqual([]);
+  });
+
+  it("NXT-11, ATT-14, HIS-01: closes without a reason, with a comment only when I wrote one, goes to History, and Undo reopens it", async () => {
+    open("me");
+    site.write = ({ with: { state_event: event } }) => ({ body: { state: event === "reopen" ? "opened" : "closed" } });
+    const { ask } = await plugin();
+    const after = await ask("issue.close", asked);
+    expect(site.sent).toEqual([{ what: `PUT ${rest}`, with: { state_event: "close" } }]);
+    expect(shown(after)).toEqual([[], []]);
+    const [done] = after.history.filter((item) => item.key === card.key);
+    expect([finishText(done, new Date()), closeReasons(REPO, after.hosts)]).toEqual(["closed 0m ago", []]);
+    expect(shown(await ask("issue.reopen", asked))[0]).toEqual([card.key]);
+    expect(site.sent.at(-1)).toEqual({ what: `PUT ${rest}`, with: { state_event: "reopen" } });
+    site.sent = [];
+    await ask("issue.close", { ...asked, comment: " Done elsewhere " });
+    expect(site.sent).toEqual([{ what: `POST ${rest}/notes`, with: { body: "Done elsewhere" } }, { what: `PUT ${rest}`, with: { state_event: "close" } }]);
+  });
+
+  it("NXT-11: where GitLab leaves it open, that's said and it stays", async () => {
+    open("me");
+    const { ask, get } = await plugin();
+    site.write = () => ({ body: { state: "opened" } });
+    await expect(ask("issue.close", asked)).rejects.toThrow(/GitLab left it opened/);
+    expect(shown(await get())[0]).toEqual([card.key]);
+  });
+
+  it.each(["issue.claim", "issue.unclaim", "issue.close", "issue.reopen"].flatMap((name) => [[name, { kind: "pr" }], [name, { key: `${REPO}!5` }], [name, { repo: `${HOST}/app?x=1/y` }], [name, { number: "5/../6" as never }]] as const))("SAFE-01: %s sends nothing for %j", async (name, at) => {
+    open();
+    const { ask } = await plugin();
+    await expect(ask(name, { key: card.key, target: { ...card, ...at } })).rejects.toThrow("not an issue");
+    expect(site.sent).toEqual([]);
   });
 });
