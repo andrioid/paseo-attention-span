@@ -33,12 +33,14 @@ export function repoPlace(repo: string): RepoPlace {
 export const onGitHub = (repo: string): boolean => repoPlace(repo).host === GITHUB_HOST;
 
 // The provider a repository's host runs, for what's said without its source: its words in prompts and Paseo's name for it.
-// Only GitHub's are known so far.
-export type ProviderId = "github";
+// A host's name doesn't say, as GitLab runs on anyone's, so it's what the view says of the hosts listed; github.com needs none.
+export type ProviderId = "github" | "gitlab";
 
-export function providerOf(repo: string): ProviderId {
-  if (onGitHub(repo)) return "github";
-  throw new Error(`Attention Span doesn't work with ${repoPlace(repo).host} yet.`);
+export function providerOf(repo: string, hosts: Record<string, { provider: ProviderId }> = {}): ProviderId {
+  const host = repoPlace(repo).host.toLowerCase();
+  if (host === GITHUB_HOST) return "github";
+  if (Object.hasOwn(hosts, host)) return hosts[host].provider;
+  throw new Error(`Attention Span doesn't work with ${host} yet.`);
 }
 
 export function itemKey(repo: string, number: number, sigil: Sigil = "#"): string {

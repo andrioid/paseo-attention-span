@@ -1,7 +1,7 @@
 import { usePaseo, useRpc } from "@getpaseo/plugin/client";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo } from "react";
-import { type AttentionView, checkoutPr, sessionTitle, type Target } from "../shared/attention";
+import { type AttentionView, checkoutPr, type Hosts, sessionTitle, type Target } from "../shared/attention";
 import { closedBranches } from "../shared/linked-sessions";
 import { ITEM_LABEL, KIND_LABEL, LABEL } from "../shared/item-sessions";
 import { chooseAgent, type ReadyProvider } from "../shared/providers";
@@ -307,6 +307,7 @@ export interface StartSession {
   target: Target;
   prompt: string;
   config: AttentionConfig;
+  hosts?: Hosts;
   fetchProviders: FetchProviders;
   checkout: Checkout;
   profileId?: string;
@@ -341,7 +342,7 @@ export async function startSession(paseo: Paseo, source: SessionSource, input: S
                 cwd: project.rootPath,
                 projectId: project.projectId,
                 action: "checkout",
-                checkoutSource: { kind: "change_request", forge: providerOf(target.repo), number: checkoutPr(input.kind, target).number },
+                checkoutSource: { kind: "change_request", forge: providerOf(target.repo, input.hosts), number: checkoutPr(input.kind, target).number },
               }
             : {
                 kind: "worktree",

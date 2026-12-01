@@ -1,4 +1,4 @@
-import { type Attention, type AttentionView, baseItem, type CardChange, changesOn, type Chip, type CloseAsk, type DismissTab, type FeedId, type FeedStatus, type HistoryFilter, type Item, memberKeys, type NextUpIssue, type Section, SECTION_ORDER, SECTIONS, type TabId, type WaitingGroup, waitingKey } from "../shared/attention";
+import { type Attention, type AttentionView, baseItem, type CardChange, changesOn, type Chip, type CloseAsk, type DismissTab, type FeedId, type FeedStatus, type HistoryFilter, type Hosts, type Item, memberKeys, type NextUpIssue, type Section, SECTION_ORDER, SECTIONS, type TabId, type WaitingGroup, waitingKey } from "../shared/attention";
 import type { AttentionConfig } from "../shared/config";
 import type { KeptRow } from "../shared/archive";
 import type { NewIssueInfo } from "../shared/new-issue";
@@ -23,6 +23,7 @@ export interface ViewMeta {
   // History's asks, less those kept open or just closed [ATT-24].
   closeAsks?: CloseAsk[];
   logins?: Record<string, string>;
+  hosts?: Hosts;
   everyHostOff?: boolean;
   revision: number;
 }

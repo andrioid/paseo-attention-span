@@ -44,11 +44,12 @@ export function onHost<T>(host: string, facts: T): T {
   return JSON.parse(JSON.stringify(facts).replaceAll(GITHUB_HOST, host).replace(repos, `"${host}/$1$2"`)) as T;
 }
 
-// A second source made up for tests: the whole fixture again, on another host.
+// A second source made up for tests: the whole fixture again, on another host, self-managed for all its name says.
 export function fixtureSource(host: string, settleMs: number): Source {
   return {
     ...fixtureActions,
     host,
+    provider: "gitlab",
     cli: { name: "forge", title: "Forge CLI", site: "Forge", signIn: "forge login", install: "https://forge.example" },
     settleMs,
     live: async ({ now }) => {

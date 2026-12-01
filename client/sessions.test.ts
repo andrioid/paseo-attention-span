@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Target } from "../shared/attention";
+import type { Hosts, Target } from "../shared/attention";
 import { AttentionConfig } from "../shared/config";
 import { paseoAgent, paseoWorkspace } from "../shared/test-builders";
 import type { SessionSource, WorkspaceCreateOptions } from "./session-source";
@@ -38,7 +38,7 @@ describe("an item's project", () => {
 
 describe("a start's checkout", () => {
   // Starts a review on a PR in `repo`, which has a project; answers with the worktree asked for.
-  async function checkedOut(repo: string, key: string) {
+  async function checkedOut(repo: string, key: string, hosts?: Hosts) {
     const asked: WorkspaceCreateOptions[] = [];
     const source = {
       createWorkspace: async (options) => (asked.push(options), paseoWorkspace("w1", "feature")),
@@ -48,12 +48,14 @@ describe("a start's checkout", () => {
     const host = paseo(key);
     const target = pr(repo);
     const checkout = await findCheckout(host, config, target, async () => null);
-    await startSession(host, source, { itemKey: `${repo}#7`, kind: "review", target, prompt: "", config, fetchProviders: async () => [], checkout });
+    await startSession(host, source, { itemKey: `${repo}#7`, kind: "review", target, prompt: "", config, hosts, fetchProviders: async () => [], checkout });
     return asked[0].source;
   }
 
   it("SES-01: is of the PR, at its repository's provider", async () => {
     expect(await checkedOut("acme/shop", "remote:github.com/acme/shop")).toMatchObject({ action: "checkout", checkoutSource: { kind: "change_request", forge: "github", number: 7 } });
+    const listed = { "git.example.com": { provider: "gitlab" as const } };
+    expect(await checkedOut("git.example.com/group/app", "remote:git.example.com/group/app", listed)).toMatchObject({ checkoutSource: { kind: "change_request", forge: "gitlab", number: 7 } });
   });
 
   it("SES-01: never takes another host's number for a GitHub PR", async () => {

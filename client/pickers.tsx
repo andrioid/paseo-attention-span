@@ -153,7 +153,8 @@ export function SessionOptions({
 }) {
   const styles = useStyles();
   const paseo = usePaseo();
-  const sessionSource = useSessionSource(useAttention().data);
+  const { data: view } = useAttention();
+  const sessionSource = useSessionSource(view);
   const { fetchContext, defaultBranch, fetchProviders } = useStartRpcs();
   const { itemKey, kind, target } = spec;
   const options = useQuery({
@@ -167,7 +168,7 @@ export function SessionOptions({
         resolveAgentConfig(paseo, sessionSource!, fetchProviders, kind, config).catch(() => ({ label: "No agent provider is ready" })),
       ]);
       const workspaces = checkout.project ? await branchWorkspaces(paseo, checkout.project.projectId, checkoutPr(kind, target).head) : [];
-      return { prompt: renderPrompt(kind, target, context, config), profiles, checkout, workspaces, defaultLabel: defaults.label };
+      return { prompt: renderPrompt(kind, target, context, config, view?.hosts), profiles, checkout, workspaces, defaultLabel: defaults.label };
     },
     staleTime: 60_000,
     enabled: !!sessionSource,

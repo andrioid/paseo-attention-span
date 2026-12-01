@@ -591,6 +591,7 @@ export class AttentionService {
         newIssue: { repos: this.newIssueRepos(parts.find(({ host }) => host === GITHUB_HOST)?.attention ?? null), ...this.state.newIssue },
         kept: this.state.kept.filter((row) => this.at(repoPlace(row.repo).host)),
         closeAsks: shown.closeAsks,
+        hosts: Object.fromEntries(this.sources.map(({ host, source }) => [host, { provider: source.provider }])),
         ...(shown.logins ? { logins: shown.logins } : {}),
         ...(this.sources.length ? {} : { everyHostOff: true }),
         revision: this.revision,

@@ -1,4 +1,4 @@
-import { type ActionId, ownStack, reviewAgain, type Target } from "./attention";
+import { type ActionId, type Hosts, ownStack, reviewAgain, type Target } from "./attention";
 import type { AttentionConfig, SessionKind } from "./config";
 import { type ProviderId, providerOf } from "./identity";
 
@@ -22,6 +22,7 @@ interface Words {
 
 const WORDS: Record<ProviderId, Words> = {
   github: { provider: "GitHub", change: "pull request", Change: "Pull request", changes: "pull requests", pr: "PR", aPr: "a PR", sigil: { pr: "#", issue: "#" } },
+  gitlab: { provider: "GitLab", change: "merge request", Change: "Merge request", changes: "merge requests", pr: "MR", aPr: "an MR", sigil: { pr: "!", issue: "#" } },
 };
 
 const SWEEP = `Browser sweep, only if you're equipped to (you can run this repo's app and have browser tools): work out which pages and screens the change affects and check each one. If you can't, skip this and say so. Don't spend the session getting the app to run.`;
@@ -126,6 +127,7 @@ export function renderPrompt(
   target: Target,
   context: string,
   config: Pick<AttentionConfig, "prompts">,
+  hosts?: Hosts,
 ): string {
   const stack = target.stack ?? [];
   const reviewStack = kind === "review" && stack.length > 1;
@@ -135,7 +137,7 @@ export function renderPrompt(
   // Review reads the whole stack; the rest act on my PRs in it [ATT-04].
   const shown = kind === "review" ? stack : ownStack(target);
   const asking = stack.filter((pr) => pr.review);
-  const { sigil, ...words } = WORDS[providerOf(target.repo)];
+  const { sigil, ...words } = WORDS[providerOf(target.repo, hosts)];
   const numbers = (prs: { number: number }[], join: string) => (prs.length ? prs.map((pr) => `${sigil.pr}${pr.number}`) : [`${sigil[target.kind]}${target.number}`]).join(join);
   const values: Record<string, string> = {
     ...words,

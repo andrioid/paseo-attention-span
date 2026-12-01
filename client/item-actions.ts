@@ -176,7 +176,7 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
   // [SES-10]. Paseo's own entries for the agent and its worktree are written before the spinner stops, so the card offers
   // it at once and Next up's issue is in In progress, without waiting for Paseo's stream [FRESH-04, SES-11].
   async function startOn(write: Write, itemKey: string, kind: SessionKind, target: Target, config: AttentionConfig, choice: OptionsChoice) {
-    const created = await startSession(paseo, sessionSource!, { itemKey, kind, target, config, fetchProviders, ...choice });
+    const created = await startSession(paseo, sessionSource!, { itemKey, kind, target, config, hosts: view?.hosts, fetchProviders, ...choice });
     write({ sessions: createdResult(created) });
     toast.show(`Session started on #${target.number}`, { variant: "success" });
   }
@@ -193,7 +193,7 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
     if (!checkout.project && target.kind === "issue") return setPlacing({ itemKey, kind, target, missing: checkout.repo, before });
     if (before) write({ view: await before() });
     const { context } = await fetchContext({ kind, target });
-    await startOn(write, itemKey, kind, target, config, { prompt: renderPrompt(kind, target, context, config), checkout });
+    await startOn(write, itemKey, kind, target, config, { prompt: renderPrompt(kind, target, context, config, view?.hosts), checkout });
   }
 
   function place(codeRepo: string) {

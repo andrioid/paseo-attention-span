@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { type AttentionView, loginAt } from "../shared/attention";
+import { renderPrompt } from "../shared/prompts";
 import { historyClear, isClear, nextUpClear, waitingClear } from "../shared/still";
 import { changeModel, endedModel, issueModel, paseoAgent, personAt, startedAgent } from "../shared/test-builders";
 import { EMPTY_LEDGER } from "./changes";
@@ -85,6 +86,21 @@ describe("people on two hosts", () => {
     const view = await now(service);
     expect([loginAt(view, REPO), loginAt(view, ours(REPO)), loginAt(view, "elsewhere.example/acme/shop")]).toEqual(["me", "acme", null]);
     expect([service.reviewers(REPO).login, service.reviewers(ours(REPO)).login]).toEqual(["me", "acme"]);
+  });
+});
+
+describe("prompts", () => {
+  it("SES-04: a card's session is asked in its own host's words, until that host isn't listed", async () => {
+    const config: Record<string, unknown> = {};
+    const { service } = await both({ config });
+    const view = await now(service);
+    const prompt = (key: string, { hosts } = view) => renderPrompt("rebase", view.doing.flatMap(({ items }) => items).find((item) => item.key === key)!.target, "", view.config, hosts);
+    expect(prompt(KEY)).toContain(`pull request ${KEY} `);
+    expect(prompt(OTHER_KEY)).toContain(`merge request ${ours(`${REPO}!102`)} `);
+    config.hostsOff = [HOST];
+    const off = await service.get("live");
+    expect(prompt(KEY, off)).toBe(prompt(KEY));
+    expect(() => prompt(OTHER_KEY, off)).toThrow(`Attention Span doesn't work with ${HOST} yet.`);
   });
 });
 

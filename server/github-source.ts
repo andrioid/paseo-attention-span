@@ -75,6 +75,7 @@ export function gitHubSource(github: GitHub, actions: Actions, now: () => number
   return {
     ...actions,
     host: GITHUB_HOST,
+    provider: "github",
     cli: GH,
     covers: true,
     settleMs: SETTLE_MS,

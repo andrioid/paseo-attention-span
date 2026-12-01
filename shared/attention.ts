@@ -4,7 +4,7 @@ import { keySet, uniqueKeys } from "./names";
 import type { KeptRow } from "./archive";
 import type { NewIssueInfo } from "./new-issue";
 import type { AttentionConfig, MergeMethod, SessionKind } from "./config";
-import { GITHUB_HOST, repoPlace } from "./identity";
+import { GITHUB_HOST, type ProviderId, repoPlace } from "./identity";
 import type { Work } from "./work";
 
 // Tabs tell the story of my work: what I finished, what needs me, what waits on others, what's next.
@@ -574,12 +574,16 @@ export interface FeedStatus {
 // The tabs whose items can be dismissed [ATT-08].
 export type DismissTab = "doing" | "waiting";
 
+export type Hosts = Record<string, { provider: ProviderId }>;
+
 // What the client renders: dismissed items removed, grouped per tab.
 export interface AttentionView {
   feeds: Record<FeedId, FeedStatus>;
   // My account on GitHub, and by host on any others.
   login: string | null;
   logins?: Record<string, string>;
+  // What's said of a host's items without its source, by the hosts listed.
+  hosts?: Hosts;
   // Items in Doing that need me; the sidebar shows it, adding Wrap up's rows client-side [ATT-09, ATT-22].
   count: number;
   doing: Section[];

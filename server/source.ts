@@ -1,5 +1,6 @@
 import type { IssueCloseReason, ItemDetails, ProjectsAccess, Reviewer, ReviewerChoices, Target, UnclaimedSource } from "../shared/attention";
 import type { AttentionConfig, SessionKind } from "../shared/config";
+import type { ProviderId } from "../shared/identity";
 import type { CliStatus, CoverageCheck, CoverageKind, HostCli, IssueField } from "../shared/setup";
 import type { Subject } from "./details";
 import type { Hands, HistoryData, LiveData, ReferencedIssue, Reopening } from "./model";
@@ -64,6 +65,7 @@ export interface Actions {
 export interface Source extends Actions {
   // As shared/identity.ts spells it, so an item's repository says whose it is.
   readonly host: string;
+  readonly provider: ProviderId;
   readonly cli: HostCli;
   // Whether settings chooses what it covers; only config.json's `orgs`, `repos` and `nextUp` do so far, which are GitHub's.
   readonly covers?: boolean;
