@@ -1,0 +1,290 @@
+import { itemKey, repoOf } from "../shared/identity";
+import { sameName } from "../shared/names";
+import { asksQuestion, gitLabTags, plainText } from "./markdown";
+import type { Change, Conversation, EndedChange, Issue, ItemRef, Message, Person, Review, Thread } from "./model";
+
+// GitLab's payloads as Attention Span's models. Where GitLab says nothing, the fact is left out. Pure, like the classifier it feeds.
+
+// Whose answer it is, and from where.
+export interface Context {
+  host: string;
+  me: string;
+  // Where its web pages are, for pictures it keeps itself.
+  origin: string;
+}
+
+export type Nodes<T> = { nodes: (T | null)[] };
+export interface User {
+  username: string;
+  avatarUrl?: string | null;
+  bot?: boolean | null;
+}
+interface Reactions {
+  awardEmoji?: Nodes<{ user: { username: string } | null }> | null;
+}
+interface Note extends Reactions {
+  id: string;
+  url?: string | null;
+  createdAt: string;
+  system: boolean;
+  body: string;
+  bodyHtml?: string | null;
+  author: User | null;
+  discussion: { id: string; resolvable: boolean; resolved: boolean } | null;
+}
+interface Opening {
+  id: string;
+  iid: string;
+  title: string;
+  webUrl: string;
+  createdAt: string;
+  updatedAt: string;
+  state: string;
+  description?: string | null;
+  descriptionHtml?: string | null;
+  author: User | null;
+  notes: Nodes<Note> | null;
+}
+interface Reviewer extends User {
+  mergeRequestInteraction: { reviewState?: string | null; approvedAt?: string | null; updatedAt?: string | null } | null;
+}
+export interface MergeRequestThread extends Opening, Reactions {
+  __typename?: "MergeRequest";
+  project: { fullPath: string } | null;
+  reviewers: Nodes<Reviewer> | null;
+}
+export interface IssueThread extends Opening {
+  __typename: "Issue";
+  reference: string;
+}
+export interface MergeRequest extends MergeRequestThread {
+  draft: boolean;
+  sourceBranch: string;
+  targetBranch: string;
+  diffHeadSha: string | null;
+  sourceProjectId: number | null;
+  targetProjectId: number;
+  project: { fullPath: string; repository: { rootRef: string | null } | null; ciCdSettings?: { mergeTrainsEnabled: boolean | null } | null } | null;
+  assignees: Nodes<User> | null;
+  commits: Nodes<{ committedDate: string | null }> | null;
+  headPipeline: { status: string } | null;
+  conflicts: boolean;
+  detailedMergeStatus: string | null;
+  divergedFromTargetBranch: boolean | null;
+  shouldBeRebased: boolean | null;
+  rebaseInProgress: boolean;
+  mergeError: string | null;
+  autoMergeEnabled: boolean;
+  availableAutoMergeStrategies?: string[] | null;
+  // Null where the project has no merge trains.
+  mergeTrainsCount?: number | null;
+  approved: boolean | null;
+  approvalsLeft?: number | null;
+  approvedBy: Nodes<User> | null;
+  userPermissions: { canMerge: boolean } | null;
+  workItemRelations?: Nodes<{ workItem: { iid: string; title: string; webUrl: string; state: string; project: { fullPath: string } | null } | null }> | null;
+}
+export interface EndedMergeRequest {
+  id: string;
+  iid: string;
+  title: string;
+  webUrl: string;
+  sourceBranch: string | null;
+  mergedAt: string | null;
+  closedAt: string | null;
+  project: { fullPath: string } | null;
+  mergeUser: User | null;
+  assignees: Nodes<User> | null;
+}
+export interface AssignedIssue {
+  id: string;
+  iid: string;
+  title: string;
+  webUrl: string;
+  createdAt: string;
+  reference: string;
+  labels: Nodes<{ title: string }> | null;
+}
+
+// GitLab answers null for what I can't see.
+export const listed = <T>(of: Nodes<T> | null | undefined): T[] => (of?.nodes ?? []).filter((node) => node !== null) as T[];
+
+export function person(user: User | null | undefined, { host, origin }: Context): Person | null {
+  if (!user) return null;
+  // Its own pictures are paths on it.
+  const avatarUrl = user.avatarUrl ? new URL(user.avatarUrl, origin).href : undefined;
+  return { host, login: user.username, kind: user.bot === undefined || user.bot === null ? undefined : user.bot ? "bot" : "person", avatarUrl };
+}
+const people = (of: Nodes<User> | null, at: Context) => listed(of).map((user) => person(user, at)!);
+
+// Merge requests (!) and issues (#) are numbered apart, in each project.
+function ref({ iid, title, webUrl }: { iid: string; title: string; webUrl: string }, path: string, sigil: "!" | "#", { host }: Context): ItemRef {
+  const repo = repoOf({ host, path });
+  return { key: itemKey(repo, Number(iid), sigil), repo, number: Number(iid), title, url: webUrl };
+}
+const pathOf = (reference: string) => reference.slice(0, reference.lastIndexOf("#"));
+
+type Written = Reactions & { body?: string | null; html?: string | null; id?: string; url?: string | null; createdAt: string; author: User | null };
+function message({ id, author, body, html, createdAt, url, awardEmoji }: Written, at: Context): Message {
+  const tags = html === null || html === undefined ? undefined : gitLabTags(html);
+  const text = plainText(body ?? "");
+  return {
+    id,
+    author: person(author, at),
+    body: body ?? "",
+    createdAt,
+    url: url ?? undefined,
+    reacted: awardEmoji ? listed(awardEmoji).some(({ user }) => sameName(user?.username, at.me)) : undefined,
+    asks: html === null || html === undefined ? undefined : asksQuestion(html),
+    tags: tags?.map((login) => ({ host: at.host, login, kind: "person" })),
+    mention: tags?.some((login) => sameName(login, at.me)) ? { text, at: Math.max(0, text.toLowerCase().indexOf(`@${at.me.toLowerCase()}`)) } : null,
+  };
+}
+
+const opening = (node: Opening & Reactions, at: Context) => message({ ...node, body: node.description, html: node.descriptionHtml, url: node.webUrl }, at);
+
+// The discussions its comments are in: a thread can be resolved, the rest is conversation. Its first comment fetched is taken
+// for what opened it. GitLab's own notes on what happened aren't comments.
+function discussions(node: Opening, at: Context): { threads: Thread[]; comments: Message[] } {
+  const notes = listed(node.notes).filter(({ system }) => !system);
+  const said = (note: Note) => message({ ...note, html: note.bodyHtml }, at);
+  const threads = new Map<string, { resolved: boolean; notes: Note[] }>();
+  for (const note of notes) {
+    const { discussion } = note;
+    if (!discussion?.resolvable) continue;
+    threads.set(discussion.id, { resolved: discussion.resolved, notes: [...(threads.get(discussion.id)?.notes ?? []), note] });
+  }
+  return {
+    threads: [...threads.values()].map((thread) => ({ resolved: thread.resolved, openedBy: person(thread.notes[0].author, at), messages: thread.notes.map(said) })),
+    comments: notes.filter(({ discussion }) => !discussion?.resolvable).map(said),
+  };
+}
+
+const REVIEWS: Record<string, Review["state"]> = { APPROVED: "approved", REQUESTED_CHANGES: "changes_requested", REVIEWED: "commented", UNAPPROVED: "dismissed" };
+// Reviewers stay listed once they've reviewed; only these still owe one.
+const OWED = new Set(["UNREVIEWED", "REVIEW_STARTED"]);
+const owes = ({ mergeRequestInteraction: is }: Reviewer) => OWED.has(is?.reviewState ?? "");
+
+// When GitLab doesn't say, a review is as old as its author's last comment, or as new as the last thing that happened: changes
+// asked for then stay mine, rather than count as answered by an earlier push [PRS-02].
+function reviews(mr: MergeRequestThread & { approvedBy?: Nodes<User> | null }, at: Context): Review[] {
+  const commented = (login: string) => listed(mr.notes).filter(({ system, author }) => !system && sameName(author?.username, login)).at(-1)?.createdAt;
+  const found = listed(mr.reviewers).flatMap((reviewer): Review[] => {
+    const { reviewState, approvedAt, updatedAt } = reviewer.mergeRequestInteraction ?? {};
+    const state = REVIEWS[reviewState ?? ""];
+    const since = (state === "approved" ? approvedAt : null) ?? updatedAt ?? commented(reviewer.username);
+    return state ? [{ by: person(reviewer, at), state, at: since ?? (state === "changes_requested" ? mr.updatedAt : null) }] : [];
+  });
+  // Anyone may approve, asked or not.
+  const others = listed(mr.approvedBy).filter(({ username }) => !listed(mr.reviewers).some((reviewer) => sameName(reviewer.username, username)));
+  return [...found, ...others.map((user): Review => ({ by: person(user, at), state: "approved", at: null }))];
+}
+
+export function conversation(node: MergeRequestThread | IssueThread, at: Context): Conversation | null {
+  const { threads, comments } = discussions(node, at);
+  const common = { opening: opening(node, at), comments, threads };
+  if ("reference" in node) return { ...ref(node, pathOf(node.reference), "#", at), kind: "issue", ...common, reviews: [] };
+  return node.project && { ...ref(node, node.project.fullPath, "!", at), kind: "pr", ...common, reviews: reviews(node, at) };
+}
+
+// A pipeline skipped, or waiting to be started by hand, checks nothing, and no pipeline is no checks.
+const CHECKS: Record<string, Change["checks"]> = {
+  SUCCESS: "passing", FAILED: "failing", CANCELED: "failing", SKIPPED: "none", MANUAL: "none",
+  CREATED: "pending", WAITING_FOR_RESOURCE: "pending", PREPARING: "pending", WAITING_FOR_CALLBACK: "pending", PENDING: "pending", RUNNING: "pending", CANCELING: "pending", SCHEDULED: "pending",
+};
+const CHECKING = new Set(["UNCHECKED", "CHECKING", "PREPARING", "APPROVALS_SYNCING"]);
+
+// GitLab's own verdict, passed on: only its MERGEABLE merges, behind its target or not. NEED_REBASE is updated first. Any other
+// value, one that's new too, blocks. Where a merge train is on, merging would join it, which isn't done yet.
+function verdict(mr: MergeRequest): Pick<Change, "checking" | "mergeBlocked" | "conflicts" | "behindBy" | "mergesBehind"> {
+  const status = mr.detailedMergeStatus ?? undefined;
+  const checking = mr.rebaseInProgress || CHECKING.has(status ?? "");
+  const rebase = status === "NEED_REBASE";
+  const trains = typeof mr.mergeTrainsCount === "number" || !!mr.project?.ciCdSettings?.mergeTrainsEnabled;
+  const never = mr.userPermissions?.canMerge === false || trains;
+  return {
+    checking,
+    mergeBlocked: never ? true : checking || !status || !mr.userPermissions ? undefined : status !== "MERGEABLE" && !rebase,
+    conflicts: mr.conflicts || status === "CONFLICT",
+    behindBy: rebase || mr.divergedFromTargetBranch ? true : mr.divergedFromTargetBranch === false ? 0 : undefined,
+    // Until it's merged GitLab names one thing in the way, so a rebase it needs may be behind another.
+    mergesBehind: status === "MERGEABLE" || (!rebase && mr.shouldBeRebased === false),
+  };
+}
+
+// Changes asked for come first: an approval beside them doesn't take them back. Approved is GitLab's word, also where nobody has
+// to approve: its REST API then says so everywhere, and this one not for a private project on the free plan, so nothing left to
+// approve counts too.
+function decision(mr: MergeRequest): Change["decision"] {
+  if (mr.detailedMergeStatus === "REQUESTED_CHANGES" || listed(mr.reviewers).some(({ mergeRequestInteraction: is }) => is?.reviewState === "REQUESTED_CHANGES")) return "changes_requested";
+  return mr.approved || mr.approvalsLeft === 0 ? "approved" : mr.approved === false ? "undecided" : undefined;
+}
+
+// `pushedAt` is left out: GitLab's newest diff also comes of a change of target, with nothing pushed.
+export function change(mr: MergeRequest, at: Context): Change | null {
+  if (!mr.project) return null;
+  const { threads, comments } = discussions(mr, at);
+  return {
+    ...ref(mr, mr.project.fullPath, "!", at),
+    id: mr.id,
+    draft: mr.draft,
+    createdAt: mr.createdAt,
+    updatedAt: mr.updatedAt,
+    author: person(mr.author, at),
+    assignees: people(mr.assignees, at),
+    head: mr.sourceBranch,
+    headCommit: mr.diffHeadSha ?? "",
+    base: mr.targetBranch,
+    // A source project that's gone, or that I can't see, isn't this one.
+    fromFork: mr.sourceProjectId !== mr.targetProjectId,
+    defaultBranch: mr.project.repository?.rootRef ?? undefined,
+    // The project's, not chosen per merge.
+    mergeMethods: [],
+    autoMergeAllowed: !!mr.availableAutoMergeStrategies?.includes("merge_when_checks_pass"),
+    autoMerge: mr.autoMergeEnabled,
+    lastCommitAt: listed(mr.commits)[0]?.committedDate ?? undefined,
+    checks: mr.headPipeline ? CHECKS[mr.headPipeline.status] : "none",
+    ...verdict(mr),
+    ...(mr.mergeError ? { mergeError: mr.mergeError } : {}),
+    decision: decision(mr),
+    requested: listed(mr.reviewers).filter(owes).map((reviewer) => person(reviewer, at)),
+    reviews: reviews(mr, at),
+    threads,
+    comments,
+    linkedIssues: listed(mr.workItemRelations).flatMap(({ workItem: issue }) => (issue?.project && issue.state === "OPEN" ? [ref(issue, issue.project.fullPath, "#", at)] : [])),
+    closing: [],
+  };
+}
+
+// Whether it's me who still owes it a review.
+export const asksMe = (mr: MergeRequest, { me }: Context): boolean => listed(mr.reviewers).some((reviewer) => sameName(reviewer.username, me) && owes(reviewer));
+
+// Its conversation, for whether I'm answered there [ATT-16]. Only as much as was fetched of it, so its opening isn't my last word.
+export const involved = (found: Conversation): Conversation => ({ ...found, threads: [], reviews: [], complete: false });
+
+export function ended(mr: EndedMergeRequest, merged: boolean, at: Context): EndedChange | null {
+  const closedAt = merged ? mr.mergedAt : mr.closedAt;
+  if (!mr.project || !closedAt) return null;
+  const by = person(mr.mergeUser, at);
+  return {
+    ...ref(mr, mr.project.fullPath, "!", at),
+    id: mr.id,
+    head: mr.sourceBranch ?? undefined,
+    merged,
+    mergedAt: merged ? mr.mergedAt : null,
+    closedAt,
+    // GitLab says who merged it, not who closed it.
+    ...(merged && by ? { by } : {}),
+    assignees: people(mr.assignees, at),
+  };
+}
+
+// Without its id, as whether it left my hands isn't looked up yet.
+export const assigned = (issue: AssignedIssue, at: Context): Issue => ({
+  ...ref(issue, pathOf(issue.reference), "#", at),
+  createdAt: issue.createdAt,
+  labels: listed(issue.labels).map(({ title }) => title),
+  fields: [],
+  sources: [],
+  openChanges: [],
+});

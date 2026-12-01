@@ -74,7 +74,7 @@ export function plainText(markdown: string): string {
     .replace(/^[ \t]*(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/gm, "");
 }
 
-// A comment as GitHub rendered it, without quoted replies: someone else's words. Innermost quotes first, so nested ones go whole.
+// A comment as its provider rendered it, without quoted replies: someone else's words. Innermost quotes first, so nested ones go whole.
 function ownWords(html: string | undefined): string {
   let text = html ?? "";
   let previous: string;
@@ -92,6 +92,14 @@ export function asksQuestion(html: string | undefined): boolean {
     .replace(/<(pre|code|a)\b[^>]*>[\s\S]*?<\/\1>/g, "")
     .replace(/<[^>]*>/g, "");
   return /[?？]/.test(prose);
+}
+
+// People tagged in a comment, from GitLab's rendering of it: like GitHub it links a tag only to an account that exists. A
+// group's and @all's are links of the same kind, but to no user [MEN-04].
+export function gitLabTags(html: string): string[] {
+  const links = [...ownWords(html).matchAll(/<a\b[^>]*\bgfm-project_member\b[^>]*>/g)].filter(([link]) => /\bdata-user="\d+"/.test(link));
+  const logins = links.flatMap(([link]) => /\bdata-original="@([^"]+)"/.exec(link)?.[1] ?? []);
+  return logins.filter((login, at) => !sameName(login, "all") && logins.findIndex((other) => sameName(other, login)) === at);
 }
 
 // People and teams tagged in a comment, from GitHub's rendering of it: GitHub links a tag only to an account that exists and

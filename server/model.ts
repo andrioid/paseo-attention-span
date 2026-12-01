@@ -102,6 +102,8 @@ export interface Change extends ItemRef {
   unread?: boolean;
   // The provider says it may merge while behind. Otherwise it's updated first [PRS-04].
   mergesBehind?: boolean;
+  // Why the last merge or update the provider tried itself failed, in its words.
+  mergeError?: string;
   // What its reviews come to: undecided while one is required, or none is.
   decision?: "approved" | "changes_requested" | "undecided";
   // Pending review requests; null for a reviewer I can't see.
