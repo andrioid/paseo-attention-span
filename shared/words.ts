@@ -1,4 +1,4 @@
-import type { Hosts, SubRow } from "./attention";
+import type { Hosts, IssueCloseReason, SubRow } from "./attention";
 import { type ProviderId, parseKey, providerOf, repoPlace } from "./identity";
 
 // What each provider calls things, for everything said of one item: its card, sheet, toasts, sessions and prompts. Text that
@@ -25,6 +25,12 @@ export const WORDS: Record<ProviderId, Words> = {
 
 // A host that isn't listed, like an old session's, may run anything.
 const unlisted = (host: string): Words => ({ provider: host, change: "change", Change: "Change", changes: "changes", pr: "change", aPr: "a change", prs: "changes", sigil: { pr: "#", issue: "#" } });
+
+// What an issue can be closed as, the usual first; none where it's just closed [NXT-11].
+export const closeReasons = (repo: string, hosts?: Hosts): IssueCloseReason[] => (providerAt(repo, hosts) === "github" ? ["completed", "not_planned"] : []);
+
+// " as not planned"; nothing where no reason was given.
+export const asReason = (reason?: IssueCloseReason): string => (reason ? ` as ${reason === "not_planned" ? "not planned" : "completed"}` : "");
 
 // Where a repository is, by the hosts listed.
 export function wordsAt(repo: string, hosts?: Hosts): Words {

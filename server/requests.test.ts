@@ -62,6 +62,7 @@ afterEach(() => {
 
 const pr: Target = { kind: "pr", repo: "acme/shop", number: 7, title: "T", url: "u", id: "PR_7", headRefName: "feature", headRefOid: "seen", stack: [{ number: 7, head: "feature", base: "main" }] };
 const key = "acme/shop#7";
+const failing = [{ pr: 7, checks: [{ name: "lint", rerunnable: true }], runs: [{ id: 1, attempt: 1 }, { id: 2, attempt: 3 }] }, { pr: 8, checks: [], runs: [{ id: 5, attempt: 1 }] }];
 // Every request that reaches a source, about `target`.
 const requests = (target: Target): [string, object][] => [
   ["pr.update-branch", { key, target }],
@@ -76,7 +77,7 @@ const requests = (target: Target): [string, object][] => [
   ["pr.request-reviewers", { key, target, reviewers: ["bob"], on: true }],
   ["comment.react", { key, target, subjectIds: ["IC_1"], on: true }],
   ["pr.reviewer-choices", { target }],
-  ["checks.rerun", { key, target, runIds: [1] }],
+  ["checks.rerun", { key, target, failing }],
   ["item.details", { subject: { kind: "pr", repo: target.repo, number: 7 }, target, checks: true }],
   ["repo.default-branch", { repo: target.repo }],
   ["session.context", { kind: "rebase", target }],
@@ -247,9 +248,23 @@ describe("a target's source", () => {
 
   it("SAFE-01, PRS-09: a rerun goes nowhere but to its target's repository, whatever else it names", async () => {
     const ask = await plugin(false);
-    await expect(ask("checks.rerun", { key, repo: "acme/shop", target: { ...pr, repo: "gitlab.com/acme/shop" }, runIds: [1] })).rejects.toThrow("gitlab.com");
-    await expect(ask("checks.rerun", { key, repo: "acme/shop", runIds: [1] })).rejects.toThrow(); // an older app's, which didn't send the target
+    await expect(ask("checks.rerun", { key, repo: "acme/shop", target: { ...pr, repo: "gitlab.com/acme/shop" }, failing })).rejects.toThrow("gitlab.com");
+    await expect(ask("checks.rerun", { key, repo: "acme/shop", failing })).rejects.toThrow(); // an older app's, which didn't send the target
     expect(gh.runGh.mock.calls.filter((call) => JSON.stringify(call).includes("rerun"))).toEqual([]);
+  });
+
+  it("PRS-09: a rerun is of each run that failed, of the whole stack, and of its failed jobs only", async () => {
+    const ask = await plugin(false);
+    await ask("checks.rerun", { key, target: pr, failing });
+    const sent = gh.runGh.mock.calls.map(([args]) => args.join(" ")).filter((args) => args.includes("rerun"));
+    expect(sent).toEqual([1, 2, 5].map((id) => `run rerun ${id} --failed --repo acme/shop`));
+  });
+
+  it("NXT-11: an issue is closed for the reason I chose", async () => {
+    const ask = await plugin(false);
+    for (const reason of ["completed", "not_planned"]) await ask("issue.close", { key, target: { ...pr, kind: "issue" }, reason });
+    const sent = gh.runGh.mock.calls.map(([args]) => args.join(" ")).filter((args) => args.includes("close"));
+    expect(sent).toEqual(["completed", "not planned"].map((reason) => `issue close 7 --repo acme/shop --reason ${reason}`));
   });
 
   it("SAFE-01: a preview answers every request and runs no CLI, and refuses other hosts too", async () => {

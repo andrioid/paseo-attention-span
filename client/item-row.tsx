@@ -46,10 +46,10 @@ const ACTION_ICONS: Record<ActionId, IconName> = {
 
 // Rerun failed jobs as a sheet line: which checks failed and whether they were rerun before, flaky or real? [PRS-09]
 // It can be pressed before the checks are in: the sheet closes, and the rerun goes ahead once they are.
-function rerunEntry(label: string, details: SheetDetails | undefined, rerun: (runIds?: number[]) => void): SheetEntry {
+function rerunEntry(label: string, details: SheetDetails | undefined, rerun: (failing?: FailingChecks[]) => void): SheetEntry {
   const base = { key: "rerun", icon: ACTION_ICONS.rerun, label, live: true };
   const line = rerunState(details);
-  if (line.state === "ready") return { ...base, detailNode: <RerunDetail failing={line.failing} arrived={!!details?.arrived} />, hint: failingList(line.failing), onPress: () => rerun(line.runIds) };
+  if (line.state === "ready") return { ...base, detailNode: <RerunDetail failing={line.failing} arrived={!!details?.arrived} />, hint: failingList(line.failing), onPress: () => rerun(line.failing) };
   if (line.state === "checking") return { ...base, detail: line.detail, onPress: () => rerun() };
   return { ...base, detail: line.detail, ...(line.state === "elsewhere" ? { hint: failingList(line.failing) } : {}), disabled: true, onPress: () => {} };
 }
@@ -291,7 +291,7 @@ function sheetEntry(step: SheetStep, item: Item, actions: Actions, { onPerform, 
     case "ask":
       return { key: step.action, icon: "agent", label: `${step.label}…`, detail: step.detail, onPress: withOptions(step.label, step.session) };
     case "rerun":
-      return rerunEntry(step.label, details, (runIds) => close(() => actions.rerun(item, runIds))());
+      return rerunEntry(step.label, details, (failing) => close(() => actions.rerun(item, failing))());
     case "action":
       return { key: step.action, icon: ACTION_ICONS[step.action], label: step.label, detail: step.detail, housekeeping: step.housekeeping, onPress: () => onPerform(step.action) };
     case "github":

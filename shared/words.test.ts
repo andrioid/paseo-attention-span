@@ -4,7 +4,7 @@ import { issueUrl } from "./identity";
 import { openLabels, sheetPlan } from "./item-view";
 import { agent, item, viewMeta } from "./test-builders";
 import { wrapItems } from "./wrap-up";
-import { numberOf, providerAt, wordsAt } from "./words";
+import { asReason, closeReasons, numberOf, providerAt, wordsAt } from "./words";
 
 const hosts = { "git.example.com": { provider: "gitlab" as const, supports: [] } };
 const viewer = { login: "me", hosts };
@@ -39,6 +39,11 @@ describe("an item in its provider's words", () => {
     const ask = { key: `${GITLAB}#5`, repo: GITLAB, number: 5, title: "t", url: "u", prs: [row(7), row(8)], mergedAt: "2026-11-13T10:00:00Z" };
     const [asked] = wrapItems({ ...viewMeta(), history: [], doing: [], waiting: [], closeAsks: [ask], hosts }, [agent("a", "acme/shop#1")]);
     expect(asked.wrap.finish).toMatch(/^!7 and !8 merged/);
+  });
+
+  it("NXT-11: an issue is closed for a reason on GitHub, and just closed on GitLab", () => {
+    expect([...closeReasons("acme/shop", hosts), undefined].map(asReason)).toEqual([" as completed", " as not planned", ""]);
+    expect(closeReasons(GITLAB, hosts)).toEqual([]);
   });
 
   it("SES-11: an issue known only by its key opens at its provider", () => {

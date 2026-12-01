@@ -5,7 +5,7 @@ import { type AgentSummary, isIdle, matchSessions, type Viewer, type WrapItem } 
 import { type ArchiveOutcome, type KeptRow, keptText, sheetLines, type UnsavedSession, unsavedWords } from "../shared/archive";
 import { allWrapBusy, wrapBusy } from "../shared/got-it";
 import { cleanSingle, sessionCleanliness, sessionUnsaved } from "../shared/wrap-up";
-import { numberOf, wordsAt } from "../shared/words";
+import { asReason, closeReasons, numberOf, wordsAt } from "../shared/words";
 import { CardList, CardRow } from "./card";
 import { stateMark } from "./mark";
 import { type FetchDetails, itemDetailsQueries, useDetails } from "./details";
@@ -119,6 +119,7 @@ function AskRow({
   onStartSession,
 }: { item: WrapItem; sessions: AgentSummary[]; first: boolean; busy: ReadonlySet<string>; viewer: Viewer | null; openSession: (agentId: string) => void; fetchDetails: FetchDetails } & AskProps) {
   const name = numberOf(item, viewer?.hosts);
+  const as = asReason(closeReasons(item.repo, viewer?.hosts)[0]);
   const [sheet, setSheet] = useState(false);
   const open = () => setSheet(true);
   const prefetch = usePrefetchOnRest(itemDetailsQueries(item, fetchDetails));
@@ -134,7 +135,7 @@ function AskRow({
       onOpen={open}
       hover={prefetch}
       busy={blocked}
-      primary={{ label: `Close ${name}`, accessibilityLabel: `Close ${name} as completed`, icon: "issueClosed", onPress: () => onCloseIssue(item) }}
+      primary={{ label: `Close ${name}`, accessibilityLabel: `Close ${name}${as}`, icon: "issueClosed", onPress: () => onCloseIssue(item) }}
       secondary={[{ label: `Details for ${name}`, icon: "chevronRight", onPress: open }]}
       overlay={
         sheet ? (
@@ -148,7 +149,7 @@ function AskRow({
               { ...startAnotherEntry(sessions.length > 0, () => { close(); onStartSession(item); }), disabled: blocked },
               {
                 key: "close", label: `Close ${name}`, icon: "issueClosed",
-                detail: "Closes as completed, with Undo", disabled: blocked,
+                detail: `Closes${as}, with Undo`, disabled: blocked,
                 onPress: () => { close(); onCloseIssue(item); },
               },
               {

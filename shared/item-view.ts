@@ -186,12 +186,12 @@ export function soleStep(steps: SheetStep[]): SheetStep | undefined {
   return loud.length === 1 ? loud[0] : undefined;
 }
 
-// Rerun's line before it's pressed: still checking, nothing it can rerun and why, or the runs to rerun [PRS-09].
+// Rerun's line before it's pressed: still checking, nothing it can rerun and why, or the failing checks to rerun [PRS-09].
 // Checking can be pressed: the sheet closes, and the rerun goes ahead once the checks are in.
 export type RerunState =
   | { state: "checking" | "unknown" | "none"; detail: string }
   | { state: "elsewhere"; detail: string; failing: FailingChecks[] }
-  | { state: "ready"; failing: FailingChecks[]; runIds: number[] };
+  | { state: "ready"; failing: FailingChecks[] };
 
 export function rerunState(details: { data?: { failing: FailingChecks[] }; isLoading: boolean } | undefined): RerunState {
   if (!details || details.isLoading) return { state: "checking", detail: "Checking which checks failed…" };
@@ -200,7 +200,7 @@ export function rerunState(details: { data?: { failing: FailingChecks[] }; isLoa
   const summary = summarizeRerun(failing);
   if (summary.failed === 0) return { state: "none", detail: "No failed checks on the latest commit" };
   if (summary.runIds.length === 0) return { state: "elsewhere", detail: `${summary.failed} failed, none in GitHub Actions, so none can be rerun here`, failing };
-  return { state: "ready", failing, runIds: summary.runIds };
+  return { state: "ready", failing };
 }
 
 // What a wait counts from, in words: my question, my tag, or my last push or reply [WAI-01].

@@ -165,7 +165,7 @@ export interface ReviewerChoices {
   teamsNote?: string;
 }
 
-// GitHub's reasons for closing an issue that Next up offers [NXT-11].
+// The reasons for closing an issue that Next up offers, where its provider has them [NXT-11].
 export const IssueCloseReason = z.enum(["completed", "not_planned"]);
 export type IssueCloseReason = z.infer<typeof IssueCloseReason>;
 

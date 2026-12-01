@@ -1,4 +1,4 @@
-import { EVERY_ACTION, type IssueCloseReason, type ItemDetails, type ProjectsAccess, type Reviewer, type ReviewerChoices, type SourceAction, type Target, type UnclaimedSource } from "../shared/attention";
+import { EVERY_ACTION, type FailingChecks, type IssueCloseReason, type ItemDetails, type ProjectsAccess, type Reviewer, type ReviewerChoices, type SourceAction, type Target, type UnclaimedSource } from "../shared/attention";
 import type { AttentionConfig, SessionKind } from "../shared/config";
 import type { ProviderId } from "../shared/identity";
 import type { CliStatus, CoverageCheck, CoverageKind, HostCli, IssueField } from "../shared/setup";
@@ -53,7 +53,8 @@ export interface Changes {
   close(target: Target, comment?: string): Promise<void>;
   claim(target: Target): Promise<void>;
   unclaim(target: Target): Promise<void>;
-  closeIssue(target: Target, reason: IssueCloseReason, comment?: string): Promise<void>;
+  // With a reason where there's one to give (`closeReasons` in shared/words.ts).
+  closeIssue(target: Target, reason: IssueCloseReason | undefined, comment?: string): Promise<void>;
   reopenIssue(target: Target): Promise<void>;
   setReady(target: Target, ready: boolean): Promise<void>;
   setAutoMerge(target: Target, on: boolean): Promise<void>;
@@ -61,7 +62,8 @@ export interface Changes {
   requestReviewers(target: Target, reviewers: string[], on: boolean): Promise<void>;
   // Who may be asked, fetched when the picker opens.
   reviewerChoices(target: Target, recent: Reviewer[], login: string | null): Promise<ReviewerChoices>;
-  rerunFailed(repo: string, runIds: number[]): Promise<void>;
+  // With the failing checks its sheet showed, of my stack.
+  rerunFailed(target: Target, failing: FailingChecks[]): Promise<void>;
 }
 
 // What goes with a change: its Undo, or what it's chosen from.

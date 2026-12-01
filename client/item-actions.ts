@@ -2,7 +2,7 @@ import { openExternalUrl, type PluginScreenProps, usePaseo, useRpc } from "@getp
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import type { ActionId, AgentSummary, AttentionView, DismissTab, HistoryFilter, IssueCloseReason, Item, NextUpIssue, Target, Viewer, WrapItem } from "../shared/attention";
+import type { ActionId, AgentSummary, AttentionView, DismissTab, FailingChecks, HistoryFilter, IssueCloseReason, Item, NextUpIssue, Target, Viewer, WrapItem } from "../shared/attention";
 import type { AttentionConfig, SessionKind } from "../shared/config";
 import { summarizeRerun } from "../shared/checks";
 import { ALL_NOTES, ALL_WRAP } from "../shared/got-it";
@@ -11,7 +11,7 @@ import { parseKey } from "../shared/identity";
 import { actionUrl } from "../shared/item-view";
 import type { FilterChange } from "../shared/next-up-filter";
 import { ACTION_SESSION, renderPrompt } from "../shared/prompts";
-import { numberOf, wordsAt } from "../shared/words";
+import { asReason, closeReasons, numberOf, wordsAt } from "../shared/words";
 import * as rpc from "../shared/rpc";
 import { type useAttention, VIEW_QUERY_KEY, writeView } from "./data";
 import { type FetchDetails, fetchTarget, itemDetailsQueries } from "./details";
@@ -75,8 +75,8 @@ export interface Actions {
   fetchDetails: FetchDetails;
   act: (item: Item, action: ActionId) => void;
   requestReviewers: (item: Item, reviewers: string[]) => void;
-  // Without run ids, it finds them first: Rerun pressed before the sheet had the failing checks.
-  rerun: (item: Item, runIds?: number[]) => void;
+  // Without the failing checks, it finds them first: Rerun pressed before the sheet had the failing checks.
+  rerun: (item: Item, failing?: FailingChecks[]) => void;
   acknowledge: (item: Item, commentIds: string[]) => void;
   confirm: (item: Item, action: "merge" | "close", comment?: string) => void;
   dismiss: (item: Item) => void;
@@ -314,9 +314,9 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
           item.key,
           "Rerun",
           async () => {
-            const runIds = known ?? summarizeRerun((await fetchTarget(queryClient, itemDetailsQueries(item, fetchDetails))).failing).runIds;
-            if (runIds.length === 0) throw new Error("no failed GitHub Actions jobs to rerun");
-            return rerunFailed({ key: item.key, target: item.target, runIds });
+            const failing = known ?? (await fetchTarget(queryClient, itemDetailsQueries(item, fetchDetails))).failing;
+            if (summarizeRerun(failing).runIds.length === 0) throw new Error("no failed GitHub Actions jobs to rerun");
+            return rerunFailed({ key: item.key, target: item.target, failing });
           },
           `Rerunning the failed jobs of ${prOf(item)} ${item.target.number}`,
         );
@@ -367,9 +367,9 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
       change(issue.key, on ? "Claim" : "Unclaim", on ? take : giveBack, `${on ? "Claimed" : "Unclaimed"} ${numberOf(issueTarget(issue), hosts)}`, on ? giveBack : take);
     },
     // Undo reopens; a comment already posted stays [NXT-11].
-    onCloseIssue: (issue: NextUpIssue, reason: IssueCloseReason, comment: string) => {
+    onCloseIssue: (issue: NextUpIssue, reason: IssueCloseReason | undefined, comment: string) => {
       const target = issueTarget(issue);
-      const done = `Closed ${numberOf(target, hosts)} as ${reason === "completed" ? "completed" : "not planned"}`;
+      const done = `Closed ${numberOf(target, hosts)}${asReason(reason)}`;
       change(issue.key, "Close", () => closeIssue({ key: issue.key, target, reason, comment: comment || undefined }), done, () => reopenIssue({ key: issue.key, target }));
     },
   };
@@ -383,7 +383,8 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
     onCloseIssue: (item: WrapItem) => {
       const key = item.wrap.itemKey;
       const target: Target = { kind: "issue", repo: item.repo, number: item.number, title: item.title, url: item.url };
-      change(item.key, "Close", () => closeIssue({ key, target, reason: "completed" }), `Closed ${numberOf(target, hosts)} as completed`, () => reopenIssue({ key, target }));
+      const [reason] = closeReasons(target.repo, hosts);
+      change(item.key, "Close", () => closeIssue({ key, target, reason }), `Closed ${numberOf(target, hosts)}${asReason(reason)}`, () => reopenIssue({ key, target }));
     },
     onKeepOpen: (item: WrapItem) => {
       const key = item.wrap.itemKey;

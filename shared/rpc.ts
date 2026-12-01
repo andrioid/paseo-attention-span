@@ -1,6 +1,6 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
-import { type AttentionView, FeedId, HistoryFilter, IssueCloseReason, type ItemDetails, type ProjectsAccess, type ReviewerChoices, type Target } from "./attention";
+import { type AttentionView, type FailingChecks, FeedId, HistoryFilter, IssueCloseReason, type ItemDetails, type ProjectsAccess, type ReviewerChoices, type Target } from "./attention";
 import { type ArchiveOutcome, ArchiveTarget } from "./archive";
 import { SessionKind } from "./config";
 import { type ConfigStatus, type CoverageCheck, CoverageKind, type HostSwitched, type IssueField, type SetupStatus } from "./setup";
@@ -94,8 +94,8 @@ export const mergePullRequest = defineRpc({ name: "pr.merge", input: z.object({ 
 export const closePullRequest = defineRpc({ name: "pr.close", input: z.object({ key: z.string(), target, comment: z.string().optional() }), output: view });
 export const claimIssue = defineRpc({ name: "issue.claim", input: z.object({ key: z.string(), target }), output: view });
 export const unclaimIssue = defineRpc({ name: "issue.unclaim", input: z.object({ key: z.string(), target }), output: view });
-// Close an issue from Next up; reopen is its Undo [NXT-11].
-export const closeIssue = defineRpc({ name: "issue.close", input: z.object({ key: z.string(), target, reason: IssueCloseReason, comment: z.string().optional() }), output: view });
+// Close an issue from Next up, with a reason where its provider has them; reopen is its Undo [NXT-11].
+export const closeIssue = defineRpc({ name: "issue.close", input: z.object({ key: z.string(), target, reason: IssueCloseReason.optional(), comment: z.string().optional() }), output: view });
 export const reopenIssue = defineRpc({ name: "issue.reopen", input: z.object({ key: z.string(), target }), output: view });
 // `ready: false` and `on: false` are the Undo of each.
 export const setReady = defineRpc({ name: "pr.ready", input: z.object({ key: z.string(), target, ready: z.boolean() }), output: view });
@@ -104,7 +104,8 @@ export const setAutoMerge = defineRpc({ name: "pr.auto-merge", input: z.object({
 export const requestReviewers = defineRpc({ name: "pr.request-reviewers", input: z.object({ key: z.string(), target, reviewers: z.array(z.string()), on: z.boolean() }), output: view });
 // `target` is what the comments are on: the ids alone don't say whose they are.
 export const react = defineRpc({ name: "comment.react", input: z.object({ key: z.string(), target: z.object({ key: z.string(), repo: z.string() }), subjectIds: z.array(z.string()), on: z.boolean() }), output: view });
-export const rerunFailed = defineRpc({ name: "checks.rerun", input: z.object({ key: z.string(), target, runIds: z.array(z.number()) }), output: view });
+// With the failing checks the sheet knows, its stack's too.
+export const rerunFailed = defineRpc({ name: "checks.rerun", input: z.object({ key: z.string(), target, failing: z.array(z.custom<FailingChecks>()) }), output: view });
 
 // What an item's sheet shows beyond the card [ATT-06]. `checks` asks for failing checks too, for Rerun.
 export const itemDetails = defineRpc({

@@ -15,7 +15,7 @@ import {
 } from "../shared/attention";
 import type { NextUpSource } from "../shared/config";
 import { issueOffers, sessionSignal } from "../shared/item-view";
-import { numberOf, wordsAt } from "../shared/words";
+import { closeReasons, numberOf, wordsAt } from "../shared/words";
 import { CLEAR_FILTER, type FilterChange, nextUpFilter, repoGroups } from "../shared/next-up-filter";
 import type { WorkKind } from "../shared/work";
 import type { IconName } from "./icons";
@@ -61,7 +61,7 @@ interface Props {
   // Claim without starting, or give an assigned issue back [NXT-07].
   onClaim: (issue: NextUpIssue, on: boolean) => void;
   // Close it, once I've confirmed the reason [NXT-11].
-  onCloseIssue: (issue: NextUpIssue, reason: IssueCloseReason, comment: string) => void;
+  onCloseIssue: (issue: NextUpIssue, reason: IssueCloseReason | undefined, comment: string) => void;
   onOpenAgent: (agentId: string) => void;
   // The New issue sheet [ISS-01].
   onNewIssue: () => void;
@@ -209,7 +209,7 @@ export function IssueRow({ issue, claim, first, agents, viewer, busy, fetchDetai
   const kind = issue.work?.kind;
   const place = { kind: "issue" as const, repo: issue.repo, number: issue.number };
   const name = numberOf(place, viewer?.hosts);
-  const close = (reason: IssueCloseReason) => (comment: string) => (setClosing(false), onCloseIssue(issue, reason, comment));
+  const close = (reason?: IssueCloseReason) => (comment: string) => (setClosing(false), onCloseIssue(issue, reason, comment));
   return (
     <CardRow
       first={first}
@@ -233,10 +233,12 @@ export function IssueRow({ issue, claim, first, agents, viewer, busy, fetchDetai
           ? {
               text: `Close ${name}? A comment is only posted if you write one.`,
               comment: true,
-              choices: [
-                { label: "Completed", icon: "issueClosed", solid: true, onConfirm: close("completed") },
-                { label: "Not planned", icon: "notPlanned", onConfirm: close("not_planned") },
-              ],
+              choices: closeReasons(issue.repo, viewer?.hosts).length
+                ? [
+                    { label: "Completed", icon: "issueClosed", solid: true, onConfirm: close("completed") },
+                    { label: "Not planned", icon: "notPlanned", onConfirm: close("not_planned") },
+                  ]
+                : [{ label: "Close issue", icon: "issueClosed", solid: true, onConfirm: close() }],
               onCancel: () => setClosing(false),
             }
           : null
@@ -304,7 +306,7 @@ function IssueSheet({
     ...(sessions.length ? [startAnotherEntry(true, withOptions)] : []),
     // Giving it up or closing it sits apart, below the work [ATT-06].
     ...(offers.closes
-      ? [{ key: "close", icon: "issueClosed" as const, label: "Close issue", detail: "Asks first: as completed or not planned, with an optional comment", housekeeping: true, onPress: close(onCloseIssue) }]
+      ? [{ key: "close", icon: "issueClosed" as const, label: "Close issue", detail: `Asks first${closeReasons(issue.repo, hosts).length ? ": as completed or not planned" : ""}, with an optional comment`, housekeeping: true, onPress: close(onCloseIssue) }]
       : []),
   ];
   return (

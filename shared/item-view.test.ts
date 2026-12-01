@@ -138,7 +138,7 @@ describe("Rerun failed jobs' line", () => {
 
   it("PRS-09: reruns the failed GitHub Actions runs", () => {
     const state = rerunState({ isLoading: false, data: { failing: failing([{ name: "lint", rerunnable: true }], [{ id: 11, attempt: 1 }, { id: 12, attempt: 2 }]) } });
-    expect(state.state === "ready" && state.runIds).toEqual([11, 12]);
+    expect(state.state === "ready" && state.failing.flatMap(({ runs }) => runs.map(({ id }) => id))).toEqual([11, 12]);
   });
 });
 

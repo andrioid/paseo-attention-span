@@ -112,7 +112,7 @@ export default function contribute(server: PluginServerContext) {
     }),
   );
   server.handle(rpc.react, ({ key, target, subjectIds, on }) => act(key, target, "react", (at) => at.react(subjectIds, on), on ? chip("acknowledged", "neutral", "thumbUp") : null));
-  server.handle(rpc.rerunFailed, ({ key, target, runIds }) => act(key, target, "rerunFailed", (at) => at.rerunFailed(target.repo, runIds), chip("rerunning")));
+  server.handle(rpc.rerunFailed, ({ key, target, failing }) => act(key, target, "rerunFailed", (at) => at.rerunFailed(target, failing), chip("rerunning")));
   server.handle(rpc.itemDetails, ({ subject, target, checks }) => ready(async () => {
     const at = attention.source(subject.repo);
     // One request asks for both.
