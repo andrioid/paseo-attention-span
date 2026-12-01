@@ -1,12 +1,11 @@
 import { GITHUB_HOST, repoPlace } from "../shared/identity";
 import { named, sameName } from "../shared/names";
 import type { CliStatus, HostCli } from "../shared/setup";
-import { type Adf, markdown } from "./adf";
+import { type Adf, markdown, opening } from "./adf";
 import { NoAnswer } from "./cli";
 import { closedIssue, FIELDS, iso, issue, type JiraUser, type Priority, PROJECT_KEY, statuses, type WorkItem } from "./jira-adapter";
 import { log } from "./log";
 import type { Person } from "./model";
-import { clip } from "./prompt-text";
 import type { SessionContext } from "./session-context";
 import { type Adapter, OtherAccount, type Source, Waiting } from "./source";
 import { historySince } from "./time-zone";
@@ -235,8 +234,8 @@ function jiraSource(ask: AskTwg, host: string): Source {
     },
 
     async itemDetails({ repo, number }) {
-      const text = markdown((await read(nameOf(repo, number), false))?.description);
-      return { linked: [], failing: [], ...(text ? { description: clip(text, DESCRIPTION) } : {}) };
+      const text = opening((await read(nameOf(repo, number), false))?.description, DESCRIPTION);
+      return { linked: [], failing: [], ...(text ? { description: text } : {}) };
     },
     // Its code is in another host's repository, which says [SES-07].
     defaultBranch: async () => null,

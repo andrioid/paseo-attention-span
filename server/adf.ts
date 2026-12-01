@@ -24,7 +24,7 @@ const escaped = (said: string) => said.replace(/[\\`*[\]<|~]|&(?=#?\w*(?:;|$))|(
 // With the web's addresses as links, less what ends a sentence.
 const literal = (said: string) =>
   said
-    .split(/(https?:\/\/[^\s<>"`\\|]*[^\s<>"`\\|[\]().,;:!?'*_~])/i)
+    .split(/(https?:\/\/[^\s<>"`\\|[\]]*[^\s<>"`\\|[\]().,;:!?'*_~])/i)
     .map((part, at) => (at % 2 ? `<${part}>` : escaped(part)))
     .join("");
 // The same at the start of a line, for what would be a heading, quote, list or rule there, or code by how far in it is.
@@ -162,4 +162,30 @@ function blocks(nodes: Adf[]): string[] {
 export function markdown(document: Adf | string | null | undefined): string {
   if (!document || typeof document === "string") return lineStarts(literal((document ?? "").trim()));
   return blocks([document]).join("\n\n").trim();
+}
+
+// What was typed, with nothing made of it.
+const plain = (node: Adf): string =>
+  node.text ??
+  (node.type === "hardBreak"
+    ? "\n"
+    : children(node)
+        .map(plain)
+        .join(node.type === "paragraph" || node.type === "heading" ? "" : " "));
+
+// Its start, in whole blocks: cut anywhere else, half a link or code would be read as something else. A first block that's too
+// long is cut as typed.
+export function opening(document: Adf | string | null | undefined, max: number): string {
+  const whole = markdown(document);
+  if (whole.length <= max || !document) return whole;
+  const start = (said: string) => `${lineStarts(escaped(said.trim().slice(0, max).trimEnd()))}…`;
+  if (typeof document === "string") return start(document);
+  const fit: string[] = [];
+  let room = max;
+  for (const block of blocks([document])) {
+    room -= block.length + 2;
+    if (room < 0) break;
+    fit.push(block);
+  }
+  return fit.length ? `${fit.join("\n\n")}\n\n…` : start(plain(document));
 }

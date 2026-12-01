@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Adf, markdown } from "./adf";
+import { type Adf, markdown, opening } from "./adf";
 
 const node = (type: string, content: Adf[] = [], attrs: Record<string, unknown> = {}): Adf => ({ type, content, attrs });
 const text = (said: string, ...marks: NonNullable<Adf["marks"]>): Adf => ({ type: "text", text: said, marks });
@@ -77,6 +77,21 @@ describe("a Jira description, as a sheet and a prompt show it [ATT-06, SES-04]",
     ["a link shown by its own address", p(text("https://x.example/[a](b)", { type: "link", attrs: { href: "https://x.example/[a](b)" } })), "<https://x.example/%5Ba%5D%28b%29>"],
   ])("what was typed stays that: %s", (_what, content, expected) => {
     expect(markdown(content)).toBe(expected);
+  });
+
+  it("a long one ends between blocks, so nothing is cut into something else, and says there's more", () => {
+    const long = `https://x.example/[open](file:///tmp/a)/${"a".repeat(90)}`;
+    const of = (...paragraphs: string[]) =>
+      node(
+        "doc",
+        paragraphs.map((said) => p(text(said))),
+      );
+    expect(opening(of("One", "two *three*", long), 60)).toBe("One\n\ntwo \\*three\\*\n\n…");
+    expect(opening(of("One", "two"), 60)).toBe("One\n\ntwo");
+    for (const cut of [opening(of(long), 60), opening(long, 60)]) {
+      expect(cut).toMatch(/^https\\:\/\/x\.example\/\\\[open\\\]\(file\\:\/\/.*a…$/);
+    }
+    expect(opening(node("doc", [node("bulletList", [item(p(text("first"))), item(p(text("x".repeat(90))))])]), 40)).toMatch(/^first x+…$/);
   });
 
   it("nothing, and text from before the format", () => {
