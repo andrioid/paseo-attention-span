@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AttentionView, Item, ReviewerChoices, Target } from "../shared/attention";
+import { type AttentionView, can, type Item, type ReviewerChoices, type Target } from "../shared/attention";
 import { actionDetail } from "../shared/item-view";
 import type { CliAnswer } from "./cli";
 import type * as Ports from "./port";
@@ -171,7 +171,7 @@ describe("👍", () => {
 });
 
 // Each change to a merge request, as the app asks for it.
-const changes: [name: string, input: object][] = [["pr.ready", { ready: true }], ["pr.request-reviewers", { reviewers: ["bob"], on: true }]];
+const changes: [name: string, input: object][] = [["pr.ready", { ready: true }], ["pr.request-reviewers", { reviewers: ["bob"], on: true }], ["pr.close", { comment: "No" }], ["pr.reopen", {}]];
 
 describe("every change to a merge request", () => {
   const elsewhere: [string, Partial<Target>][] = [
@@ -269,5 +269,46 @@ describe("Request review", () => {
     expect([choices.suggested, choices.teams, choices.members!.map(({ login }) => login)]).toEqual([[], [], ["bob"]]);
     expect(actionDetail("request_review", card(await view())!, await view())).toBe("Pick people to review !1");
     expect([offered(await view(), 1).includes("request_review"), offered(await view(), 2).includes("request_review")]).toEqual([true, false]);
+  });
+});
+
+describe("Close", () => {
+  const rest = `projects/${encodeURIComponent(PATH)}/merge_requests/1`;
+  const stale = (fields: object = {}) => mr(1, { draft: true, detailedMergeStatus: "DRAFT_STATUS", updatedAt: ago(24 * 40), ...fields });
+  const does = ({ with: { state_event: event } }: Sent) => ({ body: { state: event === "reopen" ? "opened" : "closed" } });
+
+  it("PRS-07, ATT-14: closes a stale draft, with a comment only when I wrote one, and Undo reopens it", async () => {
+    site.mine = [stale()];
+    site.write = does;
+    const { ask, view } = await plugin();
+    const { actions, target } = card(await view())!;
+    expect(actions).toContain("close");
+    expect(card(await ask("pr.close", { key: key(1), target, comment: " " }))).toBeUndefined();
+    expect(site.sent).toEqual([{ what: `PUT ${rest}`, with: { state_event: "close" } }]);
+    const back = await ask("pr.reopen", { key: key(1), target });
+    expect(card(back)).toBeDefined();
+    expect(can(back, REPO, "reopen")).toBe(true);
+    expect(site.sent.at(-1)).toEqual({ what: `PUT ${rest}`, with: { state_event: "reopen" } });
+    site.sent = [];
+    await ask("pr.close", { key: key(1), target, comment: "Superseded" });
+    expect(site.sent).toEqual([{ what: `POST ${rest}/notes`, with: { body: "Superseded" } }, { what: `PUT ${rest}`, with: { state_event: "close" } }]);
+  });
+
+  it.each<[string, Answer, RegExp]>([
+    ["refuses", refused(403, "403 Forbidden"), /You don't have permission.*403 Forbidden/],
+    ["is signed in with a token that only reads", { code: 1, body: { error: "insufficient_scope", error_description: "The request requires higher privileges than provided by the access token." } }, /can read but not write/],
+    ["leaves it open", { body: { state: "opened" } }, /GitLab left it opened/],
+  ])("PRS-07: where GitLab %s, it says why and the card stays", async (_how, answer, says) => {
+    site.mine = [stale()];
+    site.write = () => answer;
+    if (/only reads/.test(_how)) site.scopes = ["read_api"];
+    const { ask, get } = await plugin();
+    await expect(ask("pr.close", { key: key(1), target: card(await get())!.target })).rejects.toThrow(says);
+    expect(card(await get())).toBeDefined();
+  });
+
+  it("PRS-07: isn't offered where I may not change it", async () => {
+    site.mine = [stale({ userPermissions: { canMerge: true, updateMergeRequest: false } })];
+    expect(offered(await (await plugin()).view())).toEqual(["refresh"]);
   });
 });

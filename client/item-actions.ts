@@ -2,7 +2,7 @@ import { openExternalUrl, type PluginScreenProps, usePaseo, useRpc } from "@getp
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import type { ActionId, AgentSummary, AttentionView, DismissTab, FailingChecks, HistoryFilter, IssueCloseReason, Item, NextUpIssue, Target, Viewer, WrapItem } from "../shared/attention";
+import { type ActionId, type AgentSummary, type AttentionView, can, type DismissTab, type FailingChecks, type HistoryFilter, type IssueCloseReason, type Item, type NextUpIssue, type Target, type Viewer, type WrapItem } from "../shared/attention";
 import type { AttentionConfig, SessionKind } from "../shared/config";
 import { summarizeRerun } from "../shared/checks";
 import { ALL_NOTES, ALL_WRAP } from "../shared/got-it";
@@ -115,6 +115,7 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
   const update = useRpc(rpc.updateBranch);
   const merge = useRpc(rpc.mergePullRequest);
   const close = useRpc(rpc.closePullRequest);
+  const reopen = useRpc(rpc.reopenPullRequest);
   const claim = useRpc(rpc.claimIssue);
   const unclaim = useRpc(rpc.unclaimIssue);
   const setReady = useRpc(rpc.setReady);
@@ -338,7 +339,13 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
       confirm: (item, action, comment) =>
         action === "merge"
           ? change(item.key, "Merge", () => merge({ key: item.key, target: item.target }), `${prOf(item)} ${item.target.number} merged`)
-          : change(item.key, "Close", () => close({ key: item.key, target: item.target, comment }), `${prOf(item)} ${item.target.number} closed`),
+          : change(
+              item.key,
+              "Close",
+              () => close({ key: item.key, target: item.target, comment }),
+              `${prOf(item)} ${item.target.number} closed`,
+              can(view, item.target.repo, "reopen") ? () => reopen({ key: item.key, target: item.target }) : undefined,
+            ),
       // Got it on every Changed by others note at once; one Undo brings them all back [HIS-07].
       gotItAll: (items) => {
         const ids = items.flatMap((item) => (item.change ? [item.change.id] : []));

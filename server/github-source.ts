@@ -23,7 +23,7 @@ const tokenSource = (): ProjectsAccess["token"] => (process.env.GH_TOKEN ? "GH_T
 const each = <A, B>(found: Map<string, A | null>, make: (node: A) => B) => new Map([...found].map(([id, node]) => [id, node && make(node)]));
 
 // Everything there is to do, or to ask.
-export type GitHubActions = Changes & Asks & Coverage;
+export type GitHubActions = Omit<Changes, "reopen"> & Asks & Coverage;
 export const gitHubActions: GitHubActions = {
   ...actions,
   itemDetails,

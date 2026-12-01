@@ -92,6 +92,8 @@ export const projectsAccess = defineRpc({ name: "config.projects-access", input:
 export const updateBranch = defineRpc({ name: "pr.update-branch", input: z.object({ key: z.string(), target }), output: view });
 export const mergePullRequest = defineRpc({ name: "pr.merge", input: z.object({ key: z.string(), target }), output: view });
 export const closePullRequest = defineRpc({ name: "pr.close", input: z.object({ key: z.string(), target, comment: z.string().optional() }), output: view });
+// Its Undo, where the source has it.
+export const reopenPullRequest = defineRpc({ name: "pr.reopen", input: z.object({ key: z.string(), target }), output: view });
 export const claimIssue = defineRpc({ name: "issue.claim", input: z.object({ key: z.string(), target }), output: view });
 export const unclaimIssue = defineRpc({ name: "issue.unclaim", input: z.object({ key: z.string(), target }), output: view });
 // Close an issue from Next up, with a reason where its provider has them; reopen is its Undo [NXT-11].

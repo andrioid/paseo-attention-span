@@ -40,6 +40,14 @@ export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliS
     return new Error(login ? `You don't have permission for that on ${host}. GitLab says: ${words}` : `Signed out of ${host}. Run ${signIn(host)} on the machine that runs Paseo.`);
   }
 
+  // A request that changes something, answered with what it's on afterwards; null where GitLab answers with nothing.
+  async function send<T>(method: "POST" | "PUT", path: string, body: object): Promise<T | null> {
+    const answer = await run(["api", "--hostname", host, "--method", method, "--header", "Content-Type: application/json", "--input", "-", path], { input: JSON.stringify(body), timeoutMs: WRITE_TIMEOUT_MS });
+    const said = parsed<T & { message?: unknown }>(answer.stdout);
+    if (answer.code !== 0) throw await refusal(reason(said) || glabError(answer));
+    return said;
+  }
+
   // The fields of a mutation by their aliases, each with what it refused.
   type Payloads<T> = Record<string, T & { errors: string[] }>;
   async function mutate<T = object>(mutation: string, variables: Record<string, unknown>, done: RegExp = /^$/): Promise<Payloads<T>> {
@@ -57,6 +65,15 @@ export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliS
     const own = itemKey(repo, number, "!");
     if (kind !== "pr" || on !== host || !/^[\w.-]+(\/[\w.-]+)+$/.test(path) || !Number.isSafeInteger(number) || number < 1 || (key ?? own) !== own) throw new Error(`${itemKey(repo, number)} is not a merge request on ${host}.`);
     return { path, iid: String(number) };
+  }
+  const restOf = (target: Target) => {
+    const { path, iid } = mergeRequest(target);
+    return `projects/${encodeURIComponent(path)}/merge_requests/${iid}`;
+  };
+
+  async function turn(target: Target, event: "close" | "reopen", state: string): Promise<void> {
+    const after = await send<{ state?: string }>("PUT", restOf(target), { state_event: event });
+    if (after?.state !== state) throw new Error(`GitLab left it ${after?.state ?? "as it was"}.`);
   }
 
   // What a merge request has now, asked just before it's changed.
@@ -76,6 +93,15 @@ export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliS
       );
       if (done.mergeRequest?.draft !== !ready) throw new Error(`GitLab left it ${ready ? "a draft" : "ready"}.`);
     },
+
+    // Close a stale draft; comment only when I wrote one [PRS-07].
+    async close(target: Target, comment?: string) {
+      if (comment?.trim()) await send("POST", `${restOf(target)}/notes`, { body: comment.trim() });
+      await turn(target, "close", "closed");
+    },
+
+    // Undo of Close. A comment already posted stays [ATT-14].
+    reopen: (target: Target) => turn(target, "reopen", "opened"),
 
     // Who may be asked: the project's members, as GitLab has no suggestions of its own [PRS-12].
     async reviewerChoices(target: Target, recent: Reviewer[], login: string | null): Promise<ReviewerChoices> {

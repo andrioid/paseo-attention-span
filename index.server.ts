@@ -97,6 +97,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(rpc.updateBranch, ({ key, target }) => act(key, target, "updateBranch", (at) => at.updateBranch(seen(target)), chip("updating")));
   server.handle(rpc.mergePullRequest, ({ key, target }) => act(key, target, "merge", (at) => at.merge(seen(target)), { kind: "finished" }));
   server.handle(rpc.closePullRequest, ({ key, target, comment }) => act(key, target, "close", (at) => at.close(target, comment), { kind: "gone" }));
+  server.handle(rpc.reopenPullRequest, ({ key, target }) => act(key, target, "reopen", (at) => at.reopen(target), null));
   server.handle(rpc.claimIssue, ({ key, target }) => act(key, target, "claim", (at) => at.claim(target), { kind: "claimed" }));
   server.handle(rpc.unclaimIssue, ({ key, target }) => act(key, target, "claim", (at) => at.unclaim(target), { kind: "unclaimed" }));
   server.handle(rpc.closeIssue, ({ key, target, reason, comment }) => act(key, target, "closeIssue", (at) => at.closeIssue(target, reason, comment), { kind: "finished", notPlanned: reason === "not_planned" }));

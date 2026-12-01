@@ -51,6 +51,8 @@ export interface Changes {
   updateBranch(target: Target): Promise<void>;
   merge(target: Target): Promise<void>;
   close(target: Target, comment?: string): Promise<void>;
+  // Close's Undo, where it has one.
+  reopen(target: Target): Promise<void>;
   claim(target: Target): Promise<void>;
   unclaim(target: Target): Promise<void>;
   // With a reason where there's one to give (`closeReasons` in shared/words.ts).

@@ -585,6 +585,7 @@ export const SOURCE_ACTIONS = {
   updateBranch: "update a branch",
   merge: "merge",
   close: "close a change",
+  reopen: "reopen a change",
   claim: "claim or unclaim an issue",
   closeIssue: "close or reopen an issue",
   setReady: "mark a change ready for review",
