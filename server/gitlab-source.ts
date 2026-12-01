@@ -13,8 +13,10 @@ import type { LiveAsk, LiveFound, SavedHost, Source } from "./source";
 
 // Settings, the checklist and the list of hosts wait on it, and a host that hangs would hold it up for good.
 const STATUS_TIMEOUT_MS = 10_000;
-// Who closed a merge request is asked of at most this many a refresh, and of each once.
+// Who closed a merge request is asked of at most this many a refresh, and of each once. One that couldn't be read is asked
+// again after half an hour, then twice as long each time, up to a day.
 const CLOSERS = 10;
+const closerWaitMs = (failures: number) => Math.min(30 * 60_000 * 2 ** (failures - 1), DAY_MS);
 // GitLab's lists come from its database, unlike GitHub's search.
 const SETTLE_MS = 5_000;
 
@@ -78,15 +80,22 @@ function gitLabLive(ask: Ask, login: () => string | null): Source["live"] {
   const { host, list } = ask;
   // Merge request id and when it closed -> who closed it; undefined where GitLab doesn't know.
   const closers = new Map<string, Person | undefined>();
+  // Those that couldn't be read: how often, and when each is due again.
+  const unread = new Map<string, { failures: number; dueAt: number }>();
 
   const closing = ({ id, closedAt }: EndedChange) => `${id} ${closedAt}`;
-  async function withCloser(mr: EndedChange, now: boolean, at: Context): Promise<EndedChange> {
+  async function withCloser(mr: EndedChange, now: Date | null, at: Context): Promise<EndedChange> {
     const id = closing(mr);
     if (!closers.has(id)) {
       if (!now) return mr;
       const project = encodeURIComponent(repoPlace(mr.repo).path);
       const found = await ask.rest<{ closed_by?: { username: string; avatar_url?: string } | null }>(`projects/${project}/merge_requests/${mr.number}`);
-      if (!found) return mr; // asked again next time
+      if (!found) {
+        const failures = (unread.get(id)?.failures ?? 0) + 1;
+        unread.set(id, { failures, dueAt: now.getTime() + closerWaitMs(failures) });
+        return mr;
+      }
+      unread.delete(id);
       closers.set(id, person(found.closed_by && { username: found.closed_by.username, avatarUrl: found.closed_by.avatar_url }, at) ?? undefined);
     }
     const by = closers.get(id);
@@ -115,8 +124,10 @@ function gitLabLive(ask: Ask, login: () => string | null): Source["live"] {
     const at = contextOf(host, me);
     const merged = present(listed(over.list.merged).map((mr) => ended(mr, true, at))).filter(({ closedAt }) => closedAt >= since);
     const closed = present(listed(over.list.closed).map((mr) => ended(mr, false, at))).filter(({ closedAt }) => closedAt >= since);
-    const asking = closed.filter((mr) => !closers.has(closing(mr))).slice(0, CLOSERS);
-    const closedBy = await Promise.all(closed.map((mr) => withCloser(mr, asking.includes(mr), at)));
+    // Never asked first, then those due longest, so those that can't be read hold up no other.
+    const due = (mr: EndedChange) => unread.get(closing(mr))?.dueAt ?? 0;
+    const asking = closed.filter((mr) => !closers.has(closing(mr)) && due(mr) <= now.getTime()).sort((a, b) => due(a) - due(b)).slice(0, CLOSERS);
+    const closedBy = await Promise.all(closed.map((mr) => withCloser(mr, asking.includes(mr) ? now : null, at)));
 
     const ofMine = listed(mine.list.mine);
     const asksForMe = listed(reviews.list.reviews).filter((mr) => asksMe(mr, at));

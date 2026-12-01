@@ -291,11 +291,29 @@ describe("the rest of a refresh", () => {
     expect(said(h.view)).toEqual(["closed 3 carol", "merged 1 bob"]);
     site.closers[6] = { username: "dave" };
     const lookups = () => site.requests.filter((request) => /merge_requests\/\d+$/.test(request));
+    h.jump(60 * MINUTE);
     expect(said(await h.refresh())).toEqual(["closed 3 carol", "closed 6 dave", "merged 1 bob"]);
     const before = lookups().length;
     await h.refresh();
     expect(lookups().length).toBeLessThanOrEqual(before);
     expect(lookups().filter((request) => request.endsWith("/3")).length).toBeLessThanOrEqual(1);
+  });
+
+  it("HIS-07, GH-01: closes nobody can be read for hold up no other, and aren't asked of at each refresh", async () => {
+    const site = gitLab({ closed: Array.from({ length: 12 }, (_, n) => over(n + 1, { closedAt: at(-DAY) })) });
+    site.closers[12] = { username: "carol" };
+    const h = await shown(site);
+    const asked = () => site.requests.splice(0).filter((request) => /merge_requests\/\d+$/.test(request)).length;
+    expect(asked()).toBeLessThanOrEqual(10);
+    const view = await h.refresh();
+    expect(notes(view).map(({ change }) => change?.number)).toContain(12);
+    expect(asked()).toBeLessThanOrEqual(2);
+    for (let refresh = 0; refresh < 20; refresh++) await h.refresh();
+    expect(asked()).toBeLessThanOrEqual(0);
+    h.jump(DAY);
+    site.closers[1] = { username: "dave" };
+    expect(notes(await h.refresh()).map(({ change }) => change?.number)).toContain(1);
+    expect(asked()).toBeLessThanOrEqual(10);
   });
 
   it("GH-01: a refresh is no more than 5 requests, however much there is", async () => {
