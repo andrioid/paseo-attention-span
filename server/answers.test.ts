@@ -13,7 +13,7 @@ type Failure = { message: string; type?: string; path?: (string | number)[] };
 // `asked` is the search, or the request's name where it has none.
 type Ask = { asked: string; query: string };
 // What GitHub answers besides `data`'s usual; null when gh never does.
-type Answer = { data?: Record<string, unknown>; errors?: Failure[] } | null;
+type Answer = { data?: Record<string, unknown> | null; errors?: Failure[] } | null;
 // The gh's still there.
 const running = new Set<object>();
 let answer: (ask: Ask, data: Record<string, unknown>) => Answer = () => ({});
@@ -28,7 +28,7 @@ vi.mock("node:child_process", async (original) => ({
       const found = answer({ asked, query }, usual(query, Object.keys(variables)));
       if (!found) return;
       running.delete(child);
-      const body = { data: { ...usual(query, Object.keys(variables)), ...found.data }, errors: found.errors };
+      const body = { data: found.data === null ? null : { ...usual(query, Object.keys(variables)), ...found.data }, errors: found.errors };
       child.stdout.emit("data", JSON.stringify(body));
       child.emit("close", found.errors ? 1 : 0);
     };
@@ -127,6 +127,18 @@ describe("a gh that never answers", () => {
     for (let at = 0; at < MINUTE; at += MINUTE / 4) await vi.advanceTimersByTimeAsync(MINUTE / 4), await settle();
     expect(refreshed).toHaveBeenCalled();
     expect((await now(h.service)).feeds.live).toMatchObject({ refreshing: false, error: null });
+    // The next refresh's have a minute of their own.
+    stuck = false;
+    expect((await h.refresh()).feeds.live.problems).toBeUndefined();
+  });
+
+  it("NXT-12: a search with projects that takes too long doesn't turn them off, as the one without works", async () => {
+    answer = ({ asked, query }) => (asked === "ProjectsProbe" ? { data: { viewer: { projectsV2: nodes() } } } : query.includes("projectItems") ? null : {});
+    const h = await onGh();
+    await vi.advanceTimersByTimeAsync(MINUTE / 2);
+    await settle();
+    expect(listed(await now(h.service), "assigned")).toEqual([21, 22]);
+    expect(await h.service.projectsAccess()).toMatchObject({ state: "on" });
   });
 
   it("FRESH-01, NXT-12: a search has a minute with the one it falls back on", async () => {
@@ -268,6 +280,19 @@ describe("a lookup that fails", () => {
     expect(asks).toBeGreaterThan(1);
   });
 
+  it("HIS-07: a closed PR answered with nothing twice, and twice again after an answer, is still seen reopened", async () => {
+    const closed = { ...pr(4), merged: false, mergedAt: null, closedAt: at(-2 * MINUTE), mergedBy: null, timelineItems: nodes({ createdAt: at(-2 * MINUTE), actor: { login: "me" } }) };
+    let a0: object | null = null;
+    let ended = nodes(closed);
+    answer = ({ asked }) => (asked === "ended" ? { data: { ended } } : asked === "Reopened" ? { data: { a0 } } : {});
+    const h = await onGh();
+    ended = nodes();
+    const still = { ...subject(4), state: "CLOSED", timelineItems: nodes() };
+    for (a0 of [null, null, still, null, null]) await h.refresh();
+    a0 = { ...subject(4), timelineItems: event("ReopenedEvent") };
+    expect(said(await h.refresh())).toEqual(["reopened"]);
+  });
+
   it("HIS-07: only what GitHub can't find is gone, and not said to be anyone's", async () => {
     const handed = { mine: nodes(pr(3, { assignees: nodes({ login: "bob" }) })) };
     const node = { ...subject(3), __typename: "PullRequest", assignees: nodes({ login: "bob" }), timelineItems: event("AssignedEvent") };
@@ -377,6 +402,44 @@ describe("an answer with an error", () => {
     expect(listed(view, list)).toEqual(all.slice(1));
   });
 
+  it("FRESH-01: what's hidden is left out beside one that doesn't say where, which is all that's said", async () => {
+    answer = ({ asked }) => (asked === "reviews" ? { data: without("reviews"), errors: [{ ...HIDDEN, path: first("reviews") }, TIMEOUT] } : {});
+    const { view } = await onGh();
+    expect([view.feeds.live.error, listed(view, "reviews")]).toEqual([null, [12]]);
+  });
+
+  it("FRESH-01: something in an item that isn't there fails the refresh, unlike the item", async () => {
+    answer = ({ asked }) => (asked === "mine" ? { data: { mine: nodes({ ...pr(1), commits: null }) }, errors: [{ type: "NOT_FOUND", message: "gone", path: [...first("mine"), "commits"] }] } : {});
+    expect((await onGh()).view.feeds.live.error).toBeTruthy();
+  });
+
+  it("FRESH-01: a gh that fails with pages of text says a line", async () => {
+    const h = await onGh();
+    answer = ({ asked }) => (asked === "mine" ? { data: null, errors: [{ message: `Down.\n${"more ".repeat(500)}` }] } : {});
+    expect((await h.refresh()).feeds.live.error).toBe("Down.");
+    answer = ({ asked }) => (asked === "mine" ? { data: null, errors: [{ message: "long ".repeat(500) }] } : {});
+    expect((await h.refresh()).feeds.live.error!.length).toBeLessThanOrEqual(200);
+  });
+
+  it("FRESH-01, HIS-01, GH-01: a partly updated History is tried again after 5 minutes, at most three times a day, until it's whole", async () => {
+    let asks = 0;
+    let partial = true;
+    answer = ({ asked }) => (asked === "merged" ? ((asks += 1), partial ? { errors: [TIMEOUT] } : {}) : {});
+    const h = await onGh({ refreshMinutes: 60 * 24 * 7 });
+    const opened = async (minutes: number) => (h.jump(minutes * MINUTE), await h.service.get(), await settle());
+    await opened(4);
+    expect(asks).toBeLessThanOrEqual(1);
+    for (let times = 0; times < 20; times++) await opened(6);
+    expect(asks).toBeGreaterThan(2);
+    expect(asks).toBeLessThanOrEqual(4);
+    await opened(60 * 24);
+    partial = false;
+    const before = asks;
+    for (let times = 0; times < 5; times++) await opened(6);
+    expect(asks - before).toBeLessThanOrEqual(1);
+    expect((await now(h.service)).feeds.history.problems).toBeUndefined();
+  });
+
   it("FRESH-01: a list hidden whole fails the refresh, saying so", async () => {
     const h = await onGh();
     answer = ({ asked }) => (asked === "reviews" ? { data: { reviews: null }, errors: [{ ...HIDDEN, path: ["reviews"] }] } : {});
@@ -473,9 +536,36 @@ describe("an answer with an error", () => {
       expect(card(view, 5).actions).toEqual([]);
       expect(card(view, 5).chips.map(({ text }) => text)).toEqual(["approved"]);
     }
-    // A deleted branch, or a repository I can't see, isn't a failure.
+    // A deleted branch, or a repository I can't see, isn't a failure, nor in the log.
+    vi.mocked(console.error).mockClear();
+    answer = ready(null, [{ ...HIDDEN, path: ["c0"] }]);
+    expect((await h.refresh()).feeds.live.problems).toBeUndefined();
     answer = ready({ ref: null }, [{ type: "NOT_FOUND", message: "No such branch", path: ["c0", "ref"] }, { ...HIDDEN, path: ["r0"] }]);
-    expect(card(await h.refresh(), 5).actions).toContain("merge");
+    const view = await h.refresh();
+    expect(card(view, 5).actions).toContain("merge");
+    expect([view.feeds.live.problems, vi.mocked(console.error).mock.calls]).toEqual([undefined, []]);
+  });
+
+  it("FRESH-01: the same one, refresh after refresh, is in the log once", async () => {
+    const h = await onGh();
+    const lines = () => vi.mocked(console.error).mock.calls.flat().join("\n").split(TIMEOUT.message).length - 1;
+    for (const code of ["A1", "B2", "C3", "D4"]) {
+      answer = ({ asked }) => (asked === "mine" || asked === "MergeState" ? { errors: [{ message: `${TIMEOUT.message} Include \`${code}\`.` }] } : {});
+      await h.refresh();
+    }
+    expect(lines()).toBeLessThanOrEqual(2); // my list's, and the merge states'
+    expect(lines()).toBeGreaterThan(0);
+  });
+
+  it("PRS-14: one that doesn't say where isn't of the required checks of a PR that has none", async () => {
+    const h = await onGh();
+    const r0 = { pullRequest: { commits: nodes({ commit: { statusCheckRollup: null } }) } };
+    const unchecked = { ...pr(5), commits: nodes({ commit: { committedDate: at(-MINUTE), statusCheckRollup: null } }) };
+    for (const [mine, saying] of [[unchecked, false], [pr(5), true]] as const) {
+      answer = ({ asked }) => (asked === "mine" ? { data: { mine: nodes(mine) } } : asked === "Details" ? { data: { c0: { ref: { compare: { behindBy: 0 } } }, r0 }, errors: [TIMEOUT] } : {});
+      const said = (await h.refresh()).feeds.live.problems?.join() ?? "";
+      expect(said.includes("required")).toBe(saying);
+    }
   });
 
   it("PRS-14: one in the rest of the details costs only what it's of", async () => {
@@ -524,6 +614,22 @@ describe("an answer with an error", () => {
       // The next refresh reads them.
       answer = (ask) => (ask.query.includes("projectItems") && ask.asked === "assigned" ? { data: { assigned: nodes(onBoard) } } : without(ask, {}));
       expect(boardsOf(await h.refresh())).toEqual(["Plan"]);
+    });
+
+    it.each([
+      ["of something else", TIMEOUT.message, "on"],
+      ["of the scope", "requires one of the following scopes: ['read:project']", "missing"],
+    ])("NXT-12: an answer without data, because %s, turns projects off only if it's about them", async (_why, message, state) => {
+      answer = ({ asked, query }) => (asked === "ProjectsProbe" ? { data: { viewer: { projectsV2: nodes() } } } : query.includes("projectItems") ? { data: null, errors: [{ message }] } : {});
+      const h = await onGh();
+      expect(listed(h.view, "assigned")).toEqual([21, 22]);
+      expect(await h.service.projectsAccess()).toMatchObject({ state });
+    });
+
+    it("NXT-12: a board I can't see doesn't turn projects off when something else leaves out an issue", async () => {
+      const errors = [{ ...HIDDEN, path: ["assigned", "nodes", 1, "projectItems"] }, { ...TIMEOUT, path: first("assigned") }];
+      answer = ({ asked, query }) => (asked === "ProjectsProbe" ? { data: { viewer: { projectsV2: nodes() } } } : query.includes("projectItems") ? { data: without("assigned"), errors } : {});
+      expect(await (await onGh()).service.projectsAccess()).toMatchObject({ state: "on" });
     });
 
     it("NXT-12, FRESH-01: one about an issue itself is asked again without, and fails the refresh if it's still there", async () => {

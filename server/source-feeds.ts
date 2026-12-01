@@ -16,6 +16,9 @@ import { applyPending, doneItem, type Effect, isPending, onEveryChange, type Pen
 const HISTORY_MAX_AGE_SECONDS = 24 * 60 * 60;
 // A failed refresh is retried at most this often, except on ⟳.
 const RETRY_MS = 5 * 60_000;
+// So is a partly updated History, this many times; then it waits for its day, as a lasting problem mustn't fetch it for ever
+// [GH-01].
+const HISTORY_RETRIES = 3;
 // Besides its schedule, the live feed is refreshed after a turn in one of my items' sessions, while my CI runs and when the
 // screen opens on an old one; those extra refreshes share one budget, at most one this often [FRESH-01, FRESH-04, GH-01].
 const EXTRA_GAP_MS = 5 * 60_000;
@@ -82,6 +85,8 @@ export class SourceFeeds {
   // How often the account changed, so a fetch knows whether it did while it ran.
   private accounts = 0;
   private accountChangedAt = -Infinity;
+  // Fetches of History since its last scheduled one. Not saved: a restart allows as many again.
+  private historyTries = 0;
   // Not listed any more: nothing is fetched or planned from here on, and an answer still on its way changes nothing.
   private stopped = false;
 
@@ -186,18 +191,22 @@ export class SourceFeeds {
     this.followUps[id] = this.service.port.setTimer(() => void this.refresh(id, true).catch(() => {}), this.source.settleMs);
   }
 
-  // Older than the feed's schedule, and not failed within the last few minutes.
+  // Older than the feed's schedule, or a partial History, and not tried within the last few minutes.
   private isStale(id: FeedId): boolean {
+    const partial = id === "history" && !!this.state.history?.partly && this.historyTries < HISTORY_RETRIES;
+    return (partial || this.isOld(id)) && this.now() - this.feeds[id].lastAttemptAt >= RETRY_MS;
+  }
+
+  private isOld(id: FeedId): boolean {
     const maxAgeSeconds = id === "live" ? this.service.config().refreshMinutes * 60 : HISTORY_MAX_AGE_SECONDS;
     const fetchedAt = this.state[id]?.fetchedAt;
-    const now = this.now();
-    const old = !fetchedAt || now - new Date(fetchedAt).getTime() >= maxAgeSeconds * 1000;
-    return old && now - this.feeds[id].lastAttemptAt >= RETRY_MS;
+    return !fetchedAt || this.now() - new Date(fetchedAt).getTime() >= maxAgeSeconds * 1000;
   }
 
   private async fetch(id: FeedId): Promise<void> {
     const feed = this.feeds[id];
     feed.lastAttemptAt = this.now();
+    if (id === "history") this.historyTries = this.isOld(id) ? 0 : this.historyTries + 1;
     // Any live refresh begun now meets what was wanted by now, scheduled, ⟳ or extra; the rest wait on.
     if (id === "live" && this.wants.some((want) => want.at <= feed.lastAttemptAt)) {
       this.wants = this.wants.filter((want) => want.at > feed.lastAttemptAt);
@@ -214,10 +223,11 @@ export class SourceFeeds {
     } catch (error) {
       // A CLI may say more than a line; the log has it all.
       const { message } = error as Error;
+      const before = feed.error;
       feed.error = message.trim().split("\n")[0].slice(0, 200);
       this.service.changed();
       this.service.failed();
-      console.error(`Attention Span ${id} refresh of ${this.host} failed:`, message);
+      if (feed.error !== before) console.error(`Attention Span ${id} refresh of ${this.host} failed:`, message);
       throw error;
     } finally {
       if (id === "live") this.followChecks();

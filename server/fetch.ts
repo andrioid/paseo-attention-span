@@ -84,17 +84,22 @@ const BOARDS_PER_REQUEST = 50;
 // Batches of boards asked at once, so many boards don't burst requests [GH-01].
 const BOARD_BATCHES_AT_ONCE = 2;
 
-// Errors in GitHub's own words, for the log; what's only hidden from me isn't one.
-function logErrors(what: string, failures: GraphqlFailure[]): void {
-  const said = failures.filter(({ type }) => type !== "FORBIDDEN");
-  if (said.length) console.error(`GitHub answered ${what} with errors:`, JSON.stringify(said));
+// Problems in GitHub's own words, for the log, once for as long as they stay the same: an error's id and time don't count.
+const logged = new Map<string, string>();
+function log(what: string, problems: string[]): void {
+  const same = problems.map((problem) => problem.replace(/`[^`]*`|\d{2,}/g, "")).sort().join();
+  if (problems.length && same !== logged.get(what)) console.error(`${what}:`, problems.join("; "));
+  if (problems.length) logged.set(what, same);
+  else logged.delete(what);
 }
+// What's only hidden from me isn't one.
+const logErrors = (what: string, failures: GraphqlFailure[]) => log(`GitHub answered ${what} with errors`, failures.filter(({ type }) => type !== "FORBIDDEN").map((failure) => JSON.stringify(failure)));
 
 // A search's answer. One with something left out that I'd act on fails the refresh, so the last list stays [FRESH-01].
 function found<T extends object>(gh: Gh, names: readonly SearchName[], variables: Record<string, string>, partly: Partly, timeoutMs = ANSWER_TIMEOUT_MS): Promise<T> {
   const judge = (failures: GraphqlFailure[], data: T) => {
     const { missing, beside, unread } = weigh(data, failures);
-    logErrors(names.join(", "), failures);
+    logErrors(names.length === 1 ? variables[names[0]] : names.join(", "), failures);
     if (missing.length) throw new Error(missing.join(" "));
     for (const pr of unread) (pr as PullRequestNode).unread = true;
     beside.forEach(partly);
@@ -129,8 +134,8 @@ export function gitHub(gh: Gh): GitHub {
     return times >= SILENT_TIMES && silent.delete(id);
   };
   // Each kind of lookup by id, and what it heard nothing of.
-  const byId = async <N>(kind: string, ids: string[], query: (batch: string[]) => string, missed: ((id: string) => void) | undefined, problem: (message: string) => void) => {
-    const found = await lookupBatches<string, N>(oneAccount(gh, account), ids, "a", query, { size: ASSIGNMENT_BATCH, time, missed: (id) => (silent.delete(kind + id), missed?.(id)), gone: (id) => silence(kind + id), problem });
+  const byId = async <N>(kind: string, ids: string[], query: (batch: string[]) => string, missed: ((id: string) => void) | undefined, what: string) => {
+    const found = await lookupBatches<string, N>(oneAccount(gh, account), ids, "a", query, { size: ASSIGNMENT_BATCH, time, missed: (id) => (silent.delete(kind + id), missed?.(id)), gone: (id) => silence(kind + id), what });
     for (const id of found.keys()) silent.delete(kind + id);
     return found;
   };
@@ -146,8 +151,8 @@ export function gitHub(gh: Gh): GitHub {
       account = live.data.viewer.login;
       return live;
     },
-    hands: (ids, missed) => byId("hands ", ids, assignmentsQuery, missed, (message) => console.error("Couldn't look up who changed my work:", message)),
-    reopenings: (ids, missed) => byId("reopened ", ids, reopenQuery, missed, (message) => console.error("Couldn't check whether a closed PR reopened:", message)),
+    hands: (ids, missed) => byId("hands ", ids, assignmentsQuery, missed, "Couldn't look up who changed my work"),
+    reopenings: (ids, missed) => byId("reopened ", ids, reopenQuery, missed, "Couldn't check whether a closed PR reopened"),
     history: (config, now, timeZone, partly = () => {}) => searchHistory(oneAccount(gh), config, now, timeZone, partly),
     issueFields: (owners) => issueFields(gh, owners),
     issues: (refs, partly = () => {}) => lookUpIssues(oneAccount(gh, account), refs, partly, time),
@@ -184,21 +189,24 @@ export async function searchLive(gh: Gh, config: AttentionConfig, now: Date, unc
     if (!projects.on) return plain();
     // An error about its boards costs the boards, unless GitHub leaves out the whole issue with them.
     const onBoards = (failure: GraphqlFailure) => !!failure.path?.includes("projectItems");
-    // Not about projects, so it's asked without them only this time.
-    let passing = false;
+    // Else it's asked without them only this time.
+    let aboutBoards = false;
     const whole = (result: Pick<LiveResult, K>, failures: GraphqlFailure[]) => {
-      passing = !failures.some((failure) => onBoards(failure) || missingProjectScope(failure.message));
       if (!result[name]) return false;
       const { missing, beside } = weigh(result, failures.filter((failure) => !onBoards(failure)));
-      if (missing.length || failures.some((failure) => onBoards(failure) && !result[name].nodes[Number(failure.path![2])])) return false;
+      const lost = failures.some((failure) => onBoards(failure) && !result[name].nodes[Number(failure.path![2])]);
+      aboutBoards = lost && missing.length === 0;
+      if (lost || missing.length) return false;
       beside.forEach(partly);
       return true;
     };
     // Bounded, so a stuck request falls back rather than hold up the refresh.
     const withProjects = () => gh.graphqlResult<Pick<LiveResult, K>>(searchQuery([name], true, { projects: true }), { [name]: query }, { timeoutMs: PROJECTS_SEARCH_TIMEOUT_MS });
     const { data, failure, partly: boards } = await searchWithProjects(withProjects, plain, whole);
-    for (const problem of [boards, failure]) if (problem) (projects.problems.push(problem), console.error(`Next up's ${name} search with projects:`, problem));
-    if (failure && !passing) projects.failed(failure);
+    const problems = [boards ?? [], failure ?? []].flat();
+    projects.problems.push(...problems);
+    log(`Searching ${query} with projects`, problems);
+    if (failure && (aboutBoards || missingProjectScope(failure))) projects.failed(failure);
     return data;
   };
   const search = (name: keyof typeof all): Promise<Partial<LiveResult>> =>
@@ -236,10 +244,11 @@ async function details(gh: Gh, config: AttentionConfig, data: Pick<LiveResult, "
   const statuses = on ? projectStatuses(gh, issueBoardIds(issues), problems, time) : Promise.resolve({});
   const { query, compares } = detailsQuery(prs, orgs as string[], refs);
   let failures: GraphqlFailure[] = [];
-  const judge = (all: GraphqlFailure[]) => logErrors("my pull requests' details", (failures = all));
+  const judge = (all: GraphqlFailure[]) => logErrors("my pull requests' details", (failures = all).filter(({ type }) => type !== "NOT_FOUND"));
   const asked = prs.length === 0 && orgs.length === 0 && refs.length === 0 ? {} : gh.graphql<Record<string, DetailsField>>(query, {}, { judge, timeoutMs: ANSWER_TIMEOUT_MS });
+  const unchecked = new Set(prs.filter((pr) => !pr.commits.nodes[0]?.commit.statusCheckRollup).map(prKey));
   const [result, states, boards] = await Promise.all([asked, mergeState, statuses]);
-  return { ...readDetails(result, orgs as string[], compares, { failures, partly, refs }), mergeState: states, projectStatuses: boards };
+  return { ...readDetails(result, orgs as string[], compares, { failures, partly, refs, unchecked }), mergeState: states, projectStatuses: boards };
 }
 
 type DetailsField = {
@@ -256,17 +265,18 @@ export function readDetails(
   result: Record<string, DetailsField>,
   orgs: string[],
   compares: Record<string, string>,
-  { failures = [], partly = () => {}, refs = [] }: { failures?: GraphqlFailure[]; partly?: Partly; refs?: IssueRef[] } = {},
+  { failures = [], partly = () => {}, refs = [], unchecked = new Set() }: { failures?: GraphqlFailure[]; partly?: Partly; refs?: IssueRef[]; unchecked?: Set<string> } = {},
 ): Omit<Details, "mergeState" | "projectStatuses"> {
   const failed = failures.filter(({ type }) => type !== "FORBIDDEN" && type !== "NOT_FOUND");
-  const isRead: Record<string, (value: DetailsField) => boolean> = {
+  // A PR without checks has none to be required (`unchecked`).
+  const isRead: Record<string, (value: DetailsField, alias: string) => boolean> = {
     c: (value) => typeof value?.ref?.compare?.behindBy === "number",
-    r: (value) => !!value?.pullRequest?.commits.nodes[0]?.commit.statusCheckRollup?.contexts.nodes.every(Boolean),
+    r: (value, alias) => unchecked.has(compares[alias]) || !!value?.pullRequest?.commits.nodes[0]?.commit.statusCheckRollup?.contexts.nodes.every(Boolean),
     i: (value) => !!value?.issueOrPullRequest,
     o: (value) => !!value?.issueFields,
   };
   // By each field's own error, or any that doesn't say whose it is.
-  const unread = Object.keys(result).filter((alias) => isRead[alias.replace(/\d+$/, "")]?.(result[alias]) === false && failed.some(({ path }) => !path || path[0] === alias));
+  const unread = Object.keys(result).filter((alias) => isRead[alias.replace(/\d+$/, "")]?.(result[alias], alias) === false && failed.some(({ path }) => !path || path[0] === alias));
   const say = (kind: string, sentence: (names: string) => string, name: (alias: string, index: number) => string) => {
     const of = unread.filter((alias) => alias[0] === kind);
     if (of.length) partly(sentence(named(of.map((alias) => name(alias, Number(alias.slice(1)))))));
@@ -305,9 +315,9 @@ export async function projectStatuses(gh: Gh, ids: string[], problems: string[],
     atOnce: BOARD_BATCHES_AT_ONCE,
     timeoutMs: PROJECTS_SEARCH_TIMEOUT_MS,
     time,
+    what: "Reading boards",
     problem: (message) => problems.push(message),
   });
-  if (problems.length) console.error("Reading projects:", problems.join("; "));
   return Object.fromEntries([...found].flatMap(([id, board]) => (board?.field?.options ? [[id, board.field.options]] : [])));
 }
 
@@ -330,7 +340,7 @@ async function lookUpIssues(gh: Gh, refs: IssueRef[], partly: Partly, time?: Tim
     size: REFERENCED_BATCH,
     time,
     missed: (ref) => missed.push(ref),
-    problem: (message) => console.error("Couldn't check the issues my merged PRs close:", message),
+    what: "Couldn't check the issues my merged PRs close",
   });
   if (missed.length) partly(`Couldn't tell whether it's still open: ${named(missed.map(({ repo, number }) => itemKey(repo, number)))}.`);
   return Object.fromEntries([...found].flatMap(([, node]) => (node?.issueOrPullRequest?.repository ? [[prKey(node.issueOrPullRequest as ReferencedIssue), node.issueOrPullRequest as ReferencedIssue]] : [])));
@@ -345,7 +355,7 @@ async function mergeStates(gh: Gh, prs: PullRequestNode[], partly: Partly, time:
     atOnce: Infinity,
     time,
     missed: (pr) => missed.push(pr),
-    problem: (message) => console.error("Couldn't check whether my PRs can merge:", message),
+    what: "Couldn't check whether my PRs can merge",
   });
   if (missed.length) partly(`Couldn't tell whether it can merge: ${named(missed.map(prKey))}.`);
   return Object.fromEntries([...found].flatMap(([pr, node]) => (node?.pullRequest?.mergeStateStatus ? [[prKey(pr), node.pullRequest.mergeStateStatus]] : [])));
@@ -353,22 +363,24 @@ async function mergeStates(gh: Gh, prs: PullRequestNode[], partly: Partly, time:
 
 // Nodes asked for `size` to a request, `atOnce` requests at a time, each aliased `prefix` and its index in the batch
 // [GH-01]. Answers each item's node, or null when GitHub says it can't find it, as that one is gone for good. An item whose
-// request, or own field, failed, or that has no answer, is left out, to be asked again next refresh. `problem` hears what went wrong, and `missed` each one left out
+// request, or own field, failed, or that has no answer, is left out, to be asked again next refresh. `problem` hears what went wrong, which is logged as `what`, and `missed` each one left out
 // but what's hidden from me or answered with nothing; `gone` decides when that means it's gone. All within `time`.
 export async function lookupBatches<T, N>(
   gh: Gh,
   items: T[],
   prefix: string,
   query: (batch: T[]) => string,
-  { size, atOnce = 1, timeoutMs = ANSWER_TIMEOUT_MS, time = timeFor(ANSWER_TIMEOUT_MS), problem, missed, gone: isGone }: { size: number; atOnce?: number; timeoutMs?: number; time?: Time; problem?: (message: string) => void; missed?: (item: T) => void; gone?: (item: T) => boolean },
+  { size, atOnce = 1, timeoutMs = ANSWER_TIMEOUT_MS, time = timeFor(ANSWER_TIMEOUT_MS), what, problem, missed, gone: isGone }: { size: number; atOnce?: number; timeoutMs?: number; time?: Time; what?: string; problem?: (message: string) => void; missed?: (item: T) => void; gone?: (item: T) => boolean },
 ): Promise<Map<T, N | null>> {
   const batches = Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
+  const heard: string[] = [];
+  const hear = (message: string) => (heard.push(message), problem?.(message));
   const read = async (batch: T[]): Promise<[T, N | null][]> => {
     try {
       const within = Math.min(timeoutMs, time.left());
       if (within <= 0) throw new Error("No time left to ask.");
       const { data, errors, failures } = await gh.graphqlResult<Record<string, N | null>>(query(batch), {}, { timeoutMs: within });
-      if (errors.length) problem?.(errors.join("; "));
+      if (errors.length) hear(errors.join("; "));
       return batch.flatMap((item, index) => {
         const alias = `${prefix}${index}`;
         const node = data?.[alias] ?? null;
@@ -383,7 +395,7 @@ export async function lookupBatches<T, N>(
       });
     } catch (error) {
       if (error instanceof OtherAccount) throw error;
-      problem?.((error as Error).message);
+      hear((error as Error).message);
       if (missed) batch.forEach(missed);
       return [];
     }
@@ -392,6 +404,7 @@ export async function lookupBatches<T, N>(
   await time.spend(async () => {
     for (let at = 0; at < batches.length; at += atOnce) for (const answer of await Promise.all(batches.slice(at, at + atOnce).map(read))) found.push(...answer);
   });
+  if (what) log(what, heard);
   return new Map(found);
 }
 
