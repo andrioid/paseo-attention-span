@@ -99,7 +99,7 @@ function Coverage() {
     <>
       <Group
         title="Covers"
-        caption={orgs.length || repos.length ? "Attention Span only shows pull requests and issues from the organizations and repositories above." : "With none chosen, Attention Span shows everything on GitHub that involves you."}
+        caption={orgs.length || repos.length ? `${(setup.data?.hosts.length ?? 0) > 1 ? "From GitHub, " : ""}Attention Span only shows pull requests and issues from the organizations and repositories above.` : "With none chosen, Attention Span shows everything on GitHub that involves you."}
       >
         {orgs.map((org) => (
           <SettingsAction key={`org:${org}`} label={org} actionLabel="Remove" disabled={saving} onPress={() => void persist({ orgs: orgs.filter((other) => other !== org), repos })} />
@@ -176,12 +176,12 @@ function Coverage() {
 function Host({ row, error, onFold, onSwitch, children }: { row: HostRow; error: string | null; onFold: () => void; onSwitch: (on: boolean) => void; children: ReactNode }) {
   const styles = useStyles();
   const getHelp = useHelp();
-  const { host, text, help, on, open, folds } = row;
+  const { host, provider, text, help, on, open, folds } = row;
   return (
     <View>
       <View style={[styles.row, { gap: 12, padding: 16, alignItems: help ? "flex-start" : "center" }]}>
         <View style={{ width: 30, height: 30, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: styles.c.surface2 }}>
-          <TablerIcon name={host === GITHUB_HOST ? "github" : "branch"} size={18} color={styles.c.foreground} />
+          <TablerIcon name={provider} size={18} color={styles.c.foreground} />
         </View>
         <View style={{ flex: 1, minWidth: 0, alignItems: "flex-start", gap: 4 }}>
           <Text style={styles.text}>{host}</Text>

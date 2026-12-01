@@ -6,6 +6,7 @@ import { Pressable, Text, View } from "react-native";
 import type { AttentionView } from "../shared/attention";
 import { codeRepoFor } from "../shared/config";
 import { lastMessages, newIssueItemKey, newIssuePrompt, newIssueTag, newIssueTitle, prefillRepo, type SourceSession } from "../shared/new-issue";
+import { GITHUB_HOST } from "../shared/identity";
 import * as rpc from "../shared/rpc";
 import type { Settle, StartElsewhere } from "./item-actions";
 import { Dialog } from "./sheet";
@@ -173,7 +174,7 @@ export function NewIssueSheet({
           autoFocus
         />
         {repos.length === 0 ? (
-          <Text style={styles.danger}>No repositories to file in yet. Choose what Attention Span covers in Settings.</Text>
+          <Text style={styles.danger}>{view.hosts && !view.hosts[GITHUB_HOST] ? "New issues are filed on GitHub, which is switched off in Settings." : "No repositories to file in yet. Choose what Attention Span covers in Settings."}</Text>
         ) : (
           <Pressable accessibilityRole="button" accessibilityState={{ expanded: options }} onPress={() => setOptions(!options)} style={styles.row} hitSlop={6}>
             <TablerIcon name={options ? "chevronDown" : "chevronRight"} size={14} color={styles.c.foregroundMuted} />

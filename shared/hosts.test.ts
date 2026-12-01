@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { GH } from "../server/setup";
-import { checklistIntro, feedLine, hostLines, hostRows } from "./hosts";
+import { checklistIntro, coverageTitle, feedLine, hostLines, hostRows, projectsLine } from "./hosts";
 import { feed } from "./test-builders";
 import type { CliStatus, HostStatus, SetupStatus } from "./setup";
 
 const IN: CliStatus = { found: true, login: "me", error: null };
 const OUT: CliStatus = { found: true, login: null, error: "not logged in" };
 const NONE: CliStatus = { found: false, login: null, error: "no gh" };
-const github = (status: CliStatus | null = IN, off = false): HostStatus => ({ host: "github.com", off, cli: GH, status, covers: true });
-const forge = (off = false): HostStatus => ({ host: "git.example.com", off, cli: { ...GH, name: "forge" }, status: off ? null : IN, covers: false });
+const github = (status: CliStatus | null = IN, off = false): HostStatus => ({ host: "github.com", provider: "github", off, cli: GH, status, covers: true });
+const forge = (off = false): HostStatus => ({ host: "git.example.com", provider: "gitlab", off, cli: { ...GH, name: "forge" }, status: off ? null : IN, covers: false });
 const chosen = { orgs: ["acme"], repos: ["acme/web"] };
 const rows = (hosts: HostStatus[], opened: string[] = [], config = chosen) => hostRows(hosts, config, new Set(opened));
 const setup = (...hosts: HostStatus[]) => ({ hosts, config: { error: null } }) as SetupStatus;
@@ -73,5 +73,25 @@ describe("the checklist's hosts", () => {
     expect(hostLines(off)).toMatchObject(["github.com", "git.example.com"].map((host) => ({ state: "optional", title: `${host} is switched off`, help: { label: "Switch on", switchOn: host } })));
     expect(checklistIntro(off)).toBe("Every host is switched off, so there's nothing to show.");
     expect(checklistIntro(setup(github(OUT)))).toBe("A few things are needed before it can show what's waiting on you.");
+  });
+});
+
+describe("the checklist on what's covered", () => {
+  const covering = (hosts: HostStatus[], config: typeof chosen) => coverageTitle({ hosts, config } as SetupStatus);
+  const none = { orgs: [], repos: [] };
+
+  it("SET-01: what's chosen is GitHub's; any other host is covered whole, and one that's off isn't said", () => {
+    expect(covering([github()], none)).toBe("Covering everything on GitHub that involves you");
+    expect(covering([github()], chosen)).toBe("Covering acme, acme/web");
+    expect(covering([github(), forge()], chosen)).toBe("Covering acme, acme/web, and everything on git.example.com that involves you");
+    expect(covering([github(), forge(true)], chosen)).toBe("Covering acme, acme/web");
+    expect(covering([github(null, true), forge()], chosen)).toBe("Covering everything on git.example.com that involves you");
+  });
+
+  it("SET-01: a project counts on any host that's on, and what having none means is true there", () => {
+    const says = (hosts: HostStatus[], ...repos: string[]) => projectsLine({ hosts }, repos);
+    expect(says([github()], "acme/shop", "git.example.com/acme/shop")).toMatchObject({ state: "done", title: "1 Paseo project with a GitHub remote" });
+    expect(says([github(), forge()], "git.example.com/acme/shop")).toMatchObject({ state: "done", title: expect.stringMatching(/^1 Paseo project with .*github\.com or git\.example\.com/) });
+    expect(says([github(null, true), forge()], "acme/shop")).toMatchObject({ state: "optional", detail: expect.not.stringContaining("Next up") });
   });
 });

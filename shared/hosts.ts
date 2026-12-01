@@ -1,4 +1,5 @@
 import type { FeedStatus, NewHost } from "./attention";
+import { GITHUB_HOST, type ProviderId, repoPlace } from "./identity";
 import type { ConfigStatus, HostStatus, HostSwitched, SetupStatus } from "./setup";
 
 // What settings' hosts and the setup checklist say and offer, decided here and drawn by client/coverage-settings.tsx and
@@ -64,6 +65,25 @@ export function feedLine({ error, fetchedAt, problems = error ? [error] : [] }: 
   return { text: error ? "Couldn't update" : "Partly updated", problems, plain: error ? [...(fetchedAt ? [] : problems), ...todo] : [] };
 }
 
+// The checklist on what's covered, which is chosen for GitHub only: anything else I'm signed in to is covered whole.
+export function coverageTitle({ hosts, config: { orgs, repos } }: SetupStatus): string {
+  const others = hosts.filter(({ host, off }) => host !== GITHUB_HOST && !off).map(({ host }) => host);
+  const chosen = [...orgs, ...repos].join(", ");
+  if (hosts.some(({ host, off }) => host === GITHUB_HOST && off)) return `Covering everything on ${listed(others)} that involves you`;
+  if (!chosen) return `Covering everything on ${listed(["GitHub", ...others])} that involves you`;
+  return `Covering ${chosen}${others.length ? `, and everything on ${listed(others)} that involves you` : ""}`;
+}
+
+// …and on my Paseo projects on these hosts, whose items can start sessions there.
+export function projectsLine({ hosts }: Pick<SetupStatus, "hosts">, repos: string[]): ChecklistLine {
+  const on = hosts.filter(({ off }) => !off).map(({ host }) => host);
+  const count = repos.filter((repo) => on.includes(repoPlace(repo).host.toLowerCase())).length;
+  const remote = on.every((host) => host === GITHUB_HOST) ? "a GitHub remote" : `a remote on ${on.length > 1 ? `${on.slice(0, -1).join(", ")} or ${on.at(-1)}` : on[0]}`;
+  if (count) return { key: "projects", state: "done", title: `${count} Paseo ${count === 1 ? "project" : "projects"} with ${remote}` };
+  const suggests = on.includes(GITHUB_HOST) ? " and Next up has issues to suggest" : "";
+  return { key: "projects", state: "optional", title: `No Paseo projects with ${remote} yet`, detail: `Add the repos you work in as projects, so items can start sessions${suggests}.` };
+}
+
 const listed = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]);
 
 // The notice of hosts newly listed beside GitHub: all in one line.
@@ -75,6 +95,7 @@ export function hostsNotice(hosts: NewHost[]): string | null {
 
 export interface HostRow {
   host: string;
+  provider: ProviderId;
   text: string;
   // Something's missing, with what gets past it.
   help: Help | null;
@@ -107,7 +128,7 @@ export function hostRows(hosts: HostStatus[], config: Pick<ConfigStatus, "orgs" 
         : status
           ? `Signed in as ${status.login} with ${cli.name} · ${coverage(of, config)}${status.warning ? `. ${status.warning}` : ""}`
           : "Checking…";
-    return { host, text, help: missing?.help ?? null, on: !off, open: inside && (hosts.length === 1 || opened.has(host)), folds: inside && hosts.length > 1, canAdd: !off && !!status?.login };
+    return { host, provider: of.provider, text, help: missing?.help ?? null, on: !off, open: inside && (hosts.length === 1 || opened.has(host)), folds: inside && hosts.length > 1, canAdd: !off && !!status?.login };
   });
 }
 

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { AttentionView } from "./attention";
 import type { FieldRole } from "./config";
+import type { ProviderId } from "./identity";
 
 // What getting started needs, for the setup checklist [SET-01] and the settings screen [SRC-02].
 
@@ -41,6 +42,7 @@ export interface HostCli {
 // A host Attention Span works with here, as the server reports it.
 export interface HostStatus {
   host: string;
+  provider: ProviderId;
   // Switched off in config.json [SRC-07].
   off: boolean;
   cli: HostCli;

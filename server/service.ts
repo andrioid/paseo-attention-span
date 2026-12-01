@@ -215,10 +215,10 @@ export class AttentionService {
   }
 
   private async hostStatus(source: Source): Promise<HostStatus> {
-    const { host, cli, covers } = source;
+    const { host, provider, cli, covers } = source;
     const off = !this.isListed(host);
     const status = off ? null : await source.cliStatus().catch((error: Error) => ({ found: true, login: null, error: error.message }));
-    return { host, off, cli, status, covers: !!covers };
+    return { host, provider, off, cli, status, covers: !!covers };
   }
 
   // Switched on or off in settings or the checklist [SRC-07]. Off, it's gone with the answer; on, it's fetched first, and

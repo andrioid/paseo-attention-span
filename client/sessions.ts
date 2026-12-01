@@ -6,7 +6,7 @@ import { closedBranches } from "../shared/linked-sessions";
 import { ITEM_LABEL, KIND_LABEL, LABEL } from "../shared/item-sessions";
 import { chooseAgent, type ReadyProvider } from "../shared/providers";
 import { type AttentionConfig, codeRepoFor, SessionKind } from "../shared/config";
-import { onGitHub, providerOf, repoOfProject } from "../shared/identity";
+import { GITHUB_HOST, providerOf, repoOfProject, repoPlace } from "../shared/identity";
 import * as rpc from "../shared/rpc";
 import type { SessionWorkspaceEntry } from "../shared/item-sessions";
 import type { PaseoAgentEntry } from "../shared/linked-sessions";
@@ -194,7 +194,7 @@ export interface RemoteProject extends ProjectMatch {
 }
 
 // Registered Paseo projects with a remote, on any host.
-async function remoteProjects(paseo: Paseo): Promise<RemoteProject[]> {
+export async function remoteProjects(paseo: Paseo): Promise<RemoteProject[]> {
   const { projects } = await paseo.projects.list();
   return projects.flatMap((project) => {
     const repo = repoOfProject(project.projectKey);
@@ -202,10 +202,11 @@ async function remoteProjects(paseo: Paseo): Promise<RemoteProject[]> {
   });
 }
 
-// The ones on GitHub, to choose from.
-export async function githubProjects(paseo: Paseo): Promise<RemoteProject[]> {
-  return (await remoteProjects(paseo)).filter((project) => onGitHub(project.repo));
+// The ones on a host, to choose from; GitHub's for a new issue, which is filed there.
+export async function projectsOn(paseo: Paseo, host: string): Promise<RemoteProject[]> {
+  return (await remoteProjects(paseo)).filter((project) => repoPlace(project.repo).host === host);
 }
+export const githubProjects = (paseo: Paseo) => projectsOn(paseo, GITHUB_HOST);
 
 // The local checkout is the registered Paseo project whose remote is the repo, host and path [SES-05].
 export async function findProject(paseo: Paseo, repo: string): Promise<ProjectMatch | null> {

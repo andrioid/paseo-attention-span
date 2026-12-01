@@ -16,7 +16,7 @@ beforeAll(async () => {
   store = createStore(dir);
 });
 
-const github = (status: CliStatus | null): HostStatus => ({ host: "github.com", off: !status, cli: GH, status, covers: true });
+const github = (status: CliStatus | null): HostStatus => ({ host: "github.com", provider: "github", off: !status, cli: GH, status, covers: true });
 const status = (gh: Partial<CliStatus>, error: string | null = null): SetupStatus => ({
   hosts: [github({ found: true, login: "me", error: null, ...gh })],
   config: { error, orgs: [], repos: [], nextUp: { mine: false, orgs: [], repos: [] }, fields: {}, followThreads: false, onlyQuestionsWait: false },

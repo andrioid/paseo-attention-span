@@ -249,7 +249,7 @@ function AttentionList({
               {view.doing.length || shown.started.length ? <Sections sections={view.doing} started={shown.started} actions={actions} issueRow={issueRow} /> : null}
             </>
           ) : !feed.fetchedAt && !feed.error ? (
-            <Loading text="Checking GitHub…" />
+            <Loading text={Object.keys(view.hosts ?? {}).length > 1 ? "Checking your hosts…" : "Checking GitHub…"} />
           ) : agents.isError ? (
             <Text style={styles.muted}>Couldn't check your sessions, so Wrap up isn't known yet.</Text>
           ) : !sessionsKnown ? (
