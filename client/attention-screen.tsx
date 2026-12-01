@@ -21,6 +21,7 @@ import { CodeRepoPicker, SessionOptions } from "./pickers";
 import { Still } from "./still";
 import { FeedbackAsk, FeedbackLine, type FeedbackScreen, FeedbackSheet } from "./feedback";
 import { NewIssueSheet, type NewIssueRequest, takeNewIssueRequest } from "./new-issue";
+import { ViewPlaces } from "./places";
 import { useSessions } from "./sessions";
 import { History } from "./history";
 import { WrapUp } from "./wrap-up";
@@ -60,7 +61,9 @@ const TABS: { id: TabId; label: string; icon: IconName }[] = [
 export function AttentionScreen({ theme, layout, navigation, params, openSettings }: PluginScreenProps & { openSettings?: () => void }) {
   return (
     <StylesProvider theme={theme} compact={layout.compact}>
-      <AttentionList navigation={navigation} params={params} openSettings={openSettings} device={{ device: layout.compact ? "phone" : "desktop", platform: layout.platform, theme: themeName(theme.colors.surface0) }} />
+      <ViewPlaces>
+        <AttentionList navigation={navigation} params={params} openSettings={openSettings} device={{ device: layout.compact ? "phone" : "desktop", platform: layout.platform, theme: themeName(theme.colors.surface0) }} />
+      </ViewPlaces>
     </StylesProvider>
   );
 }

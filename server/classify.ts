@@ -29,6 +29,7 @@ import { type Change, type Conversation, type HistoryData, type Issue, type Item
 import { issueFor } from "./references";
 import { ISSUE_RULES, type IssueState, nudgeable, pick, PR_RULES, type PrState, replyActions, rulesBlock } from "./rules";
 import { sameName } from "../shared/names";
+import { wordsOfKey } from "../shared/words";
 
 // Turns one refresh worth of facts, in our own models, into what needs me. Pure, so every rule is testable.
 
@@ -357,7 +358,7 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
   const subRow = (pr: Change, index: number, stack: Change[]): SubRow => {
     const s = state(pr);
     const parent = parentOf(pr);
-    const facts = { pr, s, base: parent ? `#${parent.number}` : pr.base, now, own: isOwn(pr) };
+    const facts = { pr, s, base: parent ? `${wordsOfKey(parent.key).sigil.pr}${parent.number}` : pr.base, now, own: isOwn(pr) };
     const chips = [...(stack.length > 1 ? [chip(`${index + 1}/${stack.length}`)] : []), ...chipsFor(SUB_CHIPS, facts)];
     return { key: pr.key, number: pr.number, title: pr.title, url: pr.url, draft: pr.draft, state: pr.draft ? "DRAFT" : "OPEN", chips, attention: s.outOfSync || s.conflicts || s.ciFailing };
   };
@@ -487,7 +488,7 @@ export function underIssue(lead: ItemRef, cards: { card: Item; rows: SubRow[] }[
   const changes = [...cards.flatMap(({ card }) => changesOn(card)), ...(own ? [{ key: lead.key, section: own.section, othersActivityAt: own.othersActivityAt }] : [])];
   return {
     ...led(lead, "issue", section),
-    chips: [...(work.kind === "pr" ? [chip(`PR #${work.number}`)] : []), ...work.chips, ...(own?.chips ?? [])],
+    chips: [...(work.kind === "pr" ? [chip(`${wordsOfKey(work.key).pr} ${wordsOfKey(work.key).sigil.pr}${work.number}`)] : []), ...work.chips, ...(own?.chips ?? [])],
     person: own?.person ?? work.person,
     waitingOn: work.waitingOn,
     // A reply on the issue is mine first, but its PRs still wait on whom I asked, in Waiting too; not too long while I owe

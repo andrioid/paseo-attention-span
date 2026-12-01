@@ -7,10 +7,12 @@ import { checkoutPr, type Item, type Reviewer } from "../shared/attention";
 import type { AttentionConfig } from "../shared/config";
 import { ago } from "../shared/format";
 import { renderPrompt } from "../shared/prompts";
+import { wordsAt } from "../shared/words";
 import * as rpc from "../shared/rpc";
 import type { OptionsChoice, OptionsSpec } from "./item-actions";
 import { branchWorkspaces, findCheckout, githubProjects, listProfiles, noProjectMessage, resolveAgentConfig, useStartRpcs } from "./sessions";
 import { useAttention } from "./data";
+import { usePlaces } from "./places";
 import { useSessionSource } from "./session-source";
 import { Dialog } from "./sheet";
 import { Avatar, Button, CheckRow, Loading, TablerIcon, Toggle, useStyles } from "./ui";
@@ -55,7 +57,7 @@ export function AcknowledgeSheet({ item, onReact, onClose }: { item: Item; onRea
   );
 }
 
-// Who should review a PR: GitHub's suggestions, who reviewed my other PRs in the repo, its teams, or anyone typed in.
+// Who should review a PR: the provider's suggestions, who reviewed my other PRs in the repo, its teams, or anyone typed in.
 // All start unticked; requesting keeps whoever is already asked [PRS-12].
 export function ReviewerSheet({
   item,
@@ -69,6 +71,7 @@ export function ReviewerSheet({
   onClose: () => void;
 }) {
   const styles = useStyles();
+  const words = wordsAt(item.target.repo, usePlaces().hosts);
   const fetchReviewers = useRpc(rpc.reviewerChoices);
   const choices = useQuery({ queryKey: ["attention-span", "reviewers", item.target.repo, item.target.number], queryFn: () => fetchReviewers({ target: item.target }), staleTime: 60_000 });
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
@@ -80,8 +83,8 @@ export function ReviewerSheet({
   const once = (list: Reviewer[]) => list.filter((reviewer) => !seen.has(reviewer.login.toLowerCase()) && seen.add(reviewer.login.toLowerCase()));
   const groups = [
     { title: "Added", list: once(typed) },
-    { title: "Suggested by GitHub", list: once(choices.data?.suggested ?? []) },
-    { title: "Recent on your PRs here", list: once(choices.data?.recent ?? []) },
+    { title: `Suggested by ${words.provider}`, list: once(choices.data?.suggested ?? []) },
+    { title: `Recent on your ${words.prs} here`, list: once(choices.data?.recent ?? []) },
     { title: "Teams", list: once(choices.data?.teams ?? []) },
   ];
   const add = () => {
@@ -94,7 +97,7 @@ export function ReviewerSheet({
   const count = `${picked.size} reviewer${picked.size === 1 ? "" : "s"}`;
   return (
     <Dialog title={`${afterReady ? "Ready for review" : "Request review"}: ${item.title}`} onClose={onClose}>
-      <Text style={styles.muted}>{afterReady ? `PR ${item.target.number} is out of draft. Who should review it?` : `Who should review PR ${item.target.number}?`}</Text>
+      <Text style={styles.muted}>{afterReady ? `${words.pr} ${item.target.number} is out of draft. Who should review it?` : `Who should review ${words.pr} ${item.target.number}?`}</Text>
       {choices.isLoading ? <Loading text="Loading suggestions…" /> : null}
       {choices.error ? <Text style={styles.danger}>Couldn't load suggestions: {(choices.error as Error).message}</Text> : null}
       {groups.map(({ title, list }) =>
@@ -191,7 +194,7 @@ export function SessionOptions({
     <Dialog title={spec.title} onClose={onClose}>
       {options.isLoading ? <Loading text="Loading context…" /> : null}
       {!options.isLoading && !data ? <Text style={styles.danger}>{(options.error as Error)?.message ?? "No options"}</Text> : null}
-      {data && !data.checkout.project ? <Text style={styles.danger}>{noProjectMessage(data.checkout, target)}</Text> : null}
+      {data && !data.checkout.project ? <Text style={styles.danger}>{noProjectMessage(data.checkout, target, view?.hosts)}</Text> : null}
       {data?.checkout.project ? (
         <View style={{ gap: 10 }}>
           <Text style={styles.muted}>Workspace</Text>

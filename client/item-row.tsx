@@ -9,12 +9,14 @@ import { failingList, groupLabel, rerunHistory, summarizeRerun } from "../shared
 import { ago } from "../shared/format";
 import { noteBusy } from "../shared/got-it";
 import { actionLabel, alsoWaitingOn, asksReviewers, byMethod, cardStack, cardWhen, copiesLink, rerunState, sessionSignal, type SheetStep, sheetPlan, soleStep, stackMetaChips, targetUrl, waitChips, waitedSince } from "../shared/item-view";
+import { numberOf, wordsAt } from "../shared/words";
 import { CardList, CardRow } from "./card";
 import { PlaceText } from "./entity";
 import type { IconName } from "./icons";
 import { itemDetailsQueries, useDetails } from "./details";
 import type { Actions } from "./item-actions";
 import { stateMark } from "./mark";
+import { usePlaces } from "./places";
 import { StackLine } from "./stack";
 import { AcknowledgeSheet, ReviewerSheet } from "./pickers";
 import { sessionEntry, startAnotherEntry } from "./session-menu";
@@ -130,6 +132,9 @@ export function ItemRow({ item, first, actions, group }: { item: Item; first: bo
   const [sheet, setSheet] = useState<Sheet>(null);
   const [confirm, setConfirm] = useState<"merge" | "close" | null>(null);
   const main = item.actions[0];
+  const { hosts } = usePlaces();
+  const name = numberOf(item, hosts);
+  const { pr } = wordsAt(item.target.repo, hosts);
   const { rows: children, target: targetRow } = cardStack(item);
   const shown = [...waits, ...stackMetaChips(item, targetRow)];
   const chips = sessions[0] ? [...shown, sessionSignal(sessions[0])] : shown;
@@ -159,7 +164,7 @@ export function ItemRow({ item, first, actions, group }: { item: Item; first: bo
       mark={stateMark(item)}
       title={item.title}
       meta={{
-        place: { repo: item.repo, number: item.number, viewer: actions.viewer },
+        place: { ...item, viewer: actions.viewer },
         when: cardWhen(item),
         signals: chips,
       }}
@@ -184,21 +189,21 @@ export function ItemRow({ item, first, actions, group }: { item: Item; first: bo
             : undefined
       }
       secondary={[
-        only ? { label: only.label, accessibilityLabel: only.accessibilityLabel, icon: only.icon, onPress: only.onPress } : { label: `Details for #${item.number}`, icon: "chevronRight", onPress: open },
-        ...(copiesLink(item) ? [{ label: `Copy link to #${item.number}`, icon: "copy" as const, onPress: () => copy(item.url, `Copied link to #${item.number}`) }] : []),
+        only ? { label: only.label, accessibilityLabel: only.accessibilityLabel, icon: only.icon, onPress: only.onPress } : { label: `Details for ${name}`, icon: "chevronRight", onPress: open },
+        ...(copiesLink(item) ? [{ label: `Copy link to ${name}`, icon: "copy" as const, onPress: () => copy(item.url, `Copied link to ${name}`) }] : []),
       ]}
       confirm={
         confirm === "merge"
           ? {
-              text: `Merge PR ${item.target.number} into ${item.target.baseRefName}${byMethod(item.target)}?`,
+              text: `Merge ${pr} ${item.target.number} into ${item.target.baseRefName}${byMethod(item.target)}?`,
               choices: [{ label: "Merge", icon: "merge", solid: true, onConfirm: confirmed("merge") }],
               onCancel: () => setConfirm(null),
             }
           : confirm === "close"
             ? {
-                text: `Close PR ${item.target.number}? A comment is only posted if you write one.`,
+                text: `Close ${pr} ${item.target.number}? A comment is only posted if you write one.`,
                 comment: true,
-                choices: [{ label: "Close PR", icon: "close", solid: true, onConfirm: confirmed("close") }],
+                choices: [{ label: `Close ${pr}`, icon: "close", solid: true, onConfirm: confirmed("close") }],
                 onCancel: () => setConfirm(null),
               }
             : null
@@ -232,10 +237,11 @@ function ItemSheet({ item, waitChips, sessions, actions, ...handlers }: { item: 
   const arrived = useArrived(details.target.isLoading);
   const elsewhere = !!targetUrl(item);
   // The row of the PR its actions apply to, where it's in the stack line: marked there instead of named on top.
+  const { hosts } = usePlaces();
   const targetRow = elsewhere ? item.children.find((child) => child.url === item.target.url) : undefined;
   // How it finished, as its card says it ("closed 1d ago by bob as not planned"), so the sheet keeps the close reason [HIS-07].
   const when = cardWhen(item);
-  const meta = [...(when ? [when] : []), ...(elsewhere && !targetRow ? [`actions apply to PR #${item.target.number}`] : [])];
+  const meta = [...(when ? [when] : []), ...(elsewhere && !targetRow ? [`actions apply to ${wordsAt(item.target.repo, hosts).pr} ${numberOf(item.target, hosts)}`] : [])];
   // PRs already in the stack line link from there; list only the rest, like someone else's PR closing the same issue.
   const shown = new Set(item.children.map((child) => child.url));
   const extra = details.data && { ...details.data, linked: details.data.linked.filter((link) => !shown.has(link.url)) };
@@ -246,7 +252,7 @@ function ItemSheet({ item, waitChips, sessions, actions, ...handlers }: { item: 
       top={
         <>
           {/* Number first, as on the card; the sheet always names the owner, even of my own repos [ATT-20]. */}
-          <Meta lead={<PlaceText place={{ repo: item.repo, number: item.number, viewer: null }} />} facts={meta} chips={[...waitChips, ...stackMetaChips(item, targetRow)]} />
+          <Meta lead={<PlaceText place={{ ...item, viewer: null }} />} facts={meta} chips={[...waitChips, ...stackMetaChips(item, targetRow)]} />
           {item.person ? <PersonQuote person={item.person} expanded /> : null}
           {item.waitingOn ? <WaitingOnLine people={item.waitingOn} reason={item.wait?.reason} expanded /> : null}
           {item.children.length > 0 ? <StackLine rows={[...item.children, ...(item.related ?? [])]} links target={targetRow?.key} /> : null}
@@ -260,9 +266,9 @@ function ItemSheet({ item, waitChips, sessions, actions, ...handlers }: { item: 
           details={extra}
           loading={details.isLoading}
           error={details.error}
-          linkedLabel={item.kind === "issue" ? "PR" : "Closes"}
+          of={item}
           expected={item.target.kind === "pr" ? 1 : 0}
-          sizeOf={elsewhere ? item.target.number : undefined}
+          sizeOf={elsewhere ? item.target : undefined}
         />
       }
     />
@@ -288,7 +294,7 @@ function sheetEntry(step: SheetStep, item: Item, actions: Actions, { onPerform, 
     case "action":
       return { key: step.action, icon: ACTION_ICONS[step.action], label: step.label, detail: step.detail, housekeeping: step.housekeeping, onPress: () => onPerform(step.action) };
     case "github":
-      return githubEntry(item, (url) => close(() => void openExternalUrl(url))(), step.pr);
+      return githubEntry(item, (url) => close(() => void openExternalUrl(url))(), actions.viewer?.hosts, step.pr);
     case "start":
       return startAnotherEntry(step.any, withOptions("Start session", step.session));
     case "dismiss":

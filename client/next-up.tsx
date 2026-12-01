@@ -5,6 +5,7 @@ import { ago } from "../shared/format";
 import {
   type AgentSummary,
   type Chip,
+  type Hosts,
   type IssueCloseReason,
   matchSessions,
   type NextUpIssue,
@@ -14,6 +15,7 @@ import {
 } from "../shared/attention";
 import type { NextUpSource } from "../shared/config";
 import { issueOffers, sessionSignal } from "../shared/item-view";
+import { numberOf, wordsAt } from "../shared/words";
 import { CLEAR_FILTER, type FilterChange, nextUpFilter, repoGroups } from "../shared/next-up-filter";
 import type { WorkKind } from "../shared/work";
 import type { IconName } from "./icons";
@@ -22,6 +24,7 @@ import { CardList, CardRow, type Tone } from "./card";
 import { sessionEntry, startAnotherEntry } from "./session-menu";
 import { ActionSheet, DetailLines, FilterSheet, githubEntry, type SheetEntry, usePrefetchOnRest } from "./sheet";
 import { IssuePills, PlaceText, RepoText } from "./entity";
+import { usePlaces } from "./places";
 import { Still } from "./still";
 import { Button, FilterButton, Meta, SectionHeader, TablerIcon, useStyles } from "./ui";
 
@@ -178,11 +181,12 @@ function IssueList({ issues, claim, ...rowProps }: RowProps & { issues: NextUpIs
 
 // An open PR that closes it means someone may already be on it [NXT-10]; my PRs under it all merged mean it may be done,
 // while Wrap up asks [ATT-24].
-function prSignal(issue: NextUpIssue): Chip[] {
-  if (issue.prsMerged) return [{ text: "PRs merged", tone: "good" }];
+function prSignal(issue: NextUpIssue, hosts?: Hosts): Chip[] {
+  const { pr, prs } = wordsAt(issue.repo, hosts);
+  if (issue.prsMerged) return [{ text: `${prs} merged`, tone: "good" }];
   const [first, ...more] = issue.openPrs;
   if (!first) return [];
-  return [{ text: `PR by ${first.author ?? "someone"}${more.length ? ` +${more.length}` : ""}`, tone: "warn" }];
+  return [{ text: `${pr} by ${first.author ?? "someone"}${more.length ? ` +${more.length}` : ""}`, tone: "warn" }];
 }
 
 // The kind as the card's mark: red bugs, green features and epics, amber debt, the rest quiet [NXT-15].
@@ -202,6 +206,8 @@ export function IssueRow({ issue, claim, first, agents, viewer, busy, fetchDetai
   const sessions = matchSessions(agents, [issue.key]);
   const offers = issueOffers(issue, claim, viewer);
   const kind = issue.work?.kind;
+  const place = { kind: "issue" as const, repo: issue.repo, number: issue.number };
+  const name = numberOf(place, viewer?.hosts);
   const close = (reason: IssueCloseReason) => (comment: string) => (setClosing(false), onCloseIssue(issue, reason, comment));
   return (
     <CardRow
@@ -209,7 +215,7 @@ export function IssueRow({ issue, claim, first, agents, viewer, busy, fetchDetai
       mark={{ icon: kind ? KIND_ICONS[kind] : "issue", tone: (kind && KIND_TONES[kind]) ?? "neutral" }}
       title={issue.title}
       accessibilityLabel={`${issue.work ? `${issue.work.name}: ` : ""}${issue.title}, more`}
-      meta={{ place: { repo: issue.repo, number: issue.number, viewer }, when: issueFacts(issue).join(" · "), signals: sessions[0] ? [...prSignal(issue), sessionSignal(sessions[0])] : prSignal(issue) }}
+      meta={{ place: { ...place, viewer }, when: issueFacts(issue).join(" · "), signals: sessions[0] ? [...prSignal(issue, viewer?.hosts), sessionSignal(sessions[0])] : prSignal(issue, viewer?.hosts) }}
       extra={<IssuePills issue={issue} />}
       onOpen={open}
       hover={prefetch}
@@ -220,11 +226,11 @@ export function IssueRow({ issue, claim, first, agents, viewer, busy, fetchDetai
           : // Claim first so teammates see it's taken [NXT-05].
             { label: offers.start, accessibilityLabel: `${offers.start} ${issue.title}`, icon: "agent", onPress: () => onStart(issue, offers.claims) }
       }
-      secondary={[{ label: `Details for #${issue.number}`, icon: "chevronRight", onPress: open }]}
+      secondary={[{ label: `Details for ${name}`, icon: "chevronRight", onPress: open }]}
       confirm={
         closing
           ? {
-              text: `Close #${issue.number}? A comment is only posted if you write one.`,
+              text: `Close ${name}? A comment is only posted if you write one.`,
               comment: true,
               choices: [
                 { label: "Completed", icon: "issueClosed", solid: true, onConfirm: close("completed") },
@@ -270,6 +276,8 @@ function IssueSheet({
   onCloseIssue: () => void;
   onClose: () => void;
 }) {
+  const { hosts } = usePlaces();
+  const place = { kind: "issue" as const, repo: issue.repo, number: issue.number };
   const details = useDetails(issueDetailsQueries(issue, fetchDetails));
   const close = (then: () => void) => () => (onClose(), then());
   const withOptions = close(() => onOptions(issue, offers.claims, offers.start));
@@ -291,7 +299,7 @@ function IssueSheet({
       ? [{ key: "unclaim", icon: "unclaim" as const, label: "Unclaim", detail: "Removes you as assignee, so it goes back to Unclaimed", housekeeping: true, onPress: close(() => onClaim(issue, false)) }]
       : []),
     // Someone's PR open against it sits beside the issue [ATT-12].
-    githubEntry({ kind: "issue", ...issue }, (url) => close(() => void openExternalUrl(url))(), issue.openPrs[0]),
+    githubEntry({ kind: "issue", ...issue }, (url) => close(() => void openExternalUrl(url))(), hosts, issue.openPrs[0]),
     ...(sessions.length ? [startAnotherEntry(true, withOptions)] : []),
     // Giving it up or closing it sits apart, below the work [ATT-06].
     ...(offers.closes
@@ -305,13 +313,13 @@ function IssueSheet({
       top={
         <>
           {/* The sheet always names the owner, even of my own repos. */}
-          <Meta lead={<PlaceText place={{ repo: issue.repo, number: issue.number, viewer: null }} />} facts={issueFacts(issue)} chips={prSignal(issue)} />
+          <Meta lead={<PlaceText place={{ ...place, viewer: null }} />} facts={issueFacts(issue)} chips={prSignal(issue, hosts)} />
           <IssuePills issue={issue} full />
         </>
       }
       entries={entries}
       // One line per open PR the card already knows closes it [ATT-06].
-      bottom={<DetailLines details={details.data} loading={details.isLoading} error={details.error} linkedLabel="PR" expected={issue.openPrs.length} />}
+      bottom={<DetailLines details={details.data} loading={details.isLoading} error={details.error} of={place} expected={issue.openPrs.length} />}
     />
   );
 }

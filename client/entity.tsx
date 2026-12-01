@@ -2,7 +2,9 @@ import { Text, View } from "react-native";
 import { type GithubColor, type IssueProject, loginAt, type NextUpIssue, type Viewer } from "../shared/attention";
 import type { FieldRole } from "../shared/config";
 import { repoLabel, shortValue } from "../shared/format";
+import { type Named, numberOf } from "../shared/words";
 import type { IconName } from "./icons";
+import { usePlaces } from "./places";
 import { Pill, type Styles, useStrongText, useStyles } from "./ui";
 
 // How an issue or PR is presented wherever it shows, on a card or in its sheet: which one it is, and the facts that help
@@ -12,15 +14,14 @@ import { Pill, type Styles, useStrongText, useStyles } from "./ui";
 
 // An item's number and repo. My own repos go without their owner where `viewer` is given; a sheet passes none, so it always
 // names the owner.
-export interface Place {
-  repo: string;
-  number: number;
+export interface Place extends Named {
   viewer: Viewer | null;
 }
 
 // "#160", standing out a little from the quiet text it leads, like a stack's rows in a sheet.
-export function NumberText({ number }: { number: number }) {
-  return <Text style={useStrongText()}>#{number}</Text>;
+export function NumberText({ of }: { of: Named }) {
+  const { hosts } = usePlaces();
+  return <Text style={useStrongText()}>{numberOf(of, hosts)}</Text>;
 }
 
 // "#160 · acme/shop", to lead a Meta line: the number on its own first, then the repo with its name standing out from its
@@ -28,7 +29,7 @@ export function NumberText({ number }: { number: number }) {
 export function PlaceText({ place }: { place: Place }) {
   return (
     <>
-      <NumberText number={place.number} />
+      <NumberText of={place} />
       {" · "}
       <RepoText repo={place.repo} viewer={place.viewer} />
     </>

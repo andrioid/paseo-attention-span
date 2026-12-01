@@ -6,6 +6,7 @@ import { nextUpSources, type SessionKind } from "./config";
 import { ago } from "./format";
 import { nextUpFilter } from "./next-up-filter";
 import { ACTION_SESSION } from "./prompts";
+import { numberOf, rowOf, wordsAt } from "./words";
 import { doingCount, finishText } from "./wrap-up";
 
 // A session's state, as a chip on its card: needing me beats working [ATT-07].
@@ -61,32 +62,34 @@ export function issueOffers({ repo }: Pick<NextUpIssue, "repo">, unclaimed: bool
 // What an action will do, in the sheet, so pressing it makes sense [ATT-06]. Rerun's comes from the fetched checks.
 export function actionDetail(action: Exclude<ActionId, "rerun">, item: Item, viewer: Viewer | null = null): string {
   const { target } = item;
-  const pr = `#${target.number}`;
+  const words = wordsAt(target.repo, viewer?.hosts);
+  const { provider } = words;
+  const pr = numberOf(target, viewer?.hosts);
   const base = target.baseRefName ?? target.defaultBranch ?? "its base";
   const stacked = ownStack(target).length > 1;
   const asking = (target.stack ?? []).filter((p) => p.review);
   const comments = item.person?.comments ?? [];
   return {
-    reply: item.person ? `Opens ${item.person.login}'s comment on GitHub` : "Opens it on GitHub",
+    reply: item.person ? `Opens ${item.person.login}'s comment on ${wordsAt(item.repo, viewer?.hosts).provider}` : `Opens it on ${wordsAt(item.repo, viewer?.hosts).provider}`,
     acknowledge:
       comments.length === 1 ? `Reacts to ${comments[0].author}'s comment, which clears it` : `Pick which of the ${comments.length} waiting comments to react to`,
     review: reviewAgain(target).length
       ? "An agent reviews what changed since your last review and checks your earlier comments. Nothing is posted"
       : (target.stack?.length ?? 0) > 1
-        ? `An agent reviews ${asking.map((p) => `#${p.number}`).join(", ") || "the stack"} in a checkout of the stack's top and reports back. Nothing is posted`
-        : "An agent reviews the PR in a checkout and reports back. Nothing is posted",
+        ? `An agent reviews ${asking.map((p) => `${words.sigil.pr}${p.number}`).join(", ") || "the stack"} in a checkout of the stack's top and reports back. Nothing is posted`
+        : `An agent reviews the ${words.pr} in a checkout and reports back. Nothing is posted`,
     fix: "An agent reads the failing logs and commits a fix, without pushing",
     address: "An agent works through the unresolved comments and applies the trivial ones, without pushing",
-    update: `GitHub rebases ${pr} onto ${base}`,
+    update: `${provider} rebases ${pr} onto ${base}`,
     rebase: `An agent rebases ${stacked ? "the stack" : pr} onto ${base}. It pushes only if there were no conflicts`,
     refresh: `An agent rebases the draft onto ${base} and says what it still needs`,
     ready: `Takes ${pr} out of draft${asksReviewers(item, viewer) ? ", then asks who should review it" : ""}`,
     request_review: `Pick people or teams to review ${pr}`,
-    automerge: `GitHub merges ${pr} into ${base}${byMethod(target)} once checks pass`,
+    automerge: `${provider} merges ${pr} into ${base}${byMethod(target)} once checks pass`,
     merge: `Merges ${pr} into ${base}${byMethod(target)} now`,
     close: `Closes ${pr}. A comment is posted only if you write one`,
     start: "An agent reads the issue and proposes a plan",
-    got_it: "Clears this note. Nothing changes on GitHub",
+    got_it: `Clears this note. Nothing changes on ${provider}`,
   }[action];
 }
 
@@ -95,6 +98,35 @@ export const sessionLabel = (kind: SessionKind | undefined, item: Item) => (kind
 
 // A session on an item that has no session action of its own starts with this prompt; it's editable first.
 export const fallbackKind = (item: Item): SessionKind => (item.target.kind === "issue" ? "start" : "review");
+
+// An issue's change, beside it in the sheet: a card's target, or a row under it. It may be at another host.
+export type BesideIssue = { number: number; url: string; repo?: string; key?: string; stack?: { number: number }[] };
+
+// What the line that opens an item where it is says, with its link to share: "Open PR on GitHub", or "Open issue" with the
+// issue's change beside it [ATT-12, ATT-15].
+export function openLabels(item: Pick<Item, "kind" | "repo" | "number">, pr?: BesideIssue, hosts?: Viewer["hosts"]) {
+  const name = numberOf(item, hosts);
+  const words = wordsAt(item.repo, hosts);
+  const of = (name: string) => ({ label: `Copy link to ${name}`, done: `Copied link to ${name}` });
+  if (!pr || item.kind !== "issue") return { label: `Open ${item.kind === "issue" ? "issue" : words.pr} on ${words.provider}`, detail: `${item.repo}${name}`, copy: of(name) };
+  const { number, repo = pr.key ? rowOf({ key: pr.key, number: pr.number }).repo : item.repo } = pr;
+  const [prName, prWords] = [numberOf({ kind: "pr", repo, number }, hosts), wordsAt(repo, hosts)];
+  // The repo is on the sheet's top line already, so each half says only its number; one in a stack, where it sits.
+  const place = pr.stack && pr.stack.length > 1 ? pr.stack.findIndex((p) => p.number === pr.number) : -1;
+  return {
+    label: "Open issue",
+    detail: name,
+    accessibilityLabel: `Open issue ${name} on ${words.provider}`,
+    copy: of(name),
+    beside: {
+      repo,
+      label: `Open ${prWords.pr}`,
+      detail: place >= 0 ? `${prName} · ${place + 1} of ${pr.stack!.length}` : prName,
+      accessibilityLabel: `Open ${prWords.pr} ${prName} on ${prWords.provider}${place >= 0 ? `, ${place + 1} of ${pr.stack!.length} in its stack` : ""}`,
+      copy: of(prName),
+    },
+  };
+}
 
 // One line of an item's sheet, top to bottom; the client draws each and wires its press [ATT-06].
 export type SheetStep =
@@ -106,8 +138,8 @@ export type SheetStep =
   | { kind: "rerun"; label: string }
   // A change on GitHub; closing it sits apart, below the work [ATT-06].
   | { kind: "action"; action: Exclude<ActionId, "rerun">; label: string; detail: string; housekeeping: boolean }
-  // Open on GitHub, with an issue's PR beside it [ATT-12].
-  | { kind: "github"; pr?: { number: number; url: string; stack?: { number: number }[] } }
+  // Open where it is, with an issue's PR beside it [ATT-12].
+  | { kind: "github"; pr?: BesideIssue }
   // Another session only on purpose: quiet, near the end [SES-02, SES-03].
   | { kind: "start"; any: boolean; session: SessionKind }
   | { kind: "dismiss" };
@@ -225,7 +257,7 @@ export function cardStack(item: Item): { rows: SubRow[]; target?: SubRow } {
 export function stackMetaChips(item: Item, targetRow: SubRow | undefined): Chip[] {
   if (!targetRow) return item.chips;
   const onRow = new Set(targetRow.chips.map((chip) => chip.text));
-  return item.chips.filter((chip) => !/^PR #\d+$/.test(chip.text) && !/^stack of \d+$/.test(chip.text) && !onRow.has(chip.text));
+  return item.chips.filter((chip) => !/^(PR #|MR !)\d+$/.test(chip.text) && !/^stack of \d+$/.test(chip.text) && !onRow.has(chip.text));
 }
 
 // Each tab's count: History's finished work in the weeks it shows [HIS-01], Doing with Wrap up's rows [ATT-09, ATT-22], work

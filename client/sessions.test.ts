@@ -49,13 +49,19 @@ describe("a start's checkout", () => {
     const target = pr(repo);
     const checkout = await findCheckout(host, config, target, async () => null);
     await startSession(host, source, { itemKey: `${repo}#7`, kind: "review", target, prompt: "", config, hosts, fetchProviders: async () => [], checkout });
-    return asked[0].source;
+    return { ...asked[0].source, title: asked[0].title };
   }
 
   it("SES-01: is of the PR, at its repository's provider", async () => {
     expect(await checkedOut("acme/shop", "remote:github.com/acme/shop")).toMatchObject({ action: "checkout", checkoutSource: { kind: "change_request", forge: "github", number: 7 } });
     const listed = { "git.example.com": { provider: "gitlab" as const, supports: [] } };
     expect(await checkedOut("git.example.com/group/app", "remote:git.example.com/group/app", listed)).toMatchObject({ checkoutSource: { kind: "change_request", forge: "gitlab", number: 7 } });
+  });
+
+  it("SES-09: names the session and its workspace as its provider does", async () => {
+    expect((await checkedOut("acme/shop", "remote:github.com/acme/shop")).title).toBe("Review PR 7: T");
+    const listed = { "git.example.com": { provider: "gitlab" as const, supports: [] } };
+    expect((await checkedOut("git.example.com/group/app", "remote:git.example.com/group/app", listed)).title).toBe("Review MR 7: T");
   });
 
   it("SES-01: never takes another host's number for a GitHub PR", async () => {

@@ -81,6 +81,16 @@ const offered = (view: AttentionView, iid: number) => card(view, iid)?.actions ?
 const chips = (view: AttentionView, iid: number) => card(view, iid)?.chips.map(({ text }) => text) ?? [];
 const ours = (view: AttentionView) => doing(view).filter((of) => of.startsWith("gitlab.com"));
 
+describe("GitLab's words", () => {
+  it("ATT-03, ATT-04: an issue's card names its merge request, and a stack's says which is below", async () => {
+    const workItem = { iid: "5", title: "Issue 5", webUrl: url(5, "issues"), state: "OPEN", project: { fullPath: "group/sub/app" } };
+    const { view } = await shown(gitLab({ mine: [mr(1, { workItemRelations: nodes({ workItem }) }), mr(2, { targetBranch: "b1", divergedFromTargetBranch: true })] }));
+    const issue = card(view, 5, "#")!;
+    expect(issue.chips.map(({ text }) => text).join()).toMatch(/MR ![12]/);
+    expect(issue.children.flatMap((row) => row.chips.map(({ text }) => text)).join()).toContain("behind !1");
+  });
+});
+
 describe("GitLab's verdict", () => {
   it.each(["CI_STILL_RUNNING", "CI_MUST_PASS", "DISCUSSIONS_NOT_RESOLVED", "NOT_APPROVED", "BLOCKED_STATUS", "REQUESTED_CHANGES", "SECURITY_POLICIES_VIOLATIONS", "MERGE_TIME", "NOT_OPEN", "SOMETHING_NEW"])("PRS-13, PRS-04: %s never offers Merge, and GitLab's rules hold it up", async (detailedMergeStatus) => {
     const { view } = await shown(gitLab({ mine: [mr(1, { detailedMergeStatus }), mr(2, { detailedMergeStatus, approved: false })] }));

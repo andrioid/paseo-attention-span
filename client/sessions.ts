@@ -22,6 +22,7 @@ import {
 } from "../shared/session-cache";
 import { VIEW_QUERY_KEY, writeView } from "./data";
 import { sameName } from "../shared/names";
+import { wordsAt } from "../shared/words";
 import { type SessionSource, type SessionSubscription, useSessionSource } from "./session-source";
 
 type Paseo = ReturnType<typeof usePaseo>;
@@ -231,9 +232,9 @@ export async function findCheckout(
   return { repo, project, baseBranch: project ? ((await defaultBranch(repo)) ?? undefined) : undefined };
 }
 
-export function noProjectMessage(checkout: Checkout, target: Target): string {
+export function noProjectMessage(checkout: Checkout, target: Target, hosts?: Hosts): string {
   const where = sameName(checkout.repo, target.repo) ? checkout.repo : `${checkout.repo}, where ${target.repo}'s code lives,`;
-  return `No Paseo project has ${where} as its GitHub remote. Add the repository as a project first.`;
+  return `No Paseo project has ${where} as its ${wordsAt(checkout.repo, hosts).provider} remote. Add the repository as a project first.`;
 }
 
 export interface WorkspaceChoice {
@@ -327,9 +328,9 @@ export const createdResult = ({ agent, workspace }: Created): SessionResult => (
 export async function startSession(paseo: Paseo, source: SessionSource, input: StartSession): Promise<Created> {
   const { target, checkout } = input;
   const project = checkout.project;
-  if (!project) throw new Error(noProjectMessage(checkout, target));
+  if (!project) throw new Error(noProjectMessage(checkout, target, input.hosts));
   const { agent: agentConfig } = await resolveAgentConfig(paseo, source, input.fetchProviders, input.kind, input.config, input.profileId);
-  const title = sessionTitle(input.kind, target);
+  const title = sessionTitle(input.kind, target, input.hosts);
 
   const workspace = input.workspaceId
     ? undefined

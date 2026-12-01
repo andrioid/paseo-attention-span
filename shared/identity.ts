@@ -43,6 +43,12 @@ export function providerOf(repo: string, hosts: Record<string, { provider: Provi
   throw new Error(`Attention Span doesn't work with ${host} yet.`);
 }
 
+// An issue's page, for one known only by its key; none where the provider isn't known.
+export function issueUrl({ repo, number }: { repo: string; number: number }, provider: ProviderId | null): string | null {
+  const { host, path } = repoPlace(repo);
+  return provider && `https://${host}/${path}/${provider === "gitlab" ? "-/" : ""}issues/${number}`;
+}
+
 export function itemKey(repo: string, number: number, sigil: Sigil = "#"): string {
   return `${repo}${sigil}${number}`;
 }

@@ -39,13 +39,13 @@ describe("looseSessions", () => {
 });
 
 describe("sessionTitle", () => {
-  const pr = { kind: "pr" as const, number: 123, title: "Faster product search" };
+  const pr = { kind: "pr" as const, repo: "acme/shop", number: 123, title: "Faster product search" };
   it("names a review as one [SES-09]", () => {
     expect(sessionTitle("review", pr)).toBe("Review PR 123: Faster product search");
   });
   it("leaves work on my own PRs and issues unprefixed", () => {
     expect(sessionTitle("fix", pr)).toBe("PR 123: Faster product search");
-    expect(sessionTitle("start", { kind: "issue", number: 95, title: "Customers forget unpaid invoices" })).toBe("Issue 95: Customers forget unpaid invoices");
+    expect(sessionTitle("start", { kind: "issue", repo: "acme/shop", number: 95, title: "Customers forget unpaid invoices" })).toBe("Issue 95: Customers forget unpaid invoices");
   });
   it("keeps a long name within 120 characters", () => {
     expect(sessionTitle("review", { ...pr, title: "x".repeat(200) })).toHaveLength(120);

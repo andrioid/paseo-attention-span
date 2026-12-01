@@ -5,10 +5,12 @@ import { type AgentSummary, isIdle, matchSessions, type Viewer, type WrapItem } 
 import { type ArchiveOutcome, type KeptRow, keptText, sheetLines, type UnsavedSession, unsavedWords } from "../shared/archive";
 import { allWrapBusy, wrapBusy } from "../shared/got-it";
 import { cleanSingle, sessionCleanliness, sessionUnsaved } from "../shared/wrap-up";
+import { numberOf, wordsAt } from "../shared/words";
 import { CardList, CardRow } from "./card";
 import { stateMark } from "./mark";
 import { type FetchDetails, itemDetailsQueries, useDetails } from "./details";
 import { PlaceText } from "./entity";
+import { usePlaces } from "./places";
 import { StackLine } from "./stack";
 import { sessionEntry, startAnotherEntry } from "./session-menu";
 import { ActionSheet, DetailLines, Dialog, githubEntry, type SheetEntry, usePrefetchOnRest } from "./sheet";
@@ -116,6 +118,7 @@ function AskRow({
   onKeepOpen,
   onStartSession,
 }: { item: WrapItem; sessions: AgentSummary[]; first: boolean; busy: ReadonlySet<string>; viewer: Viewer | null; openSession: (agentId: string) => void; fetchDetails: FetchDetails } & AskProps) {
+  const name = numberOf(item, viewer?.hosts);
   const [sheet, setSheet] = useState(false);
   const open = () => setSheet(true);
   const prefetch = usePrefetchOnRest(itemDetailsQueries(item, fetchDetails));
@@ -127,12 +130,12 @@ function AskRow({
       first={first}
       mark={stateMark(item)}
       title={item.title}
-      meta={{ place: { repo: item.repo, number: item.number, viewer }, when: `Close #${item.number}? ${item.wrap.finish}${still}`, signals: [] }}
+      meta={{ place: { ...item, viewer }, when: `Close ${name}? ${item.wrap.finish}${still}`, signals: [] }}
       onOpen={open}
       hover={prefetch}
       busy={blocked}
-      primary={{ label: `Close #${item.number}`, accessibilityLabel: `Close #${item.number} as completed`, icon: "issueClosed", onPress: () => onCloseIssue(item) }}
-      secondary={[{ label: `Details for #${item.number}`, icon: "chevronRight", onPress: open }]}
+      primary={{ label: `Close ${name}`, accessibilityLabel: `Close ${name} as completed`, icon: "issueClosed", onPress: () => onCloseIssue(item) }}
+      secondary={[{ label: `Details for ${name}`, icon: "chevronRight", onPress: open }]}
       overlay={
         sheet ? (
           <WrapItemSheet
@@ -144,13 +147,13 @@ function AskRow({
             entries={[
               { ...startAnotherEntry(sessions.length > 0, () => { close(); onStartSession(item); }), disabled: blocked },
               {
-                key: "close", label: `Close #${item.number}`, icon: "issueClosed",
+                key: "close", label: `Close ${name}`, icon: "issueClosed",
                 detail: "Closes as completed, with Undo", disabled: blocked,
                 onPress: () => { close(); onCloseIssue(item); },
               },
               {
                 key: "keep", label: "Keep open", icon: "close",
-                detail: "Waits until another PR merges before asking again", housekeeping: true, disabled: blocked,
+                detail: `Waits until another ${wordsAt(item.repo, viewer?.hosts).pr} merges before asking again`, housekeeping: true, disabled: blocked,
                 onPress: () => { close(); onKeepOpen(item); },
               },
             ]}
@@ -169,6 +172,7 @@ function wrapMeta({ wrap }: WrapItem): string {
 
 function WrapRow({ item, first, busy, viewer, fixture, openAgent: openSession, fetchDetails, onArchive }: { item: WrapItem; first: boolean } & RowProps) {
   const { sessions } = item.wrap;
+  const name = numberOf(item, viewer?.hosts);
   const [sheet, setSheet] = useState<"item" | "dirty" | null>(null);
   const open = () => setSheet("item");
   const prefetch = usePrefetchOnRest(itemDetailsQueries(item, fetchDetails));
@@ -211,7 +215,7 @@ function WrapRow({ item, first, busy, viewer, fixture, openAgent: openSession, f
       mark={stateMark(item)}
       title={item.title}
       meta={{
-        place: { repo: item.repo, number: item.number, viewer },
+        place: { ...item, viewer },
         when: wrapMeta(item),
         signals: dirty ? [{ text: "unsaved changes", tone: "warn" }] : [],
       }}
@@ -220,11 +224,11 @@ function WrapRow({ item, first, busy, viewer, fixture, openAgent: openSession, f
       busy={wrapBusy(busy, item.key)}
       primary={{
         label: sessions.length > 1 ? "Archive sessions" : "Archive session",
-        accessibilityLabel: `Archive the ${sessions.length > 1 ? "sessions" : "session"} on #${item.number}`,
+        accessibilityLabel: `Archive the ${sessions.length > 1 ? "sessions" : "session"} on ${name}`,
         icon: "archive",
         onPress: () => void press(),
       }}
-      secondary={[{ label: `Details for #${item.number}`, icon: "chevronRight", onPress: open }]}
+      secondary={[{ label: `Details for ${name}`, icon: "chevronRight", onPress: open }]}
       overlay={
         sheet === "item" ? (
           <WrapItemSheet
@@ -244,7 +248,7 @@ function WrapRow({ item, first, busy, viewer, fixture, openAgent: openSession, f
           />
         ) : sheet === "dirty" ? (
           <ArchiveSheet
-            title={leaving.length === 1 ? `Archive "${leaving[0]}"?` : sessions.length > 1 ? `Archive the sessions on #${item.number}?` : `Archive the session on #${item.number}?`}
+            title={leaving.length === 1 ? `Archive "${leaving[0]}"?` : sessions.length > 1 ? `Archive the sessions on ${name}?` : `Archive the session on ${name}?`}
             unsaved={unsaved.length ? unsaved : [readingOf(sessions[0])]}
             onOpen={() => { setSheet(null); openSession(unsaved[0]?.agentId ?? sessions[0].id); }}
             onArchive={() => void confirm(true)}
@@ -266,6 +270,7 @@ function WrapItemSheet({ item, sessions = item.wrap.sessions, fetchDetails, open
   entries: SheetEntry[];
   onClose: () => void;
 }) {
+  const { hosts } = usePlaces();
   const details = useDetails(itemDetailsQueries(item, fetchDetails));
   const pr = item.children.find((child) => child.url === item.target.url) ?? item.children[0];
   const shown = new Set(item.children.map((child) => child.url));
@@ -276,7 +281,7 @@ function WrapItemSheet({ item, sessions = item.wrap.sessions, fetchDetails, open
       onClose={onClose}
       top={
         <>
-          <Meta lead={<PlaceText place={{ repo: item.repo, number: item.number, viewer: null }} />} facts={[item.wrap.finish]} chips={[]} />
+          <Meta lead={<PlaceText place={{ ...item, viewer: null }} />} facts={[item.wrap.finish]} chips={[]} />
           {item.children.length > 0 ? <StackLine rows={item.children} links /> : null}
         </>
       }
@@ -287,7 +292,7 @@ function WrapItemSheet({ item, sessions = item.wrap.sessions, fetchDetails, open
             detail: [session.title, sessionStateText(session), session.subAgents?.count ? `+${session.subAgents.count} sub-agent${session.subAgents.count === 1 ? "" : "s"}` : null].filter(Boolean).join(" · "),
           } : {}),
         })),
-        githubEntry(item, (url) => { onClose(); void openExternalUrl(url); }, pr),
+        githubEntry(item, (url) => { onClose(); void openExternalUrl(url); }, hosts, pr),
         ...entries,
       ]}
       bottom={
@@ -295,9 +300,9 @@ function WrapItemSheet({ item, sessions = item.wrap.sessions, fetchDetails, open
           details={extra}
           loading={details.isLoading}
           error={details.error}
-          linkedLabel={item.kind === "issue" ? "PR" : "Closes"}
+          of={item}
           expected={item.target.kind === "pr" ? 1 : 0}
-          sizeOf={item.kind === "issue" && item.target.kind === "pr" ? item.target.number : undefined}
+          sizeOf={item.kind === "issue" && item.target.kind === "pr" ? item.target : undefined}
         />
       }
     />
@@ -375,17 +380,17 @@ function KeptWorktreeRow({
       first={first}
       mark={{ icon: "archive", tone: "neutral" }}
       title={row.title}
-      meta={{ place: { repo: row.repo, number: row.number, viewer }, when: keptText(row), signals: [] }}
+      meta={{ place: { ...row, viewer }, when: keptText(row), signals: [] }}
       onOpen={open}
       busy={busy}
       primary={{ ...primary, accessibilityLabel: `${primary.label}: ${row.name}` }}
-      secondary={[{ label: `Details for #${row.number}`, icon: "chevronRight", onPress: open }]}
+      secondary={[{ label: `Details for ${numberOf(row, viewer?.hosts)}`, icon: "chevronRight", onPress: open }]}
       overlay={
         detailsOpen ? (
           <ActionSheet
             title={row.title}
             onClose={() => setDetailsOpen(false)}
-            top={<Meta lead={<PlaceText place={{ repo: row.repo, number: row.number, viewer: null }} />} facts={[row.name, keptText(row)]} chips={[]} />}
+            top={<Meta lead={<PlaceText place={{ ...row, viewer: null }} />} facts={[row.name, keptText(row)]} chips={[]} />}
             entries={[
               { key: "primary", ...primary, detail: row.reason === "session" ? "Opens the session keeping this worktree" : "Checks the worktree before archiving; asks before losing unsaved work or closing terminals", disabled: busy, onPress: () => { setDetailsOpen(false); primary.onPress(); } },
               { key: "dismiss", label: "Dismiss", icon: "close", detail: "Keeps the worktree and removes this reminder", housekeeping: true, disabled: busy, onPress: () => { setDetailsOpen(false); onDismiss(row); } },

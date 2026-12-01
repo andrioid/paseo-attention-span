@@ -6,6 +6,7 @@ import type { NewIssueInfo } from "./new-issue";
 import type { AttentionConfig, MergeMethod, SessionKind } from "./config";
 import { GITHUB_HOST, type ProviderId, repoPlace } from "./identity";
 import type { Work } from "./work";
+import { wordsAt } from "./words";
 
 // Tabs tell the story of my work: what I finished, what needs me, what waits on others, what's next.
 export type TabId = "history" | "doing" | "waiting" | "next";
@@ -220,8 +221,8 @@ export function checkoutPr(kind: SessionKind, target: Pick<Target, "number" | "h
 }
 
 // The name of a session and its new workspace; a review says so, apart from work on my own PRs [SES-09].
-export function sessionTitle(kind: SessionKind, target: Pick<Target, "kind" | "number" | "title">): string {
-  const item = `${target.kind === "pr" ? "PR" : "Issue"} ${target.number}: ${target.title}`;
+export function sessionTitle(kind: SessionKind, target: Pick<Target, "kind" | "repo" | "number" | "title">, hosts?: Hosts): string {
+  const item = `${target.kind === "pr" ? wordsAt(target.repo, hosts).pr : "Issue"} ${target.number}: ${target.title}`;
   return (kind === "review" ? `Review ${item}` : item).slice(0, 120);
 }
 

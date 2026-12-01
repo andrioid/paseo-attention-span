@@ -1,0 +1,56 @@
+import type { Hosts, SubRow } from "./attention";
+import { type ProviderId, parseKey, providerOf, repoPlace } from "./identity";
+
+// What each provider calls things, for everything said of one item: its card, sheet, toasts, sessions and prompts. Text that
+// isn't about one item names no provider.
+
+export interface Words {
+  provider: string;
+  // A pull request, at the start of a sentence, and several.
+  change: string;
+  Change: string;
+  changes: string;
+  // …and for short, alone, after "For", and several.
+  pr: string;
+  aPr: string;
+  prs: string;
+  // What its number follows.
+  sigil: { pr: string; issue: string };
+}
+
+export const WORDS: Record<ProviderId, Words> = {
+  github: { provider: "GitHub", change: "pull request", Change: "Pull request", changes: "pull requests", pr: "PR", aPr: "a PR", prs: "PRs", sigil: { pr: "#", issue: "#" } },
+  gitlab: { provider: "GitLab", change: "merge request", Change: "Merge request", changes: "merge requests", pr: "MR", aPr: "an MR", prs: "MRs", sigil: { pr: "!", issue: "#" } },
+};
+
+// A host that isn't listed, like an old session's, may run anything.
+const unlisted = (host: string): Words => ({ provider: host, change: "change", Change: "Change", changes: "changes", pr: "change", aPr: "a change", prs: "changes", sigil: { pr: "#", issue: "#" } });
+
+// Where a repository is, by the hosts listed.
+export function wordsAt(repo: string, hosts?: Hosts): Words {
+  const provider = providerAt(repo, hosts);
+  return provider ? WORDS[provider] : unlisted(repoPlace(repo).host);
+}
+
+export function providerAt(repo: string, hosts?: Hosts): ProviderId | null {
+  try {
+    return providerOf(repo, hosts);
+  } catch {
+    return null; // not listed
+  }
+}
+
+// By a key alone, where the hosts listed aren't known: only merge requests' have a "!".
+export const wordsOfKey = (key: string): Words => WORDS[parseKey(key)?.sigil === "!" ? "gitlab" : "github"];
+
+export interface Named {
+  kind: "pr" | "issue";
+  repo: string;
+  number: number;
+}
+
+// "#12", or "!12" for a merge request.
+export const numberOf = ({ kind, repo, number }: Named, hosts?: Hosts): string => `${wordsAt(repo, hosts).sigil[kind]}${number}`;
+
+// A row under an item, which may be at another host than it.
+export const rowOf = ({ key, issue, number }: Pick<SubRow, "key" | "issue" | "number">): Named => ({ kind: issue ? "issue" : "pr", repo: parseKey(key)?.repo ?? key, number });
