@@ -3,7 +3,7 @@
 ## Check
 
 ```bash
-npm install
+npm ci
 npm run check   # typecheck, tests, requirements check
 ```
 
