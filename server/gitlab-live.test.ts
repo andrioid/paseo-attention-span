@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { type AttentionView, EVERY_ACTION } from "../shared/attention";
+import { ACTION_NEEDS, type AttentionView, EVERY_ACTION } from "../shared/attention";
 import type { EndedMergeRequest, IssueThread, MergeRequest } from "./gitlab-adapter";
 import { gitLabHosts } from "./gitlab-source";
 import type { GlabAnswer, RunGlab } from "./glab";
@@ -68,10 +68,10 @@ function gitLab(has: Partial<{ mine: MergeRequest[]; reviews: MergeRequest[]; me
   return Object.assign(site, { run });
 }
 
-// The service on it, allowing actions GitLab's source will have, so what it would offer shows.
-async function shown(site: ReturnType<typeof gitLab>, config: Record<string, unknown> = {}) {
+// The service on it, allowing actions GitLab's source will have, so what it would offer shows; or only its own.
+async function shown(site: ReturnType<typeof gitLab>, config: Record<string, unknown> = {}, own = false) {
   const hosts = gitLabHosts(site.run);
-  const h = harness({ refreshMinutes: 600, ...config }, undefined, { adapters: [async (saved) => (await hosts(saved)).map((source) => ({ ...source, supports: EVERY_ACTION }))] });
+  const h = harness({ refreshMinutes: 600, ...config }, undefined, { adapters: [own ? hosts : async (saved) => (await hosts(saved)).map((source) => ({ ...source, supports: EVERY_ACTION }))] });
   await h.start();
   const refresh = () => (h.jump(MINUTE), h.service.get("live"));
   return { ...h, refresh, view: await now(h.service) };
@@ -265,6 +265,25 @@ describe("mentions", () => {
     const site = gitLab({ mine: [mr(1)], todos: [todo(theirs(2, note("bob", "@me")))], closed: [over(3, { closedAt: at(-DAY) })] });
     await shown(site);
     expect(site.written).toEqual([]);
+  });
+});
+
+describe("what can't be done on GitLab yet", () => {
+  it("SAFE-01: isn't offered on its cards, and is refused when asked for, with nothing sent", async () => {
+    const site = gitLab({
+      mine: [mr(1), mr(2, { detailedMergeStatus: "NEED_REBASE", divergedFromTargetBranch: true, shouldBeRebased: true }), mr(3, { draft: true, detailedMergeStatus: "DRAFT_STATUS" }), mr(4, { headPipeline: { status: "FAILED" } }), mr(5, { approved: false })],
+      todos: [{ createdAt: at(-60 * MINUTE), target: { __typename: "MergeRequest", ...mr(6, { author: who("bob"), notes: nodes(note("bob", "@me ?")) }) } }],
+    });
+    const changes = (view: AttentionView) => [1, 2, 3, 4, 5, 6].flatMap((iid) => offered(view, iid)).filter((action) => ACTION_NEEDS[action]);
+    expect(changes((await shown(site)).view)).toEqual(expect.arrayContaining(["merge", "update", "request_review", "acknowledge"]));
+    const { service, view } = await shown(site, {}, true);
+    expect(ours(view)).toHaveLength(6);
+    expect(changes(view)).toEqual([]);
+    const { target } = card(view, 1)!;
+    for (const [action, does] of [["merge", /can't merge on gitlab\.com/], ["close", /can't close a change on gitlab\.com/], ["updateBranch", /can't update a branch on gitlab\.com/]] as const)
+      await expect(service.act(key(1), () => service.source(target.repo, action)[action](target), { kind: "finished" }, target)).rejects.toThrow(does);
+    expect(site.written).toEqual([]);
+    expect(card(await now(service), 1)).toBeDefined();
   });
 });
 
