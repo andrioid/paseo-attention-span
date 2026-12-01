@@ -538,7 +538,8 @@ describe("Merge", () => {
   const rest = `projects/${encodeURIComponent(PATH)}/merge_requests/1`;
 
   it.each<[string, object | undefined, RegExp]>([
-    ["has conflicts", { state: "opened", detailed_merge_status: "conflict" }, /^GitLab says it has conflicts\.$/], ["is a draft", { state: "opened", detailed_merge_status: "draft_status" }, /^GitLab says it's a draft\.$/],
+    ["has conflicts", { state: "opened", detailed_merge_status: "conflict" }, /^GitLab says it has conflicts\.$/], ["is a draft, though GitLab is still checking", { state: "opened", draft: true, detailed_merge_status: "checking" }, /^GitLab says it's a draft\.$/],
+    ["is a draft", { state: "opened", detailed_merge_status: "draft_status" }, /^GitLab says it's a draft\.$/],
     ["was merged meanwhile", { state: "merged", detailed_merge_status: "not_open" }, /^GitLab says it's already merged\.$/], ["was closed meanwhile", { state: "closed", detailed_merge_status: "not_open" }, /^GitLab says it's already closed\.$/],
     ["is said to be mergeable", { state: "opened", detailed_merge_status: "mergeable" }, /405 Method Not Allowed/], ["is something new", { state: "opened", detailed_merge_status: "moon_phase" }, /405 Method Not Allowed/], ["can't be read", undefined, /405 Method Not Allowed/],
   ])("PRS-04, GH-01: refused with no more than 405, one that %s says so, after no more than one read", async (_what, now, says) => {
@@ -636,13 +637,24 @@ describe("Issues", () => {
     expect(shown(await get())).toEqual(before);
   });
 
-  it("NXT-07, SAFE-01: one claimed already, or that can't be read, is sent nothing", async () => {
+  it("NXT-07, SAFE-01: one claimed already, or that isn't there, is sent nothing", async () => {
     open("me", "bob");
     const { ask } = await plugin();
     await ask("issue.claim", asked);
     site.found = () => null;
-    await expect(ask("issue.claim", asked)).rejects.toThrow(/couldn't be read/);
+    await expect(ask("issue.claim", asked)).rejects.toThrow(/#5 wasn't found on git\.example\.com/);
     expect(site.sent).toEqual([]);
+  });
+
+  it("NXT-11, SAFE-01: closing one that isn't there says so, rather than that I may not", async () => {
+    open("me");
+    site.write = () => refused(404, "404 Not found");
+    const { ask, get } = await plugin();
+    const before = shown(await get());
+    const failed = await ask("issue.close", { ...asked, reason: "completed" }).catch((error: Error) => error.message);
+    expect(failed).toMatch(/wasn't found on git\.example\.com/);
+    expect(failed).not.toMatch(/permission/);
+    expect(shown(await get())).toEqual(before);
   });
 
   it("NXT-11, ATT-14, HIS-01: closes without a reason, with a comment only when I wrote one, goes to History, and Undo reopens it", async () => {

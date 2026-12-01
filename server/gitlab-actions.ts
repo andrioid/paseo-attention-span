@@ -22,9 +22,10 @@ const POLL_MS = 2_000;
 // GitLab's ids of what can be reacted to.
 const REACTABLE = /^gid:\/\/gitlab\/(?:\w*Note|MergeRequest|Issue)\/\d+$/;
 
-// What GitLab answers without permission for it, which may be the token's: 401 is also its word for a merge I may not do, and
-// 404 for what I can't see.
-const DENIED = /\b40[134]\b|insufficient_scope|higher privileges|does not exist or you don't have permission/i;
+// What GitLab answers without permission for it, which may be the token's: 401 is also its word for a merge I may not do.
+const DENIED = /\b40[13]\b|insufficient_scope|higher privileges|does not exist or you don't have permission/i;
+// REST's word for what isn't there, or I can't see.
+const NOT_FOUND = /\b404\b/;
 
 // REST's reasons, which come in several shapes.
 function reason(body: { message?: unknown; error?: unknown; error_description?: unknown } | null): string {
@@ -65,12 +66,15 @@ const WHY: Record<string, string> = {
 // `status` is what glab says of its sign-in there.
 export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliStatus>) {
   const { host } = ask;
+  const notFound = (what: string) => `${what} wasn't found on ${host}, or glab's account can't see it.`;
   // Why GitLab wouldn't, in its words, and plainly where it's the token or a permission.
   async function refusal(answer: CliAnswer, said: string): Promise<Error> {
     const words = said || glabError(answer);
-    if (!DENIED.test(`${words} ${answer.stderr}`)) return new Error(`GitLab says: ${words}`);
+    const gone = NOT_FOUND.test(`${words} ${answer.stderr}`);
+    if (!gone && !DENIED.test(`${words} ${answer.stderr}`)) return new Error(`GitLab says: ${words}`);
     const { login, warning } = await status();
     if (warning) return new Error(`glab's token for ${host} can read but not write. Run ${signIn(host)} with one that can, on the machine that runs Paseo.`);
+    if (login && gone) return new Error(notFound("It"));
     return new Error(login ? `You don't have permission for that on ${host}. GitLab says: ${words}` : `Signed out of ${host}. Run ${signIn(host)} on the machine that runs Paseo.`);
   }
 
@@ -103,8 +107,8 @@ export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliS
     try {
       return await send<T>("PUT", `${path}/merge`, body, (said) => (words = said));
     } catch (error) {
-      const now = WONT.test(words) ? await ask.rest<{ state?: string; detailed_merge_status?: string }>(path) : null;
-      const why = now?.state === "merged" || now?.state === "closed" ? `it's already ${now.state}` : WHY[now?.detailed_merge_status ?? ""];
+      const now = WONT.test(words) ? await ask.rest<{ state?: string; draft?: boolean; detailed_merge_status?: string }>(path).catch(() => null) : null;
+      const why = now?.state === "merged" || now?.state === "closed" ? `it's already ${now.state}` : now?.draft ? WHY.draft_status : WHY[now?.detailed_merge_status ?? ""];
       throw why ? new Error(`GitLab says ${why}.`) : error;
     }
   }
@@ -144,6 +148,7 @@ export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliS
     type Assignees = { assignees: Nodes<{ username: string }> | null } | null | undefined;
     const { found, me } = await ask.each<string, { issue: Assignees }>([at.iid], 1, (iid) => `project(fullPath: ${JSON.stringify(at.path)}) { issue(iid: "${iid}") { assignees(first: 20) { nodes { username } } } }`);
     const before = found.get(at.iid)?.issue;
+    if (!before && found.has(at.iid)) throw new Error(notFound(itemKey(target.repo, target.number)));
     if (!before || !me) throw new Error(`${itemKey(target.repo, target.number)} couldn't be read on ${host}.`);
     const mine = (issue: Assignees) => listed(issue?.assignees).some(({ username }) => sameName(username, me.username));
     if (mine(before) === on) return; // it's so already
@@ -192,7 +197,7 @@ export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliS
       let ran = false;
       for (const until = Date.now() + FOLLOW_MS; Date.now() < until; ) {
         await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-        const now = await read();
+        const now = await read().catch(() => null);
         if (now?.rebase_in_progress) ran = true;
         if (!now || now.rebase_in_progress) continue;
         const moved = now.sha !== before.sha || now.diverged_commits_count === 0;
