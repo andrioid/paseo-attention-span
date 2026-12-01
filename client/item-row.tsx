@@ -30,6 +30,7 @@ const ACTION_ICONS: Record<ActionId, IconName> = {
   review: "agent",
   fix: "agent",
   rerun: "reload",
+  start_job: "play",
   address: "agent",
   update: "update",
   rebase: "agent",

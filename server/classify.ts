@@ -119,6 +119,7 @@ function prState(
   return {
     ciFailing,
     ciPending,
+    manualJob: !!pr.manualJob,
     optionalFailing: !ciFailing && anyFailing,
     optionalPending: !ciFailing && !ciPending && anyPending,
     // Any check still to report, required or not, failing ones besides, or whether it may merge: the live feed is fetched
@@ -160,6 +161,7 @@ type PrFacts = ReturnType<typeof prState>;
 type ChipFacts = { pr: Change; s: PrFacts; base: string; now: Date; section?: SectionId; rulesBlocked?: boolean; own?: boolean };
 type ChipRule = [when: (c: ChipFacts) => boolean, chip: Chip | ((c: ChipFacts) => Chip)];
 const CI_FAILING: ChipRule = [({ s }) => s.ciFailing, chip("CI failing", "bad")];
+const MANUAL_JOB: ChipRule = [({ s }) => s.manualJob && !s.ciFailing, chip("manual job to start", "warn")];
 const CONFLICTS: ChipRule = [({ s }) => s.conflicts, chip("conflicts", "bad")];
 const BEHIND: ChipRule = [({ s }) => !!s.behindBy, ({ s, base }) => behindChip(s.behindBy, base)];
 const PR_CHIPS: ChipRule[] = [
@@ -171,8 +173,9 @@ const PR_CHIPS: ChipRule[] = [
   [({ s }) => s.threadsOnMe > 0, ({ s }) => chip(`${s.threadsOnMe} unresolved`, "warn")],
   // Why it has no Merge, where nothing else says [PRS-04].
   [({ pr, s, section }) => (section === "ready" || section === "needs_reviewer") && s.unknown && !pr.unread, ({ pr }) => chip(pr.checking ? "checking if it can merge" : "can't tell if it can merge")],
-  // One CI chip at most: failing, running, optional checks failing, or passed once ready on the current base [PRS-14].
+  // One CI chip at most: failing, a job to start by hand, running, optional checks failing, or passed once ready on the current base [PRS-14].
   CI_FAILING,
+  MANUAL_JOB,
   [({ s }) => s.ciPending, chip("CI running", "warn")],
   [({ s }) => s.optionalFailing && !s.ciPending, chip("optional checks failing", "warn")],
   [({ s, section }) => section === "ready" && !s.unknown && s.behindBy === 0 && !s.ciFailing && !s.ciPending && !s.optionalFailing, ({ s }) => chip(s.optionalPending ? "required checks passed" : "CI passed", "good")],
@@ -184,6 +187,7 @@ const SUB_CHIPS: ChipRule[] = [
   // Only mine are mine to ask someone on [PRS-12].
   [({ pr, s, own }) => !!own && !pr.draft && !s.asked, chip("no reviewer", "warn")],
   CI_FAILING,
+  MANUAL_JOB,
   CONFLICTS,
   BEHIND,
 ];
@@ -246,6 +250,7 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
       answer,
       ciFailing: s.ciFailing,
       ciPending: s.ciPending,
+      manualJob: s.manualJob,
       changes: s.changes,
       approved: s.approved,
       conflicts: s.conflicts,
@@ -360,7 +365,7 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
     const parent = parentOf(pr);
     const facts = { pr, s, base: parent ? `${wordsOfKey(parent.key).sigil.pr}${parent.number}` : pr.base, now, own: isOwn(pr) };
     const chips = [...(stack.length > 1 ? [chip(`${index + 1}/${stack.length}`)] : []), ...chipsFor(SUB_CHIPS, facts)];
-    return { key: pr.key, number: pr.number, title: pr.title, url: pr.url, draft: pr.draft, state: pr.draft ? "DRAFT" : "OPEN", chips, attention: s.outOfSync || s.conflicts || s.ciFailing };
+    return { key: pr.key, number: pr.number, title: pr.title, url: pr.url, draft: pr.draft, state: pr.draft ? "DRAFT" : "OPEN", chips, attention: s.outOfSync || s.conflicts || s.ciFailing || s.manualJob };
   };
 
   const target = (pr: Change, stack: Change[]): Target => ({
@@ -375,6 +380,7 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
     baseRefName: pr.base,
     headRefOid: pr.headCommit,
     defaultBranch: pr.defaultBranch,
+    ...(pr.manualJob ? { pipelineUrl: pr.manualJob.url } : {}),
     mergeMethod: mergeMethodFor(pr, config),
     stack: stack.map((p) => {
       const reviewed = isOwn(p) ? undefined : lastReview(p);

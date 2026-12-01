@@ -4,12 +4,12 @@ import { pick, PR_RULES, type PrState } from "./rules";
 
 // Every combination of a PR's flags, so no state falls through to an accidental default.
 function prStates(): PrState[] {
-  const flags = ["draft", "ciFailing", "ciPending", "changes", "approved", "conflicts", "mergeBlocked", "unknown", "blocked", "autoMerge", "autoMergeAllowed", "updateFirst", "stacked", "stale", "asked", "replied"] as const;
+  const flags = ["draft", "ciFailing", "ciPending", "manualJob", "changes", "approved", "conflicts", "mergeBlocked", "unknown", "blocked", "autoMerge", "autoMergeAllowed", "updateFirst", "stacked", "stale", "asked", "replied"] as const;
   const states: PrState[] = [];
   for (let bits = 0; bits < 1 << flags.length; bits++) {
     const s = Object.fromEntries(flags.map((flag, index) => [flag, !!(bits & (1 << index))])) as Omit<PrState, "waiting" | "answer">;
-    // CI is one of passing, running or failing.
-    if (s.ciFailing && s.ciPending) continue;
+    // CI is one of passing, running, failing or waiting for a job to be started.
+    if ([s.ciFailing, s.ciPending, s.manualJob].filter(Boolean).length > 1) continue;
     states.push(s);
   }
   return states;

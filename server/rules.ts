@@ -30,6 +30,8 @@ export interface PrState {
   answer?: Person;
   ciFailing: boolean;
   ciPending: boolean;
+  // Its pipeline waits for a job I can start, and the merge for that [PRS-01].
+  manualJob: boolean;
   changes: boolean;
   approved: boolean;
   conflicts: boolean;
@@ -54,11 +56,11 @@ export interface PrState {
 
 // Approved and nothing I know of in the way, yet the repo's rules still block it: signed commits, a required check that never
 // reported, a resolved-conversations rule, and the like. Nothing for me to do here, so it waits [PRS-13].
-export const rulesBlock = (s: PrState) => !s.draft && s.mergeBlocked && s.approved && !s.ciPending && !s.ciFailing && !s.changes && !s.conflicts;
+export const rulesBlock = (s: PrState) => !s.draft && s.mergeBlocked && s.approved && !s.ciPending && !s.ciFailing && !s.manualJob && !s.changes && !s.conflicts;
 
-// Fair to nudge whoever it waits on once it has waited too long: not while the next step is mine (failing CI, conflicts or a
+// Fair to nudge whoever it waits on once it has waited too long: not while the next step is mine (failing CI, a job to start, conflicts or a
 // stack out of sync, changes to make, a reply I owe), nor while CI runs, which a reviewer may fairly wait out [ATT-11].
-export const nudgeable = (s: PrState) => !s.draft && !s.waiting && !s.answer && !s.ciFailing && !s.ciPending && !s.changes && !s.blocked;
+export const nudgeable = (s: PrState) => !s.draft && !s.waiting && !s.answer && !s.ciFailing && !s.ciPending && !s.manualJob && !s.changes && !s.blocked;
 
 // Merge only once CI passed against the current base, or the provider says it may merge behind it [PRS-04, UPS-07]. Until then, auto-merge if the repo allows it [PRS-10].
 // What isn't known is no reason to offer either.
@@ -80,8 +82,8 @@ function draftActions(s: PrState): ActionId[] {
 export const PR_RULES: Rules<PrState> = {
   reply: { when: (s) => !!s.waiting, actions: (s) => replyActions(s.waiting) },
   answered: { when: (s) => !!s.answer, actions: (s) => replyActions(s.answer) },
-  // Rerun is for flaky checks, without an agent [PRS-09].
-  ci: { when: (s) => !s.draft && s.ciFailing, actions: () => ["fix", "rerun"] },
+  // Rerun is for flaky checks, without an agent [PRS-09]. A job to start by hand has nothing to fix or rerun.
+  ci: { when: (s) => !s.draft && (s.ciFailing || s.manualJob), actions: (s) => (s.ciFailing ? ["fix", "rerun"] : ["start_job"]) },
   changes: { when: (s) => !s.draft && s.changes, actions: () => ["address"] },
   // Auto-merge waiting on CI leaves nothing for me to do.
   // Blocked while CI runs counts as waiting on CI, which auto-merge covers [PRS-10, PRS-13].

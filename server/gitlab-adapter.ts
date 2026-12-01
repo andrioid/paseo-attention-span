@@ -78,7 +78,7 @@ export interface MergeRequest extends MergeRequestThread {
   project: { fullPath: string; repository: { rootRef: string | null } | null; ciCdSettings?: { mergeTrainsEnabled: boolean | null } | null } | null;
   assignees: Nodes<User> | null;
   commits: Nodes<{ committedDate: string | null }> | null;
-  headPipeline: { status: string } | null;
+  headPipeline: { status: string; path?: string | null } | null;
   conflicts: boolean;
   detailedMergeStatus: string | null;
   divergedFromTargetBranch: boolean | null;
@@ -245,11 +245,13 @@ export function conversation(node: MergeRequestThread | IssueThread, at: Context
   return node.project && { ...ref(node, node.project.fullPath, "!", at), kind: "pr", ...common, reviews: reviews(node, at) };
 }
 
-// A pipeline skipped, or waiting to be started by hand, checks nothing, and no pipeline is no checks.
+// A pipeline skipped, or waiting for a job to be started by hand, checks nothing, and no pipeline is no checks.
 const CHECKS: Record<string, Change["checks"]> = {
   SUCCESS: "passing", FAILED: "failing", CANCELED: "failing", SKIPPED: "none", MANUAL: "none",
   CREATED: "pending", WAITING_FOR_RESOURCE: "pending", PREPARING: "pending", WAITING_FOR_CALLBACK: "pending", PENDING: "pending", RUNNING: "pending", CANCELING: "pending", SCHEDULED: "pending",
 };
+// Said only once nothing but the pipeline is in the way, so of one that waits by hand it's that job.
+const PIPELINE_BLOCKS = new Set(["CI_MUST_PASS", "CI_STILL_RUNNING"]);
 const CHECKING = new Set(["UNCHECKED", "CHECKING", "PREPARING", "APPROVALS_SYNCING"]);
 
 // GitLab's own verdict, passed on: only its MERGEABLE merges, behind its target or not. NEED_REBASE is updated first. Any other
@@ -305,6 +307,7 @@ export function change(mr: MergeRequest, at: Context): Change | null {
     autoMerge: mr.autoMergeEnabled,
     lastCommitAt: listed(mr.commits)[0]?.committedDate ?? undefined,
     checks: mr.headPipeline ? CHECKS[mr.headPipeline.status] : "none",
+    ...(mr.headPipeline?.status === "MANUAL" && PIPELINE_BLOCKS.has(mr.detailedMergeStatus ?? "") ? { manualJob: { url: mr.headPipeline.path ? new URL(mr.headPipeline.path, at.origin).href : mr.webUrl } } : {}),
     ...verdict(mr),
     ...(mr.mergeError ? { mergeError: mr.mergeError } : {}),
     decision: decision(mr),

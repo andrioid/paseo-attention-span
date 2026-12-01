@@ -94,7 +94,7 @@ Top to bottom. Each item appears once, under its most urgent reason [ATT-02]. `s
 | Waiting for your reply | Open threads with a mention waiting on me [MEN-01] |
 | Answered | Issues and PRs I opened where a person commented in the conversation after me, within `mentionDays` (default 30), without mentioning me, and I haven't 👍'd it; opening a thread counts as my last word until I comment. Replies after mine on other people's threads count only with `followThreads` on (Settings → Replies → Follow threads I've commented on, off by default); then my comment must be among the thread's last 10. Reply and Acknowledge clear it, and so does Dismiss until someone comments again [ATT-16, ATT-17, MEN-02] |
 | Review requested | PRs requesting my review by name, not via a team [REV-01]. One asked again after I reviewed it has a *review again* chip: GitHub drops my request once I review, so a request alongside a review of mine in `latestReviews` is a re-request, and a push without one doesn't list it [REV-02] |
-| CI failing | My PRs with failing checks [PRS-01] |
+| CI failing | My PRs with failing checks [PRS-01], or whose merge waits for a pipeline's job I start by hand: a "manual job to start" chip instead, and Open pipeline ↗ instead of Fix and Rerun |
 | Changes requested | My PRs with requested changes or unresolved threads [PRS-02] |
 | Ready to merge | My approved PRs without conflicts or failing checks, that GitHub's rules let me merge [PRS-03, PRS-13] |
 | Needs upstream | My PRs with conflicts or an out-of-sync stack [UPS-01, UPS-02] |
@@ -313,7 +313,7 @@ One GraphQL request per list, in parallel (`server/gitlab-queries.ts`), made int
 - **Comments** are the last 30 of each, without GitLab's own notes. A discussion that can be resolved is a thread, the rest conversation; threads older than those 30 aren't seen, though GitLab's verdict still blocks on them.
 - **Mentions** [MEN-01]: a to-do only says where to look; the discussions there, and on my own and my review requests, say whether I'm waited for. Nothing marks one done [SAFE-01]. A mention is a link to a user, so neither a group's nor @all [MEN-04]. GraphQL doesn't give reactions to an issue's description, so reacting there doesn't clear it. Threads I only commented on aren't reachable without reading each, so Follow threads finds none [ATT-17], and nor are questions on issues I opened [WAI-01].
 - **Pushes**: `pushedAt` is left out. `mergeRequestDiffs(first: 1)` is the newest version, but a new one also comes of the target changing with the same head (seen on a public merge request), which would count as a push. The last commit's date and the head last seen decide, as above.
-- **Pipelines**: the head pipeline. `SKIPPED`, `MANUAL` and no pipeline are no checks, `CANCELED` is failing, an unknown status is unknown.
+- **Pipelines**: the head pipeline. `SKIPPED`, `MANUAL` and no pipeline are no checks, `CANCELED` is failing, an unknown status is unknown. `MANUAL` with `CI_MUST_PASS` or `CI_STILL_RUNNING`, which GitLab says only once nothing but the pipeline is in the way, waits for a job I start (`manualJob`); with any other verdict that isn't known.
 
 ### GitLab's lookups
 

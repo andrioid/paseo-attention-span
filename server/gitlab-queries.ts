@@ -56,7 +56,7 @@ function fragments(missing: ReadonlySet<string>) {
       project { repository { rootRef } ${trains} }
       assignees(first: 10) { nodes { ${WHO} } }
       commits(first: 1) { nodes { committedDate } }
-      headPipeline { status }
+      headPipeline { status path }
       conflicts detailedMergeStatus divergedFromTargetBranch shouldBeRebased rebaseInProgress mergeError autoMergeEnabled
       ${has("MergeRequest.availableAutoMergeStrategies", "availableAutoMergeStrategies")} ${has("MergeRequest.mergeTrainsCount", "mergeTrainsCount")}
       approved approvedBy(first: 20) { nodes { ${WHO} } }

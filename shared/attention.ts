@@ -56,6 +56,8 @@ export type ActionId =
   | "review"
   | "fix"
   | "rerun"
+  // Opens the pipeline that waits for a job to be started by hand.
+  | "start_job"
   | "address"
   | "update"
   | "rebase"
@@ -182,6 +184,7 @@ export interface Target {
   baseRefName?: string;
   headRefOid?: string;
   defaultBranch?: string;
+  pipelineUrl?: string;
   // Missing where there's none to choose [PRS-04].
   mergeMethod?: MergeMethod;
   // Every PR in the stack, bottom first: mine, and others' that ask for my review [ATT-04].

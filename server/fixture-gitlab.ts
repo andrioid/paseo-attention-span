@@ -73,6 +73,7 @@ function live(now: Date): LiveData {
       change("acme/platform/billing", 33, "Split the billing worker", { draft: true }),
       change("acme/platform/billing", 35, "Send invoices in batches", { requested: [who("bob")], decision: "undecided" }),
       change("acme/shop", 37, "Move the exporter off cron", { checks: "failing", requested: [who("carol")] }),
+      change("acme/platform/billing", 39, "Charge in the ledger's currency", { checks: "none", decision: "approved", mergeBlocked: true, manualJob: { url: `https://${HOST}/acme/platform/billing/-/pipelines/8` } }),
       // A stack whose upper change fails, so the card shows its rows.
       change("ops/infra/runner", 9, "Pin the runner image", { requested: [who("carol")] }),
       change("ops/infra/runner", 10, "Read the image from the registry", { base: "branch-9", checks: "failing", requested: [who("carol")] }),

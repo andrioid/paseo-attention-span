@@ -91,6 +91,8 @@ export interface Change extends ItemRef {
   checks?: "passing" | "pending" | "failing" | "none";
   // The checks the repository requires, as far as they've reported. Unknown: every check counts [PRS-14].
   requiredChecks?: { required: number; failing: number; pending: number };
+  // Its pipeline has stopped for a job to be started by hand, and the provider won't merge it before; its page. None on GitHub.
+  manualJob?: { url: string };
   conflicts?: boolean;
   // The repository's rules block merging it now, whichever they are [PRS-13].
   mergeBlocked?: boolean;

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { ACTION_NEEDS, type AttentionView } from "../shared/attention";
+import { actionUrl } from "../shared/item-view";
 import type { EndedMergeRequest, IssueThread, MergeRequest } from "./gitlab-adapter";
 import { gitLabHost } from "./gitlab-source";
 import type { GlabAnswer, RunGlab } from "./glab";
@@ -42,7 +43,7 @@ const issueThread = (iid: number, fields: Partial<IssueThread> = {}): IssueThrea
 
 // What GitLab has: lists a test changes, the fields it's too old for, who it takes the token for, and who closed each.
 function gitLab(has: Partial<{ mine: MergeRequest[]; reviews: MergeRequest[]; merged: EndedMergeRequest[]; closed: EndedMergeRequest[]; todos: { createdAt: string; target: unknown }[]; issues: { iid: string }[] }> = {}) {
-  const site = { mine: [], reviews: [], merged: [], closed: [], todos: [], issues: [], me: "me" as string | null, lacks: [] as [type: string, field: string][], closers: {} as Record<number, unknown>, broken: null as GlabAnswer | null, partial: null as { asked: string; message: string; path: unknown[] } | null, leftOut: false, requests: [] as string[], written: [] as string[], ...has };
+  const site = { mine: [], reviews: [], merged: [], closed: [], todos: [], issues: [], me: "me" as string | null, origin: "https://gitlab.com", lacks: [] as [type: string, field: string][], closers: {} as Record<number, unknown>, broken: null as GlabAnswer | null, partial: null as { asked: string; message: string; path: unknown[] } | null, leftOut: false, requests: [] as string[], written: [] as string[], ...has };
   const run: RunGlab = async (args, { input }) => {
     const host = args[args.indexOf("--hostname") + 1];
     const answer = (body: unknown, code = 0) => ({ code, stdout: JSON.stringify(body), stderr: "" });
@@ -58,7 +59,7 @@ function gitLab(has: Partial<{ mine: MergeRequest[]; reviews: MergeRequest[]; me
     if (!/^query\b/.test(query)) site.written.push(query);
     const lacking = site.lacks.filter(([, field]) => query.includes(field));
     if (lacking.length) return answer({ errors: lacking.map(([type, field]) => ({ message: `Field '${field}' doesn't exist on type '${type}'` })) }, 1);
-    const currentUser = site.me && { username: site.me, webUrl: `https://gitlab.com/${site.me}` };
+    const currentUser = site.me && { username: site.me, webUrl: `${site.origin}/${site.me}` };
     const list = query.includes("mrs:") ? { mrs: nodes() } : query.includes("mergeRequests(approvedBy") ? nodes() : query.includes("issues(") ? nodes(...(variables.logins[0] === site.me ? site.issues : []))
       : query.includes("todos(") ? { todos: nodes(...site.todos) }
       : query.includes("state: merged") ? { merged: nodes(...site.merged), closed: nodes(...site.closed) }
@@ -159,6 +160,38 @@ describe("pipelines", () => {
     const { view } = await shown(gitLab({ mine: [mr(1, { headPipeline: status === null ? null : { status } })] }));
     expect(chips(view, 1)).toContain(said);
     expect(offered(view, 1).includes("merge")).toBe(said === "CI passed");
+  });
+
+  // A pipeline waiting for a job to be started by hand, with GitLab's verdict.
+  const manual = (iid: number, detailedMergeStatus: string, fields: Partial<MergeRequest> = {}) =>
+    mr(iid, { headPipeline: { status: "MANUAL", path: `/group/sub/app/-/pipelines/${iid}` }, detailedMergeStatus, ...fields });
+
+  it.each([
+    ["CI_MUST_PASS", true], ["CI_MUST_PASS", false],
+    ["CI_STILL_RUNNING", true], ["CI_STILL_RUNNING", false],
+  ])("PRS-01, PRS-09, WAI-01: a manual job that blocks the merge (%s, approved: %s) is mine to start, on its pipeline's page, with nothing to fix or rerun, until it's started", async (verdict, approved) => {
+    const fields = { approved, reviewers: nodes(reviewer("bob", approved ? "APPROVED" : "UNREVIEWED")), commits: nodes({ committedDate: at(-30 * DAY) }) };
+    const site = gitLab({ mine: [manual(1, verdict, fields), mr(2), manual(3, verdict, { targetBranch: "b2" })] });
+    site.origin = "https://gitlab.com:8443";
+    const h = await shown(site);
+    const found = card(h.view, 1)!;
+    expect(found.section).toBe("ci");
+    expect(chips(h.view, 1).filter((chip) => /job|CI|rules/.test(chip))).toEqual(["manual job to start"]);
+    expect(found.actions).toEqual(["start_job"]);
+    expect(found.wait?.tooLong).toBeUndefined(); // nobody to nudge before
+    expect(actionUrl("start_job", found)).toBe("https://gitlab.com:8443/group/sub/app/-/pipelines/1");
+    expect(card(h.view, 2)!.children.flatMap((row) => row.chips.map(({ text }) => text))).toContain("manual job to start");
+    site.mine = [mr(1, { ...fields, detailedMergeStatus: "CI_STILL_RUNNING", headPipeline: { status: "RUNNING" } })];
+    const view = await h.refresh();
+    expect(chips(view, 1)).not.toContain("manual job to start");
+    expect(offered(view, 1)).not.toContain("start_job");
+  });
+
+  it.each(["MERGEABLE", "NOT_APPROVED", "DISCUSSIONS_NOT_RESOLVED"])("PRS-01: a manual job isn't said to block where GitLab says %s", async (verdict) => {
+    const { view } = await shown(gitLab({ mine: [manual(1, verdict)] }));
+    expect(card(view, 1)!.section).not.toBe("ci");
+    expect(chips(view, 1)).not.toContain("manual job to start");
+    expect(offered(view, 1)).not.toContain("start_job");
   });
 
   it("PRS-04: one of a kind that's new doesn't offer Merge", async () => {

@@ -52,7 +52,7 @@ describe("an item's sheet", () => {
 
   it("ATT-13, SES-02: every action that starts a session asks first; the rest act on GitHub", () => {
     const all = Object.keys(ACTION_SESSION) as ActionId[];
-    const others: ActionId[] = ["update", "ready", "merge", "automerge", "request_review", "acknowledge", "got_it", "reply", "close"];
+    const others: ActionId[] = ["update", "ready", "merge", "automerge", "request_review", "acknowledge", "got_it", "reply", "start_job", "close"];
     const steps = sheetPlan(item("o/r#5", "ci", { actions: [...all, ...others] }), []);
     expect(steps.filter((step) => step.kind === "ask").map((step) => step.kind === "ask" && step.action)).toEqual(all);
     expect(steps.filter((step) => step.kind === "action").map((step) => step.kind === "action" && step.action)).toEqual(others);

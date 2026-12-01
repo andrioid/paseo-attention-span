@@ -8,6 +8,7 @@ import { summarizeRerun } from "../shared/checks";
 import { ALL_NOTES, ALL_WRAP } from "../shared/got-it";
 import { type ArchiveOutcome, archiveTarget, type KeptRow } from "../shared/archive";
 import { parseKey } from "../shared/identity";
+import { actionUrl } from "../shared/item-view";
 import type { FilterChange } from "../shared/next-up-filter";
 import { ACTION_SESSION, renderPrompt } from "../shared/prompts";
 import { numberOf, wordsAt } from "../shared/words";
@@ -290,7 +291,8 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
         const session = ACTION_SESSION[action];
         const { target } = item;
         const pr = prOf(item);
-        if (action === "reply") return void openExternalUrl(item.person?.url ?? item.url);
+        const url = actionUrl(action, item);
+        if (url) return void openExternalUrl(url);
         // [HIS-07]
         if (action === "got_it" && item.change) {
           const { id } = item.change;
