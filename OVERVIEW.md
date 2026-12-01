@@ -30,7 +30,7 @@ Otherwise there's nothing to do here, and that's kind of the point. It's tracked
 
 For when your plate is clear. It does happen. Issues assigned to you come first, then unclaimed ones from the repos you point it at. If your org uses issue fields for priority and effort, it ranks by those. It also shows whether someone already has a PR open, which has saved me from redoing a colleague's work more than once.
 
-**Start** launches an agent that reads the issue and proposes a plan. **New issue** (also in ⌘K) takes a line or two, and an agent turns that into a proper issue. It checks for duplicates and shows you the result before anything goes to GitHub.
+**Start** launches an agent that reads the issue and proposes a plan. **New issue** (also in ⌘K) takes a line or two, and an agent turns that into a proper issue. It checks for duplicates and shows you the result before anything is posted.
 
 ![Next up](docs/screenshots/desktop-dark-next-up.png)
 
@@ -44,25 +44,26 @@ Things other people did to your work, like merging your PR or taking an issue ov
 
 ## Agent sessions
 
-Review reviews and reports back. It doesn't post anything, so you're still the one with opinions in public. Fix CI and Address comments commit but don't push. Rebase and Refresh draft push only if the rebase had no conflicts. Everything else (merge, rerun jobs, request review) changes GitHub right away, so merge and close ask first, and most actions offer an Undo. I mis-tap more than I'd like to admit.
+Review reviews and reports back. It doesn't post anything, so you're still the one with opinions in public. Fix CI and Address comments commit but don't push. Rebase and Refresh draft push only if the rebase had no conflicts. Everything else (merge, rerun jobs, request review) changes things there right away, so merge and close ask first, and most actions offer an Undo. I mis-tap more than I'd like to admit.
 
 Sessions start in a worktree with the item's context already in the prompt. Once an item has a session, its button opens that session instead of starting another.
 
 ## Setup
 
-- `gh` installed and signed in on the machine running the Paseo daemon. The plugin borrows that sign-in and keeps no token of its own.
-- Your repos registered as Paseo projects with their GitHub remote, so it can start sessions in them. Items from other repos still show up; you just open them on GitHub.
+- `gh` installed and signed in on the machine running the Paseo daemon, `glab` for GitLab, or both. The plugin borrows those sign-ins and keeps no token of its own.
+- Your repos registered as Paseo projects with their GitHub or GitLab remote, so it can start sessions in them. Items from other repos still show up; you just open them where they live.
 - Paseo 0.13.0 or later. I've only tested it on Linux, so other platforms are either a pleasant surprise or a bug report.
 
-If `gh` is missing or signed out, or `config.json` won't parse, you get a checklist instead of the lists. You don't need to configure anything to start. The gear on the screen covers orgs, repos, where Next up looks, and a switch per host. The rest (agent profiles, prompts, merge methods) lives in `~/.config/paseo-attention-span/config.json`, in JSON. Sorry.
+If `gh` is missing or signed out, or `config.json` won't parse, you get a checklist instead of the lists. If GitLab doesn't show: check `glab auth status` on that machine. If that's fine, its token is probably in a keyring the daemon can't reach. You don't need to configure anything to start. The gear on the screen covers orgs or groups, repos, where Next up looks, and a switch per host. The rest (agent profiles, prompts, merge methods) lives in `~/.config/paseo-attention-span/config.json`, in JSON. Sorry.
 
-It doesn't read your GitHub notifications. It searches GitHub for what needs you, so you can [turn notifications off](https://github.com/settings/notifications) without missing anything it would have shown you. I did, and it's been nice.
+It doesn't read your GitHub notifications or mark GitLab to-dos done. It looks for what needs you, so you can [turn GitHub's off](https://github.com/settings/notifications) without missing anything it would have shown you. I did, and it's been nice.
 
 ## Your data
 
 - **GitHub:** it reads through `gh`, limited to what you've configured. The default 15-minute refresh uses about 7% of the hourly API allowance, and at most about 28% with the extra refreshes after your sessions' turns, while your CI runs and when you open it. I checked.
+- **GitLab:** it reads through `glab`, on the one host it uses. A refresh sends at most 15 requests, and waits when GitLab asks it to.
 - **Local:** a cache and your dismissals live in `~/.config/paseo-attention-span/state.json`. That's it.
 - **Updates:** about twice a day it asks Paseo whether there's a newer version. Nothing installs until you tap Update.
 - **Agent providers:** a session's prompt carries the item's context (comments, review threads, CI logs) to whichever provider your agent profile uses.
 
-It's github.com only for now. If your setup breaks it, I'd honestly like to hear about it.
+It's github.com and the one GitLab your `glab` uses. I've only checked gitlab.com; a self-managed one may work, and I'd like to hear either way. If your setup breaks it, I'd honestly like to hear about it.
