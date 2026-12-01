@@ -96,6 +96,8 @@ function gitLabLive(ask: Ask, login: () => string | null): Source["live"] {
         return mr;
       }
       unread.delete(id);
+      // Empty is GitLab not knowing, rather than an account that's gone, whose work it gives to a Ghost User: so nobody's said to
+      // have, me or anyone else.
       closers.set(id, person(found.closed_by && { username: found.closed_by.username, avatarUrl: found.closed_by.avatar_url }, at) ?? undefined);
     }
     const by = closers.get(id);
