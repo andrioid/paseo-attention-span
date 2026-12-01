@@ -210,3 +210,14 @@ describe("what others did to my work", () => {
     expect(site.requests.length).toBeLessThanOrEqual(12);
   });
 });
+
+describe("the live lists", () => {
+  it("ATT-03: a stack's upper merge request, which GitLab doesn't link, is under the open issue its description closes", async () => {
+    const site = gitLab();
+    site.mine = [mr(1), mr(2, { targetBranch: "b1", description: "Closes #7, for #8" }), mr(3, { description: "Closes #9" })];
+    site.issues = { 7: workItem(7, "OPEN"), 8: workItem(8, "OPEN"), 9: workItem(9, "CLOSED") };
+    const { view } = await shown(site);
+    expect(card(view, "#7")!.children.map(({ number }) => number)).toEqual([1, 2]);
+    expect([card(view, "!3")?.kind, card(view, "#9")]).toEqual(["pr", undefined]);
+  });
+});

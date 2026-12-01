@@ -3,7 +3,7 @@ import { sameName } from "../shared/names";
 import type { CliStatus, HostCli } from "../shared/setup";
 import { type AssignedIssue, asksMe, assigned, change, type ClosedWorkItem, type Context, conversation, ended, endedIssue, type EndedMergeRequest, involved, type IssueThread, listed, type MergeRequest, type MergeRequestThread, type Nodes, person, type User } from "./gitlab-adapter";
 import { type Ask, contextOf, gitLabAsk, signIn } from "./gitlab-ask";
-import { closers as closersOf, lookUpHands, lookUpReopenings, present } from "./gitlab-lookups";
+import { closers as closersOf, lookUpHands, lookUpIssues, lookUpReopenings, present, refsOf } from "./gitlab-lookups";
 import { glabError, NoGlab, parsed, type RunGlab } from "./glab";
 import type { EndedChange, Person } from "./model";
 import type { LiveAsk, LiveFound, SavedHost, Source } from "./source";
@@ -124,6 +124,10 @@ function gitLabLive(ask: Ask, login: () => string | null): Source["live"] {
     const candidates = listed(todos.list.todos).flatMap(({ createdAt, target }) => (createdAt >= since && target && "id" in target && target.state === "opened" ? [target] : []));
     const looked = new Map([...candidates, ...ofMine, ...asksForMe].filter(({ updatedAt }) => updatedAt >= since).map((node) => [node.id, node]));
     const changes = { mine: present(ofMine.map((mr) => change(mr, at))), reviews: present(asksForMe.map((mr) => change(mr, at))) };
+    // What descriptions close that GitLab doesn't link, as in a stack's upper ones: usually none.
+    const all = [...changes.mine, ...changes.reviews];
+    const linked = new Set(all.flatMap(({ linkedIssues }) => linkedIssues.map(({ key }) => key)));
+    const named = await lookUpIssues(ask, refsOf(all.flatMap(({ closing }) => closing).filter((key) => !linked.has(key))));
     return {
       data: {
         viewer: person(me as User, at)!,
@@ -134,7 +138,7 @@ function gitLabLive(ask: Ask, login: () => string | null): Source["live"] {
         unclaimed: [],
         ended: [...merged, ...closedBy],
         endedIssues: present(closersOf(own.closedIssues).map((item) => endedIssue(item, at))),
-        issues: {},
+        issues: Object.fromEntries(Object.entries(named).filter(([, { open }]) => open)),
         boardStatuses: {},
       },
     };
@@ -159,7 +163,7 @@ function gitLabSource(run: RunGlab, host: string, login: () => string | null): S
     hands: (ids) => lookUpHands(ask, ids),
     reopenings: (ids) => lookUpReopenings(ask, ids),
     history: async () => ({ merged: [], reviewed: [], closed: [], referenced: {} }),
-    issues: async () => ({}),
+    issues: (refs) => lookUpIssues(ask, refs),
     itemDetails: async () => ({ linked: [], failing: [] }),
     defaultBranch: async () => null,
     sessionContext: async () => "",

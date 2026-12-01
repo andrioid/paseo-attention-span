@@ -1,9 +1,11 @@
-import { type ClosedWorkItem, hands, type Held, listed, type Nodes, person, stateOf } from "./gitlab-adapter";
+import { parseKey, repoPlace } from "../shared/identity";
+import { type ClosedWorkItem, hands, type Held, listed, type Nodes, person, type ProjectIssues, projectIssues, stateOf } from "./gitlab-adapter";
 import { type Ask, contextOf } from "./gitlab-ask";
-import { HANDS, STATE } from "./gitlab-queries";
-import type { Hands, Reopening } from "./model";
+import { HANDS, ISSUES, STATE } from "./gitlab-queries";
+import type { Hands, ReferencedIssue, Reopening } from "./model";
+import type { IssueRef } from "./references";
 
-// What GitLab is asked beside the live lists: who has what now, and what reopened.
+// What GitLab is asked beside the live lists: who has what now, what reopened, and issues by number.
 
 export const present = <T>(found: (T | null | undefined)[]): T[] => found.filter((one) => one !== null && one !== undefined);
 
@@ -45,5 +47,24 @@ export async function lookUpReopenings(ask: Ask, ids: string[]): Promise<Map<str
     }),
   );
 }
+
+// At most 100, a request has up to 4 projects' issues, 20 of each.
+export async function lookUpIssues(ask: Ask, refs: IssueRef[]): Promise<Record<string, ReferencedIssue>> {
+  const numbers = new Map<string, Set<number>>();
+  for (const { repo, number } of refs.slice(0, 100)) {
+    const { path } = repoPlace(repo);
+    numbers.set(path, (numbers.get(path) ?? new Set()).add(number));
+  }
+  const parts = [...numbers].flatMap(([path, of]) => Array.from({ length: Math.ceil(of.size / 20) }, (_, part) => ({ path, numbers: [...of].slice(part * 20, (part + 1) * 20) })));
+  const { found, me } = await lookedUp<(typeof parts)[number], ProjectIssues>(ask, parts, ISSUES.size, ISSUES.query);
+  const issues = present([...found.values()]).flatMap((project) => projectIssues(project, contextOf(ask.host, me!)));
+  return Object.fromEntries(issues.map((issue) => [issue.key, issue]));
+}
+
+const refOf = (key: string): IssueRef[] => {
+  const parsed = parseKey(key);
+  return parsed ? [{ repo: parsed.repo, number: parsed.number }] : [];
+};
+export const refsOf = (keys: string[]): IssueRef[] => [...new Set(keys)].flatMap(refOf);
 
 export const closers = (found: { workItems: Nodes<ClosedWorkItem> | null } | null | undefined) => listed(found?.workItems);

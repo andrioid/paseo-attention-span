@@ -94,3 +94,10 @@ export const HANDS = {
   query: (id: string) => (/\/Issue\//.test(id) ? `issue(${gid(id)}) { id iid title webUrl state reference(full: true) ${HELD} }` : `mergeRequest(${gid(id)}) { id iid title webUrl state project { fullPath } ${HELD} }`),
 };
 export const STATE = { size: 20, query: (id: string) => `mergeRequest(${gid(id)}) { id iid title state project { id } }` };
+// A project's issues, at most 20, with the merge requests that close each.
+export const ISSUES = {
+  size: 4,
+  query: ({ path, numbers }: { path: string; numbers: number[] }) => `project(fullPath: ${JSON.stringify(path)}) { fullPath workItems(iids: ${JSON.stringify(numbers.map(String))}, first: 20) { nodes {
+    iid title webUrl state widgets(onlyTypes: [DEVELOPMENT]) { ... on WorkItemWidgetDevelopment { closingMergeRequests(first: 20) { nodes { mergeRequest { iid title webUrl state } } } } }
+  } } }`,
+};

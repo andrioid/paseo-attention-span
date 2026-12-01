@@ -1,7 +1,8 @@
 import { itemKey, repoOf } from "../shared/identity";
 import { sameName } from "../shared/names";
 import { asksQuestion, gitLabTags, plainText } from "./markdown";
-import type { Change, Conversation, EndedChange, EndedIssue, Hands, Issue, ItemRef, Message, Person, Review, Thread } from "./model";
+import type { Change, Conversation, EndedChange, EndedIssue, Hands, Issue, ItemRef, Message, Person, ReferencedIssue, Review, Thread } from "./model";
+import { gitLabClosingRefs, refKey } from "./references";
 
 // GitLab's payloads as Attention Span's models. Where GitLab says nothing, the fact is left out. Pure, like the classifier it feeds.
 
@@ -121,6 +122,12 @@ export interface Held extends Brief {
   assignees: Nodes<User> | null;
   notes: Nodes<Activity> | null;
 }
+export type Linked = Omit<Brief, "id"> & { state: string };
+export interface ProjectIssues {
+  fullPath: string;
+  workItems: Nodes<Linked & { widgets: { closingMergeRequests?: Nodes<{ mergeRequest: Linked | null }> | null }[] | null }> | null;
+}
+
 // GitLab answers null for what I can't see.
 export const listed = <T>(of: Nodes<T> | null | undefined): T[] => (of?.nodes ?? []).filter((node) => node !== null) as T[];
 
@@ -235,6 +242,9 @@ function decision(mr: MergeRequest): Change["decision"] {
   return mr.approved || mr.approvalsLeft === 0 ? "approved" : mr.approved === false ? "undecided" : undefined;
 }
 
+// The issues a description closes, by GitLab's keywords: GitLab links only what merges into the default branch.
+const closing = (description: string | null | undefined, path: string, { host }: Context) => gitLabClosingRefs(description ?? undefined, repoOf({ host, path })).map(refKey);
+
 // `pushedAt` is left out: GitLab's newest diff also comes of a change of target, with nothing pushed.
 export function change(mr: MergeRequest, at: Context): Change | null {
   if (!mr.project) return null;
@@ -267,7 +277,7 @@ export function change(mr: MergeRequest, at: Context): Change | null {
     threads,
     comments,
     linkedIssues: listed(mr.workItemRelations).flatMap(({ workItem: issue }) => (issue?.project && issue.state === "OPEN" ? [ref(issue, issue.project.fullPath, "#", at)] : [])),
-    closing: [],
+    closing: closing(mr.description, mr.project.fullPath, at),
   };
 }
 
@@ -337,4 +347,13 @@ export function hands(node: Held, at: Context): Hands | null {
   if (!path || !state) return null;
   const events = listed(node.notes).filter((note) => note.systemNoteMetadata?.action === "assignee").map((note) => assignments(note, at));
   return { ...ref(node, path, issue ? "#" : "!", at), id: node.id, kind: issue ? "issue" : "pr", state, assignees: people(node.assignees, at), events: events.includes(null) ? [] : events.flatMap((of) => of ?? []) };
+}
+
+// A project's issues that were looked up, each with whether any merge request closing it is open.
+export function projectIssues({ fullPath, workItems }: ProjectIssues, at: Context): ReferencedIssue[] {
+  return listed(workItems).flatMap((issue): ReferencedIssue[] => {
+    const closers = issue.widgets?.find(({ closingMergeRequests }) => closingMergeRequests)?.closingMergeRequests;
+    // Whether one is open isn't known without them.
+    return closers ? [{ ...ref(issue, fullPath, "#", at), open: issue.state === "OPEN", openChange: listed(closers).some(({ mergeRequest }) => mergeRequest && stateOf(mergeRequest.state) === "open") }] : [];
+  });
 }
