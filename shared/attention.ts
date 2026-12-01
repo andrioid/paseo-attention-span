@@ -189,8 +189,16 @@ export interface Target {
   pipelineUrl?: string;
   // Missing where there's none to choose [PRS-04].
   mergeMethod?: MergeMethod;
+  // Merged with its project's method, which says whether its commits are squashed, or leaves that to it.
+  merging?: Merging;
   // Every PR in the stack, bottom first: mine, and others' that ask for my review [ATT-04].
   stack?: StackPr[];
+}
+
+export interface Merging {
+  // Unknown where the provider doesn't say.
+  squash?: boolean;
+  fixed?: boolean;
 }
 
 export interface StackPr {

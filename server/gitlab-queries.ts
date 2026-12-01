@@ -9,6 +9,8 @@ export const OPTIONAL = [
   "ProjectCiCdSetting.mergeTrainsEnabled",
   "MergeRequest.availableAutoMergeStrategies",
   "MergeRequest.workItemRelations",
+  "MergeRequest.squashOnMerge",
+  "Project.squashReadOnly",
   "UserMergeRequestInteraction.approvedAt",
   "UserMergeRequestInteraction.updatedAt",
   "MergeRequest.awardEmoji",
@@ -53,12 +55,12 @@ function fragments(missing: ReadonlySet<string>) {
     issueThread: `${opening} updatedAt reference(full: true) ${notes(30)}`,
     change: `${thread}
       draft sourceBranch targetBranch diffHeadSha sourceProjectId targetProjectId
-      project { repository { rootRef } ${trains} }
+      project { repository { rootRef } ${trains} ${has("Project.squashReadOnly", "squashReadOnly")} }
       assignees(first: 10) { nodes { ${WHO} } }
       commits(first: 1) { nodes { committedDate } }
       headPipeline { status path }
       conflicts detailedMergeStatus divergedFromTargetBranch shouldBeRebased rebaseInProgress mergeError autoMergeEnabled
-      ${has("MergeRequest.availableAutoMergeStrategies", "availableAutoMergeStrategies")} ${has("MergeRequest.mergeTrainsCount", "mergeTrainsCount")}
+      ${has("MergeRequest.availableAutoMergeStrategies", "availableAutoMergeStrategies")} ${has("MergeRequest.mergeTrainsCount", "mergeTrainsCount")} ${has("MergeRequest.squashOnMerge", "squashOnMerge")}
       approved approvedBy(first: 20) { nodes { ${WHO} } }
       userPermissions { canMerge updateMergeRequest pushToSourceBranch }
       ${has("MergeRequest.workItemRelations", "workItemRelations(types: [CLOSES], first: 5) { nodes { workItem { iid title webUrl state project { fullPath } } } }")}`,

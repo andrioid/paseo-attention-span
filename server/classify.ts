@@ -396,6 +396,7 @@ export function classify({ data, config, now }: ClassifyInput): Attention {
     defaultBranch: pr.defaultBranch,
     ...(pr.manualJob ? { pipelineUrl: pr.manualJob.url } : {}),
     mergeMethod: mergeMethodFor(pr, config),
+    ...(pr.merging ? { merging: pr.merging } : {}),
     stack: stack.map((p) => {
       const reviewed = isOwn(p) ? undefined : lastReview(p);
       return { number: p.number, head: p.head, base: p.base, ...(isOwn(p) ? {} : { review: true as const }), ...(reviewed ? { reviewed } : {}) };

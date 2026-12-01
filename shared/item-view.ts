@@ -47,8 +47,16 @@ export function actionLabel(action: ActionId, item: Item): string {
   }[action];
 }
 
-// How it'd be merged, where that's chosen per merge [PRS-04].
-export const byMethod = ({ mergeMethod }: Item["target"]) => (mergeMethod ? ` (${mergeMethod})` : "");
+// How it'd be merged: what's chosen per merge, or the project's own way, with whether that squashes it [PRS-04].
+export function byMethod({ mergeMethod, merging }: Item["target"]): string {
+  if (mergeMethod) return ` (${mergeMethod})`;
+  if (!merging) return "";
+  const { squash, fixed } = merging;
+  return ` (the project's method${squash === undefined ? "" : `, ${squash ? "commits squashed" : "no squash"}${fixed ? " as the project requires" : ""}`})`;
+}
+
+// What Merge asks before it does [PRS-04].
+export const mergeQuestion = ({ target }: Item, hosts?: Viewer["hosts"]) => `Merge ${wordsAt(target.repo, hosts).pr} ${target.number} into ${target.baseRefName}${byMethod(target)}?`;
 
 // A draft made ready goes on to who should review it, where they can be asked [PRS-11].
 export const asksReviewers = (item: Item, viewer: Viewer | null) => can(viewer, item.target.repo, "requestReviewers");

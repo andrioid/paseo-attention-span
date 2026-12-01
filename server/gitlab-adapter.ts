@@ -76,7 +76,7 @@ export interface MergeRequest extends MergeRequestThread {
   diffHeadSha: string | null;
   sourceProjectId: number | null;
   targetProjectId: number;
-  project: { fullPath: string; repository: { rootRef: string | null } | null; ciCdSettings?: { mergeTrainsEnabled: boolean | null } | null } | null;
+  project: { fullPath: string; repository: { rootRef: string | null } | null; ciCdSettings?: { mergeTrainsEnabled: boolean | null } | null; squashReadOnly?: boolean } | null;
   assignees: Nodes<User> | null;
   commits: Nodes<{ committedDate: string | null }> | null;
   headPipeline: { status: string; path?: string | null } | null;
@@ -90,6 +90,8 @@ export interface MergeRequest extends MergeRequestThread {
   availableAutoMergeStrategies?: string[] | null;
   // Null where the project has no merge trains.
   mergeTrainsCount?: number | null;
+  // Whether merging squashes it, by its project's setting and its own.
+  squashOnMerge?: boolean;
   approved: boolean | null;
   approvedBy: Nodes<User> | null;
   userPermissions: { canMerge: boolean; updateMergeRequest?: boolean; pushToSourceBranch?: boolean } | null;
@@ -317,6 +319,7 @@ export function change(mr: MergeRequest, at: Context): Change | null {
     defaultBranch: mr.project.repository?.rootRef ?? undefined,
     // The project's, not chosen per merge.
     mergeMethods: [],
+    merging: { squash: mr.squashOnMerge, fixed: mr.project.squashReadOnly },
     autoMergeAllowed: !!mr.availableAutoMergeStrategies?.includes("merge_when_checks_pass"),
     autoMerge: mr.autoMergeEnabled,
     lastCommitAt: listed(mr.commits)[0]?.committedDate ?? undefined,

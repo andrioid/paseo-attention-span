@@ -133,6 +133,12 @@ export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliS
       }
     },
 
+    // With the project's method, and squashed as GitLab would: nothing of that is chosen here [PRS-04].
+    async merge(target: Target) {
+      const after = await send<{ state?: string; merge_error?: string | null }>("PUT", `${restOf(target)}/merge`, { sha: seen(target) });
+      if (after?.state !== "merged") throw new Error(after?.merge_error ? `GitLab says: ${after.merge_error}` : `GitLab left it ${after?.state ?? "as it was"}.`);
+    },
+
     // Merges once checks pass, on the head I saw; or not any more. Both names of it, as one that doesn't know either would merge
     // at once. GitLab merges at once too when they've passed by then [PRS-10].
     async setAutoMerge(target: Target, on: boolean) {

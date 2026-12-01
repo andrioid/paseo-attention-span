@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type AttentionView, can, type FailingChecks, type Item, type ItemDetails, type ReviewerChoices, type Target } from "../shared/attention";
-import { actionDetail, rerunState } from "../shared/item-view";
+import { actionDetail, mergeQuestion, rerunState } from "../shared/item-view";
 import { WORDS } from "../shared/words";
 import type { CliAnswer } from "./cli";
 import type * as Ports from "./port";
@@ -174,7 +174,7 @@ describe("👍", () => {
 });
 
 // Each change to a merge request, as the app asks for it.
-const changes: [name: string, input: object][] = [["pr.ready", { ready: true }], ["pr.request-reviewers", { reviewers: ["bob"], on: true }], ["pr.close", { comment: "No" }], ["pr.reopen", {}], ["pr.update-branch", {}], ["pr.auto-merge", { on: true }], ["pr.auto-merge", { on: false }], ["checks.rerun", { failing: [{ pr: 1, checks: [], runs: [{ id: 70, attempt: 1 }] }] }]];
+const changes: [name: string, input: object][] = [["pr.ready", { ready: true }], ["pr.request-reviewers", { reviewers: ["bob"], on: true }], ["pr.close", { comment: "No" }], ["pr.reopen", {}], ["pr.update-branch", {}], ["pr.auto-merge", { on: true }], ["pr.auto-merge", { on: false }], ["pr.merge", {}], ["checks.rerun", { failing: [{ pr: 1, checks: [], runs: [{ id: 70, attempt: 1 }] }] }]];
 
 describe("every change to a merge request", () => {
   const elsewhere: [string, Partial<Target>][] = [
@@ -444,6 +444,7 @@ describe("Update branch", () => {
     site.mine = [mr(1, { diffHeadSha: sha("b") })];
     await vi.advanceTimersByTimeAsync(11 * 60_000);
     expect(chips(await app.get())).not.toContain("rebasing");
+    expect(offered(await app.get())).toEqual(["merge"]);
     expect(site.reads.filter((read) => read.startsWith(rest)).length).toBeLessThanOrEqual(17);
   });
 
@@ -524,10 +525,56 @@ describe("Auto-merge", () => {
     expect(chips(await get())).not.toContain("auto-merge on");
   });
 
-  it.each(["pr.auto-merge", "pr.update-branch"])("PRS-04: %s sends nothing without the head I saw", async (name) => {
+  it.each(["pr.merge", "pr.auto-merge", "pr.update-branch"])("PRS-04: %s sends nothing without the head I saw", async (name) => {
     site.mine = [running()];
     const { ask, get } = await plugin();
     for (const headRefOid of [undefined, "", "main", `${sha("a")}\n`]) await expect(ask(name, { key: key(1), target: { ...card(await get())!.target, headRefOid }, on: true })).rejects.toThrow("latest commit");
     expect(site.sent).toEqual([]);
+  });
+});
+
+describe("Merge", () => {
+  const rest = `projects/${encodeURIComponent(PATH)}/merge_requests/1`;
+
+  it.each([false, true])("PRS-04, HIS-01: merges once, on the head I saw, choosing nothing else (behind its target: %s), and it's finished", async (divergedFromTargetBranch) => {
+    site.mine = [mr(1, { divergedFromTargetBranch })];
+    site.write = () => ({ body: { state: "merged" } });
+    const { ask, view } = await plugin();
+    const { actions, target } = card(await view())!;
+    expect(actions).toEqual(["merge"]);
+    const after = await ask("pr.merge", { key: key(1), target });
+    expect(site.sent).toEqual([{ what: `PUT ${rest}/merge`, with: { sha: sha("a") } }]);
+    expect(card(after)).toBeUndefined();
+    expect(after.history.map((item) => item.key)).toContain(key(1));
+  });
+
+  it.each<[object, string]>([
+    [{ squashOnMerge: true }, "the project's method, commits squashed"],
+    [{ squashOnMerge: false }, "the project's method, no squash"],
+    [{ squashOnMerge: true, project: { fullPath: PATH, repository: null, squashReadOnly: true } }, "the project's method, commits squashed as the project requires"],
+    [{ squashOnMerge: undefined, project: { fullPath: PATH, repository: null } }, "the project's method"],
+  ])("PRS-04: where GitLab says %j, the question says it", async (fields, says) => {
+    site.mine = [mr(1, fields)];
+    const view = await (await plugin()).view();
+    expect(mergeQuestion(card(view)!, view.hosts)).toBe(`Merge MR 1 into main (${says})?`);
+  });
+
+  it.each<[string, Answer, RegExp]>([
+    ["405", refused(405, "405 Method Not Allowed"), /GitLab says: 405 Method Not Allowed/],
+    ["406", refused(406, "Branch cannot be merged"), /GitLab says: Branch cannot be merged/],
+    ["409", refused(409, "SHA does not match HEAD of source branch: abc"), /GitLab says: SHA does not match HEAD of source branch: abc/],
+    ["422", refused(422, { base: ["Squash is required", "Pipeline must pass"] }), /GitLab says: Squash is required, Pipeline must pass/],
+    ["401", refused(401, "401 Unauthorized"), /You don't have permission.*401 Unauthorized/],
+    ["that it's open still, and why", { body: { state: "opened", merge_error: "Something went wrong" } }, /GitLab says: Something went wrong/],
+    ["that it's locked", { body: { state: "locked" } }, /GitLab left it locked/],
+    ["nothing", { body: "" }, /GitLab left it as it was/],
+  ])("PRS-04: where GitLab answers %s, its words are said and nothing is claimed", async (_how, answer, says) => {
+    site.mine = [mr(1)];
+    site.write = () => answer;
+    const { ask, get } = await plugin();
+    await expect(ask("pr.merge", { key: key(1), target: card(await get())!.target })).rejects.toThrow(says);
+    const view = await get();
+    expect(offered(view)).toEqual(["merge"]);
+    expect(view.history.map((item) => item.key)).not.toContain(key(1));
   });
 });

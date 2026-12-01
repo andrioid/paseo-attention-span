@@ -8,7 +8,7 @@ import type { SessionKind } from "../shared/config";
 import { failingList, groupLabel, rerunHistory, summarizeRerun } from "../shared/checks";
 import { ago } from "../shared/format";
 import { noteBusy } from "../shared/got-it";
-import { actionLabel, alsoWaitingOn, asksReviewers, byMethod, cardStack, cardWhen, copiesLink, rerunState, sessionSignal, type SheetStep, sheetPlan, soleStep, stackMetaChips, targetUrl, waitChips, waitedSince } from "../shared/item-view";
+import { actionLabel, alsoWaitingOn, asksReviewers, cardStack, cardWhen, copiesLink, mergeQuestion, rerunState, sessionSignal, type SheetStep, sheetPlan, soleStep, stackMetaChips, targetUrl, waitChips, waitedSince } from "../shared/item-view";
 import { numberOf, type Words, wordsAt } from "../shared/words";
 import { CardList, CardRow } from "./card";
 import { PlaceMeta } from "./entity";
@@ -197,7 +197,7 @@ export function ItemRow({ item, first, actions, group }: { item: Item; first: bo
       confirm={
         confirm === "merge"
           ? {
-              text: `Merge ${pr} ${item.target.number} into ${item.target.baseRefName}${byMethod(item.target)}?`,
+              text: mergeQuestion(item, hosts),
               choices: [{ label: "Merge", icon: "merge", solid: true, onConfirm: confirmed("merge") }],
               onCancel: () => setConfirm(null),
             }

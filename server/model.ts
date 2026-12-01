@@ -1,4 +1,4 @@
-import type { GithubColor, IssueProject, SourceAction } from "../shared/attention";
+import type { GithubColor, IssueProject, Merging, SourceAction } from "../shared/attention";
 import type { MergeMethod } from "../shared/config";
 import { sameName } from "../shared/names";
 
@@ -81,6 +81,8 @@ export interface Change extends ItemRef {
   defaultBranch?: string;
   // What the repository allows me to choose from; none where it isn't chosen per merge, or is none of these.
   mergeMethods: MergeMethod[];
+  // With the project's method, then: whether its commits are squashed, and whether that's the project's to say.
+  merging?: Merging;
   autoMergeAllowed: boolean;
   autoMerge: boolean;
   // Its last commit's own date, which an amend or a rebase can keep.
