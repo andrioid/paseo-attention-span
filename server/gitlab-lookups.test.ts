@@ -89,7 +89,7 @@ function gitLab() {
         : query.includes("issues(") ? (Object.assign(data, closing), nodes(...(mineToo ? (query.includes("state: closed, closedAfter: $since, first: 100") ? site.history.closed : site.assigned) : [])))
         : query.includes("reviewRequested") ? { reviews: nodes(...site.reviews) } : { mine: nodes(...site.mine) };
       data.list = list;
-      if (site.partial && query.includes(site.partial)) errors.push({ message: "Request timed out", path: ["list"] });
+      if (site.partial && query.includes(site.partial)) (errors.push({ message: "Request timed out", path: ["list"] }), (data.list = null));
     }
     return answer({ data, errors });
   };
@@ -248,7 +248,7 @@ describe("History", () => {
     Object.assign(site, { partial: query, history: { merged: [], reviewed: [], approved: [], closed: [] } });
     const view = await h.refresh("history");
     expect(week(view, "done")).toEqual(["!1"]);
-    expect(view.feeds.history.error).toContain("Request timed out");
+    expect(view.feeds.history.error).toMatch(/GitLab left something out/);
   });
 
   it("HIS-01: the oldest week starts on its Monday at midnight in the device's time zone", async () => {

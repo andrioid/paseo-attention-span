@@ -1,5 +1,6 @@
 import { parse } from "node:path";
 import { type CliAnswer, runCli } from "./cli";
+import { Waiting } from "./source";
 
 // Everything on GitLab goes through the machine's existing glab login; no token is asked for, read or stored [SEC-01].
 
@@ -15,6 +16,35 @@ export const runGlab = (args: string[], { input, timeoutMs }: { input?: string; 
   runCli("glab", args, { site: "GitLab", missing: NoGlab, input, timeoutMs, cwd: parse(process.cwd()).root, env: { ...process.env, GIT_DIR: undefined, GLAB_NO_PROMPT: "1" } });
 
 export type RunGlab = typeof runGlab;
+
+// GitLab's too many requests, as glab says it. "retry after 26s", or longer ones as Go writes them.
+const TOO_MANY = /\bHTTP 429\b|\b429 Too Many Requests\b|\b429 \{|rate limited by/i;
+const RETRY_AFTER = /retry[- ]after:? (?:(\d+)h)?(?:(\d+)m(?!s))?(?:(\d+)(?:\.\d+)?s?)?/i;
+const WAIT_S = 60;
+
+// glab, that asks nothing of a host with too many requests until it may, for whomever, a tap too [GH-01].
+export function patient(run: RunGlab, now: () => number): RunGlab {
+  const until = new Map<string, number>();
+  const wait = (host: string) => {
+    const left = Math.ceil(((until.get(host) ?? 0) - now()) / 1000);
+    if (left > 0) throw new Waiting(`GitLab takes no requests for the next ${left} s, as there were too many.`, until.get(host)!);
+  };
+  return async (args, options) => {
+    const at = args.indexOf("--hostname");
+    const host = at < 0 ? null : args[at + 1];
+    if (host) wait(host);
+    const answer = await run(args, options);
+    // What else it prints may be anyone's words. glab's check of a sign-in has them in its answer.
+    const said = args[0] === "auth" ? `${answer.stderr} ${answer.stdout}` : answer.code === 0 ? "" : answer.stderr;
+    if (host && TOO_MANY.test(said)) {
+      const [, h = 0, m = 0, s = 0] = RETRY_AFTER.exec(said) ?? [];
+      const seconds = Number(h) * 3600 + Number(m) * 60 + Number(s) || WAIT_S;
+      until.set(host, Math.max(until.get(host) ?? 0, now() + seconds * 1000));
+      wait(host);
+    }
+    return answer;
+  };
+}
 
 // What glab said went wrong, in one line: it prints a boxed "ERROR".
 export function glabError({ code, stderr }: CliAnswer): string {

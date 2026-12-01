@@ -70,13 +70,15 @@ export interface IssueThread extends Opening {
   reference: string;
 }
 export interface MergeRequest extends MergeRequestThread {
+  // May not have been read in full: no pipeline isn't no checks.
+  unread?: true;
   draft: boolean;
   sourceBranch: string;
   targetBranch: string;
   diffHeadSha: string | null;
   sourceProjectId: number | null;
   targetProjectId: number;
-  project: { fullPath: string; repository: { rootRef: string | null } | null; ciCdSettings?: { mergeTrainsEnabled: boolean | null } | null; squashReadOnly?: boolean } | null;
+  project: { fullPath: string; repository: { rootRef: string | null } | null; ciCdSettings?: { mergeTrainsEnabled: boolean | null } | null; squashReadOnly?: boolean; userPermissions?: { createPipeline: boolean } | null } | null;
   assignees: Nodes<User> | null;
   commits: Nodes<{ committedDate: string | null }> | null;
   headPipeline: { status: string; path?: string | null } | null;
@@ -261,6 +263,11 @@ const CHECKS: Record<string, Change["checks"]> = {
 const PIPELINE_BLOCKS = new Set(["CI_MUST_PASS", "CI_STILL_RUNNING"]);
 const CHECKING = new Set(["UNCHECKED", "CHECKING", "PREPARING", "APPROVALS_SYNCING"]);
 
+// A pipeline its project requires and that never ran, where GitLab says I may see one: no pipeline is also GitLab's answer about
+// one that's hidden from me. Who may run pipelines may see them; those of a fork are the fork's to show.
+const pipelineMissing = (mr: MergeRequest) =>
+  !mr.headPipeline && !mr.unread && mr.detailedMergeStatus === "CI_MUST_PASS" && mr.project?.userPermissions?.createPipeline === true && mr.sourceProjectId === mr.targetProjectId;
+
 const trains = (mr: MergeRequest) => typeof mr.mergeTrainsCount === "number" || !!mr.project?.ciCdSettings?.mergeTrainsEnabled;
 
 // GitLab's own verdict, passed on: only its MERGEABLE merges, behind its target or not. NEED_REBASE is updated first. Any other
@@ -305,7 +312,7 @@ export function change(mr: MergeRequest, at: Context): Change | null {
   if (!mr.project) return null;
   const { threads, comments } = discussions(mr, at);
   const again = askedAgain(mr, at);
-  const checks = mr.headPipeline ? CHECKS[mr.headPipeline.status] : "none";
+  const checks = mr.headPipeline ? CHECKS[mr.headPipeline.status] : mr.unread ? undefined : "none";
   return {
     ...ref(mr, mr.project.fullPath, "!", at),
     id: mr.id,
@@ -328,6 +335,8 @@ export function change(mr: MergeRequest, at: Context): Change | null {
     lastCommitAt: listed(mr.commits)[0]?.committedDate ?? undefined,
     checks,
     nothingRan: checks === "none",
+    ...(mr.unread ? { unread: true } : {}),
+    ...(pipelineMissing(mr) ? { pipelineMissing: { url: `${mr.webUrl}/pipelines` } } : {}),
     ...(mr.headPipeline?.status === "MANUAL" && PIPELINE_BLOCKS.has(mr.detailedMergeStatus ?? "") ? { manualJob: { url: mr.headPipeline.path ? new URL(mr.headPipeline.path, at.origin).href : mr.webUrl } } : {}),
     ...verdict(mr),
     cannot: cannot(mr),

@@ -1,10 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { feedLine } from "../shared/hosts";
+import { isClear, nextUpClear } from "../shared/still";
 import type { AttentionView } from "../shared/attention";
 import { nextUpSources } from "../shared/config";
 import { nextUpFilter } from "../shared/next-up-filter";
 import { gitLabHost } from "./gitlab-source";
 import type { RunGlab } from "./glab";
-import { at, doing, finished, harness, MINUTE, now } from "./test-harness";
+import { at, doing, finished, harness, MINUTE, now, START } from "./test-harness";
 
 // GitLab's issues to pick up and what it covers, from what GitLab answers to what the screen shows. GitLab and glab are made up.
 
@@ -25,18 +27,21 @@ const mentioned = (path: string, iid: number) =>
 function gitLab() {
   const site = {
     mine: [] as object[], reviews: [] as object[], todos: [] as object[], assigned: [] as object[], merged: [] as object[], closed: [] as object[],
-    places: {} as Record<string, object | null>, closers: {} as Record<string, object[]>, broken: null as string | null, lacksType: false, queries: [] as string[],
+    places: {} as Record<string, object | null>, closers: {} as Record<string, object[]>, broken: null as string | null, slow: (_query: string): boolean => false, limited: "", now: START, all: 0, lacksType: false, queries: [] as string[],
   };
   const run: RunGlab = async (args, { input }) => {
     const answer = (body: unknown, code = 0) => ({ code, stdout: JSON.stringify(body), stderr: "" });
     if (args[0] === "config") return { code: 0, stdout: "gitlab.com\n", stderr: "" };
     if (args[0] === "auth") return answer({ hosts: [{ host: "gitlab.com", state: "success", user: "me" }] });
+    site.all += 1;
+    if (site.limited) return { code: 1, stdout: "Retry later", stderr: site.limited };
     if (!input) return answer({ message: "404 Not Found" }, 1);
     const { query } = JSON.parse(input) as { query: string };
     site.queries.push(query);
     if (site.lacksType && /reference\(full: true\) type/.test(query)) return answer({ errors: [{ message: "Field 'type' doesn't exist on type 'Issue'" }] }, 1);
     const currentUser = { username: "me", webUrl: "https://gitlab.com/me" };
     if (/\ba0: /.test(query)) {
+      if (site.slow(query)) return answer({ errors: [{ message: "Request timed out. Please try a less complex query or a smaller set of records." }] }, 1);
       const errors: object[] = [];
       const found = [...query.matchAll(/(a\d+): (\w+)(?:\(fullPath: "([^"]+)"\))? (.*)/g)].map(([, alias, kind, path = "", asked]) => {
         if (asked.includes("workItems")) return [alias, { fullPath: path, workItems: nodes(...(site.closers[path] ?? [])) }];
@@ -58,12 +63,16 @@ function gitLab() {
 type Site = ReturnType<typeof gitLab>;
 
 async function shown(site: Site, gitlab?: object, { projects = [] as string[], config = {} } = {}) {
-  const h = harness({ refreshMinutes: 600, hostsOff: ["github.com"], ...config, ...(gitlab ? { gitlab } : {}) }, undefined, { adapters: [gitLabHost(site.run)], state: { projectRepos: projects } });
+  const h = harness({ refreshMinutes: 600, hostsOff: ["github.com"], ...config, ...(gitlab ? { gitlab } : {}) }, undefined, { adapters: [gitLabHost(site.run, () => site.now)], state: { projectRepos: projects } });
   await h.start();
-  return { ...h, view: await now(h.service) };
+  const refresh = async (ms = MINUTE) => (h.jump(ms), (site.now += ms), h.service.get("live"));
+  return { ...h, refresh, view: await now(h.service) };
 }
 const unclaimed = ({ unclaimed: issues }: AttentionView) => issues.map(({ key }) => key.replace("gitlab.com/", ""));
 const from = (issues: ReturnType<typeof issue>[]) => ({ archived: false, issues: nodes(...issues) });
+
+beforeEach(() => void vi.spyOn(console, "error").mockImplementation(() => {}));
+afterEach(() => void vi.restoreAllMocks());
 
 describe("what GitLab covers", () => {
   const everywhere = () => Object.assign(gitLab(), {
@@ -124,17 +133,100 @@ describe("where unclaimed issues on GitLab come from", () => {
     expect([picked("acme"), picked("acme · gitlab.com"), picked("acme/shop · gitlab.com")]).toEqual([[], [1, 2], [2]]);
   });
 
-  it("NXT-01: a source that couldn't be read fails the refresh, rather than have nothing to pick up", async () => {
-    const { view } = await shown(Object.assign(site(), { broken: "acme" }), { nextUp: { groups: ["acme"] } });
-    expect(view.feeds.live.error).toMatch(/acme/);
+  const chosen = { nextUp: { groups: ["acme"], projects: ["ops/infra"] } };
+  const said = (view: AttentionView) => feedLine(view.feeds.live)?.problems.join() ?? "";
+
+  it("NXT-01, FRESH-01: a source that can't be read or takes too long is named and costs only itself, and what was there stays", async () => {
+    for (const fail of [(of: Site) => void (of.broken = "acme"), (of: Site) => void (of.slow = (query) => /"acme"/.test(query) && query.includes("NONE"))]) {
+      const of = site();
+      fail(of);
+      const first = (await shown(of, chosen)).view;
+      expect([unclaimed(first), first.feeds.live.error]).toEqual([["ops/infra#3"], null]);
+      expect(said(first)).toMatch(/\bacme\b/);
+      expect(said(first)).not.toContain("ops/infra");
+      // Unclaimed issues never need me.
+      expect(isClear({ ...first, doing: [] })).toBe(true);
+      expect(nextUpClear({ ...first, unclaimed: [], assigned: [] })).toBe("clear");
+      const well = site();
+      const h = await shown(well, chosen);
+      fail(well);
+      const view = await h.refresh();
+      expect(unclaimed(view).sort()).toEqual(["acme/platform/billing#1", "acme/shop#2", "ops/infra#3"]);
+      expect(said(view)).toMatch(/\bacme\b/);
+    }
   });
 
-  it("GH-01: however many are chosen, they're asked in no more than 10 requests, each answered", async () => {
-    const paths = Array.from({ length: 35 }, (_, n) => `acme/p${n}`);
-    const many = Object.assign(gitLab(), { places: Object.fromEntries(paths.map((path, n) => [path, from([issue(path, n + 1)])])) });
-    const { view } = await shown(many, { nextUp: { projects: paths } });
-    expect(view.unclaimed).toHaveLength(35);
-    expect(many.queries.filter((query) => query.includes("NONE")).length).toBeLessThanOrEqual(10);
+  it("NXT-01, NXT-05: one kept of a source that can't be read, which I've claimed since, is listed once, as mine", async () => {
+    const of = site();
+    const h = await shown(of, chosen);
+    Object.assign(of, { broken: "acme", assigned: [issue("acme/shop", 2)] });
+    const view = await h.refresh();
+    expect([view.assigned.map(({ number }) => number), unclaimed(view).sort()]).toEqual([[2], ["acme/platform/billing#1", "ops/infra#3"]]);
+  });
+
+  const many = (count: number) => {
+    const paths = Array.from({ length: count }, (_, n) => `acme/p${n}`);
+    return { paths, site: Object.assign(gitLab(), { places: Object.fromEntries(paths.map((path, n) => [path, from([issue(path, n + 1)])])) }) };
+  };
+
+  it("GH-01: sources sharing a request that takes too long are asked for fewer each, once", async () => {
+    const { paths, site: of } = many(8);
+    of.slow = (query) => query.includes("NONE") && query.includes("acme/p0") && /first: 50/.test(query);
+    const { view } = await shown(of, { nextUp: { projects: paths } });
+    expect([view.unclaimed.length, said(view)]).toEqual([8, ""]);
+    of.slow = (query) => query.includes("NONE") && query.includes("acme/p0");
+    of.queries.length = 0;
+    const again = (await shown(of, { nextUp: { projects: paths } })).view;
+    expect(said(again)).toContain("acme/p0");
+    expect(of.queries.filter((query) => query.includes("acme/p0") && query.includes("NONE")).length).toBeLessThanOrEqual(2);
+  });
+
+  it("GH-01: however many there are, or take too long, a refresh is no more than 15 requests, and what isn't looked in is said", async () => {
+    for (const slow of [false, true]) {
+      const { paths, site: of } = many(40);
+      of.slow = (query) => slow && query.includes("NONE");
+      of.assigned = [issue("acme/shop", 1)];
+      const h = await shown(of, { nextUp: { projects: paths } });
+      of.all = 0;
+      const view = await h.refresh();
+      expect(of.all).toBeLessThanOrEqual(15);
+      expect(said(view)).not.toBe("");
+      if (!slow) expect(view.unclaimed.length).toBeGreaterThan(30);
+    }
+  });
+});
+
+describe("a GitLab with too many requests", () => {
+  const limit = (wait: string) => `glab: HTTP 429 glab: rate limited by burst_traffic_per_user_free_plan${wait}`;
+
+  it.each([["26 s", ", retry after 26s", 26_000], ["a minute and a half", ", retry after 1m30s", 90_000], ["a minute, where it doesn't say", "", 60_000]])("GH-01, FRESH-01: is asked nothing for %s, not by a tap either, and the lists are refreshed right after", async (_how, wait, ms) => {
+    const of = Object.assign(gitLab(), { mine: [mr("acme/shop", 1)] });
+    const h = await shown(of);
+    of.limited = limit(wait);
+    const view = await h.refresh();
+    expect(feedLine(view.feeds.live)?.text).toMatch(/waiting/i);
+    expect(doing(view)).toEqual(doing(h.view));
+    of.all = 0;
+    const tapped = h.service.source("gitlab.com/acme/shop").close!({ kind: "pr", key: "gitlab.com/acme/shop!1", repo: "gitlab.com/acme/shop", number: 1, title: "", url: "" });
+    await expect(tapped).rejects.toThrow(/takes no requests/);
+    await h.refresh(ms - MINUTE > 0 ? MINUTE : 1000);
+    expect(of.all).toBe(0);
+    // Once it may be asked, nobody has to.
+    Object.assign(of, { limited: "", mine: [mr("acme/shop", 2)], now: of.now + ms });
+    await h.advance(ms);
+    const after = await now(h.service);
+    expect(after.feeds.live.error).toBeNull();
+    expect(doing(after).map((key) => Number(/\d+$/.exec(key)![0]))).toEqual([2]);
+  });
+
+  it("GH-01: one that never stops isn't asked for ever", async () => {
+    const of = gitLab();
+    const h = await shown(of);
+    of.limited = limit(", retry after 1s");
+    await h.refresh();
+    of.all = 0;
+    for (let second = 0; second < 60; second++) (of.now += 1000), await h.advance(1000);
+    expect(of.all).toBeLessThanOrEqual(45);
   });
 });
 

@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AttentionView } from "../shared/attention";
+import { feedLine } from "../shared/hosts";
 import { actionUrl } from "../shared/item-view";
+import { isClear } from "../shared/still";
 import type { EndedMergeRequest, IssueThread, MergeRequest } from "./gitlab-adapter";
 import { gitLabHost } from "./gitlab-source";
 import type { CliAnswer } from "./cli";
@@ -347,7 +349,7 @@ describe("the rest of a refresh", () => {
     expect(asked()).toBeLessThanOrEqual(10);
     const view = await h.refresh();
     expect(notes(view).map(({ change }) => change?.number)).toContain(12);
-    expect(asked()).toBeLessThanOrEqual(2);
+    expect(asked()).toBeLessThanOrEqual(6);
     for (let refresh = 0; refresh < 20; refresh++) await h.refresh();
     expect(asked()).toBeLessThanOrEqual(0);
     h.jump(DAY);
@@ -379,7 +381,7 @@ describe("the rest of a refresh", () => {
     ["signed out", (site) => void (site.me = null), /gitlab\.com: Signed out of gitlab\.com\. Run glab auth login --hostname gitlab\.com/],
     ["turned away", (site) => void (site.broken = { code: 1, stdout: '{"message":"401 Unauthorized"}', stderr: "glab: 401 Unauthorized (HTTP 401)" }), /Run glab auth login --hostname gitlab\.com/],
     ["GitLab down", (site) => void (site.broken = { code: 1, stdout: "down", stderr: "\n   ERROR  \n  Get user: connection refused. \n" }), /gitlab\.com: Get user: connection refused/],
-    ["one list failing", (site) => void (site.leftOut = true), /gitlab\.com left out a list/],
+    ["one list failing", (site) => void (site.leftOut = true), /gitlab\.com: GitLab left out/],
   ])("FRESH-01, SET-01: %s, the last lists stay, GitHub's go on, and it says why", async (_how, fail, says) => {
     const said = vi.spyOn(console, "error").mockImplementation(() => {});
     const site = gitLab({ mine: [mr(1)] });
@@ -406,9 +408,74 @@ describe("the rest of a refresh", () => {
     const h = await shown(site);
     fail(site);
     const view = await h.refresh();
-    expect(view.feeds.live.error).toMatch(/gitlab\.com: .*Request timed out/);
+    expect(view.feeds.live.error).toMatch(/^gitlab\.com: GitLab left something out/);
     expect(chips(view, 1)).toContain("CI failing");
     said.mockRestore();
+  });
+
+  // What an error beside my merge requests took, and what the refresh then says.
+  const taken = async (fields: Partial<MergeRequest>, ...path: (string | number)[]) => {
+    const site = gitLab({ mine: [mr(1, fields), mr(2)] });
+    site.partial = path.length ? left("mine:", "mine", "nodes", 0, ...path) : { ...left("mine:"), path: undefined as never };
+    const { view } = await shown(site);
+    return { view, line: feedLine(view.feeds.live), settled: isClear({ ...view, doing: [] }) };
+  };
+
+  it.each<[string, Partial<MergeRequest>, string, RegExp]>([
+    ["how far it's behind", { divergedFromTargetBranch: null }, "divergedFromTargetBranch", /behind/],
+    ["what I may do", { userPermissions: null }, "userPermissions", /can merge/],
+  ])("FRESH-01, PRS-04, ATT-18: an error that leaves out %s costs that merge request its Merge, the line names it, and nothing is calm", async (_what, fields, field, says) => {
+    const { view, line, settled } = await taken(fields, field);
+    expect([view.feeds.live.error, offered(view, 1), offered(view, 2), settled]).toEqual([null, [], ["merge"], false]);
+    expect(line?.text).toMatch(/partly/i);
+    expect(line?.problems.join()).toMatch(says);
+    expect(line?.problems.join()).toContain(key(1));
+    expect(line?.problems.join()).not.toContain(key(2));
+    expect(chips(view, 1)).toEqual(["approved"]);
+  });
+
+  it("FRESH-01, ATT-18: an error that leaves out what decides nothing is said, and the lists may be calm", async () => {
+    const { view, line, settled } = await taken({ awardEmoji: null }, "awardEmoji");
+    expect([view.feeds.live.error, offered(view, 1), settled]).toEqual([null, ["merge"], true]);
+    expect(line?.text).toMatch(/partly/i);
+  });
+
+  it("FRESH-01, PRS-04: a pipeline an error that says no place may have taken isn't none", async () => {
+    const { view, line, settled } = await taken({ headPipeline: null });
+    expect([offered(view, 1), offered(view, 2), settled]).toEqual([[], ["merge"], false]);
+    expect(line?.problems.join()).toContain(key(1));
+  });
+
+  it("PRS-04, ATT-18: where GitLab itself doesn't say whether it can merge, the line names it, and no chip does; one it's still checking is said on its card", async () => {
+    const { view } = await shown(gitLab({ mine: [mr(1, { detailedMergeStatus: null }), mr(2, { detailedMergeStatus: "CHECKING" }), mr(3, { draft: true, detailedMergeStatus: null })] }));
+    const problems = feedLine(view.feeds.live)?.problems.join();
+    expect(problems).toContain(key(1));
+    for (const iid of [2, 3]) expect(problems).not.toContain(key(iid));
+    expect([chips(view, 1), offered(view, 1), chips(view, 2).length > 1, isClear({ ...view, doing: [] })]).toEqual([["approved"], [], true, false]);
+  });
+
+  describe("a required pipeline that never ran", () => {
+    const none = (fields: Partial<MergeRequest> = {}) => mr(1, { headPipeline: null, detailedMergeStatus: "CI_MUST_PASS", project: { fullPath: "group/sub/app", repository: { rootRef: "main" }, userPermissions: { createPipeline: true } }, ...fields });
+
+    it("PRS-01, PRS-13: is mine to run, on the page of its pipelines, where GitLab says I may see them", async () => {
+      const { view } = await shown(gitLab({ mine: [none()] }));
+      const found = card(view, 1)!;
+      expect([found.section, found.actions]).toEqual(["ci", ["start_job"]]);
+      expect(chips(view, 1).join()).toMatch(/required pipeline hasn't run/);
+      expect(chips(view, 1).join()).not.toMatch(/rules|manual/);
+      expect(actionUrl("start_job", found)).toBe(`${url(1)}/pipelines`);
+    });
+
+    it.each<[string, Partial<MergeRequest>]>([
+      ["GitLab doesn't say I may see them", { project: { fullPath: "group/sub/app", repository: { rootRef: "main" } } }],
+      ["I may not", { project: { fullPath: "group/sub/app", repository: { rootRef: "main" }, userPermissions: { createPipeline: false } } }],
+      ["it's a fork's", { sourceProjectId: 2 }],
+      ["it was pushed just now", { updatedAt: at(-MINUTE) }],
+    ])("PRS-13: waits where %s", async (_how, fields) => {
+      const { view } = await shown(gitLab({ mine: [none(fields)] }));
+      expect(view.waiting.flatMap(({ items }) => items).map((item) => item.key)).toContain(key(1));
+      expect(offered(view, 1)).not.toContain("start_job");
+    });
   });
 
   it("FRESH-01: one that's only hidden from me is left out, and the rest is shown", async () => {

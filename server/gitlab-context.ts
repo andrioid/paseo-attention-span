@@ -152,7 +152,7 @@ export async function gitLabContext(ask: Ask, kind: SessionKind, target: Target)
     ...again.map(async (pr) => {
       const [mr, versions] = await Promise.all([
         read<MergeRequestTalk>("mergeRequest", pr.number, TALK.mergeRequest),
-        ask.rest<{ created_at: string; head_commit_sha: string }[]>(`projects/${encodeURIComponent(path)}/merge_requests/${pr.number}/versions?per_page=100`),
+        ask.rest<{ created_at: string; head_commit_sha: string }[]>(`projects/${encodeURIComponent(path)}/merge_requests/${pr.number}/versions?per_page=100`).catch(() => null),
       ]);
       return mr ? [lastReview(mr, pr, Array.isArray(versions) ? versions : [], me, { named: stack.length > 1, url: page(pr) })] : [];
     }),
@@ -250,7 +250,7 @@ async function failingJobs(ask: Ask, host: string, pipeline: Pipeline | null): P
   const logs = await Promise.all(
     failed.slice(0, LOGS).map(async ({ id, name, webPath }) => {
       const path = webPath?.split("/-/")[0].slice(1);
-      const log = path && plainLog((await ask.text(`projects/${encodeURIComponent(path)}/jobs/${id.split("/").at(-1)}/trace`)) ?? "");
+      const log = path && plainLog((await ask.text(`projects/${encodeURIComponent(path)}/jobs/${id.split("/").at(-1)}/trace`).catch(() => null)) ?? "");
       return log ? [{ heading: `Log of job ${oneLine(name)}`, text: log }] : [];
     }),
   );

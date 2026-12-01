@@ -1,7 +1,7 @@
 import type { Place } from "./gitlab-unclaimed";
 
 // What GitLab is asked: a query per list for a live refresh and for History, and lookups by alias [GH-01]. GitLab counts what
-// a query could return against a limit of 250; the dearest of these is about 200.
+// a query could return against a limit of 250; each of these is kept under 200.
 
 // Fields a GitLab that's older, or without a paid plan's code, may not have: it answers without them. Who hasn't reviewed, the
 // verdict and the rest are asked of any.
@@ -13,6 +13,7 @@ export const OPTIONAL = [
   "MergeRequest.workItemRelations",
   "MergeRequest.squashOnMerge",
   "Project.squashReadOnly",
+  "ProjectPermissions.createPipeline",
   "UserMergeRequestInteraction.approvedAt",
   "UserMergeRequestInteraction.updatedAt",
   "MergeRequest.awardEmoji",
@@ -56,16 +57,15 @@ function fragments(missing: ReadonlySet<string>) {
   return {
     thread,
     issueThread: `${opening} updatedAt reference(full: true) ${notes(30)}`,
-    change: `${thread}
+    change: (mine: boolean) => `${thread}
       draft sourceBranch targetBranch diffHeadSha sourceProjectId targetProjectId
-      project { repository { rootRef } ${trains} ${has("Project.squashReadOnly", "squashReadOnly")} }
+      project { repository { rootRef } ${mine ? `${trains} ${has("Project.squashReadOnly", "squashReadOnly")} ${has("ProjectPermissions.createPipeline", "userPermissions { createPipeline }")}` : ""} }
       assignees(first: 10) { nodes { ${WHO} } }
       commits(first: 1) { nodes { committedDate } }
       headPipeline { status path }
       conflicts detailedMergeStatus divergedFromTargetBranch shouldBeRebased rebaseInProgress mergeError autoMergeEnabled
-      ${has("MergeRequest.availableAutoMergeStrategies", "availableAutoMergeStrategies")} ${has("MergeRequest.mergeTrainsCount", "mergeTrainsCount")} ${has("MergeRequest.squashOnMerge", "squashOnMerge")}
+      ${mine ? `${has("MergeRequest.availableAutoMergeStrategies", "availableAutoMergeStrategies")} ${has("MergeRequest.mergeTrainsCount", "mergeTrainsCount")} ${has("MergeRequest.squashOnMerge", "squashOnMerge")} userPermissions { canMerge updateMergeRequest pushToSourceBranch }` : ""}
       approved approvedBy(first: 20) { nodes { ${WHO} } }
-      userPermissions { canMerge updateMergeRequest pushToSourceBranch }
       ${has("MergeRequest.workItemRelations", "workItemRelations(types: [CLOSES], first: 5) { nodes { workItem { iid title webUrl state project { fullPath } } } }")}`,
     ended: `id iid title webUrl sourceBranch mergedAt closedAt project { fullPath } mergeUser { ${WHO} } assignees(first: 10) { nodes { ${WHO} } }`,
   };
@@ -78,9 +78,9 @@ const FINISHED = `id iid title webUrl mergedAt project { fullPath } author { ${W
 
 // Each list's query, with what it's asked with.
 export const LISTS = {
-  mine: (missing: ReadonlySet<string>) => `query { ${ME} list: currentUser { mine: authoredMergeRequests(state: opened, first: 50, sort: UPDATED_DESC) { nodes { ${fragments(missing).change} } } } }`,
+  mine: (missing: ReadonlySet<string>) => `query { ${ME} list: currentUser { mine: authoredMergeRequests(state: opened, first: 40, sort: UPDATED_DESC) { nodes { ${fragments(missing).change(true)} } } } }`,
   // Reviewers stay listed once they've reviewed; which still owe one is in the answer.
-  reviews: (missing: ReadonlySet<string>) => `query { ${ME} list: currentUser { reviews: reviewRequestedMergeRequests(state: opened, first: 30, sort: UPDATED_DESC) { nodes { ${fragments(missing).change} activity: ${ACTIVITY} } } } }`,
+  reviews: (missing: ReadonlySet<string>) => `query { ${ME} list: currentUser { reviews: reviewRequestedMergeRequests(state: opened, first: 30, sort: UPDATED_DESC) { nodes { ${fragments(missing).change(false)} activity: ${ACTIVITY} } } } }`,
   // By when they changed, as GitLab takes when they closed only between two dates.
   ended: (missing: ReadonlySet<string>) => `query($since: Time!) { ${ME} list: currentUser {
     merged: authoredMergeRequests(state: merged, updatedAfter: $since, first: 50, sort: UPDATED_DESC) { nodes { ${fragments(missing).ended} } }
@@ -115,10 +115,12 @@ export const HANDS = {
 };
 export const STATE = { size: 20, query: (id: string) => `mergeRequest(${gid(id)}) { id iid title state project { id } }` };
 // Open issues nobody is assigned to, the newest, of a group with its subgroups, of a project, or of my own projects.
-export const UNCLAIMED = ({ kind, path }: Place, missing: ReadonlySet<string>) => {
+// `fewer`, where asking for that many took too long.
+export const UNCLAIMED = ({ kind, path }: Place, missing: ReadonlySet<string>, fewer = false) => {
+  const [many, each] = fewer ? [15, 5] : [50, 20];
   const issues = (first: number, more = "") => `issues(state: opened, assigneeWildcardId: NONE, ${more}sort: CREATED_DESC, first: ${first}) { nodes { ${pickable(missing)} } }`;
-  if (kind === "mine") return `currentUser { namespace { projects(first: 20) { nodes { archived ${issues(20)} } } } }`;
-  return kind === "group" ? `group(fullPath: ${JSON.stringify(path)}) { ${issues(50, "includeSubgroups: true, ")} }` : `project(fullPath: ${JSON.stringify(path)}) { archived ${issues(50)} }`;
+  if (kind === "mine") return `currentUser { namespace { projects(first: 20) { nodes { archived ${issues(each)} } } } }`;
+  return kind === "group" ? `group(fullPath: ${JSON.stringify(path)}) { ${issues(many, "includeSubgroups: true, ")} }` : `project(fullPath: ${JSON.stringify(path)}) { archived ${issues(many)} }`;
 };
 // The scoped labels there.
 export const LABELS = ({ kind, path }: Place) => {
@@ -128,7 +130,8 @@ export const LABELS = ({ kind, path }: Place) => {
 };
 // A project's issues, at most 20, with the merge requests that close each.
 export const ISSUES = {
-  size: 4,
+  // Four scored 238.
+  size: 3,
   query: ({ path, numbers }: { path: string; numbers: number[] }) => `project(fullPath: ${JSON.stringify(path)}) { fullPath workItems(iids: ${JSON.stringify(numbers.map(String))}, first: 20) { nodes {
     iid title webUrl state widgets(onlyTypes: [DEVELOPMENT]) { ... on WorkItemWidgetDevelopment { closingMergeRequests(first: 20) { nodes { mergeRequest { iid title webUrl state author { ${WHO} } } } } } }
   } } }`,
