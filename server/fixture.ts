@@ -6,8 +6,10 @@ import { fixtureEntries } from "../shared/fixture-sessions";
 import { subAgentsOf } from "../shared/linked-sessions";
 import type { OthersChange } from "../shared/changes";
 import type { CliStatus, CoverageCheck, CoverageKind, IssueField } from "../shared/setup";
+import { GITHUB_HOST } from "../shared/identity";
 import { sameName } from "../shared/names";
 import type { Actor, Comment, Details, IssueNode, MentionNode, PickableNode, PullRequestNode, SearchResult } from "./github-types";
+import { fixtureGitLab } from "./fixture-gitlab";
 import { gitHubSource } from "./github-source";
 import type { Port } from "./port";
 import { setTimer } from "./port";
@@ -435,7 +437,11 @@ export function fixturePort(store: Store, dir: string): Port {
   const quiet = () => existsSync(join(dir, "fixture-quiet"));
   // Signed out of GitHub while this exists [SRC-07].
   const signedOut = () => existsSync(join(dir, "fixture-signed-out"));
+  // Signed in to GitLab too while this exists: only its own shots show it.
+  const withGitLab = () => existsSync(join(dir, "fixture-gitlab"));
+  const gitLab = fixtureGitLab(fixtureActions);
   return {
+    adapters: [async () => (withGitLab() ? gitLab : [])],
     sources: [
       gitHubSource(
         {
@@ -471,7 +477,7 @@ export function fixturePort(store: Store, dir: string): Port {
     // fetch it [FRESH-01, FRESH-02].
     backgroundRefreshes: false,
     // Previews start each layout with a refresh, which brings the notes back: Got it would otherwise outlive a layout.
-    ledger: (ledger, now) => ({ ...ledger, events: quiet() ? [] : fixtureChanges(now), gotIt: fixtureGotIt(now) }),
+    ledger: (ledger, now, host) => ({ ...ledger, events: quiet() || host !== GITHUB_HOST ? [] : fixtureChanges(now), gotIt: fixtureGotIt(now) }),
     now: Date.now,
     setTimer,
   };

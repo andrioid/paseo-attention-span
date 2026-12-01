@@ -311,7 +311,7 @@ export class SourceFeeds {
     // cleared meanwhile survives its work coming back.
     const { gotIt } = this.state.changes;
     const next = withGotIt(nextLedger({ ...ledger, gotIt }, data, lookups, now, mentionDays, this.keepDays, reopens), gotIt);
-    return this.service.port.ledger?.(next, now) ?? next;
+    return this.service.port.ledger?.(next, now, this.host) ?? next;
   }
 
   // History, the issues to ask about closing, and which issues my merged PRs refer to were found open [ATT-24].

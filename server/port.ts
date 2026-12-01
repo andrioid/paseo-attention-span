@@ -39,7 +39,7 @@ export interface Port {
   // starts over on every live fetch, bringing back what a scenario dismissed, and its checks never finish.
   backgroundRefreshes: boolean;
   // A refresh's ledger, for previews to put their notes in [HIS-07].
-  ledger?(ledger: ChangeLedger, now: Date): ChangeLedger;
+  ledger?(ledger: ChangeLedger, now: Date, host: string): ChangeLedger;
   now(): number;
   // Runs `run` once after `ms`; calling the answer cancels it.
   setTimer(run: () => void, ms: number): () => void;

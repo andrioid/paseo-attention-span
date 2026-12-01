@@ -35,6 +35,8 @@ export const SCENARIOS = [
   { name: "next-up-filters", shots: ["next-up-filter", "next-up-filtered", "next-up-source", "next-up-cleared", "next-up-filter-projects", "next-up-projects"] },
   { name: "settings", shots: ["settings-typo", "settings", "settings-next-up", "settings-org-picker", "settings-fields", "settings-fields-picked", "settings-general"] },
   { name: "settings-hosts", shots: ["settings-off", "setup-off", "settings-signed-out"] },
+  // With GitLab beside GitHub: the notice, then every tab and a sheet.
+  { name: "gitlab", shots: ["gitlab-notice", "gitlab-doing", "gitlab-review", "gitlab-ci", "gitlab-in-progress", "gitlab-sheet", "gitlab-waiting", "gitlab-waiting-host", "gitlab-history", "gitlab-next-up", "gitlab-settings"] },
   { name: "setup", shots: ["setup"] },
   { name: "update-line", shots: ["update-partly", "update-partly-details", "update-failed", "update-failed-details"] },
   // Each shot right after an action finishes, never after ⟳ [FRESH-04].

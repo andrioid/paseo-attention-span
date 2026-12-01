@@ -49,6 +49,8 @@ const SESSIONS: Session[] = [
   { id: "agent-120", itemKey: `${REPO}#120`, status: "running", minutesAgo: 3 },
   { id: "agent-197", itemKey: `${REPO}#197`, status: "idle", minutesAgo: 15 },
   { id: "agent-198", itemKey: `${REPO}#198`, kind: "review", status: "idle", minutesAgo: 2880, title: "Review PR 198: Show shipping estimates at checkout" },
+  // On a merge request, which only shows with GitLab on.
+  { id: "agent-gl-31", itemKey: "gitlab.com/acme/shop!31", kind: "address", status: "running", minutesAgo: 5, title: "MR 31: Cache the tax tables" },
   // Wrap up: finished work whose sessions are all idle [ATT-22].
   { id: "agent-183", itemKey: `${REPO}#183`, kind: "fix", status: "idle", minutesAgo: 20, workspace: worktree("retry-webhooks", false, 0), title: "Retry webhooks" },
   // Its sheet counts lines and names the terminals archiving closes, as Paseo's own sheet would.

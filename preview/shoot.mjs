@@ -33,6 +33,8 @@ const noStartedPath = `${process.env.HOME}/.config/paseo-attention-span/fixture-
 const signedOutPath = `${process.env.HOME}/.config/paseo-attention-span/fixture-signed-out`;
 // While one exists, the last refresh went without something, or failed.
 const [partlyPath, failingPath] = ["partly", "failing"].map((name) => `${process.env.HOME}/.config/paseo-attention-span/fixture-${name}`);
+// While this exists, glab is signed in to two hosts with work on them.
+const gitLabPath = `${process.env.HOME}/.config/paseo-attention-span/fixture-gitlab`;
 const seconds = (since) => `${((Date.now() - since) / 1000).toFixed(1)}s`;
 
 const browser = await chromium.launch({ executablePath: "/usr/bin/chromium", args: ["--no-sandbox"] });
@@ -136,7 +138,7 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
   const start = async () => {
     await writeFile(configPath, originalConfig);
     await rm(quietPath, { force: true });
-    for (const path of [noStartedPath, signedOutPath, partlyPath, failingPath]) await rm(path, { force: true });
+    for (const path of [noStartedPath, signedOutPath, gitLabPath, partlyPath, failingPath]) await rm(path, { force: true });
     // The container's daemon serves the web app and is the only host it knows.
     await page.goto("http://127.0.0.1:6767/", { waitUntil: "domcontentloaded" });
     await openAttention();
@@ -194,7 +196,7 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
     if ((await card.getByRole("button", { name: /, more$/ }).count()) !== 1) throw new Error(`"${title}" has no ${label}`);
     return card.getByRole("button", { name: label, exact: true }).first();
   };
-  const sheetOpen = () => page.getByText(/^Open (issue|PR)( on GitHub)?$/).last();
+  const sheetOpen = () => page.getByText(/^Open (issue|PR|MR)( on (GitHub|GitLab))?$/).last();
   const openSheet = async (title) => {
     await page.getByRole("button", { name: `${title}, more` }).first().click();
     await sheetOpen().waitFor({ timeout: 10000 });
@@ -688,6 +690,49 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
         for (const add of await page.getByLabel(/^Add a/).and(page.getByRole("textbox")).all()) if (await add.isEditable()) throw new Error("something can be added while signed out");
         await top("settings-signed-out");
       } finally {
+        await start();
+      }
+    },
+    // GitLab's gitlab.com and a self-managed host beside GitHub. Hosts are looked for as Settings opens, so it lists them and,
+    // afterwards, leaves them out again.
+    gitlab: async () => {
+      const look = async (shown) => {
+        await tab("Doing");
+        await page.getByRole("button", { name: "Attention Span settings" }).click();
+        await page.getByText(/Signed in as me with gh/).first().waitFor({ timeout: 15000 });
+        await page.getByRole("switch", { name: "gitlab.com" }).waitFor({ state: shown ? "visible" : "detached", timeout: 15000 });
+        await settled();
+      };
+      try {
+        await writeFile(gitLabPath, "");
+        await look(true);
+        await top("gitlab-settings");
+        await page.goto("http://127.0.0.1:6767/", { waitUntil: "domcontentloaded" });
+        await openAttention();
+        await tab("Doing");
+        await page.getByText(/^Attention Span now shows your work on gitlab\.com and git\.example\.com too/).waitFor({ timeout: 15000 });
+        await page.getByRole("button", { name: "Round invoices per currency, more" }).first().waitFor({ timeout: 15000 });
+        await settled();
+        await capture("gitlab-notice", { ...fold(), height: 420 });
+        await page.getByRole("button", { name: "Got it", exact: true }).first().click();
+        await page.getByText(/^Attention Span now shows your work/).waitFor({ state: "detached", timeout: 10000 });
+        await settled();
+        await bandShot("gitlab-doing", "Waiting for your reply", "Answered");
+        await bandShot("gitlab-review", "Review requested", "CI failing");
+        await bandShot("gitlab-ci", "CI failing", "Ready to merge");
+        await bandShot("gitlab-in-progress", "In progress", "Enjoying Attention Span");
+        await sheet("Waiting", "Pin the runner image", "gitlab-sheet")();
+        await tab("Waiting");
+        await shot("gitlab-waiting");
+        await bandShot("gitlab-waiting-host", "carol", "Not on a person");
+        await tab("History");
+        await page.getByRole("button", { name: "Load the tax tables once, more" }).first().waitFor({ timeout: 15000 });
+        await shot("gitlab-history");
+        await tab("Next up");
+        await shot("gitlab-next-up");
+      } finally {
+        await rm(gitLabPath, { force: true });
+        await look(false);
         await start();
       }
     },
