@@ -91,8 +91,11 @@ export function repoOfRemote(url: string | null | undefined): string | null {
   return repoOf({ host: match[1], path: match[2] });
 }
 
-// The key of the pull request at a GitHub URL.
+// The key of the change at a URL: a pull request's on GitHub, or a merge request's on any other host, whose path tells it
+// from anything else.
 export function changeKeyOfUrl(url: string): string | null {
   const match = /^https?:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/i.exec(url);
-  return match ? itemKey(match[1], Number(match[2])) : null;
+  if (match) return itemKey(match[1], Number(match[2]));
+  const merge = /^https?:\/\/([^/:@\s]+)(?::\d+)?\/([\w.-]+(?:\/(?!-\/)[\w.-]+)+)\/-\/merge_requests\/(\d+)(?![^/?#])/i.exec(url);
+  return merge && merge[1].toLowerCase() !== GITHUB_HOST ? itemKey(repoOf({ host: merge[1], path: merge[2] }), Number(merge[3]), "!") : null;
 }
