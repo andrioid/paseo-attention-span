@@ -1,5 +1,5 @@
 import type { FeedStatus, NewHost } from "./attention";
-import { GITHUB_HOST, type ProviderId, repoPlace } from "./identity";
+import { GITHUB_HOST, type OtherProvider, type ProviderId, repoPlace } from "./identity";
 import type { Chosen, ConfigStatus, HostStatus, HostSwitched, SetupStatus } from "./setup";
 import { WORDS } from "./words";
 
@@ -91,10 +91,11 @@ export function feedLine(
 }
 
 // What's chosen of a host; nothing of one whose provider can't be chosen from.
-type Config = Pick<ConfigStatus, "chosen">;
+type Config = Pick<ConfigStatus, "orgs" | "repos" | OtherProvider>;
 const NOTHING: Chosen = { orgs: [], repos: [], nextUp: { mine: false, orgs: [], repos: [] }, fields: {} };
-export function chosenAt({ provider, covers }: Pick<HostStatus, "provider" | "covers">, config: Config): Chosen {
-  return covers ? config.chosen[provider] : NOTHING;
+export function chosenAt({ provider, covers }: Pick<HostStatus, "provider" | "covers">, config: Config): Pick<Chosen, "orgs" | "repos"> & Partial<Chosen> {
+  if (!covers) return NOTHING;
+  return provider === "github" ? config : (config[provider] ?? NOTHING);
 }
 
 // The checklist on what's covered: what's chosen, and the hosts where nothing is, which are covered whole.

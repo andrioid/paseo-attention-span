@@ -8,7 +8,6 @@ import { fixtureAnswers } from "./fixture";
 import { checkCoverage, GH } from "./setup";
 import { setupStatus } from "./setup-status";
 import { createStore, type Store } from "./store";
-import { chosenOf } from "../shared/test-builders";
 
 // Previews' answers: names are checked against made-up GitHub data, and gh counts as signed in.
 let dir: string;
@@ -21,7 +20,7 @@ beforeAll(async () => {
 const github = (status: CliStatus | null): HostStatus => ({ host: "github.com", provider: "github", off: !status, cli: GH, status, covers: true });
 const status = (gh: Partial<CliStatus>, error: string | null = null): SetupStatus => ({
   hosts: [github({ found: true, login: "me", error: null, ...gh })],
-  config: { error, ...chosenOf(), followThreads: false, onlyQuestionsWait: false },
+  config: { error, orgs: [], repos: [], nextUp: { mine: false, orgs: [], repos: [] }, fields: {}, followThreads: false, onlyQuestionsWait: false },
 });
 
 describe("setup", () => {

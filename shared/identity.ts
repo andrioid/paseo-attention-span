@@ -44,6 +44,7 @@ export function repoPlace(repo: string): RepoPlace {
 // A host's name doesn't say, as GitLab runs on anyone's, so it's what the view says of the hosts listed; github.com needs none.
 export const PROVIDERS = ["github", "gitlab"] as const;
 export type ProviderId = (typeof PROVIDERS)[number];
+export type OtherProvider = Exclude<ProviderId, "github">;
 
 export function providerOf(repo: string, hosts: Record<string, { provider: ProviderId }> = {}): ProviderId {
   const host = repoPlace(repo).host.toLowerCase();

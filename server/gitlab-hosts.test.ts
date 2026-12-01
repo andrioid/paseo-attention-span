@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { hostLines, hostRows, uncheckedLines } from "../shared/hosts";
-import { chosenOf, item } from "../shared/test-builders";
+import { item } from "../shared/test-builders";
 import { type CliAnswer, NoAnswer } from "./cli";
 import { gitLabHost } from "./gitlab-source";
 import { NoGlab, type RunGlab, runGlab } from "./glab";
@@ -48,7 +48,7 @@ async function started({ run }: { run: RunGlab }, options: { state?: unknown; co
 type Started = Awaited<ReturnType<typeof started>>;
 const saved = (h: Started) => JSON.parse(JSON.stringify(h.saved.at(-1)));
 const listed = async ({ service }: Pick<Started, "service">) => (await service.hosts()).map(({ host }) => host);
-const row = async ({ service }: Pick<Started, "service">, host: string) => hostRows(await service.hosts(), chosenOf(), new Set()).find((of) => of.host === host);
+const row = async ({ service }: Pick<Started, "service">, host: string) => hostRows(await service.hosts(), { orgs: [], repos: [] }, new Set()).find((of) => of.host === host);
 // What Settings and the checklist say besides the hosts' rows.
 const unchecked = ({ service }: Started) => uncheckedLines(service);
 // What was saved of a host listed before, with one merge request.

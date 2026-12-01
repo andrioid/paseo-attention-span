@@ -106,7 +106,7 @@ async function plugin(config: string = JSON.stringify(before)) {
   return {
     ask,
     check: (kind: string, name: string) => ask<CoverageCheck>("config.check-coverage", { kind, name }),
-    chosen: async () => (await ask<ConfigStatus>("config.coverage")).chosen.gitlab,
+    chosen: async () => (await ask<ConfigStatus>("config.coverage")).gitlab!,
     view: () => ask<AttentionView>("attention.get", { cached: true }),
   };
 }

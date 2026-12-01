@@ -1,4 +1,5 @@
 import { AttentionConfig, type Coverage, coverageOf, FIELD_ROLES } from "../shared/config";
+import { PROVIDERS } from "../shared/identity";
 import type { Chosen, ConfigStatus, SetupStatus } from "../shared/setup";
 import type { Store } from "./store";
 
@@ -18,7 +19,8 @@ const chosen = ({ orgs, repos, nextUp }: Coverage): Chosen => ({
 export async function configStatus(store: Pick<Store, "loadConfig">): Promise<ConfigStatus> {
   const status = (config: AttentionConfig, error: string | null = null): ConfigStatus => ({
     error,
-    chosen: { github: chosen(coverageOf(config, "github")), gitlab: chosen(coverageOf(config, "gitlab")) },
+    ...chosen(coverageOf(config, "github")),
+    ...Object.fromEntries(PROVIDERS.filter((provider) => provider !== "github").map((provider) => [provider, chosen(coverageOf(config, provider))])),
     followThreads: config.followThreads,
     onlyQuestionsWait: config.onlyQuestionsWait,
   });

@@ -3,10 +3,9 @@
 import type { AgentSummary, FeedStatus, Item, NextUpIssue } from "./attention";
 import type { OthersChange } from "./changes";
 import { AttentionConfig } from "./config";
-import { parseKey, type ProviderId } from "./identity";
+import { parseKey } from "./identity";
 import { ITEM_LABEL, KIND_LABEL, LABEL, type SessionWorkspaceEntry } from "./item-sessions";
 import type { PaseoAgentEntry } from "./linked-sessions";
-import type { Chosen, ConfigStatus } from "./setup";
 import type { Change, Conversation, EndedChange, Issue, LiveData, Message, Person } from "../server/model";
 
 // Times relative to a test's fixed `now`.
@@ -71,12 +70,6 @@ export function change(kind: OthersChange["kind"], key: string, fields: Partial<
 // A feed that refreshed fine, unless `fields` says otherwise.
 export function feed(fields: Partial<FeedStatus> = {}): FeedStatus {
   return { fetchedAt: "2026-11-09T10:00:00Z", refreshing: false, error: null, ...fields };
-}
-
-// What's chosen of each provider: nothing, unless `fields` says otherwise.
-export function chosenOf(fields: Partial<Record<ProviderId, Partial<Chosen>>> = {}): Pick<ConfigStatus, "chosen"> {
-  const of = (provider: ProviderId): Chosen => ({ orgs: [], repos: [], nextUp: { mine: false, orgs: [], repos: [] }, fields: {}, ...fields[provider] });
-  return { chosen: { github: of("github"), gitlab: of("gitlab") } };
 }
 
 // ---- The classifier's models, as an adapter makes them ----
