@@ -1,4 +1,4 @@
-import type { ProjectsAccess } from "../shared/attention";
+import { EVERY_ACTION, type ProjectsAccess } from "../shared/attention";
 import { GITHUB_HOST } from "../shared/identity";
 import { sameName } from "../shared/names";
 import * as actions from "./actions";
@@ -76,6 +76,7 @@ export function gitHubSource(github: GitHub, actions: Actions, now: () => number
     ...actions,
     host: GITHUB_HOST,
     provider: "github",
+    supports: EVERY_ACTION,
     cli: GH,
     covers: true,
     settleMs: SETTLE_MS,

@@ -574,7 +574,41 @@ export interface FeedStatus {
 // The tabs whose items can be dismissed [ATT-08].
 export type DismissTab = "doing" | "waiting";
 
-export type Hosts = Record<string, { provider: ProviderId }>;
+// The changes a source may support, each with its Undo, in words for when it doesn't (server/source.ts).
+export const SOURCE_ACTIONS = {
+  updateBranch: "update a branch",
+  merge: "merge",
+  close: "close a change",
+  claim: "claim or unclaim an issue",
+  closeIssue: "close or reopen an issue",
+  setReady: "mark a change ready for review",
+  setAutoMerge: "turn auto-merge on or off",
+  react: "react to a comment",
+  requestReviewers: "ask for a review",
+  rerunFailed: "rerun failed jobs",
+};
+export type SourceAction = keyof typeof SOURCE_ACTIONS;
+export const EVERY_ACTION = Object.keys(SOURCE_ACTIONS) as SourceAction[];
+
+// What a card's actions need of its source. The rest need nothing: sessions, opening, and notes of my own.
+export const ACTION_NEEDS: Partial<Record<ActionId, SourceAction>> = {
+  acknowledge: "react",
+  rerun: "rerunFailed",
+  update: "updateBranch",
+  ready: "setReady",
+  request_review: "requestReviewers",
+  automerge: "setAutoMerge",
+  merge: "merge",
+  close: "close",
+};
+
+export type Hosts = Record<string, { provider: ProviderId; supports: readonly SourceAction[] }>;
+
+// Whether something can be done where a repository is; everything on github.com, also before a view says.
+export function can(viewer: Pick<AttentionView, "hosts"> | null | undefined, repo: string, action: SourceAction): boolean {
+  const host = repoPlace(repo).host.toLowerCase();
+  return viewer?.hosts?.[host]?.supports.includes(action) ?? host === GITHUB_HOST;
+}
 
 // What the client renders: dismissed items removed, grouped per tab.
 export interface AttentionView {
@@ -632,8 +666,8 @@ export interface AttentionView {
   revision: number;
 }
 
-// Who I am, where a repository is.
-export type Viewer = Pick<AttentionView, "login" | "logins">;
+// Who I am, and what can be done, where a repository is.
+export type Viewer = Pick<AttentionView, "login" | "logins" | "hosts">;
 export function loginAt({ login, logins }: Viewer, repo: string): string | null {
   const { host } = repoPlace(repo);
   return host === GITHUB_HOST ? login : (logins?.[host] ?? null);

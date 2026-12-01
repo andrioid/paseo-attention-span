@@ -1,6 +1,6 @@
 // What an item's card and sheet say and offer, as plain data: client/attention-screen.tsx draws it and wires the presses
 // [ATT-05, ATT-06].
-import { type ActionId, type AgentSummary, type AttentionView, type Chip, type FailingChecks, isWorking, type Item, looseSessions, ownStack, reviewAgain, SECTIONS, type SubRow, type TabId, waitingKey, type WaitingOn, type WrapItem } from "./attention";
+import { type ActionId, type AgentSummary, type AttentionView, can, type Chip, type FailingChecks, isWorking, type Item, looseSessions, type NextUpIssue, ownStack, reviewAgain, SECTIONS, type SubRow, type TabId, type Viewer, waitingKey, type WaitingOn, type WrapItem } from "./attention";
 import { summarizeRerun } from "./checks";
 import { nextUpSources, type SessionKind } from "./config";
 import { ago } from "./format";
@@ -48,8 +48,18 @@ export function actionLabel(action: ActionId, item: Item): string {
 // How it'd be merged, where that's chosen per merge [PRS-04].
 export const byMethod = ({ mergeMethod }: Item["target"]) => (mergeMethod ? ` (${mergeMethod})` : "");
 
+// A draft made ready goes on to who should review it, where they can be asked [PRS-11].
+export const asksReviewers = (item: Item, viewer: Viewer | null) => can(viewer, item.target.repo, "requestReviewers");
+
+// What Next up offers of an issue besides opening it and its sessions: Claim, with Start claiming it first, or Unclaim for one
+// that's mine, and closing it [NXT-05, NXT-07, NXT-11].
+export function issueOffers({ repo }: Pick<NextUpIssue, "repo">, unclaimed: boolean, viewer: Viewer | null) {
+  const claim = can(viewer, repo, "claim");
+  return { claims: unclaimed && claim, start: unclaimed && claim ? "Claim & start" : "Start", unclaims: !unclaimed && claim, closes: can(viewer, repo, "closeIssue") };
+}
+
 // What an action will do, in the sheet, so pressing it makes sense [ATT-06]. Rerun's comes from the fetched checks.
-export function actionDetail(action: Exclude<ActionId, "rerun">, item: Item): string {
+export function actionDetail(action: Exclude<ActionId, "rerun">, item: Item, viewer: Viewer | null = null): string {
   const { target } = item;
   const pr = `#${target.number}`;
   const base = target.baseRefName ?? target.defaultBranch ?? "its base";
@@ -70,7 +80,7 @@ export function actionDetail(action: Exclude<ActionId, "rerun">, item: Item): st
     update: `GitHub rebases ${pr} onto ${base}`,
     rebase: `An agent rebases ${stacked ? "the stack" : pr} onto ${base}. It pushes only if there were no conflicts`,
     refresh: `An agent rebases the draft onto ${base} and says what it still needs`,
-    ready: `Takes ${pr} out of draft, then asks who should review it`,
+    ready: `Takes ${pr} out of draft${asksReviewers(item, viewer) ? ", then asks who should review it" : ""}`,
     request_review: `Pick people or teams to review ${pr}`,
     automerge: `GitHub merges ${pr} into ${base}${byMethod(target)} once checks pass`,
     merge: `Merges ${pr} into ${base}${byMethod(target)} now`,
@@ -103,7 +113,7 @@ export type SheetStep =
   | { kind: "dismiss" };
 
 // Everything an item's sheet offers [ATT-06].
-export function sheetPlan(item: Item, sessions: AgentSummary[]): SheetStep[] {
+export function sheetPlan(item: Item, sessions: AgentSummary[], viewer: Viewer | null = null): SheetStep[] {
   // Sessions none of its actions would start lead, needs me first [SES-03].
   const kinds = item.actions.flatMap((action) => ACTION_SESSION[action] ?? []);
   const steps: SheetStep[] = looseSessions(sessions, kinds).map((agent) => ({ kind: "session", agent, label: sessionLabel(agent.kind, item) }));
@@ -114,11 +124,11 @@ export function sheetPlan(item: Item, sessions: AgentSummary[]): SheetStep[] {
       // An action's session takes its line once it runs, so work on it stays in one place [SES-03].
       const running = sessions.filter((agent) => agent.kind === session);
       if (running.length) steps.push(...running.map((agent) => ({ kind: "session" as const, agent, label: sessionLabel(session, item) })));
-      else steps.push({ kind: "ask", action, session, label, detail: actionDetail(action as Exclude<ActionId, "rerun">, item) });
+      else steps.push({ kind: "ask", action, session, label, detail: actionDetail(action as Exclude<ActionId, "rerun">, item, viewer) });
     } else if (action === "rerun") {
       steps.push({ kind: "rerun", label });
     } else {
-      steps.push({ kind: "action", action, label, detail: actionDetail(action, item), housekeeping: action === "close" });
+      steps.push({ kind: "action", action, label, detail: actionDetail(action, item, viewer), housekeeping: action === "close" });
     }
   }
   // Anything Attention Span doesn't cover [ATT-12], with an issue's PR beside it: the one its actions apply to, or in

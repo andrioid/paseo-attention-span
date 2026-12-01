@@ -1,4 +1,4 @@
-import { type Attention, type AttentionView, type DismissTab, type FeedId, changesOn, type FeedStatus, type HistoryFilter, type Item, memberKeys, type ProjectsAccess, type Reviewer, type Target } from "../shared/attention";
+import { type Attention, type AttentionView, type DismissTab, type FeedId, changesOn, type FeedStatus, type HistoryFilter, type Item, memberKeys, type ProjectsAccess, type Reviewer, SOURCE_ACTIONS, type SourceAction, type Target } from "../shared/attention";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { AttentionConfig, type FieldRole, offHosts } from "../shared/config";
 import { newIssueRepos } from "../shared/new-issue";
@@ -191,9 +191,11 @@ export class AttentionService {
     return feeds;
   }
 
-  // The source a repository is on.
-  source(repo: string): Source {
-    return this.sourceAt(repoPlace(repo).host);
+  // The source a repository is on, for a change only if it can make it [SAFE-01].
+  source(repo: string, change?: SourceAction): Source {
+    const source = this.sourceAt(repoPlace(repo).host);
+    if (change && !source.supports.includes(change)) throw new Error(`Attention Span can't ${SOURCE_ACTIONS[change]} on ${source.host} yet.`);
+    return source;
   }
 
   isListed(host: string): boolean {
@@ -591,7 +593,7 @@ export class AttentionService {
         newIssue: { repos: this.newIssueRepos(parts.find(({ host }) => host === GITHUB_HOST)?.attention ?? null), ...this.state.newIssue },
         kept: this.state.kept.filter((row) => this.at(repoPlace(row.repo).host)),
         closeAsks: shown.closeAsks,
-        hosts: Object.fromEntries(this.sources.map(({ host, source }) => [host, { provider: source.provider }])),
+        hosts: Object.fromEntries(this.sources.map(({ host, source }) => [host, { provider: source.provider, supports: source.supports }])),
         ...(shown.logins ? { logins: shown.logins } : {}),
         ...(this.sources.length ? {} : { everyHostOff: true }),
         revision: this.revision,

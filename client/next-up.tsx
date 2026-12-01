@@ -13,7 +13,7 @@ import {
   type Viewer,
 } from "../shared/attention";
 import type { NextUpSource } from "../shared/config";
-import { sessionSignal } from "../shared/item-view";
+import { issueOffers, sessionSignal } from "../shared/item-view";
 import { CLEAR_FILTER, type FilterChange, nextUpFilter, repoGroups } from "../shared/next-up-filter";
 import type { WorkKind } from "../shared/work";
 import type { IconName } from "./icons";
@@ -200,7 +200,7 @@ export function IssueRow({ issue, claim, first, agents, viewer, busy, fetchDetai
   const [closing, setClosing] = useState(false);
   // An open session leads; without one, Start does [SES-03].
   const sessions = matchSessions(agents, [issue.key]);
-  const startLabel = claim ? "Claim & start" : "Start";
+  const offers = issueOffers(issue, claim, viewer);
   const kind = issue.work?.kind;
   const close = (reason: IssueCloseReason) => (comment: string) => (setClosing(false), onCloseIssue(issue, reason, comment));
   return (
@@ -218,7 +218,7 @@ export function IssueRow({ issue, claim, first, agents, viewer, busy, fetchDetai
         sessions[0]
           ? { label: "Open session", icon: "agent", onPress: () => onOpenAgent(sessions[0].id) }
           : // Claim first so teammates see it's taken [NXT-05].
-            { label: startLabel, accessibilityLabel: `${startLabel} ${issue.title}`, icon: "agent", onPress: () => onStart(issue, claim) }
+            { label: offers.start, accessibilityLabel: `${offers.start} ${issue.title}`, icon: "agent", onPress: () => onStart(issue, offers.claims) }
       }
       secondary={[{ label: `Details for #${issue.number}`, icon: "chevronRight", onPress: open }]}
       confirm={
@@ -238,7 +238,7 @@ export function IssueRow({ issue, claim, first, agents, viewer, busy, fetchDetai
         sheet ? (
           <IssueSheet
             issue={issue}
-            claim={claim}
+            offers={offers}
             sessions={sessions}
             fetchDetails={fetchDetails}
             onOptions={onOptions}
@@ -255,7 +255,7 @@ export function IssueRow({ issue, claim, first, agents, viewer, busy, fetchDetai
 
 function IssueSheet({
   issue,
-  claim,
+  offers,
   sessions,
   fetchDetails,
   onOptions,
@@ -265,15 +265,14 @@ function IssueSheet({
   onClose,
 }: Pick<Props, "fetchDetails" | "onOptions" | "onClaim" | "onOpenAgent"> & {
   issue: NextUpIssue;
-  claim: boolean;
+  offers: ReturnType<typeof issueOffers>;
   sessions: AgentSummary[];
   onCloseIssue: () => void;
   onClose: () => void;
 }) {
   const details = useDetails(issueDetailsQueries(issue, fetchDetails));
   const close = (then: () => void) => () => (onClose(), then());
-  const startLabel = claim ? "Claim & start" : "Start";
-  const withOptions = close(() => onOptions(issue, claim, startLabel));
+  const withOptions = close(() => onOptions(issue, offers.claims, offers.start));
   // Its sessions in Start's place; until there's one, Start asks first, since the card's button is the one-tap start [SES-01, SES-02, SES-03].
   const entries: SheetEntry[] = [
     ...(sessions.length
@@ -282,19 +281,22 @@ function IssueSheet({
           {
             key: "start",
             icon: "agent" as const,
-            label: `${startLabel}…`,
-            detail: `${claim ? "Assigns you, then an agent" : "An agent"} reads the issue and proposes a plan`,
+            label: `${offers.start}…`,
+            detail: `${offers.claims ? "Assigns you, then an agent" : "An agent"} reads the issue and proposes a plan`,
             onPress: withOptions,
           },
         ]),
-    claim
-      ? { key: "claim", icon: "claim", label: "Claim", detail: "Assigns you, without starting a session", onPress: close(() => onClaim(issue, true)) }
-      : { key: "unclaim", icon: "unclaim", label: "Unclaim", detail: "Removes you as assignee, so it goes back to Unclaimed", housekeeping: true, onPress: close(() => onClaim(issue, false)) },
+    ...(offers.claims ? [{ key: "claim", icon: "claim" as const, label: "Claim", detail: "Assigns you, without starting a session", onPress: close(() => onClaim(issue, true)) }] : []),
+    ...(offers.unclaims
+      ? [{ key: "unclaim", icon: "unclaim" as const, label: "Unclaim", detail: "Removes you as assignee, so it goes back to Unclaimed", housekeeping: true, onPress: close(() => onClaim(issue, false)) }]
+      : []),
     // Someone's PR open against it sits beside the issue [ATT-12].
     githubEntry({ kind: "issue", ...issue }, (url) => close(() => void openExternalUrl(url))(), issue.openPrs[0]),
     ...(sessions.length ? [startAnotherEntry(true, withOptions)] : []),
     // Giving it up or closing it sits apart, below the work [ATT-06].
-    { key: "close", icon: "issueClosed", label: "Close issue", detail: "Asks first: as completed or not planned, with an optional comment", housekeeping: true, onPress: close(onCloseIssue) },
+    ...(offers.closes
+      ? [{ key: "close", icon: "issueClosed" as const, label: "Close issue", detail: "Asks first: as completed or not planned, with an optional comment", housekeeping: true, onPress: close(onCloseIssue) }]
+      : []),
   ];
   return (
     <ActionSheet

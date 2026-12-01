@@ -224,6 +224,22 @@ describe("a target's source", () => {
     expect(await ask("attention.get", { cached: true })).toMatchObject({ pending: 0 });
   });
 
+  it("SAFE-01: a change its host can't make is refused by name before the host is asked, and the rest still works there", async () => {
+    const FORGE = "git.example.com";
+    const made = fixtureSource(FORGE, 5_000);
+    const sent: string[] = [];
+    const spied = Object.entries(made).map(([name, does]) => [name, typeof does === "function" ? (...args: never[]) => (sent.push(name), (does as (...args: never[]) => unknown)(...args)) : does]);
+    const ask = await plugin(false, {}, async () => [{ ...(Object.fromEntries(spied) as Source), supports: [] }]);
+    await ask("attention.get", { refresh: "live" });
+    const there = requests({ ...pr, repo: `${FORGE}/acme/shop` });
+    const changes = there.slice(0, 12);
+    sent.length = 0;
+    for (const [name, input] of changes) await expect(ask(name, input), name).rejects.toThrow(/^Attention Span can't .* on git\.example\.com yet\.$/);
+    expect(sent).toEqual([]);
+    expect(await ask("attention.get", { cached: true })).toMatchObject({ pending: 0 });
+    for (const [name, input] of there.slice(12)) await ask(name, input);
+  });
+
   it("SAFE-01, PRS-09: a rerun goes nowhere but to its target's repository, whatever else it names", async () => {
     const ask = await plugin(false);
     await expect(ask("checks.rerun", { key, repo: "acme/shop", target: { ...pr, repo: "gitlab.com/acme/shop" }, runIds: [1] })).rejects.toThrow("gitlab.com");

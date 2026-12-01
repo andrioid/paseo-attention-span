@@ -1,13 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
-import { type AttentionView, loginAt } from "../shared/attention";
+import { type AttentionView, loginAt, type SourceAction } from "../shared/attention";
+import { actionDetail, asksReviewers, issueOffers, sheetPlan } from "../shared/item-view";
+import { wrapItems } from "../shared/wrap-up";
 import { renderPrompt } from "../shared/prompts";
 import { historyClear, isClear, nextUpClear, waitingClear } from "../shared/still";
-import { changeModel, endedModel, issueModel, paseoAgent, personAt, startedAgent } from "../shared/test-builders";
+import { agent, changeModel, endedModel, issueModel, paseoAgent, personAt, startedAgent } from "../shared/test-builders";
 import { EMPTY_LEDGER } from "./changes";
 import type { AttentionService } from "./service";
 import { builders, fixture, fixtureChanges, REPO } from "./fixture";
 import { historyData } from "./github-adapter";
-import { at, both, type Both, type BothOptions, deferred, doing, finished, fixtureSource, found, harness, HOST, mergedModel, MINUTE, never, noHistory, noted, notedOn, notes, now, onHost, ours, restarted, settle, SETTLES, START } from "./test-harness";
+import { at, both, type Both, type BothOptions, checksDone, deferred, doing, finished, fixtureSource, found, harness, HOST, mergedModel, MINUTE, never, noHistory, noted, notedOn, notes, now, onHost, ours, restarted, settle, SETTLES, START } from "./test-harness";
 import type { HistoryData } from "./model";
 import type { LiveFound, Source } from "./source";
 import { SETTLE_MS } from "./view";
@@ -258,6 +260,67 @@ describe("an action on one", () => {
     const work = vi.fn(async () => {});
     await expect(service.act("elsewhere.example/acme/shop#101", work, updating)).rejects.toThrow("elsewhere.example");
     expect(work).not.toHaveBeenCalled();
+  });
+});
+
+describe("what a source can't do", () => {
+  // The other host, where only these can be done.
+  async function only(...supports: SourceAction[]) {
+    const h = await both({ start: false });
+    Object.assign(h.source, { supports });
+    await h.start();
+    const view = await now(h.service);
+    const card = (key: string) => view.doing.flatMap(({ items }) => items).find((item) => item.key === key)!;
+    return { ...h, view, card, offered: (number: number) => card(ours(`${REPO}#${number}`)).actions };
+  }
+
+  it("SAFE-01, ATT-06: isn't offered on its cards and in their sheets, which keep sessions, opening and dismissing; GitHub's keep everything", async () => {
+    const { view, card, offered } = await only("requestReviewers");
+    expect([121, 102, 110, 116, 126].map(offered)).toEqual([["reply", "review"], ["address"], ["refresh"], [], ["request_review"]]);
+    const merges = `${REPO}#132`; // an issue, acting on its PR
+    const sheet = (key: string) => sheetPlan(card(key), [], view).map((step) => ("label" in step ? step.label : step.kind));
+    expect(sheet(merges)).toEqual(["Merge", "github", "start", "dismiss"]);
+    expect(sheet(ours(merges))).toEqual(["github", "start", "dismiss"]);
+    expect(card(ours(merges)).section).toBe("ready");
+    const alone = harness({ refreshMinutes: 60 });
+    alone.github.live.mockImplementation(async (_config, when) => checksDone(fixture(when)));
+    await alone.start();
+    const actions = (of: AttentionView) => of.doing.flatMap(({ items }) => items.filter((item) => !item.key.startsWith(HOST)).map((item) => [item.key, item.actions]));
+    expect(actions(view)).toEqual(actions(await now(alone.service)));
+  });
+
+  it("PRS-11: a draft is made ready without asking who should review it, where nobody can be asked", async () => {
+    const draft = `${REPO}#116`;
+    const says = ({ view, card }: Awaited<ReturnType<typeof only>>, key: string) => [asksReviewers(card(key), view), actionDetail("ready", card(key), view).includes("review")];
+    const h = await only("setReady");
+    expect(h.offered(116)).toEqual(["ready"]);
+    expect([says(h, draft), says(h, ours(draft))]).toEqual([[true, true], [false, false]]);
+  });
+
+  it("NXT-05, NXT-07, NXT-11: Next up starts an issue there without claiming it, and neither claims, gives back nor closes it", async () => {
+    const { view } = await only("merge");
+    const offers = (key: string, unclaimed: boolean) => issueOffers((unclaimed ? view.unclaimed : view.assigned).find((issue) => issue.key === key)!, unclaimed, view);
+    const [mine, free] = [`${REPO}#150`, `${REPO}#160`];
+    expect(offers(free, true)).toEqual({ start: "Claim & start", claims: true, unclaims: false, closes: true });
+    expect(offers(mine, false)).toEqual({ start: "Start", claims: false, unclaims: true, closes: true });
+    const none = { start: "Start", claims: false, unclaims: false, closes: false };
+    expect([offers(ours(free), true), offers(ours(mine), false)]).toEqual([none, none]);
+  });
+
+  it("ATT-24, ATT-22: Wrap up doesn't ask to close an issue there, and its merged PR's session is a row of its own", async () => {
+    const { view } = await only();
+    const merged = `${REPO}#194`;
+    const rows = wrapItems(view, [agent("a", merged), agent("b", ours(merged))], new Date(START)).map(({ wrap }) => [wrap.itemKey, !!wrap.ask, wrap.sessions.map(({ id }) => id)]);
+    expect(rows).toEqual(expect.arrayContaining([[`${REPO}#152`, true, ["a"]], [ours(merged), false, ["b"]]]));
+    expect(rows).toHaveLength(2);
+  });
+
+  it("ATT-01: is offered at once when it can be done since, before the next fetch", async () => {
+    const { service, source, view } = await only();
+    const offers = (of: AttentionView) => of.doing.flatMap(({ items }) => items).find((item) => item.key === ours(`${REPO}#122`))!.actions;
+    expect(offers(view)).toEqual([]);
+    Object.assign(source, { supports: ["merge"] });
+    expect(offers(await now(service))).toEqual(["merge"]);
   });
 });
 

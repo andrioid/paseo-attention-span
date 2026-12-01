@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 import { change, issue, item, liveModel, personAt } from "../shared/test-builders";
-import type { AttentionView } from "../shared/attention";
+import { type AttentionView, EVERY_ACTION } from "../shared/attention";
 import { AttentionConfig } from "../shared/config";
 import { GITHUB_HOST } from "../shared/identity";
 import { type ChangeLedger, EMPTY_LEDGER } from "./changes";
@@ -50,6 +50,7 @@ export function fixtureSource(host: string, settleMs: number): Source {
     ...fixtureActions,
     host,
     provider: "gitlab",
+    supports: EVERY_ACTION,
     cli: { name: "forge", title: "Forge CLI", site: "Forge", signIn: "forge login", install: "https://forge.example" },
     settleMs,
     live: async ({ now }) => {

@@ -1,4 +1,4 @@
-import { type Attention, baseItem, type CloseAsk, type FeedId, type FeedStatus, type Item, memberKeys } from "../shared/attention";
+import { ACTION_NEEDS, type Attention, baseItem, type CloseAsk, type FeedId, type FeedStatus, type Item, memberKeys, type SourceAction } from "../shared/attention";
 import type { AttentionConfig } from "../shared/config";
 import { hostOfKey, parseKey } from "../shared/identity";
 import { rememberGroups } from "../shared/wrap-up";
@@ -369,7 +369,7 @@ export class SourceFeeds {
   // or with anyone's PR open for it, stops asking until History says otherwise [ATT-24, GH-01]. One that can't be looked
   // up keeps asking.
   private async askOff(partly: Partly): Promise<string[]> {
-    const asks = this.state.history?.asks ?? [];
+    const { asks } = this;
     if (asks.length === 0) return [];
     const found = await this.source.issues(asks.map((ask) => ({ repo: ask.repo, number: ask.number })), partly).catch((error) => {
       if (error instanceof OtherAccount) throw error;
@@ -490,7 +490,20 @@ export class SourceFeeds {
 
   shown(now: number): Shown {
     const pending = Object.fromEntries(Object.entries(this.state.pending).filter(([, entry]) => this.waits(entry, now)));
-    return { ...applyPending(this.state.live?.attention ?? null, this.historyItems(), pending), closeAsks: this.closeAsks(pending), pending: Object.keys(pending).length };
+    const { attention, history } = applyPending(this.state.live?.attention ?? null, this.historyItems(), pending);
+    return { attention: attention && { ...attention, items: attention.items.map((item) => this.supported(item)) }, history, closeAsks: this.closeAsks(pending), pending: Object.keys(pending).length };
+  }
+
+  // A card with only what can be done here. Left out as it's shown rather than as it's fetched, so that what's supported since
+  // is offered at once; and before cards are grouped across sources, as each one's actions are then its own source's.
+  private supported(item: Item): Item {
+    const canDo = (needs?: SourceAction) => !needs || this.source.supports.includes(needs);
+    return { ...item, actions: item.actions.filter((action) => canDo(ACTION_NEEDS[action])) };
+  }
+
+  // The issues to ask about closing: none where that can't be done.
+  private get asks(): CloseAsk[] {
+    return this.source.supports.includes("closeIssue") ? (this.state.history?.asks ?? []) : [];
   }
 
   get ledger(): ChangeLedger {
@@ -500,7 +513,7 @@ export class SourceFeeds {
   // History's asks, less those kept open since their latest merge, and an issue I just closed until History shows it [ATT-24].
   private closeAsks(pending: Record<string, Pending>): CloseAsk[] {
     const off = takenOff(pending);
-    return (this.state.history?.asks ?? []).filter((ask) => !off.has(ask.key) && !((this.state.keptOpen[ask.key] ?? "") >= ask.mergedAt));
+    return this.asks.filter((ask) => !off.has(ask.key) && !((this.state.keptOpen[ask.key] ?? "") >= ask.mergedAt));
   }
 
   // History as fetched, with the issues closed when Wrap up asked, which its search can't find, and their PRs under them

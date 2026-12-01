@@ -37,6 +37,21 @@ const beneath = (view: AttentionView, of: string) => card(view, of)?.children.ma
 const nextUp = (view: AttentionView) => [...view.assigned, ...view.unclaimed].map((issue) => issue.key).sort();
 const shown = async (h: Pick<OnGitHub, "service">) => doing(await now(h.service));
 
+describe("what a card led from elsewhere offers", () => {
+  it("SAFE-01, ATT-03: is what can be done where its changes are, and to a mention where that is", async () => {
+    const theirs = { ...issuesSource(HOST, { mine: [changeModel(ours(key(A)), personAt("me", HOST), { head: "OPS-88" })] }), supports: [] };
+    const jira = { ...issuesSource(JIRA, assigned(87, 88)), supports: [] };
+    const h = await onGitHub({ mine: [pr(A, "OPS-87")] }, { others: [jira, theirs] });
+    const offered = (view: AttentionView) => [87, 88].map((number) => card(view, ops(number))?.actions);
+    const view = await now(h.service);
+    expect(beneath(view, ops(88))).toEqual([ours(key(A))]);
+    expect(offered(view)).toEqual([["request_review", "merge"], []]);
+    jira.live = async () => ({ data: liveModel(me, mentioned) });
+    h.jump(MINUTE);
+    expect(offered(await h.service.get("live"))[0]).toEqual(["reply"]); // a 👍 would be Jira's
+  });
+});
+
 describe("who leads", () => {
   it.each([
     ["its branch names", [pr(A, "OPS-87-import")]],

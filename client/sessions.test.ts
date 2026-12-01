@@ -54,7 +54,7 @@ describe("a start's checkout", () => {
 
   it("SES-01: is of the PR, at its repository's provider", async () => {
     expect(await checkedOut("acme/shop", "remote:github.com/acme/shop")).toMatchObject({ action: "checkout", checkoutSource: { kind: "change_request", forge: "github", number: 7 } });
-    const listed = { "git.example.com": { provider: "gitlab" as const } };
+    const listed = { "git.example.com": { provider: "gitlab" as const, supports: [] } };
     expect(await checkedOut("git.example.com/group/app", "remote:git.example.com/group/app", listed)).toMatchObject({ checkoutSource: { kind: "change_request", forge: "gitlab", number: 7 } });
   });
 

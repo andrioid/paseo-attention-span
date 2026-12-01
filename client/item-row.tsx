@@ -8,7 +8,7 @@ import type { SessionKind } from "../shared/config";
 import { failingList, groupLabel, rerunHistory, summarizeRerun } from "../shared/checks";
 import { ago } from "../shared/format";
 import { noteBusy } from "../shared/got-it";
-import { actionLabel, alsoWaitingOn, byMethod, cardStack, cardWhen, copiesLink, rerunState, sessionSignal, type SheetStep, sheetPlan, soleStep, stackMetaChips, targetUrl, waitChips, waitedSince } from "../shared/item-view";
+import { actionLabel, alsoWaitingOn, asksReviewers, byMethod, cardStack, cardWhen, copiesLink, rerunState, sessionSignal, type SheetStep, sheetPlan, soleStep, stackMetaChips, targetUrl, waitChips, waitedSince } from "../shared/item-view";
 import { CardList, CardRow } from "./card";
 import { PlaceText } from "./entity";
 import type { IconName } from "./icons";
@@ -144,12 +144,12 @@ export function ItemRow({ item, first, actions, group }: { item: Item; first: bo
     else if (action === "acknowledge") setSheet("acknowledge");
     else if (action === "request_review") setSheet("reviewers");
     // A draft made ready goes straight on to who should review it [PRS-11].
-    else if (action === "ready") (actions.act(item, action), setSheet("reviewers-after-ready"));
+    else if (action === "ready" && asksReviewers(item, actions.viewer)) (actions.act(item, action), setSheet("reviewers-after-ready"));
     else actions.act(item, action);
   }
   const handlers: SheetHandlers = { onPerform: perform, onClose: () => setSheet(null) };
   // One action shows instead of ›; the card still opens the sheet, quiet lines and all [ATT-06].
-  const sole = soleStep(sheetPlan(item, sessions));
+  const sole = soleStep(sheetPlan(item, sessions, actions.viewer));
   const only = sole && sheetEntry(sole, item, actions, handlers);
   const confirmed = (action: "merge" | "close") => (comment: string) => (setConfirm(null), actions.confirm(item, action, comment));
 
@@ -271,7 +271,7 @@ function ItemSheet({ item, waitChips, sessions, actions, ...handlers }: { item: 
 
 // Everything an item's sheet offers, each saying what it will do [ATT-06]. Rerun's line says more once the checks are in.
 function sheetEntries(item: Item, sessions: AgentSummary[], actions: Actions, handlers: SheetHandlers, details?: SheetDetails): SheetEntry[] {
-  return sheetPlan(item, sessions).map((step) => sheetEntry(step, item, actions, handlers, details));
+  return sheetPlan(item, sessions, actions.viewer).map((step) => sheetEntry(step, item, actions, handlers, details));
 }
 
 function sheetEntry(step: SheetStep, item: Item, actions: Actions, { onPerform, onClose }: SheetHandlers, details?: SheetDetails): SheetEntry {

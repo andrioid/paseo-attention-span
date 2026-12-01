@@ -57,7 +57,7 @@ describe("prompts", () => {
 
   it.each(["gitlab.com", "git.example.com"])("SES-04: the built-in templates speak of merge requests on %s, where that's what it has", (host) => {
     const repo = `${host}/group/sub/app`;
-    const hosts = { [host]: { provider: "gitlab" as const } };
+    const hosts = { [host]: { provider: "gitlab" as const, supports: [] } };
     const stack = target.stack.map((pr) => ({ ...pr, review: true as const }));
     for (const kind of SessionKind.options) {
       const issue = kind === "start";
