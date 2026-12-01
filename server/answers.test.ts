@@ -409,7 +409,7 @@ describe("an answer with an error", () => {
   });
 
   it("FRESH-01: something in an item that isn't there fails the refresh, unlike the item", async () => {
-    answer = ({ asked }) => (asked === "mine" ? { data: { mine: nodes({ ...pr(1), commits: null }) }, errors: [{ type: "NOT_FOUND", message: "gone", path: [...first("mine"), "commits"] }] } : {});
+    answer = ({ asked }) => (asked === "mine" ? { data: { mine: nodes({ ...pr(1), mergeable: null }) }, errors: [{ type: "NOT_FOUND", message: "gone", path: [...first("mine"), "mergeable"] }] } : {});
     expect((await onGh()).view.feeds.live.error).toBeTruthy();
   });
 
@@ -626,9 +626,9 @@ describe("an answer with an error", () => {
       expect(await h.service.projectsAccess()).toMatchObject({ state });
     });
 
-    it("NXT-12: a board I can't see doesn't turn projects off when something else leaves out an issue", async () => {
+    it("NXT-12: a board that takes its issue along doesn't turn projects off when something else leaves out another", async () => {
       const errors = [{ ...HIDDEN, path: ["assigned", "nodes", 1, "projectItems"] }, { ...TIMEOUT, path: first("assigned") }];
-      answer = ({ asked, query }) => (asked === "ProjectsProbe" ? { data: { viewer: { projectsV2: nodes() } } } : query.includes("projectItems") ? { data: without("assigned"), errors } : {});
+      answer = ({ asked, query }) => (asked === "ProjectsProbe" ? { data: { viewer: { projectsV2: nodes() } } } : query.includes("projectItems") ? { data: { assigned: nodes(null, null) }, errors } : {});
       expect(await (await onGh()).service.projectsAccess()).toMatchObject({ state: "on" });
     });
 
