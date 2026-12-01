@@ -1,6 +1,5 @@
-import { spawn } from "node:child_process";
 import { parse } from "node:path";
-import { FIXTURE } from "./fixture-mode";
+import { type CliAnswer, runCli } from "./cli";
 
 // Everything on GitLab goes through the machine's existing glab login; no token is asked for, read or stored [SEC-01].
 
@@ -10,42 +9,15 @@ export class NoGlab extends Error {
   }
 }
 
-export interface GlabAnswer {
-  code: number;
-  stdout: string;
-  stderr: string;
-}
-
-// Outside any repository, whose remotes and own config glab would go by. `timeoutMs` stops glab and fails the call when GitLab takes longer: a host that hangs would hold it up for good.
-export function runGlab(args: string[], { input, timeoutMs }: { input?: string; timeoutMs: number }): Promise<GlabAnswer> {
-  if (FIXTURE) return Promise.reject(new Error("GitLab is off in fixture mode."));
-  return new Promise((resolve, reject) => {
-    const child = spawn("glab", args, { stdio: ["pipe", "pipe", "pipe"], cwd: parse(process.cwd()).root, env: { ...process.env, GIT_DIR: undefined, GLAB_NO_PROMPT: "1" } });
-    const out: Buffer[] = [];
-    const err: Buffer[] = [];
-    const timer = setTimeout(() => {
-      child.kill();
-      reject(new Error(`GitLab didn't answer within ${Math.round(timeoutMs / 1000)} s`));
-    }, timeoutMs);
-    child.stdout.on("data", (chunk) => out.push(chunk));
-    child.stderr.on("data", (chunk) => err.push(chunk));
-    child.on("error", (error: NodeJS.ErrnoException) => {
-      clearTimeout(timer);
-      reject(error.code === "ENOENT" ? new NoGlab() : error);
-    });
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      resolve({ code: code ?? 1, stdout: Buffer.concat(out).toString(), stderr: Buffer.concat(err).toString() });
-    });
-    child.stdin.on("error", () => {}); // gone before it read its input; its exit says why
-    child.stdin.end(input ?? "");
-  });
-}
+// Outside any repository, whose remotes and own config glab would go by. Always with a timeout: a host that hangs would hold it up
+// for good.
+export const runGlab = (args: string[], { input, timeoutMs }: { input?: string; timeoutMs: number }): Promise<CliAnswer> =>
+  runCli("glab", args, { site: "GitLab", missing: NoGlab, input, timeoutMs, cwd: parse(process.cwd()).root, env: { ...process.env, GIT_DIR: undefined, GLAB_NO_PROMPT: "1" } });
 
 export type RunGlab = typeof runGlab;
 
 // What glab said went wrong, in one line: it prints a boxed "ERROR".
-export function glabError({ code, stderr }: GlabAnswer): string {
+export function glabError({ code, stderr }: CliAnswer): string {
   return stderr.replace(/\s+/g, " ").replace(/^ ?ERROR /, "").trim() || `glab exited with ${code}`;
 }
 

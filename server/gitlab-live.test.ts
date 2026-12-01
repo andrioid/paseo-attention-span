@@ -3,7 +3,8 @@ import { ACTION_NEEDS, type AttentionView } from "../shared/attention";
 import { actionUrl } from "../shared/item-view";
 import type { EndedMergeRequest, IssueThread, MergeRequest } from "./gitlab-adapter";
 import { gitLabHost } from "./gitlab-source";
-import type { GlabAnswer, RunGlab } from "./glab";
+import type { CliAnswer } from "./cli";
+import type { RunGlab } from "./glab";
 import { allowing, at, doing, harness, MINUTE, notes, now } from "./test-harness";
 
 // GitLab's live lists, from what GitLab answers to what the screen shows. GitLab and glab are made up, and answer each request.
@@ -43,7 +44,7 @@ const issueThread = (iid: number, fields: Partial<IssueThread> = {}): IssueThrea
 
 // What GitLab has: lists a test changes, the fields it's too old for, who it takes the token for, and who closed each.
 function gitLab(has: Partial<{ mine: MergeRequest[]; reviews: MergeRequest[]; merged: EndedMergeRequest[]; closed: EndedMergeRequest[]; todos: { createdAt: string; target: unknown }[]; issues: { iid: string }[] }> = {}) {
-  const site = { mine: [], reviews: [], merged: [], closed: [], todos: [], issues: [], me: "me" as string | null, origin: "https://gitlab.com", lacks: [] as [type: string, field: string][], closers: {} as Record<number, unknown>, broken: null as GlabAnswer | null, partial: null as { asked: string; message: string; path: unknown[] } | null, leftOut: false, requests: [] as string[], written: [] as string[], ...has };
+  const site = { mine: [], reviews: [], merged: [], closed: [], todos: [], issues: [], me: "me" as string | null, origin: "https://gitlab.com", lacks: [] as [type: string, field: string][], closers: {} as Record<number, unknown>, broken: null as CliAnswer | null, partial: null as { asked: string; message: string; path: unknown[] } | null, leftOut: false, requests: [] as string[], written: [] as string[], ...has };
   const run: RunGlab = async (args, { input }) => {
     const host = args[args.indexOf("--hostname") + 1];
     const answer = (body: unknown, code = 0) => ({ code, stdout: JSON.stringify(body), stderr: "" });

@@ -1,5 +1,4 @@
-import { spawn } from "node:child_process";
-import { FIXTURE } from "./fixture-mode";
+import { type CliAnswer, runCli } from "./cli";
 
 // Everything goes through the host's existing gh login; no token is stored [SEC-01].
 
@@ -9,32 +8,8 @@ export class NoGh extends Error {
   }
 }
 
-// `timeoutMs` stops gh and fails the call when GitHub takes longer, for asks that mustn't hold anything else up.
-export function runGh(args: string[], input?: string, { timeoutMs }: { timeoutMs?: number } = {}): Promise<{ code: number; stdout: string; stderr: string }> {
-  if (FIXTURE) return Promise.reject(new Error("GitHub is off in fixture mode."));
-  return new Promise((resolve, reject) => {
-    const child = spawn("gh", args, { stdio: ["pipe", "pipe", "pipe"] });
-    let stdout = "";
-    let stderr = "";
-    const timer = timeoutMs
-      ? setTimeout(() => {
-          child.kill();
-          reject(new Error(`GitHub didn't answer within ${Math.round(timeoutMs / 1000)} s`));
-        }, timeoutMs)
-      : undefined;
-    child.stdout.on("data", (chunk) => (stdout += chunk));
-    child.stderr.on("data", (chunk) => (stderr += chunk));
-    child.on("error", (error: NodeJS.ErrnoException) => {
-      clearTimeout(timer);
-      reject(error.code === "ENOENT" ? new NoGh() : error);
-    });
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      resolve({ code: code ?? 1, stdout, stderr });
-    });
-    child.stdin.end(input ?? "");
-  });
-}
+// `timeoutMs` is for asks that mustn't hold anything else up; without it gh is waited for.
+export const runGh = (args: string[], input?: string, { timeoutMs }: { timeoutMs?: number } = {}): Promise<CliAnswer> => runCli("gh", args, { site: "GitHub", missing: NoGh, input, timeoutMs });
 
 // GitHub's answer with its errors kept beside whatever data resolved, for callers that must tell a partial answer from a
 // whole one. Throws only when nothing came back at all.

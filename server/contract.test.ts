@@ -20,7 +20,8 @@ vi.mock("node:child_process", async (original) => ({
     const ask = (input: string) => {
       const answer = cli(args, input);
       if (!answer) return;
-      child.stdout.emit("data", Buffer.from(answer.stdout));
+      // In pieces, which may end halfway through a character.
+      for (const byte of Buffer.from(answer.stdout)) child.stdout.emit("data", Buffer.of(byte));
       child.emit("close", answer.code);
     };
     return child;
@@ -85,7 +86,7 @@ function gitHubSite(): Site {
     const data: Record<string, unknown> = query.includes("viewer {") ? { viewer: { login, id: `U_${login}` } } : {};
     const errors: object[] = [];
     const lists: Record<string, () => { found: unknown[]; errors: object[] }> = {
-      mine: () => listOf(facts, "mine", facts.mine, (n) => pr(n, { assignees: users(...(facts.taken[n] ? [facts.taken[n]] : [])) }, "FAILURE"), (found) => ({ ...found, commits: nodes({ commit: { committedDate: at(-DAY), statusCheckRollup: null } }) }), error),
+      mine: () => listOf(facts, "mine", facts.mine, (n) => pr(n, { title: `Café ${n}`, assignees: users(...(facts.taken[n] ? [facts.taken[n]] : [])) }, "FAILURE"), (found) => ({ ...found, commits: nodes({ commit: { committedDate: at(-DAY), statusCheckRollup: null } }) }), error),
       reviews: () => listOf(facts, "reviews", facts.reviews, (n) => pr(n, { author: bob, reviewRequests: nodes({ requestedReviewer: { login } }) }), (found) => found, error),
       assigned: () => listOf(facts, "assigned", facts.assigned, (n) => ({ ...pickable(n, {}), id: `I_${n}` }), (found) => found, error),
       merged: () => listOf(facts, "merged", facts.merged, (n) => ({ ...node(n), body: "", mergedAt: at(-DAY), mergedBy: { login }, closingIssuesReferences: nodes() }), (found) => found, error),
@@ -116,7 +117,7 @@ function gitLabSite(): Site {
   const site: Site = { ...has(), key: (number, kind = "pr") => `${host}/${path}${kind === "pr" ? "!" : "#"}${number}`, port: { sources: [], adapters: [gitLabHost(runGlab)] } };
   const who = (username: string) => ({ username, avatarUrl: null, bot: false });
   const project = { fullPath: path, repository: { rootRef: "main" } };
-  const brief = (iid: number, kind = "MergeRequest") => ({ id: `gid://gitlab/${kind}/${iid}`, iid: String(iid), title: `Change ${iid}`, webUrl: `https://${host}/${path}/-/${iid}`, project });
+  const brief = (iid: number, kind = "MergeRequest") => ({ id: `gid://gitlab/${kind}/${iid}`, iid: String(iid), title: `Café ${iid}`, webUrl: `https://${host}/${path}/-/${iid}`, project });
   const error = (hidden: boolean, at: unknown[]) => ({ message: hidden ? "The resource that you are attempting to access does not exist or you don't have permission to perform this action" : "Request timed out", path: ["list", ...at] });
   cli = (args, input) => {
     if (site.hangs) return null;
@@ -189,6 +190,7 @@ describe.each([["GitHub", gitHubSite], ["GitLab", gitLabSite]] as const)("%s", (
     const { view } = await shown(site);
     expect(listed(view)).toEqual({ mine: site.mine, reviews: site.reviews, assigned: site.assigned, merged: site.merged });
     expect(chips(view, site.key(1))).toContain("CI failing");
+    expect(view.doing.flatMap(({ items }) => items).find(({ key }) => key === site.key(1))!.title).toBe("Café 1");
     expect([view.feeds.live.error, view.feeds.history.error]).toEqual([null, null]);
   });
 

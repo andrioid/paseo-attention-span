@@ -4,8 +4,9 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { hostLines, hostRows, uncheckedLines } from "../shared/hosts";
 import { item } from "../shared/test-builders";
+import type { CliAnswer } from "./cli";
 import { gitLabHost } from "./gitlab-source";
-import { NoGlab, type GlabAnswer, type RunGlab, runGlab } from "./glab";
+import { NoGlab, type RunGlab, runGlab } from "./glab";
 import { at, doing, harness, MINUTE, never, now, settle } from "./test-harness";
 
 // Which GitLab host is listed and what Settings says of it, with a made-up glab.
@@ -14,13 +15,13 @@ const SELF = "git.example.com";
 type Host = Record<string, unknown> & { host: string; state: string };
 const signedIn = (host: string, user = "me"): Host => ({ host, state: "success", user, token_source: "keyring", api_endpoint: `https://${host}/api/v4/` });
 const failed = (host: string, error: string, token_source = "keyring"): Host => ({ host, state: "error", error, token_source });
-const json = (body: unknown, code = 0): GlabAnswer => ({ code, stdout: JSON.stringify(body), stderr: "" });
+const json = (body: unknown, code = 0): CliAnswer => ({ code, stdout: JSON.stringify(body), stderr: "" });
 const none = json({ error: { message: "not authenticated with glab; run `glab auth login` to authenticate" } }, 1);
 
 // glab as it's signed in, for the first of them: a test changes `host` and `hosts`, or `broken` to what every call but that for
 // its host comes to. Each token's scopes by its host.
 function machine(...hosts: Host[]) {
-  const glab = { host: hosts[0]?.host ?? "gitlab.com", hosts, missing: false, broken: null as Error | GlabAnswer | null, scopes: {} as Record<string, string[]> };
+  const glab = { host: hosts[0]?.host ?? "gitlab.com", hosts, missing: false, broken: null as Error | CliAnswer | null, scopes: {} as Record<string, string[]> };
   const run: RunGlab = async (args) => {
     if (glab.missing) throw new NoGlab();
     if (args[0] === "config") return { code: 0, stdout: `${glab.host}\n`, stderr: "" };
@@ -168,7 +169,7 @@ describe("a glab that can't tell", () => {
     expect(doing(await now(h.service)).length).toBeGreaterThan(1);
   });
 
-  const ways: [string, Error | GlabAnswer][] = [
+  const ways: [string, Error | CliAnswer][] = [
     ["times out", new Error("GitLab didn't answer within 10 s")],
     ["answers with something else", { code: 1, stdout: "", stderr: "panic:\n  nil" }],
     ["answers with no JSON", { code: 0, stdout: "Logged in", stderr: "" }],
