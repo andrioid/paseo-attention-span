@@ -209,9 +209,32 @@ type Labels = { labels?: Nodes<{ name: string }> };
 export interface HistoryResult {
   // Who I am, to tell a merge by someone else [HIS-05]; missing in older fixtures.
   viewer?: { login: string; id: string };
-  merged: Nodes<{ number: number; title: string; url: string; headRefName?: string; body?: string; mergedAt: string; mergedBy?: { login: string } | null; repository: Repo; closingIssuesReferences: Nodes<{ number: number; repository: Repo }> } & Labels>;
+  merged: Nodes<
+    {
+      number: number;
+      title: string;
+      url: string;
+      headRefName?: string;
+      body?: string;
+      mergedAt: string;
+      mergedBy?: { login: string } | null;
+      repository: Repo;
+      closingIssuesReferences: Nodes<{ number: number; repository: Repo }>;
+    } & Labels
+  >;
   reviewed: Nodes<{ number: number; title: string; url: string; mergedAt: string; mergedBy?: { login: string } | null; repository: Repo; author: Actor | null } & Labels>;
-  closed: Nodes<{ number: number; title: string; url: string; closedAt: string; stateReason: string | null; repository: Repo; issueType?: { name: string } | null; timelineItems?: Nodes<{ actor?: { login: string } | null }> } & Labels>;
+  closed: Nodes<
+    {
+      number: number;
+      title: string;
+      url: string;
+      closedAt: string;
+      stateReason: string | null;
+      repository: Repo;
+      issueType?: { name: string } | null;
+      timelineItems?: Nodes<{ actor?: { login: string } | null }>;
+    } & Labels
+  >;
   // Looked up after the search: "owner/name#number" -> an issue my merged PRs refer to, open or closed; PRs are left out
   // [ATT-24]. Missing when nothing was looked up.
   referenced?: Record<string, ReferencedIssue>;

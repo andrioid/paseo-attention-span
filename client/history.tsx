@@ -66,7 +66,10 @@ export function History({
                     label="Mark all as read"
                     icon="check"
                     variant="ghost"
-                    disabled={allNotesBusy(busy, notes.map((item) => item.key))}
+                    disabled={allNotesBusy(
+                      busy,
+                      notes.map((item) => item.key),
+                    )}
                     onPress={() => onMarkAllRead(notes)}
                   />
                 </View>

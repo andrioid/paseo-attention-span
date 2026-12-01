@@ -84,13 +84,7 @@ export function CardRow({ first, mark, title, meta, accessibilityLabel, onOpen, 
       {/* On phones › and copy sit at the far edge, apart from the labelled action. */}
       {styles.compact && secondary.length ? <View style={{ flex: 1 }} /> : null}
       {secondary.map((action) => (
-        <Button
-          key={action.accessibilityLabel ?? action.label}
-          icon={action.icon}
-          variant="ghost"
-          accessibilityLabel={action.accessibilityLabel ?? action.label}
-          onPress={action.onPress}
-        />
+        <Button key={action.accessibilityLabel ?? action.label} icon={action.icon} variant="ghost" accessibilityLabel={action.accessibilityLabel ?? action.label} onPress={action.onPress} />
       ))}
     </View>
   );
@@ -136,9 +130,7 @@ export function ConfirmBar({ text, comment, choices, onCancel }: ConfirmSpec) {
   return (
     <View style={styles.panel}>
       <Text style={styles.text}>{text}</Text>
-      {comment ? (
-        <TextInput style={styles.input} placeholder="Closing comment (optional)" placeholderTextColor={styles.c.foregroundMuted} value={value} onChangeText={setValue} multiline />
-      ) : null}
+      {comment ? <TextInput style={styles.input} placeholder="Closing comment (optional)" placeholderTextColor={styles.c.foregroundMuted} value={value} onChangeText={setValue} multiline /> : null}
       <View style={styles.wrap}>
         {choices.map((choice) => (
           <Button key={choice.label} label={choice.label} icon={choice.icon} variant={choice.solid ? "solid" : "plain"} onPress={() => choice.onConfirm(value)} />

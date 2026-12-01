@@ -24,7 +24,12 @@ describe("feedbackPrompt", () => {
 
   it("FB-01: says what kind of problem a failed refresh had, never whose item, repository, organization, host or file", () => {
     const said = (refreshError: string) => feedbackPrompt("problem", { ...input, refreshError });
-    for (const error of ["git.example.com: GitHub left something out of acme/shop#1, acme/shop#2.", "GitHub left something out of OPS-87.", "The 'acme' or `acme` \"shop\" repository", "Can't read /home/acme/shop/config.json: acme/shop"]) {
+    for (const error of [
+      "git.example.com: GitHub left something out of acme/shop#1, acme/shop#2.",
+      "GitHub left something out of OPS-87.",
+      "The 'acme' or `acme` \"shop\" repository",
+      "Can't read /home/acme/shop/config.json: acme/shop",
+    ]) {
       expect(said(error).replaceAll("andrioid/", "")).not.toMatch(/\bacme|shop\b|example\.com|OPS-87/);
     }
     expect(said("git.example.com: GitHub left something out of acme/shop#1.")).toContain("GitHub left something out of");

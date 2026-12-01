@@ -20,7 +20,15 @@ describe("failure", () => {
 
 describe("UpdateCheck", () => {
   const HOUR = 3_600_000;
-  const notice = (latest: string): UpdateNotice => ({ id: "attention-span", current: "0.4.3", latest, source: "npm", args: ["--version", latest], command: "paseo plugin update attention-span", notes: "" });
+  const notice = (latest: string): UpdateNotice => ({
+    id: "attention-span",
+    current: "0.4.3",
+    latest,
+    source: "npm",
+    args: ["--version", latest],
+    command: "paseo plugin update attention-span",
+    notes: "",
+  });
 
   // A Paseo that answers from `answers` in turn and records what it was asked to install.
   function setup(answers: (UpdateNotice | null | Error)[]) {

@@ -65,8 +65,7 @@ const latest = (...dates: (string | null | undefined)[]) => dates.reduce<string>
 const chip = (text: string, tone: Chip["tone"] = "neutral"): Chip => ({ text, tone });
 // Behind is shown on rows that appear anyway, neutral and never a reason by itself; conflicts are what's flagged [UPS-07].
 const behindChip = (count: number | true, base: string) => chip(count === true ? `behind ${base}` : `${count} behind ${base}`);
-const person = (who: Person | null, since: string): ShownPerson | undefined =>
-  who ? { login: who.login, avatarUrl: who.avatarUrl, bot: who.kind === "bot", since } : undefined;
+const person = (who: Person | null, since: string): ShownPerson | undefined => (who ? { login: who.login, avatarUrl: who.avatarUrl, bot: who.kind === "bot", since } : undefined);
 
 // Who opened it, which their line says with an icon rather than a quote [ATT-19].
 const author = (who: Person | null, since: string): ShownPerson | undefined => {
@@ -162,7 +161,10 @@ function prState(
     stale: daysSince(pr.updatedAt, now) >= config.staleDraftDays,
     othersActivityAt: latest(
       ...pr.comments.filter((c) => isOther(c.author)).map((c) => c.createdAt),
-      ...pr.threads.flatMap((t) => t.messages).filter((c) => isOther(c.author)).map((c) => c.createdAt),
+      ...pr.threads
+        .flatMap((t) => t.messages)
+        .filter((c) => isOther(c.author))
+        .map((c) => c.createdAt),
       ...pr.reviews.filter((r) => isOther(r.by)).map((r) => r.at),
     ),
   };
@@ -197,7 +199,10 @@ const PR_CHIPS: ChipRule[] = [
   MANUAL_JOB,
   [({ s }) => s.ciPending, chip("CI running", "warn")],
   [({ s }) => s.optionalFailing && !s.ciPending, chip("optional checks failing", "warn")],
-  [({ pr, s, section }) => section === "ready" && !s.unknown && s.behindBy === 0 && !s.ciFailing && !s.ciPending && !s.optionalFailing && !pr.nothingRan, ({ s }) => chip(s.optionalPending ? "required checks passed" : "CI passed", "good")],
+  [
+    ({ pr, s, section }) => section === "ready" && !s.unknown && s.behindBy === 0 && !s.ciFailing && !s.ciPending && !s.optionalFailing && !pr.nothingRan,
+    ({ s }) => chip(s.optionalPending ? "required checks passed" : "CI passed", "good"),
+  ],
   CONFLICTS,
   BEHIND,
 ];
@@ -306,14 +311,7 @@ export function classify({ data, config, now, untold }: ClassifyInput): Attentio
     const waitingOn = waits ? reviewers([...changers, ...bottom.requested].filter(isOther), waitingSince) : outstanding;
     // Why it waits, where the chips don't already say: approved ones say so, so do the rules that block them, and so does CI
     // running when nobody's on it [WAI-01].
-    const reason =
-      waitingOn.length > 0
-        ? replied
-          ? "re-review"
-          : "review"
-        : rulesBlocked || s.approved || s.ciPending
-          ? undefined
-          : "review";
+    const reason = waitingOn.length > 0 ? (replied ? "re-review" : "review") : rulesBlocked || s.approved || s.ciPending ? undefined : "review";
 
     const chips = chipsFor(PR_CHIPS, { pr: bottom, s, base, now, section, rulesBlocked });
 
@@ -391,7 +389,16 @@ export function classify({ data, config, now, untold }: ClassifyInput): Attentio
     const parent = parentOf(pr);
     const facts = { pr, s, base: parent ? `${wordsOfKey(parent.key).sigil.pr}${parent.number}` : pr.base, now, own: isOwn(pr) };
     const chips = [...(stack.length > 1 ? [chip(`${index + 1}/${stack.length}`)] : []), ...chipsFor(SUB_CHIPS, facts)];
-    return { key: pr.key, number: pr.number, title: pr.title, url: pr.url, draft: pr.draft, state: pr.draft ? "DRAFT" : "OPEN", chips, attention: s.outOfSync || s.conflicts || s.ciFailing || s.manualJob };
+    return {
+      key: pr.key,
+      number: pr.number,
+      title: pr.title,
+      url: pr.url,
+      draft: pr.draft,
+      state: pr.draft ? "DRAFT" : "OPEN",
+      chips,
+      attention: s.outOfSync || s.conflicts || s.ciFailing || s.manualJob,
+    };
   };
 
   const target = (pr: Change, stack: Change[]): Target => ({
@@ -454,7 +461,15 @@ export function classify({ data, config, now, untold }: ClassifyInput): Attentio
     // From the issue itself only what's on me counts: a mention, or an answer to my question. Its PRs say how the work goes [ATT-16].
     const waiting = lead ? (mentions.get(key) ?? answerOn(key)) : undefined;
     const own = waiting && { section: mentions.has(key) ? ("reply" as const) : ("answered" as const), person: waiting, actions: replyActions(waiting), othersActivityAt: waiting.since };
-    items.push(lead ? underIssue(lead, grouped.map((unit) => ({ card: unitCard(unit), rows: unit.stack.map((pr, i) => subRow(pr, i, unit.stack)) })), own) : unitCard(grouped[0]));
+    items.push(
+      lead
+        ? underIssue(
+            lead,
+            grouped.map((unit) => ({ card: unitCard(unit), rows: unit.stack.map((pr, i) => subRow(pr, i, unit.stack)) })),
+            own,
+          )
+        : unitCard(grouped[0]),
+    );
   }
 
   // Remaining mentions, including other people's drafts [MEN-03].
@@ -490,7 +505,10 @@ export function classify({ data, config, now, untold }: ClassifyInput): Attentio
   }
 
   items.sort(compareItems);
-  const assigned = rankIssues(data.assigned.filter((issue) => !listed.has(issue.key)), config);
+  const assigned = rankIssues(
+    data.assigned.filter((issue) => !listed.has(issue.key)),
+    config,
+  );
   const unclaimed = rankIssues(data.unclaimed, config);
   // Issues a change elsewhere may name that no list has (group.ts).
   const called = [...Object.values(data.issues), ...[...data.mentions, ...data.involved].filter(({ kind }) => kind === "issue")].filter(({ key }) => issueName(key) && !listed.has(key));
@@ -558,7 +576,10 @@ export function classifyHistory(data: HistoryData): Item[] {
   };
   for (const issue of data.closed) {
     const closer = notMe(issue.closedBy, data.viewer);
-    const item = kinded({ ...plain(issue, "issue", "done"), closedAt: issue.closedAt, chips: [], ...(closer ? { closedBy: closer } : {}), ...(issue.notPlanned ? { notPlanned: true as const } : {}) }, issue);
+    const item = kinded(
+      { ...plain(issue, "issue", "done"), closedAt: issue.closedAt, chips: [], ...(closer ? { closedBy: closer } : {}), ...(issue.notPlanned ? { notPlanned: true as const } : {}) },
+      issue,
+    );
     // Not planned issues get no PRs under them: the PRs were still done, so they're listed on their own [HIS-03].
     if (!issue.notPlanned) closed.set(issue.key, item);
     items.push(item);
@@ -567,7 +588,20 @@ export function classifyHistory(data: HistoryData): Item[] {
     // Each merged PR on its own: its branches are gone, so it can't be put back in its stack [ATT-03].
     const issue = closed.get(issueFor([pr], (key) => closed.has(key)) ?? "");
     const head = pr.head ? { headRefName: pr.head } : {};
-    if (issue) issue.children.push({ key: pr.key, number: pr.number, title: pr.title, url: pr.url, draft: false, state: "MERGED", chips: [], attention: false, ...mergedBy(pr), ...head, mergedAt: pr.mergedAt });
+    if (issue)
+      issue.children.push({
+        key: pr.key,
+        number: pr.number,
+        title: pr.title,
+        url: pr.url,
+        draft: false,
+        state: "MERGED",
+        chips: [],
+        attention: false,
+        ...mergedBy(pr),
+        ...head,
+        mergedAt: pr.mergedAt,
+      });
     else {
       const item = plain(pr, "pr", "done");
       items.push(kinded({ ...item, target: { ...item.target, ...head }, closedAt: pr.mergedAt, ...mergedBy(pr) }, pr));
@@ -595,7 +629,15 @@ export function classifyCloseAsks(data: HistoryData): CloseAsk[] {
     // Its branch, so a session on it still finds its row once the issue is closed; who merged it, as History says [ATT-22, HIS-05].
     const by = notMe(pr.mergedBy, data.viewer);
     ask.prs.push({
-      key: pr.key, number: pr.number, title: pr.title, url: pr.url, draft: false, state: "MERGED", chips: [], attention: false, mergedAt: pr.mergedAt,
+      key: pr.key,
+      number: pr.number,
+      title: pr.title,
+      url: pr.url,
+      draft: false,
+      state: "MERGED",
+      chips: [],
+      attention: false,
+      mergedAt: pr.mergedAt,
       ...(pr.head ? { headRefName: pr.head } : {}),
       ...(by ? { mergedBy: by } : {}),
     });
@@ -816,8 +858,6 @@ export function waitingMention(node: Conversation, viewer: Person): ShownPerson 
     // Cut around the mention, so it's plain text; the 👍 picker renders whole comments as Markdown.
     snippet: snippetAround(last.mention.text, last.mention.at),
     url: last.url ?? node.url,
-    comments: waiting
-      .filter((c) => c.id)
-      .map((c) => ({ id: c.id!, author: c.author!.login, body: excerpt(c.body, 4000) ?? "", createdAt: c.createdAt, url: c.url })),
+    comments: waiting.filter((c) => c.id).map((c) => ({ id: c.id!, author: c.author!.login, body: excerpt(c.body, 4000) ?? "", createdAt: c.createdAt, url: c.url })),
   };
 }

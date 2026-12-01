@@ -51,7 +51,12 @@ export function patient(run: RunGlab, now: () => number): RunGlab {
 
 // What glab said went wrong, in one line: it prints a boxed "ERROR".
 export function glabError({ code, stderr }: CliAnswer): string {
-  return stderr.replace(/\s+/g, " ").replace(/^ ?ERROR /, "").trim() || `glab exited with ${code}`;
+  return (
+    stderr
+      .replace(/\s+/g, " ")
+      .replace(/^ ?ERROR /, "")
+      .trim() || `glab exited with ${code}`
+  );
 }
 
 export function parsed<T>(text: string): T | null {

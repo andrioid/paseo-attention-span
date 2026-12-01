@@ -8,7 +8,24 @@ import type { SessionKind } from "../shared/config";
 import { failingList, groupLabel, rerunHistory, summarizeRerun } from "../shared/checks";
 import { ago } from "../shared/format";
 import { noteBusy } from "../shared/got-it";
-import { actionLabel, alsoWaitingOn, asksReviewers, cardStack, cardWhen, copiesLink, mergeQuestion, rerunState, sessionSignal, type SheetStep, sheetPlan, soleStep, stackMetaChips, targetUrl, waitChips, waitedSince } from "../shared/item-view";
+import {
+  actionLabel,
+  alsoWaitingOn,
+  asksReviewers,
+  cardStack,
+  cardWhen,
+  copiesLink,
+  mergeQuestion,
+  rerunState,
+  sessionSignal,
+  type SheetStep,
+  sheetPlan,
+  soleStep,
+  stackMetaChips,
+  targetUrl,
+  waitChips,
+  waitedSince,
+} from "../shared/item-view";
 import { numberOf, type Words, wordsAt } from "../shared/words";
 import { CardList, CardRow } from "./card";
 import { PlaceMeta } from "./entity";
@@ -49,7 +66,13 @@ const ACTION_ICONS: Record<ActionId, IconName> = {
 function rerunEntry(label: string, words: Words, details: SheetDetails | undefined, rerun: (failing?: FailingChecks[]) => void): SheetEntry {
   const base = { key: "rerun", icon: ACTION_ICONS.rerun, label, live: true };
   const line = rerunState(details, words);
-  if (line.state === "ready") return { ...base, detailNode: <RerunDetail failing={line.failing} words={words} note={line.note} arrived={!!details?.arrived} />, hint: [failingList(line.failing, words), line.note].filter(Boolean).join("\n"), onPress: () => rerun(line.failing) };
+  if (line.state === "ready")
+    return {
+      ...base,
+      detailNode: <RerunDetail failing={line.failing} words={words} note={line.note} arrived={!!details?.arrived} />,
+      hint: [failingList(line.failing, words), line.note].filter(Boolean).join("\n"),
+      onPress: () => rerun(line.failing),
+    };
   if (line.state === "checking") return { ...base, detail: [line.detail, line.note].filter(Boolean).join(" "), onPress: () => rerun() };
   return { ...base, detail: line.detail, ...(line.state === "elsewhere" ? { hint: failingList(line.failing, words) } : {}), disabled: true, onPress: () => {} };
 }
@@ -74,7 +97,12 @@ function RerunDetail({ failing, words, note, arrived }: { failing: FailingChecks
   const names = summary.prs.map(({ pr, groups }, index) => (
     <Text key={pr}>
       {index > 0 ? " · " : null}
-      {stack ? <Text style={strong}>{words.sigil.pr}{pr} </Text> : null}
+      {stack ? (
+        <Text style={strong}>
+          {words.sigil.pr}
+          {pr}{" "}
+        </Text>
+      ) : null}
       {groups.map((group, at) => (
         <Text key={`${group.name}-${group.rerunnable}`} style={group.rerunnable ? null : dimmer}>
           {at > 0 ? ", " : null}
@@ -83,9 +111,7 @@ function RerunDetail({ failing, words, note, arrived }: { failing: FailingChecks
       ))}
     </Text>
   ));
-  const history = (
-    <Text style={summary.reruns ? { color: styles.c.statusWarning, fontWeight: "500" } : null}>{summary.reruns ? `↻ ${rerunHistory(summary.reruns)}` : rerunHistory(0)}</Text>
-  );
+  const history = <Text style={summary.reruns ? { color: styles.c.statusWarning, fontWeight: "500" } : null}>{summary.reruns ? `↻ ${rerunHistory(summary.reruns)}` : rerunHistory(0)}</Text>;
   const line = [styles.muted, { lineHeight: LINE_HEIGHT }];
   return (
     <FadeIn active={arrived}>
@@ -269,16 +295,7 @@ function ItemSheet({ item, waitChips, sessions, actions, ...handlers }: { item: 
       entries={sheetEntries(item, sessions, actions, handlers, { ...details.target, arrived })}
       // The PR its actions apply to has a size line, named where it isn't the item; an issue's PRs are in its stack line
       // already, so few more come [ATT-06].
-      bottom={
-        <DetailLines
-          details={extra}
-          loading={details.isLoading}
-          error={details.error}
-          of={item}
-          expected={item.target.kind === "pr" ? 1 : 0}
-          sizeOf={elsewhere ? item.target : undefined}
-        />
-      }
+      bottom={<DetailLines details={extra} loading={details.isLoading} error={details.error} of={item} expected={item.target.kind === "pr" ? 1 : 0} sizeOf={elsewhere ? item.target : undefined} />}
     />
   );
 }
@@ -396,7 +413,12 @@ function WaitingOnLine({ people, reason, expanded }: { people: WaitingOn[]; reas
   }
   const earliest = people.map((who) => who.since).sort()[0];
   return (
-    <Hint text={explain(people.map((who) => who.login), earliest)}>
+    <Hint
+      text={explain(
+        people.map((who) => who.login),
+        earliest,
+      )}
+    >
       <View style={styles.row}>
         <Badged role="waiting">
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>

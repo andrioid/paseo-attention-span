@@ -22,16 +22,59 @@ const sha = (of: string) => of.repeat(40);
 const nodes = <T>(...found: T[]) => ({ nodes: found });
 const who = (username: string) => ({ username, avatarUrl: null, bot: false });
 const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
-const note = (id: number, author: string, body: string, fields: object = {}) =>
-  ({ id: `gid://gitlab/Note/${id}`, url: `${url(1)}#note_${id}`, createdAt: ago(2), system: false, body, bodyHtml: `<p><a class="gfm gfm-project_member" data-user="7" data-original="@me">@me</a> ${body}</p>`, author: who(author), discussion: { id: String(id), resolvable: false, resolved: false }, awardEmoji: nodes(), ...fields });
+const note = (id: number, author: string, body: string, fields: object = {}) => ({
+  id: `gid://gitlab/Note/${id}`,
+  url: `${url(1)}#note_${id}`,
+  createdAt: ago(2),
+  system: false,
+  body,
+  bodyHtml: `<p><a class="gfm gfm-project_member" data-user="7" data-original="@me">@me</a> ${body}</p>`,
+  author: who(author),
+  discussion: { id: String(id), resolvable: false, resolved: false },
+  awardEmoji: nodes(),
+  ...fields,
+});
 
 // A merge request of mine that GitLab would merge, unless `fields` says otherwise.
 const mr = (iid: number, fields: object = {}) => ({
-  id: `gid://gitlab/MergeRequest/${iid}`, iid: String(iid), title: `Change ${iid}`, webUrl: url(iid), state: "opened", draft: false, createdAt: ago(50), updatedAt: ago(1), description: "", descriptionHtml: "",
-  author: who("me"), notes: nodes(), awardEmoji: nodes(), project: { fullPath: PATH, repository: { rootRef: "main" }, squashReadOnly: false }, sourceBranch: `b${iid}`, targetBranch: "main", diffHeadSha: sha("a"),
-  sourceProjectId: 1, targetProjectId: 1, assignees: nodes(), commits: nodes({ committedDate: ago(48) }), headPipeline: { status: "SUCCESS" }, conflicts: false, detailedMergeStatus: "MERGEABLE",
-  divergedFromTargetBranch: false, shouldBeRebased: false, rebaseInProgress: false, mergeError: null as string | null, autoMergeEnabled: false, availableAutoMergeStrategies: [], mergeTrainsCount: null, approved: true, approvedBy: nodes(),
-  userPermissions: { canMerge: true, updateMergeRequest: true, pushToSourceBranch: true }, squashOnMerge: false, reviewers: nodes(), workItemRelations: nodes(), ...fields,
+  id: `gid://gitlab/MergeRequest/${iid}`,
+  iid: String(iid),
+  title: `Change ${iid}`,
+  webUrl: url(iid),
+  state: "opened",
+  draft: false,
+  createdAt: ago(50),
+  updatedAt: ago(1),
+  description: "",
+  descriptionHtml: "",
+  author: who("me"),
+  notes: nodes(),
+  awardEmoji: nodes(),
+  project: { fullPath: PATH, repository: { rootRef: "main" }, squashReadOnly: false },
+  sourceBranch: `b${iid}`,
+  targetBranch: "main",
+  diffHeadSha: sha("a"),
+  sourceProjectId: 1,
+  targetProjectId: 1,
+  assignees: nodes(),
+  commits: nodes({ committedDate: ago(48) }),
+  headPipeline: { status: "SUCCESS" },
+  conflicts: false,
+  detailedMergeStatus: "MERGEABLE",
+  divergedFromTargetBranch: false,
+  shouldBeRebased: false,
+  rebaseInProgress: false,
+  mergeError: null as string | null,
+  autoMergeEnabled: false,
+  availableAutoMergeStrategies: [],
+  mergeTrainsCount: null,
+  approved: true,
+  approvedBy: nodes(),
+  userPermissions: { canMerge: true, updateMergeRequest: true, pushToSourceBranch: true },
+  squashOnMerge: false,
+  reviewers: nodes(),
+  workItemRelations: nodes(),
+  ...fields,
 });
 
 interface Sent {
@@ -41,14 +84,20 @@ interface Sent {
 }
 type Answer = { body?: unknown; code?: number; stderr?: string };
 const gitLab = () => ({
-  mine: [] as object[], todos: [] as object[], assigned: [] as object[], merged: [] as object[],
+  mine: [] as object[],
+  todos: [] as object[],
+  assigned: [] as object[],
+  merged: [] as object[],
   // What a write is answered, what a read of one thing is, and the scopes glab's token has.
   write: (_sent: Sent, _mutation: string): Answer => ({}),
   rest: {} as Record<string, () => unknown>,
   found: (_query: string): object | null => null,
-  scopes: ["api"], signedIn: true, me: "me",
+  scopes: ["api"],
+  signedIn: true,
+  me: "me",
 
-  sent: [] as Sent[], reads: [] as string[],
+  sent: [] as Sent[],
+  reads: [] as string[],
 });
 let site = gitLab();
 
@@ -84,8 +133,21 @@ async function glab(args: string[], { input }: { input?: string }): Promise<CliA
   site.reads.push(query);
   const currentUser = { username: site.me, webUrl: `https://${HOST}/${site.me}` };
   if (/\ba0: /.test(query)) return said({ body: { data: { currentUser, ...Object.fromEntries([...query.matchAll(/(a\d+): (.*)/g)].map(([, alias, asked]) => [alias, site.found(asked)])) } } });
-  const list = query.includes("mrs:") ? { mrs: query.includes("authored") ? nodes(...site.merged) : nodes() } : query.includes("mergeRequests(approvedBy") ? nodes() : query.includes("issues(") ? (query.includes("closedAt moved") ? nodes() : nodes(...site.assigned)) : query.includes("todos(") ? { todos: nodes(...site.todos) }
-    : query.includes("state: merged") ? { merged: nodes(), closed: nodes() } : query.includes("reviewRequested") ? { reviews: nodes() } : { mine: nodes(...site.mine) };
+  const list = query.includes("mrs:")
+    ? { mrs: query.includes("authored") ? nodes(...site.merged) : nodes() }
+    : query.includes("mergeRequests(approvedBy")
+      ? nodes()
+      : query.includes("issues(")
+        ? query.includes("closedAt moved")
+          ? nodes()
+          : nodes(...site.assigned)
+        : query.includes("todos(")
+          ? { todos: nodes(...site.todos) }
+          : query.includes("state: merged")
+            ? { merged: nodes(), closed: nodes() }
+            : query.includes("reviewRequested")
+              ? { reviews: nodes() }
+              : { mine: nodes(...site.mine) };
   return said({ body: { data: { currentUser, list } } });
 }
 
@@ -149,7 +211,21 @@ describe("👍", () => {
   });
 
   it("MEN-07: isn't offered for an issue's description, where a reaction can't be read and wouldn't clear it", async () => {
-    const issue = { __typename: "Issue", id: "gid://gitlab/Issue/5", iid: "5", title: "Issue 5", webUrl: url(5), createdAt: ago(3), updatedAt: ago(1), state: "opened", reference: `${PATH}#5`, description: "@me", descriptionHtml: note(1, "bob", "?").bodyHtml, author: who("bob"), notes: nodes() };
+    const issue = {
+      __typename: "Issue",
+      id: "gid://gitlab/Issue/5",
+      iid: "5",
+      title: "Issue 5",
+      webUrl: url(5),
+      createdAt: ago(3),
+      updatedAt: ago(1),
+      state: "opened",
+      reference: `${PATH}#5`,
+      description: "@me",
+      descriptionHtml: note(1, "bob", "?").bodyHtml,
+      author: who("bob"),
+      notes: nodes(),
+    };
     site.todos = [{ createdAt: ago(1), target: issue }];
     const { view } = await plugin();
     expect((await view()).doing.flatMap(({ items }) => items).find((item) => item.key === `${REPO}#5`)!.actions).toEqual(["reply"]);
@@ -163,8 +239,24 @@ describe("👍", () => {
 
   it.each<[string, () => void, RegExp]>([
     ["refuses", () => void (site.write = () => ({ body: { data: { r0: { errors: ["Awardable is locked"] } } } })), /GitLab says: Awardable is locked/],
-    ["is signed in with a token that only reads", () => void ((site.scopes = ["read_api"]), (site.write = () => ({ body: { errors: [{ message: "The resource that you are attempting to access does not exist or you don't have permission to perform this action" }] }, code: 1 }))), /token for git\.example\.com can read but not write.*glab auth login --hostname git\.example\.com/],
-    ["doesn't let me", () => void (site.write = () => ({ body: { data: { r0: null }, errors: [{ message: "The resource that you are attempting to access does not exist or you don't have permission to perform this action" }] }, code: 1 })), /You don't have permission for that on git\.example\.com/],
+    [
+      "is signed in with a token that only reads",
+      () =>
+        void (
+          (site.scopes = ["read_api"]),
+          (site.write = () => ({ body: { errors: [{ message: "The resource that you are attempting to access does not exist or you don't have permission to perform this action" }] }, code: 1 }))
+        ),
+      /token for git\.example\.com can read but not write.*glab auth login --hostname git\.example\.com/,
+    ],
+    [
+      "doesn't let me",
+      () =>
+        void (site.write = () => ({
+          body: { data: { r0: null }, errors: [{ message: "The resource that you are attempting to access does not exist or you don't have permission to perform this action" }] },
+          code: 1,
+        })),
+      /You don't have permission for that on git\.example\.com/,
+    ],
     ["signed me out", () => void ((site.signedIn = false), (site.write = () => refused(401, "401 Unauthorized"))), /Signed out of git\.example\.com/],
     ["fails", () => void (site.write = () => ({ body: "<html>", code: 1, stderr: "\n   ERROR  \n  502 Bad Gateway \n" })), /GitLab says: 502 Bad Gateway/],
   ])("SAFE-01, FRESH-02: where GitLab %s, that's said and nothing is shown as done", async (_how, so, says) => {
@@ -177,11 +269,25 @@ describe("👍", () => {
 });
 
 // Each change to a merge request, as the app asks for it.
-const changes: [name: string, input: object][] = [["pr.ready", { ready: true }], ["pr.request-reviewers", { reviewers: ["bob"], on: true }], ["pr.close", { comment: "No" }], ["pr.reopen", {}], ["pr.update-branch", {}], ["pr.auto-merge", { on: true }], ["pr.auto-merge", { on: false }], ["pr.merge", {}], ["checks.rerun", { failing: [{ pr: 1, checks: [], runs: [{ id: 70, attempt: 1 }] }] }]];
+const changes: [name: string, input: object][] = [
+  ["pr.ready", { ready: true }],
+  ["pr.request-reviewers", { reviewers: ["bob"], on: true }],
+  ["pr.close", { comment: "No" }],
+  ["pr.reopen", {}],
+  ["pr.update-branch", {}],
+  ["pr.auto-merge", { on: true }],
+  ["pr.auto-merge", { on: false }],
+  ["pr.merge", {}],
+  ["checks.rerun", { failing: [{ pr: 1, checks: [], runs: [{ id: 70, attempt: 1 }] }] }],
+];
 
 describe("every change to a merge request", () => {
   const elsewhere: [string, Partial<Target>][] = [
-    ["an issue", { kind: "issue" }], ["another's key", { key: `${REPO}#1` }], ["a path with no project", { repo: `${HOST}/app?x=1/y` }], ["no number", { number: "1/../2" as never }], ["number 0", { number: 0 }],
+    ["an issue", { kind: "issue" }],
+    ["another's key", { key: `${REPO}#1` }],
+    ["a path with no project", { repo: `${HOST}/app?x=1/y` }],
+    ["no number", { number: "1/../2" as never }],
+    ["number 0", { number: 0 }],
   ];
   it.each(changes.flatMap(([name, input]) => elsewhere.map(([what, at]) => [name, what, input, at] as const)))("SAFE-01: %s sends nothing for %s", async (name, _what, input, at) => {
     site.mine = [mr(1)];
@@ -221,14 +327,22 @@ describe("Request review", () => {
   function asked(...reviewers: ReturnType<typeof reviewer>[]) {
     const has = { reviewers, did: [] as object[], keeps: (names: string[]) => names };
     site.mine = [mr(1, { approved: false })];
-    site.found = (query) => (query.includes("mergeRequest(iid: \"1\")") ? { mergeRequest: { reviewers: nodes(...has.reviewers), activity: nodes(...has.did) } } : null);
+    site.found = (query) => (query.includes('mergeRequest(iid: "1")') ? { mergeRequest: { reviewers: nodes(...has.reviewers), activity: nodes(...has.did) } } : null);
     site.write = ({ what, with: { names = [] } }) => {
       const after = has.keeps(names as string[]).map((name) => ({ username: name }));
-      return { body: { data: { ...(what.includes("SetReviewers") ? { set: { errors: [], mergeRequest: { reviewers: nodes(...has.reviewers, ...after) } } } : {}), ...(what.includes("Rereview") ? { again0: { errors: [] } } : {}) } } };
+      return {
+        body: {
+          data: {
+            ...(what.includes("SetReviewers") ? { set: { errors: [], mergeRequest: { reviewers: nodes(...has.reviewers, ...after) } } } : {}),
+            ...(what.includes("Rereview") ? { again0: { errors: [] } } : {}),
+          },
+        },
+      };
     };
     return has;
   }
-  const request = async ({ ask, get }: Awaited<ReturnType<typeof plugin>>, reviewers: string[], on = true) => ask("pr.request-reviewers", { key: key(1), target: card(await get())!.target, reviewers, on });
+  const request = async ({ ask, get }: Awaited<ReturnType<typeof plugin>>, reviewers: string[], on = true) =>
+    ask("pr.request-reviewers", { key: key(1), target: card(await get())!.target, reviewers, on });
 
   it("PRS-12, REV-02: asks who wasn't yet, and again who reviewed, in one write that keeps the rest", async () => {
     asked(reviewer(2, "Bob", "REVIEWED"), reviewer(3, "carol", "UNREVIEWED"));
@@ -258,7 +372,7 @@ describe("Request review", () => {
     expect(chips(await app.get())).not.toContain("review requested");
   });
 
-  it.each(["acme/team", "dave\"}", ""])("PRS-12: %j isn't someone, so nothing is sent", async (name) => {
+  it.each(["acme/team", 'dave"}', ""])("PRS-12: %j isn't someone, so nothing is sent", async (name) => {
     asked();
     const app = await plugin();
     await expect(request(app, [name])).rejects.toThrow("only people can be asked");
@@ -297,12 +411,19 @@ describe("Close", () => {
     expect(site.sent.at(-1)).toEqual({ what: `PUT ${rest}`, with: { state_event: "reopen" } });
     site.sent = [];
     await ask("pr.close", { key: key(1), target, comment: "Superseded" });
-    expect(site.sent).toEqual([{ what: `POST ${rest}/notes`, with: { body: "Superseded" } }, { what: `PUT ${rest}`, with: { state_event: "close" } }]);
+    expect(site.sent).toEqual([
+      { what: `POST ${rest}/notes`, with: { body: "Superseded" } },
+      { what: `PUT ${rest}`, with: { state_event: "close" } },
+    ]);
   });
 
   it.each<[string, Answer, RegExp]>([
     ["refuses", refused(403, "403 Forbidden"), /You don't have permission.*403 Forbidden/],
-    ["is signed in with a token that only reads", { code: 1, body: { error: "insufficient_scope", error_description: "The request requires higher privileges than provided by the access token." } }, /can read but not write/],
+    [
+      "is signed in with a token that only reads",
+      { code: 1, body: { error: "insufficient_scope", error_description: "The request requires higher privileges than provided by the access token." } },
+      /can read but not write/,
+    ],
     ["leaves it open", { body: { state: "opened" } }, /GitLab left it opened/],
   ])("PRS-07: where GitLab %s, it says why and the card stays", async (_how, answer, says) => {
     site.mine = [stale()];
@@ -324,7 +445,20 @@ describe("Rerun failed jobs", () => {
   const job = (name: string, allowFailure = false, status = "FAILED") => ({ id: "gid://gitlab/Ci::Build/1", name, status, allowFailure, webPath: null });
   // The failing pipeline of each merge request of mine.
   function failing(...iids: number[]) {
-    const pipelines: Record<string, object> = Object.fromEntries(iids.map((iid) => [iid, { id: pipelineId(70 + iid), status: "FAILED", path: "/p", retryable: true, userPermissions: { updatePipeline: true }, jobs: nodes(job("unit"), job("lint", true), job("e2e", false, "CANCELED")), before: nodes({ name: "unit" }, { name: "unit" }, { name: "lint" }) }]));
+    const pipelines: Record<string, object> = Object.fromEntries(
+      iids.map((iid) => [
+        iid,
+        {
+          id: pipelineId(70 + iid),
+          status: "FAILED",
+          path: "/p",
+          retryable: true,
+          userPermissions: { updatePipeline: true },
+          jobs: nodes(job("unit"), job("lint", true), job("e2e", false, "CANCELED")),
+          before: nodes({ name: "unit" }, { name: "unit" }, { name: "lint" }),
+        },
+      ]),
+    );
     site.mine = iids.map((iid) => mr(iid, { headPipeline: { status: "FAILED" }, detailedMergeStatus: "CI_MUST_PASS", ...(iid > 1 ? { targetBranch: `b${iid - 1}` } : {}) }));
     site.found = (query) => {
       const iid = /mergeRequest\(iid: "(\d+)"\)/.exec(query)?.[1];
@@ -342,7 +476,10 @@ describe("Rerun failed jobs", () => {
     failing(1, 2);
     const { line, rerun } = await sheet(await plugin());
     expect(line).toMatchObject({ state: "ready", note: expect.stringContaining("allowed to fail") });
-    expect((line as { failing: FailingChecks[] }).failing.map(({ pr, checks, runs }) => [pr, checks.map(({ name }) => name), runs[0].attempt])).toEqual([[1, ["unit"], 3], [2, ["unit"], 3]]);
+    expect((line as { failing: FailingChecks[] }).failing.map(({ pr, checks, runs }) => [pr, checks.map(({ name }) => name), runs[0].attempt])).toEqual([
+      [1, ["unit"], 3],
+      [2, ["unit"], 3],
+    ]);
     expect(chips(await rerun())).toContain("rerunning");
     expect(site.sent).toEqual([71, 72].map((id) => ({ what: "pipelineRetry", with: { id: pipelineId(id) } })));
   });
@@ -394,7 +531,10 @@ describe("Update branch", () => {
     const began = Date.now();
     let took = -1;
     const pressed = ask("pr.update-branch", { key: key(1), target }).finally(() => (took = (Date.now() - began) / 1000));
-    const done = pressed.then((view) => ({ view, error: null }), (error: Error) => ({ view: null, error: error.message }));
+    const done = pressed.then(
+      (view) => ({ view, error: null }),
+      (error: Error) => ({ view: null, error: error.message }),
+    );
     for (let second = 0; second < 90 && took < 0; second++) await vi.advanceTimersByTimeAsync(1000);
     return { ...(await done), took };
   }
@@ -531,7 +671,8 @@ describe("Auto-merge", () => {
   it.each(["pr.merge", "pr.auto-merge", "pr.update-branch"])("PRS-04: %s sends nothing without the head I saw", async (name) => {
     site.mine = [running()];
     const { ask, get } = await plugin();
-    for (const headRefOid of [undefined, "", "main", `${sha("a")}\n`]) await expect(ask(name, { key: key(1), target: { ...card(await get())!.target, headRefOid }, on: true })).rejects.toThrow("latest commit");
+    for (const headRefOid of [undefined, "", "main", `${sha("a")}\n`])
+      await expect(ask(name, { key: key(1), target: { ...card(await get())!.target, headRefOid }, on: true })).rejects.toThrow("latest commit");
     expect(site.sent).toEqual([]);
   });
 });
@@ -540,10 +681,14 @@ describe("Merge", () => {
   const rest = `projects/${encodeURIComponent(PATH)}/merge_requests/1`;
 
   it.each<[string, object | undefined, RegExp]>([
-    ["has conflicts", { state: "opened", detailed_merge_status: "conflict" }, /^GitLab says it has conflicts\.$/], ["is a draft, though GitLab is still checking", { state: "opened", draft: true, detailed_merge_status: "checking" }, /^GitLab says it's a draft\.$/],
+    ["has conflicts", { state: "opened", detailed_merge_status: "conflict" }, /^GitLab says it has conflicts\.$/],
+    ["is a draft, though GitLab is still checking", { state: "opened", draft: true, detailed_merge_status: "checking" }, /^GitLab says it's a draft\.$/],
     ["is a draft", { state: "opened", detailed_merge_status: "draft_status" }, /^GitLab says it's a draft\.$/],
-    ["was merged meanwhile", { state: "merged", detailed_merge_status: "not_open" }, /^GitLab says it's already merged\.$/], ["was closed meanwhile", { state: "closed", detailed_merge_status: "not_open" }, /^GitLab says it's already closed\.$/],
-    ["is said to be mergeable", { state: "opened", detailed_merge_status: "mergeable" }, /405 Method Not Allowed/], ["is something new", { state: "opened", detailed_merge_status: "moon_phase" }, /405 Method Not Allowed/], ["can't be read", undefined, /405 Method Not Allowed/],
+    ["was merged meanwhile", { state: "merged", detailed_merge_status: "not_open" }, /^GitLab says it's already merged\.$/],
+    ["was closed meanwhile", { state: "closed", detailed_merge_status: "not_open" }, /^GitLab says it's already closed\.$/],
+    ["is said to be mergeable", { state: "opened", detailed_merge_status: "mergeable" }, /405 Method Not Allowed/],
+    ["is something new", { state: "opened", detailed_merge_status: "moon_phase" }, /405 Method Not Allowed/],
+    ["can't be read", undefined, /405 Method Not Allowed/],
   ])("PRS-04, GH-01: refused with no more than 405, one that %s says so, after no more than one read", async (_what, now, says) => {
     site.mine = [mr(1)];
     site.write = () => refused(405, "405 Method Not Allowed");
@@ -625,7 +770,12 @@ describe("Issues", () => {
   // Unclaimed, or with these assigned, who the lists say and who it has when I tap.
   const open = (...assignees: string[]) => {
     if (assignees.includes("me")) site.assigned = [node];
-    site.found = (query) => (query.includes("issues(state") ? { archived: false, issues: assignees.includes("me") ? nodes() : nodes(node) } : query.includes("issue(iid") ? { issue: { assignees: nodes(...assignees.map(who)) } } : null);
+    site.found = (query) =>
+      query.includes("issues(state")
+        ? { archived: false, issues: assignees.includes("me") ? nodes() : nodes(node) }
+        : query.includes("issue(iid")
+          ? { issue: { assignees: nodes(...assignees.map(who)) } }
+          : null;
   };
   const assigned = (...to: string[]): Answer => ({ body: { data: { done: { errors: [], issue: { assignees: nodes(...to.map(who)) } } } } });
 
@@ -664,7 +814,13 @@ describe("Issues", () => {
     ["one assignee is all it may have", ["bob"], "issue.claim", assigned("bob"), /GitLab didn't assign you: bob has it/],
     ["it refuses", [], "issue.claim", { body: { data: { done: { errors: ["Issue is locked"], issue: null } } } }, /GitLab says: Issue is locked/],
     ["it keeps me", ["me"], "issue.unclaim", assigned("me"), /GitLab kept you assigned/],
-    ["it doesn't let me", [], "issue.claim", { body: { data: { done: null }, errors: [{ message: "The resource that you are attempting to access does not exist or you don't have permission to perform this action" }] }, code: 1 }, /You don't have permission for that/],
+    [
+      "it doesn't let me",
+      [],
+      "issue.claim",
+      { body: { data: { done: null }, errors: [{ message: "The resource that you are attempting to access does not exist or you don't have permission to perform this action" }] }, code: 1 },
+      /You don't have permission for that/,
+    ],
   ])("NXT-07, SAFE-01: where %s, that's said and nothing is shown as done", async (_how, has, name, answer, says) => {
     open(...has);
     const { ask, get } = await plugin();
@@ -717,12 +873,21 @@ describe("Issues", () => {
     expect(site.sent.at(-1)).toEqual({ what: `PUT ${rest}`, with: { state_event: "reopen" } });
     site.sent = [];
     await ask("issue.close", { ...asked, comment: " Done elsewhere " });
-    expect(site.sent).toEqual([{ what: `POST ${rest}/notes`, with: { body: "Done elsewhere" } }, { what: `PUT ${rest}`, with: { state_event: "close" } }]);
+    expect(site.sent).toEqual([
+      { what: `POST ${rest}/notes`, with: { body: "Done elsewhere" } },
+      { what: `PUT ${rest}`, with: { state_event: "close" } },
+    ]);
   });
 
   it("ATT-24, ATT-14: Wrap up asks about one whose merge requests all merged, and Close closes it without a reason, with Undo", async () => {
     site.merged = [{ ...mr(8), mergedAt: ago(1), mergeUser: who("me"), labels: nodes(), description: "Closes #5" }];
-    site.found = (query) => (query.includes("workItems") ? { fullPath: PATH, workItems: nodes({ iid: "5", title: "Issue 5", webUrl: url(5), state: "OPEN", widgets: [{ closingMergeRequests: nodes({ mergeRequest: { ...mr(8), state: "merged" } }) }] }) } : { issues: nodes() });
+    site.found = (query) =>
+      query.includes("workItems")
+        ? {
+            fullPath: PATH,
+            workItems: nodes({ iid: "5", title: "Issue 5", webUrl: url(5), state: "OPEN", widgets: [{ closingMergeRequests: nodes({ mergeRequest: { ...mr(8), state: "merged" } }) }] }),
+          }
+        : { issues: nodes() };
     site.write = ({ with: { state_event: event } }) => ({ body: { state: event === "reopen" ? "opened" : "closed" } });
     const { ask, get } = await plugin();
     await vi.waitFor(async () => expect((await get()).feeds.history.fetchedAt).not.toBeNull());
@@ -743,7 +908,17 @@ describe("Issues", () => {
     expect(shown(await get())[0]).toEqual([card.key]);
   });
 
-  it.each(["issue.claim", "issue.unclaim", "issue.close", "issue.reopen"].flatMap((name) => [[name, { kind: "pr" }], [name, { key: `${REPO}!5` }], [name, { repo: `${HOST}/app?x=1/y` }], [name, { number: "5/../6" as never }]] as const))("SAFE-01: %s sends nothing for %j", async (name, at) => {
+  it.each(
+    ["issue.claim", "issue.unclaim", "issue.close", "issue.reopen"].flatMap(
+      (name) =>
+        [
+          [name, { kind: "pr" }],
+          [name, { key: `${REPO}!5` }],
+          [name, { repo: `${HOST}/app?x=1/y` }],
+          [name, { number: "5/../6" as never }],
+        ] as const,
+    ),
+  )("SAFE-01: %s sends nothing for %j", async (name, at) => {
     open();
     const { ask } = await plugin();
     await expect(ask(name, { key: card.key, target: { ...card, ...at } })).rejects.toThrow("not an issue");

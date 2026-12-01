@@ -8,15 +8,7 @@ import { alice, bob, bot, builders, fixture, fixtureChanges, fixtureGotIt, me, R
 import { historyData, liveData } from "./github-adapter";
 import type { Details, HistoryResult } from "./github-types";
 import { item } from "../shared/test-builders";
-import {
-  detailsQuery,
-  HISTORY_SEARCHES,
-  mergeUnclaimed,
-  requiredChecks,
-  searchQuery,
-  searchVariables,
-  unclaimedSearches,
-} from "./queries";
+import { detailsQuery, HISTORY_SEARCHES, mergeUnclaimed, requiredChecks, searchQuery, searchVariables, unclaimedSearches } from "./queries";
 
 const NOW = new Date("2026-10-28T12:00:00Z"); // a Wednesday
 const config = AttentionConfig.parse({ orgs: ["acme"] });
@@ -45,7 +37,12 @@ describe("doing", () => {
       reviews: [pr(9, { author: alice })],
     });
     // Newest activity by others first within a section.
-    expect(sections(attention.items)).toEqual([[9, "review"], [3, "ci"], [2, "ci"], [1, "ready"]]);
+    expect(sections(attention.items)).toEqual([
+      [9, "review"],
+      [3, "ci"],
+      [2, "ci"],
+      [1, "ready"],
+    ]);
   });
 
   it("REV-01, ATT-19: lists PRs requesting my review, showing the author as the author", () => {
@@ -108,12 +105,18 @@ describe("ready to merge and behind base", () => {
   it("UPS-03, PRS-04: a ready PR behind its base offers Update instead of Merge", () => {
     const [item] = run({ mine: [pr(1, { reviewDecision: "APPROVED" })] }, { behind: { [key(1)]: 1 } }).items;
     expect(item.actions).toEqual(["update"]);
-    expect(item.chips).toEqual([{ text: "approved", tone: "good" }, { text: "1 behind main", tone: "neutral" }]);
+    expect(item.chips).toEqual([
+      { text: "approved", tone: "good" },
+      { text: "1 behind main", tone: "neutral" },
+    ]);
   });
 
   it("UPS-07: the behind chip stays neutral however far behind; only conflicts are flagged", () => {
     const [item] = run({ mine: [pr(1, { mergeable: "CONFLICTING" })] }, { behind: { [key(1)]: 2307 } }).items;
-    expect(item.chips).toEqual([{ text: "conflicts", tone: "bad" }, { text: "2307 behind main", tone: "neutral" }]);
+    expect(item.chips).toEqual([
+      { text: "conflicts", tone: "bad" },
+      { text: "2307 behind main", tone: "neutral" },
+    ]);
   });
 
   it("UPS-07: being behind alone never puts a PR in Doing", () => {
@@ -294,7 +297,11 @@ describe("stacks whoever opened them", () => {
     // Led by the stack's bottom; GitHub actions act on my PR.
     expect(item).toMatchObject({ number: 20, section: "review", actions: ["review", "fix", "rerun"], target: { number: 22, headRefName: "z" } });
     expect(item.children.map((child) => child.number)).toEqual([21, 22]);
-    expect(item.target.stack?.map((p) => [p.number, !!p.review])).toEqual([[20, true], [21, true], [22, false]]);
+    expect(item.target.stack?.map((p) => [p.number, !!p.review])).toEqual([
+      [20, true],
+      [21, true],
+      [22, false],
+    ]);
     expect(chips(item)).toEqual(["stack of 3"]);
   });
 
@@ -318,7 +325,11 @@ describe("stacks whoever opened them", () => {
   it("ATT-04: a PR from a fork never parents another, whatever its branch is called", () => {
     const fork = pr(40, { author: alice, headRefName: "main-fix", isCrossRepository: true });
     const other = pr(41, { author: bob, baseRefName: "main-fix" });
-    expect(run({ reviews: [fork, other] }).items.map((item) => item.number).sort((a, b) => a - b)).toEqual([40, 41]);
+    expect(
+      run({ reviews: [fork, other] })
+        .items.map((item) => item.number)
+        .sort((a, b) => a - b),
+    ).toEqual([40, 41]);
   });
 
   it("REV-01: a stack only asking for my review stays a pull request, even if it closes an issue", () => {
@@ -369,7 +380,10 @@ describe("review asked for again", () => {
     const hersTop = pr(21, { author: alice, baseRefName: "x", headRefName: "y" });
     const [item] = run({ reviews: [hers, hersTop] }).items;
     expect(chips(item)).toEqual(["review again", "stack of 2"]);
-    expect(item.target.stack?.map((p) => [p.number, p.reviewed?.oid])).toEqual([[20, "old20"], [21, undefined]]);
+    expect(item.target.stack?.map((p) => [p.number, p.reviewed?.oid])).toEqual([
+      [20, "old20"],
+      [21, undefined],
+    ]);
   });
 
   it("REV-02: my own PRs aren't reviews, whoever reviewed them", () => {
@@ -454,7 +468,10 @@ describe("issues", () => {
 
     it("ATT-03: puts PRs that each close the issue under one item, and one that only mentions it beside them", () => {
       const attention = run({ mine: [pr(1, { body: "Fixes #50" }), pr(2, { body: "Closes #50" }), pr(3, { body: "Follow-up to #50" })] }, { issues });
-      expect(attention.items.map((item) => [item.number, item.children.map((child) => child.number)])).toEqual([[50, [1, 2]], [3, []]]);
+      expect(attention.items.map((item) => [item.number, item.children.map((child) => child.number)])).toEqual([
+        [50, [1, 2]],
+        [3, []],
+      ]);
     });
   });
 });
@@ -465,7 +482,11 @@ describe("waiting", () => {
       mine: [pr(1, { reviewRequests: asked }), pr(2, { reviewRequests: asked }, "PENDING")],
       involved: [issue(70, [comment(me, "which shops?", 1)]), issue(72, [comment(alice, "", 1)])],
     });
-    expect(sections(attention.items)).toEqual([[1, "wait_review"], [2, "wait_ci"], [70, "wait_answer"]]);
+    expect(sections(attention.items)).toEqual([
+      [1, "wait_review"],
+      [2, "wait_ci"],
+      [70, "wait_answer"],
+    ]);
     expect(attention.items[0]).toMatchObject({ waitingOn: [{ login: "bob", avatarUrl: bob.avatarUrl, team: false, since: daysAgo(1) }], chips: [], wait: { reason: "review", since: daysAgo(1) } });
     expect(attention.items[2].wait).toEqual({ reason: "question", since: daysAgo(1) });
   });
@@ -513,7 +534,10 @@ describe("waiting", () => {
     const reviewRequests = { nodes: [{ requestedReviewer: alice }, { requestedReviewer: copilot }, { requestedReviewer: team }] };
     const [item] = run({ mine: [pr(1, { reviewRequests }, "FAILURE")] }).items;
     expect(item.section).toBe("ci");
-    expect(item.waitingOn?.map((who) => [who.login, who.team])).toEqual([["alice", false], ["acme/frontend", true]]);
+    expect(item.waitingOn?.map((who) => [who.login, who.team])).toEqual([
+      ["alice", false],
+      ["acme/frontend", true],
+    ]);
   });
 
   it("PRS-15, PRS-13: a PR the repo's rules block still waits on nobody, so it's under no reviewer in Waiting", () => {
@@ -607,7 +631,10 @@ describe("waiting", () => {
 
   it("ATT-11: after 3 days work waits too long, and stays in Waiting, under whoever it waits on", () => {
     const attention = run({ mine: [pr(1, { reviewRequests: asked, commits: commit("SUCCESS", 4) })], involved: [issue(71, [comment(me, "any news?", 5)])] });
-    expect(sections(attention.items)).toEqual([[1, "wait_review"], [71, "wait_answer"]]);
+    expect(sections(attention.items)).toEqual([
+      [1, "wait_review"],
+      [71, "wait_answer"],
+    ]);
     expect(attention.items.map((item) => item.wait)).toEqual([
       { reason: "review", since: daysAgo(4), tooLong: true },
       { reason: "question", since: daysAgo(5), tooLong: true },
@@ -777,7 +804,13 @@ describe("needs a reviewer", () => {
   });
 
   it("PRS-12: offers who reviewed or was asked on my PRs in the repo, latest first, without me or bots", () => {
-    const latestReviews = { nodes: [{ author: alice, state: "APPROVED", submittedAt: daysAgo(3) }, { author: me, state: "COMMENTED", submittedAt: daysAgo(1) }, { author: bot, state: "COMMENTED", submittedAt: daysAgo(1) }] };
+    const latestReviews = {
+      nodes: [
+        { author: alice, state: "APPROVED", submittedAt: daysAgo(3) },
+        { author: me, state: "COMMENTED", submittedAt: daysAgo(1) },
+        { author: bot, state: "COMMENTED", submittedAt: daysAgo(1) },
+      ],
+    };
     const later = { nodes: [{ author: bob, state: "COMMENTED", submittedAt: daysAgo(1) }] };
     const attention = run({ mine: [pr(1, { latestReviews }), pr(2, { latestReviews: later, reviewRequests: { nodes: [{ requestedReviewer: alice }] } })] });
     expect(attention.reviewers?.[REPO]?.map((reviewer) => reviewer.login)).toEqual(["bob", "alice"]);
@@ -787,10 +820,23 @@ describe("needs a reviewer", () => {
 describe("asking to close an issue", () => {
   const repository = { nameWithOwner: REPO };
   const merged = (number: number, days: number, body: string, linked: number[] = []) => ({
-    number, title: `Step ${number}`, url: `u${number}`, body, mergedAt: daysAgo(days), repository, closingIssuesReferences: { nodes: linked.map((n) => ({ number: n, repository })) },
+    number,
+    title: `Step ${number}`,
+    url: `u${number}`,
+    body,
+    mergedAt: daysAgo(days),
+    repository,
+    closingIssuesReferences: { nodes: linked.map((n) => ({ number: n, repository })) },
   });
   const referenced = (number: number, state: string, openPrs = 0) => ({
-    [`${REPO}#${number}`]: { number, title: `Issue ${number}`, url: `u${number}`, state, repository, closedByPullRequestsReferences: { nodes: Array.from({ length: openPrs }, () => ({ state: "OPEN" })) } },
+    [`${REPO}#${number}`]: {
+      number,
+      title: `Issue ${number}`,
+      url: `u${number}`,
+      state,
+      repository,
+      closedByPullRequestsReferences: { nodes: Array.from({ length: openPrs }, () => ({ state: "OPEN" })) },
+    },
   });
 
   it("ATT-24, ATT-03: asks about an open issue my merged PRs worked on, whether GitHub links it or a description closes it", () => {
@@ -822,13 +868,22 @@ describe("asking to close an issue", () => {
 
 describe("history", () => {
   it("HIS-01: lists closed issues with the PRs that closed them, and lone merged PRs", () => {
-    const items = classifyHistory(search({
-      closed: [{ number: 60, title: "Backups", url: "u", closedAt: daysAgo(1), stateReason: "COMPLETED", repository: { nameWithOwner: REPO } }],
-      merged: [
-        { number: 61, title: "Verify backups", url: "u", mergedAt: daysAgo(1), repository: { nameWithOwner: REPO }, closingIssuesReferences: { nodes: [{ number: 60, repository: { nameWithOwner: REPO } }] } },
-        { number: 62, title: "Fix VAT", url: "u", mergedAt: daysAgo(2), repository: { nameWithOwner: REPO }, closingIssuesReferences: { nodes: [] } },
-      ],
-    }));
+    const items = classifyHistory(
+      search({
+        closed: [{ number: 60, title: "Backups", url: "u", closedAt: daysAgo(1), stateReason: "COMPLETED", repository: { nameWithOwner: REPO } }],
+        merged: [
+          {
+            number: 61,
+            title: "Verify backups",
+            url: "u",
+            mergedAt: daysAgo(1),
+            repository: { nameWithOwner: REPO },
+            closingIssuesReferences: { nodes: [{ number: 60, repository: { nameWithOwner: REPO } }] },
+          },
+          { number: 62, title: "Fix VAT", url: "u", mergedAt: daysAgo(2), repository: { nameWithOwner: REPO }, closingIssuesReferences: { nodes: [] } },
+        ],
+      }),
+    );
     expect(items.map((item) => [item.number, item.section, item.closedAt, item.children.map((c) => c.number)])).toEqual([
       [60, "done", daysAgo(1), [61]],
       [62, "done", daysAgo(2), []],
@@ -838,35 +893,56 @@ describe("history", () => {
   it("HIS-01, ATT-03: puts a merged PR under the closed issue its description closes, not one it only mentions", () => {
     const repository = { nameWithOwner: REPO };
     const merged = (number: number, body: string) => ({ number, title: "Step", url: "u", body, mergedAt: daysAgo(1), repository, closingIssuesReferences: { nodes: [] } });
-    const items = classifyHistory(search({
-      closed: [{ number: 60, title: "Backups", url: "u", closedAt: daysAgo(1), stateReason: "COMPLETED", repository }],
-      merged: [merged(61, "Fixes #60"), merged(62, "Closes #60"), merged(63, "Follow-up to #60")],
-    }));
-    expect(items.map((item) => [item.number, item.children.map((c) => c.number)])).toEqual([[60, [61, 62]], [63, []]]);
+    const items = classifyHistory(
+      search({
+        closed: [{ number: 60, title: "Backups", url: "u", closedAt: daysAgo(1), stateReason: "COMPLETED", repository }],
+        merged: [merged(61, "Fixes #60"), merged(62, "Closes #60"), merged(63, "Follow-up to #60")],
+      }),
+    );
+    expect(items.map((item) => [item.number, item.children.map((c) => c.number)])).toEqual([
+      [60, [61, 62]],
+      [63, []],
+    ]);
   });
 
   it("HIS-05: says who merged my PR when it wasn't me", () => {
     const repository = { nameWithOwner: REPO };
-    const merged = (number: number, by: string | null) => ({ number, title: "Step", url: "u", mergedAt: daysAgo(1), mergedBy: by ? { login: by } : null, repository, closingIssuesReferences: { nodes: [] } });
+    const merged = (number: number, by: string | null) => ({
+      number,
+      title: "Step",
+      url: "u",
+      mergedAt: daysAgo(1),
+      mergedBy: by ? { login: by } : null,
+      repository,
+      closingIssuesReferences: { nodes: [] },
+    });
     const items = classifyHistory(search({ merged: [merged(70, "dave"), merged(71, "ME"), merged(72, null)] }));
-    expect(items.map((item) => [item.number, item.mergedBy])).toEqual([[70, "dave"], [71, undefined], [72, undefined]]);
+    expect(items.map((item) => [item.number, item.mergedBy])).toEqual([
+      [70, "dave"],
+      [71, undefined],
+      [72, undefined],
+    ]);
     // Under the issue it closed too.
-    const [issue] = classifyHistory(search({
-      closed: [{ number: 60, title: "Backups", url: "u", closedAt: daysAgo(1), stateReason: "COMPLETED", repository }],
-      merged: [{ ...merged(61, "dave"), closingIssuesReferences: { nodes: [{ number: 60, repository }] } }],
-    }));
+    const [issue] = classifyHistory(
+      search({
+        closed: [{ number: 60, title: "Backups", url: "u", closedAt: daysAgo(1), stateReason: "COMPLETED", repository }],
+        merged: [{ ...merged(61, "dave"), closingIssuesReferences: { nodes: [{ number: 60, repository }] } }],
+      }),
+    );
     expect(issue.children.map((child) => [child.number, child.mergedBy])).toEqual([[61, "dave"]]);
   });
 
   it("ATT-22: merged PRs carry their branch, alone or under their issue, so a session left on it finds its row", () => {
     const repository = { nameWithOwner: REPO };
-    const items = classifyHistory(search({
-      closed: [{ number: 60, title: "Backups", url: "u", closedAt: daysAgo(1), stateReason: "COMPLETED", repository }],
-      merged: [
-        { number: 61, title: "Verify", url: "u", headRefName: "verify-backups", mergedAt: daysAgo(3), repository, closingIssuesReferences: { nodes: [{ number: 60, repository }] } },
-        { number: 62, title: "Fix VAT", url: "u", headRefName: "fix-vat", mergedAt: daysAgo(2), repository, closingIssuesReferences: { nodes: [] } },
-      ],
-    }));
+    const items = classifyHistory(
+      search({
+        closed: [{ number: 60, title: "Backups", url: "u", closedAt: daysAgo(1), stateReason: "COMPLETED", repository }],
+        merged: [
+          { number: 61, title: "Verify", url: "u", headRefName: "verify-backups", mergedAt: daysAgo(3), repository, closingIssuesReferences: { nodes: [{ number: 60, repository }] } },
+          { number: 62, title: "Fix VAT", url: "u", headRefName: "fix-vat", mergedAt: daysAgo(2), repository, closingIssuesReferences: { nodes: [] } },
+        ],
+      }),
+    );
     const branches = closedBranches({ history: items });
     expect(branches.get(`${REPO}\0verify-backups`)).toBe(`${REPO}#61`);
     expect(branches.get(`${REPO}\0fix-vat`)).toBe(`${REPO}#62`);
@@ -880,21 +956,23 @@ describe("history", () => {
   it("HIS-04: tells each finished item's kind from its type, labels or title, on a chip", () => {
     const repository = { nameWithOwner: REPO };
     const labels = (...names: string[]) => ({ nodes: names.map((name) => ({ name })) });
-    const items = classifyHistory(search({
-      closed: [
-        { number: 60, title: "Backups", url: "u", closedAt: daysAgo(1), stateReason: "COMPLETED", repository, issueType: { name: "Bug" }, labels: labels("enhancement") },
-        { number: 64, title: "Notes", url: "u", closedAt: daysAgo(5), stateReason: "COMPLETED", repository, issueType: null, labels: labels() },
-        { number: 66, title: "Planner", url: "u", closedAt: daysAgo(5), stateReason: "COMPLETED", repository, issueType: { name: "Epic" }, labels: labels() },
-        { number: 67, title: "fix: renderer", url: "u", closedAt: daysAgo(5), stateReason: "COMPLETED", repository, issueType: { name: "Spike" }, labels: labels("bug") },
-      ],
-      merged: [
-        { number: 61, title: "chore: tidy", url: "u", mergedAt: daysAgo(2), repository, labels: labels(), closingIssuesReferences: { nodes: [] } },
-        { number: 62, title: "Speed up", url: "u", mergedAt: daysAgo(3), repository, labels: labels("kind/feature"), closingIssuesReferences: { nodes: [] } },
-        { number: 63, title: "Tidy", url: "u", mergedAt: daysAgo(4), repository, closingIssuesReferences: { nodes: [] } },
-        { number: 68, title: "refactor: one pipeline", url: "u", mergedAt: daysAgo(4), repository, labels: labels(), closingIssuesReferences: { nodes: [] } },
-      ],
-      reviewed: [{ number: 65, title: "Onboarding", url: "u", mergedAt: daysAgo(3), repository, author: alice, labels: labels("bug") }],
-    }));
+    const items = classifyHistory(
+      search({
+        closed: [
+          { number: 60, title: "Backups", url: "u", closedAt: daysAgo(1), stateReason: "COMPLETED", repository, issueType: { name: "Bug" }, labels: labels("enhancement") },
+          { number: 64, title: "Notes", url: "u", closedAt: daysAgo(5), stateReason: "COMPLETED", repository, issueType: null, labels: labels() },
+          { number: 66, title: "Planner", url: "u", closedAt: daysAgo(5), stateReason: "COMPLETED", repository, issueType: { name: "Epic" }, labels: labels() },
+          { number: 67, title: "fix: renderer", url: "u", closedAt: daysAgo(5), stateReason: "COMPLETED", repository, issueType: { name: "Spike" }, labels: labels("bug") },
+        ],
+        merged: [
+          { number: 61, title: "chore: tidy", url: "u", mergedAt: daysAgo(2), repository, labels: labels(), closingIssuesReferences: { nodes: [] } },
+          { number: 62, title: "Speed up", url: "u", mergedAt: daysAgo(3), repository, labels: labels("kind/feature"), closingIssuesReferences: { nodes: [] } },
+          { number: 63, title: "Tidy", url: "u", mergedAt: daysAgo(4), repository, closingIssuesReferences: { nodes: [] } },
+          { number: 68, title: "refactor: one pipeline", url: "u", mergedAt: daysAgo(4), repository, labels: labels(), closingIssuesReferences: { nodes: [] } },
+        ],
+        reviewed: [{ number: 65, title: "Onboarding", url: "u", mergedAt: daysAgo(3), repository, author: alice, labels: labels("bug") }],
+      }),
+    );
     expect(items.map((item) => [item.number, item.work?.kind, chips(item)]).sort(([a], [b]) => Number(a) - Number(b))).toEqual([
       [60, "bug", ["bug"]],
       [61, "task", ["task"]],
@@ -910,11 +988,16 @@ describe("history", () => {
 
   it("HIS-03: a not planned issue is marked, and the PRs that referred to it are listed on their own", () => {
     const repository = { nameWithOwner: REPO };
-    const items = classifyHistory(search({
-      closed: [{ number: 60, title: "Dark mode", url: "u", closedAt: daysAgo(1), stateReason: "NOT_PLANNED", repository }],
-      merged: [{ number: 61, title: "Spike dark mode", url: "u", mergedAt: daysAgo(2), repository, closingIssuesReferences: { nodes: [{ number: 60, repository }] } }],
-    }));
-    expect(items.map((item) => [item.number, item.notPlanned, item.children.length])).toEqual([[60, true, 0], [61, undefined, 0]]);
+    const items = classifyHistory(
+      search({
+        closed: [{ number: 60, title: "Dark mode", url: "u", closedAt: daysAgo(1), stateReason: "NOT_PLANNED", repository }],
+        merged: [{ number: 61, title: "Spike dark mode", url: "u", mergedAt: daysAgo(2), repository, closingIssuesReferences: { nodes: [{ number: 60, repository }] } }],
+      }),
+    );
+    expect(items.map((item) => [item.number, item.notPlanned, item.children.length])).toEqual([
+      [60, true, 0],
+      [61, undefined, 0],
+    ]);
   });
 
   it("HIS-04: asks for labels and issue types, bounded, with History's searches", () => {
@@ -1035,9 +1118,21 @@ describe("next up", () => {
   });
 
   it("NXT-15: tells each issue's kind as History does: its type, else its labels, else its title, and a type it doesn't know by name", () => {
-    const labelled = (number: number, type: string | null, title: string, ...names: string[]) => ({ ...pickable(number, {}, 10, "Bug", title), issueType: type ? { name: type } : null, labels: { nodes: names.map((name) => ({ name })) } });
+    const labelled = (number: number, type: string | null, title: string, ...names: string[]) => ({
+      ...pickable(number, {}, 10, "Bug", title),
+      issueType: type ? { name: type } : null,
+      labels: { nodes: names.map((name) => ({ name })) },
+    });
     const attention = run(
-      { unclaimed: [labelled(1, null, "Calendar drops events", "bug"), labelled(2, "Epic", "Planner"), labelled(3, null, "Old tables", "tech debt"), labelled(4, "Spike", "fix: faster PDFs", "bug"), labelled(5, null, "Devcontainers")] },
+      {
+        unclaimed: [
+          labelled(1, null, "Calendar drops events", "bug"),
+          labelled(2, "Epic", "Planner"),
+          labelled(3, null, "Old tables", "tech debt"),
+          labelled(4, "Spike", "fix: faster PDFs", "bug"),
+          labelled(5, null, "Devcontainers"),
+        ],
+      },
       { config: AttentionConfig.parse({ nextUp }), fieldOptions },
     );
     const work = Object.fromEntries(attention.unclaimed.map((issue) => [issue.number, issue.work]));
@@ -1085,7 +1180,10 @@ describe("next up", () => {
   it("NXT-12, NXT-03: puts each issue on its open projects with its Status, and lists those projects with every status in board order", () => {
     const board = (id: string, title: string, closed = false) => ({ id, title, closed });
     const item = (project: ReturnType<typeof board> | null, status?: string) => ({ project, status: status ? { name: status, color: "BLUE" as const } : null });
-    const statuses = [{ name: "Backlog", color: "GRAY" as const }, { name: "Todo", color: "BLUE" as const }];
+    const statuses = [
+      { name: "Backlog", color: "GRAY" as const },
+      { name: "Todo", color: "BLUE" as const },
+    ];
     // Ten closed boards, cut short with more to come: whether it's on an open one is unknown.
     const closedTen = Array.from({ length: 10 }, (_, i) => item(board(`P_old${i}`, "Old", true)));
     const attention = run(
@@ -1222,9 +1320,12 @@ describe("GitHub requests", () => {
     const changes = changeItems({ ...EMPTY_LEDGER, events: fixtureChanges(NOW), gotIt: fixtureGotIt(NOW) }, NOW, 30, "2000-01-01T00:00:00Z");
     // Every section but Wrap up, which the screen builds from its sessions [ATT-22].
     const shown = new Set([...attention.items, ...classifyHistory(data), ...changes.notes, ...changes.history].map((item) => item.section));
-    expect([...shown].sort()).toEqual(Object.keys(SECTIONS).filter((id) => id !== "wrap").sort());
+    expect([...shown].sort()).toEqual(
+      Object.keys(SECTIONS)
+        .filter((id) => id !== "wrap")
+        .sort(),
+    );
     expect(doing(attention).length).toBeGreaterThan(5);
     expect([attention.assigned.length, attention.unclaimed.length]).toEqual([3, 7]);
   });
 });
-

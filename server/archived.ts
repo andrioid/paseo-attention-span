@@ -30,8 +30,7 @@ export interface ArchiveEvent {
 // What Paseo says of the archived session now; null when it couldn't be found.
 type FoundSession = Pick<ListedAgent, "labels" | "archivedAt"> | null;
 
-const itemKeyOf = (labels: Record<string, string> | undefined | null): string | undefined =>
-  ITEM_LABELS.map((label) => labels?.[label]).find(Boolean);
+const itemKeyOf = (labels: Record<string, string> | undefined | null): string | undefined => ITEM_LABELS.map((label) => labels?.[label]).find(Boolean);
 
 // The item whose notes the archive may acknowledge; "drop" when it acknowledges nothing, "wait" when it can't tell yet.
 function archivedItem(event: ArchiveEvent, found: FoundSession): { itemKey: string } | "drop" | "wait" {
@@ -62,7 +61,12 @@ export async function listAll(paseo: Paseo, options: ListOptions): Promise<Liste
 
 // The archived session as Paseo has it now: its own snapshot, or else the list with archived sessions in it.
 async function findSession(paseo: Paseo, agentId: string): Promise<FoundSession> {
-  const refreshed = (await paseo.agents.ref(agentId).refresh().catch(() => null))?.agent;
+  const refreshed = (
+    await paseo.agents
+      .ref(agentId)
+      .refresh()
+      .catch(() => null)
+  )?.agent;
   if (refreshed) return refreshed;
   return (await listAll(paseo, { filter: { includeArchived: true } })).find((agent) => agent.id === agentId) ?? null;
 }

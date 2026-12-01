@@ -36,7 +36,36 @@ export const SCENARIOS = [
   { name: "settings", shots: ["settings-typo", "settings", "settings-next-up", "settings-org-picker", "settings-fields", "settings-fields-picked", "settings-general"] },
   { name: "settings-hosts", shots: ["settings-off", "setup-off", "settings-signed-out"] },
   // With GitLab beside GitHub: the notice, then every tab and a sheet.
-  { name: "gitlab", shots: ["gitlab-notice", "gitlab-partly", "gitlab-partly-details", "gitlab-limited", "gitlab-limited-details", "gitlab-doing", "gitlab-review", "gitlab-ci", "gitlab-ready", "gitlab-merge-confirm", "gitlab-rerun-sheet", "gitlab-problem-sheet", "gitlab-in-progress", "gitlab-sheet", "gitlab-waiting", "gitlab-history", "gitlab-next-up", "gitlab-next-up-sheet", "gitlab-next-up-close", "gitlab-next-up-filter", "gitlab-new-issue", "gitlab-settings", "gitlab-settings-unchecked", "gitlab-settings-inside", "gitlab-settings-out"] },
+  {
+    name: "gitlab",
+    shots: [
+      "gitlab-notice",
+      "gitlab-partly",
+      "gitlab-partly-details",
+      "gitlab-limited",
+      "gitlab-limited-details",
+      "gitlab-doing",
+      "gitlab-review",
+      "gitlab-ci",
+      "gitlab-ready",
+      "gitlab-merge-confirm",
+      "gitlab-rerun-sheet",
+      "gitlab-problem-sheet",
+      "gitlab-in-progress",
+      "gitlab-sheet",
+      "gitlab-waiting",
+      "gitlab-history",
+      "gitlab-next-up",
+      "gitlab-next-up-sheet",
+      "gitlab-next-up-close",
+      "gitlab-next-up-filter",
+      "gitlab-new-issue",
+      "gitlab-settings",
+      "gitlab-settings-unchecked",
+      "gitlab-settings-inside",
+      "gitlab-settings-out",
+    ],
+  },
   { name: "setup", shots: ["setup"] },
   { name: "update-line", shots: ["update-partly", "update-partly-details", "update-failed", "update-failed-details"] },
   // Each shot right after an action finishes, never after ⟳ [FRESH-04].
@@ -70,7 +99,10 @@ const distance = (a, b) => {
  * - a layout and a shot (`desktop-dark-doing-sheet`): that shot in that layout
  */
 export const select = (selection = "") => {
-  const parts = selection.split(",").map((part) => part.trim()).filter(Boolean);
+  const parts = selection
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
   if (!parts.length) return { layouts: LAYOUTS, shots: Object.fromEntries(LAYOUTS.map((name) => [name, null])) };
   const wanted = new Map(); // layout → Set of shots, or null for all
   const add = (layout, shot) => {

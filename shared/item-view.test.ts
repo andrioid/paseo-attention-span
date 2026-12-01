@@ -1,6 +1,23 @@
 import { describe, expect, it } from "vitest";
 import type { ActionId, FailingChecks, Item, LastReview, SubRow, WaitingOn } from "./attention";
-import { actionDetail, actionLabel, alsoWaitingOn, cardStack, cardWhen, copiesLink, nudgeLead, rerunState, sessionBadge, sessionSignal, type SheetStep, sheetPlan, soleStep, stackMetaChips, tabCounts, waitChips } from "./item-view";
+import {
+  actionDetail,
+  actionLabel,
+  alsoWaitingOn,
+  cardStack,
+  cardWhen,
+  copiesLink,
+  nudgeLead,
+  rerunState,
+  sessionBadge,
+  sessionSignal,
+  type SheetStep,
+  sheetPlan,
+  soleStep,
+  stackMetaChips,
+  tabCounts,
+  waitChips,
+} from "./item-view";
 import { ACTION_SESSION } from "./prompts";
 import { agent, change, clock, issue, item, viewMeta } from "./test-builders";
 
@@ -28,7 +45,16 @@ function lines(steps: SheetStep[]): string[] {
   });
 }
 
-const row = (number: number, fields: Partial<SubRow> = {}): SubRow => ({ key: `o/r#${number}`, number, title: `PR ${number}`, url: `https://github.com/o/r/pull/${number}`, draft: false, chips: [], attention: false, ...fields });
+const row = (number: number, fields: Partial<SubRow> = {}): SubRow => ({
+  key: `o/r#${number}`,
+  number,
+  title: `PR ${number}`,
+  url: `https://github.com/o/r/pull/${number}`,
+  draft: false,
+  chips: [],
+  attention: false,
+  ...fields,
+});
 const stackTarget = (key: string, stack: { number: number; review?: true; reviewed?: LastReview }[]) => {
   const base = item(key, "review");
   return { ...base.target, baseRefName: "main", stack: stack.map((pr) => ({ head: `b${pr.number}`, base: "main", ...pr })) };
@@ -85,7 +111,13 @@ describe("an item's sheet", () => {
   });
 
   it("ATT-06, ATT-08: Dismiss and closing a draft sit apart below the work; Dismiss in Doing and Waiting only", () => {
-    expect(lines(sheetPlan(item("o/r#5", "drafts", { actions: ["refresh", "close"] }), []))).toEqual(["Refresh draft…", "Close draft [apart]", "Open on GitHub", "Start a session…", "Dismiss [apart]"]);
+    expect(lines(sheetPlan(item("o/r#5", "drafts", { actions: ["refresh", "close"] }), []))).toEqual([
+      "Refresh draft…",
+      "Close draft [apart]",
+      "Open on GitHub",
+      "Start a session…",
+      "Dismiss [apart]",
+    ]);
     expect(lines(sheetPlan(item("o/r#5", "wait_review"), []))).toEqual(["Open on GitHub", "Start a session…", "Dismiss [apart]"]);
     expect(lines(sheetPlan(item("o/r#5", "done", { closedAt: hoursAgo(1) }), []))).not.toContain("Dismiss [apart]");
   });
@@ -108,7 +140,13 @@ describe("review asked for again", () => {
     expect(actionLabel("review", again)).toBe("Review again");
     expect(lines(sheetPlan(again, []))[0]).toBe("Review again…");
     expect(actionDetail("review", again)).toBe("An agent reviews what changed since your last review and checks your earlier comments. Nothing is posted");
-    const stack = item("o/r#1", "review", { actions: ["review"], target: stackTarget("o/r#1", [{ number: 1, review: true, reviewed }, { number: 2, review: true }]) });
+    const stack = item("o/r#1", "review", {
+      actions: ["review"],
+      target: stackTarget("o/r#1", [
+        { number: 1, review: true, reviewed },
+        { number: 2, review: true },
+      ]),
+    });
     expect(actionLabel("review", stack)).toBe("Review stack again");
     const first = item("o/r#1", "review", { actions: ["review"], target: stackTarget("o/r#1", [{ number: 1, review: true }]) });
     expect(actionLabel("review", first)).toBe("Review");
@@ -136,7 +174,18 @@ describe("Rerun failed jobs' line", () => {
   });
 
   it("PRS-09: reruns the failed GitHub Actions runs", () => {
-    const state = rerunState({ isLoading: false, data: { failing: failing([{ name: "lint", rerunnable: true }], [{ id: 11, attempt: 1 }, { id: 12, attempt: 2 }]) } });
+    const state = rerunState({
+      isLoading: false,
+      data: {
+        failing: failing(
+          [{ name: "lint", rerunnable: true }],
+          [
+            { id: 11, attempt: 1 },
+            { id: 12, attempt: 2 },
+          ],
+        ),
+      },
+    });
     expect(state.state === "ready" && state.failing.flatMap(({ runs }) => runs.map(({ id }) => id))).toEqual([11, 12]);
   });
 });
@@ -185,7 +234,12 @@ describe("a card", () => {
     const issue: Item = item("o/r#9", "ci", {
       kind: "issue",
       target,
-      chips: [{ text: "PR #2", tone: "neutral" }, { text: "stack of 3", tone: "neutral" }, { text: "CI failing", tone: "bad" }, { text: "3 behind", tone: "neutral" }],
+      chips: [
+        { text: "PR #2", tone: "neutral" },
+        { text: "stack of 3", tone: "neutral" },
+        { text: "CI failing", tone: "bad" },
+        { text: "3 behind", tone: "neutral" },
+      ],
       children: [row(1), row(2, { chips: [{ text: "CI failing", tone: "bad" }] }), row(3)],
     });
     const { rows, target: tinted } = cardStack(issue);
@@ -205,7 +259,10 @@ describe("tab counts", () => {
     const view = {
       count: 2,
       history: [{ ...item("o/r#1", "done"), closedAt: hoursAgo(1) }, item("o/r#2", "changed")],
-      waiting: [{ who: { login: "dave", team: false, since: hoursAgo(1) }, items: [shared] }, { who: { login: "erin", team: false, since: hoursAgo(1) }, items: [shared, item("o/r#6", "wait_review")] }],
+      waiting: [
+        { who: { login: "dave", team: false, since: hoursAgo(1) }, items: [shared] },
+        { who: { login: "erin", team: false, since: hoursAgo(1) }, items: [shared, item("o/r#6", "wait_review")] },
+      ],
       assigned: [],
       unclaimed: [],
       projects: [],

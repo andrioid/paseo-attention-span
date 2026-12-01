@@ -33,7 +33,10 @@ describe("settings' hosts", () => {
 
   it("SRC-07: a lone host is open and can't be folded; of several none is until I open it", () => {
     expect(rows([github()])).toMatchObject([{ open: true, folds: false }]);
-    expect(rows([github(), forge()])).toMatchObject([{ open: false, folds: true }, { open: false, folds: false }]);
+    expect(rows([github(), forge()])).toMatchObject([
+      { open: false, folds: true },
+      { open: false, folds: false },
+    ]);
     expect(rows([github(), forge()], ["github.com", "git.example.com"])).toMatchObject([{ open: true, folds: true }, { open: false }]);
   });
 
@@ -74,7 +77,10 @@ describe("the line above the lists", () => {
 
 describe("the checklist's hosts", () => {
   it("SET-01: says what's missing and how to fix it", () => {
-    expect(hostLines(setup(github()))).toMatchObject([{ state: "done", title: "GitHub CLI installed" }, { state: "done", title: "Signed in to GitHub as me" }]);
+    expect(hostLines(setup(github()))).toMatchObject([
+      { state: "done", title: "GitHub CLI installed" },
+      { state: "done", title: "Signed in to GitHub as me" },
+    ]);
     expect(hostLines(setup(github(OUT)))).toMatchObject([{ state: "done" }, { state: "missing", title: "Sign in to GitHub", help: { command: "gh auth login" } }]);
     expect(hostLines(setup(github(NONE)))).toMatchObject([{ state: "missing", title: "Install the GitHub CLI", help: { url: "https://cli.github.com" } }]);
     expect(hostLines(setup(github(null, true), forge())).map(({ title }) => title)).not.toContain("github.com is switched off");
@@ -99,7 +105,9 @@ describe("the checklist on what's covered", () => {
     expect(covering([github(), forge(true)], chosen)).toBe("Covering acme, acme/web");
     const gitlab = { ...none, orgs: ["ops"] } as never;
     expect(coverageTitle({ hosts: [github(), { ...forge(), covers: true }], config: { ...chosen, gitlab } } as unknown as SetupStatus)).toBe("Covering acme, acme/web, ops on git.example.com");
-    expect(coverageTitle({ hosts: [github(), { ...forge(), covers: true }], config: { ...none, gitlab } } as unknown as SetupStatus)).toBe("Covering ops on git.example.com, and everything on GitHub that involves you");
+    expect(coverageTitle({ hosts: [github(), { ...forge(), covers: true }], config: { ...none, gitlab } } as unknown as SetupStatus)).toBe(
+      "Covering ops on git.example.com, and everything on GitHub that involves you",
+    );
     expect(covering([github(null, true), forge()], chosen)).toBe("Covering everything on git.example.com that involves you");
   });
 

@@ -38,7 +38,8 @@ const project = (path: string, rest: string) => `project(fullPath: ${JSON.string
 // Only of the last commit's own pipeline, as GitLab runs child pipelines apart.
 const JOBS = "headPipeline { status path jobs(statuses: [FAILED], retried: false, first: 100) { nodes { id name allowFailure webPath } } }";
 // With what Rerun says and needs: one that was canceled counts in a pipeline that was, and how often each ran before.
-const RERUN = "headPipeline { id status retryable userPermissions { updatePipeline } jobs(statuses: [FAILED, CANCELED], retried: false, first: 100) { nodes { id name status allowFailure webPath } } before: jobs(retried: true, first: 100) { nodes { name } } }";
+const RERUN =
+  "headPipeline { id status retryable userPermissions { updatePipeline } jobs(statuses: [FAILED, CANCELED], retried: false, first: 100) { nodes { id name status allowFailure webPath } } before: jobs(retried: true, first: 100) { nodes { name } } }";
 interface Rerun extends Omit<Pipeline, "jobs"> {
   id?: string;
   retryable?: boolean | null;
@@ -219,13 +220,18 @@ function lastReview(mr: MergeRequestTalk, stacked: StackPr, versions: { created_
     me,
     did: review ? `${(DID[review.systemNoteMetadata!.action!] ?? "").replace("_", " ")} on ${review.createdAt}` : `on ${at ?? "an earlier date"}`,
     // GitLab says when I reviewed and when each version was pushed, so the one there was then.
-    reviewed: versions.filter(({ created_at }) => at && Date.parse(created_at) <= Date.parse(at)).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at)).at(-1)?.head_commit_sha,
+    reviewed: versions
+      .filter(({ created_at }) => at && Date.parse(created_at) <= Date.parse(at))
+      .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
+      .at(-1)?.head_commit_sha,
     gone: "Which commit you reviewed isn't known",
     head: mr.diffHeadSha ?? "",
     base: mr.targetBranch,
     reviews: [],
     comments: latest(comments(mr).filter(({ author, discussion }) => !discussion?.resolvable && sameName(author?.username, me))),
-    threads: threads(mr).filter(({ remarks }) => remarks.some(({ by }) => sameName(by, me))).map(inBrief),
+    threads: threads(mr)
+      .filter(({ remarks }) => remarks.some(({ by }) => sameName(by, me)))
+      .map(inBrief),
     unread: [olderNotes(mr, url)],
   };
 }
@@ -239,7 +245,13 @@ const plainLog = (trace: string) =>
     .replace(/\x1b\[[0-9;]*[A-Za-z]/g, "")
     .replace(/section_(?:start|end):\d+:[^\r\n]*\r?/g, "")
     .split("\n")
-    .map((line) => line.replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z \d\d[OE][+ ]?/, "").replace(/\r+$/, "").split("\r").at(-1)!)
+    .map((line) =>
+      line
+        .replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z \d\d[OE][+ ]?/, "")
+        .replace(/\r+$/, "")
+        .split("\r")
+        .at(-1)!,
+    )
     .join("\n")
     .trim();
 
@@ -255,5 +267,9 @@ async function failingJobs(ask: Ask, host: string, pipeline: Pipeline | null): P
       return log ? [{ heading: `Log of job ${oneLine(name)}`, text: log }] : [];
     }),
   );
-  return { heading: `Failed jobs of the pipeline${page}`, failed: failed.map(({ name, webPath }) => ({ name: oneLine(name), ...(webPath ? { url: `https://${host}${webPath}` } : {}) })), logs: logs.flat() };
+  return {
+    heading: `Failed jobs of the pipeline${page}`,
+    failed: failed.map(({ name, webPath }) => ({ name: oneLine(name), ...(webPath ? { url: `https://${host}${webPath}` } : {}) })),
+    logs: logs.flat(),
+  };
 }

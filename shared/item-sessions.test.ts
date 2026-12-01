@@ -32,11 +32,7 @@ describe("the sessions on items", () => {
   });
 
   it("ATT-22: sub-agents count with their session, and only a busy one keeps its row out", () => {
-    const all = [
-      agent("me", "w1"),
-      sub("review", "me", { requiresAttention: true, attentionReason: "finished" }),
-      sub("nested", "review", { status: "idle" }),
-    ];
+    const all = [agent("me", "w1"), sub("review", "me", { requiresAttention: true, attentionReason: "finished" }), sub("nested", "review", { status: "idle" })];
     const linked = [worktree("w1", "fix-1", { githubRuntime: { pullRequest: { url: "https://github.com/acme/shop/pull/5" } } })];
     expect(sessionsFrom(all, linked)).toMatchObject([{ id: "me", subAgents: { count: 2, working: false } }]);
     for (const attentionReason of ["permission", null, "something new"]) {

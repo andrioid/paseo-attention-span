@@ -23,30 +23,125 @@ type Note = NonNullable<MergeRequest["notes"]>["nodes"][number] & object;
 let ids = 0;
 const note = (author: string, body: string, fields: Partial<Note> = {}): Note => {
   const id = `gid://gitlab/Note/${++ids}`;
-  return { id, url: `${url(1)}#note_${ids}`, createdAt: at(-60 * MINUTE), system: false, body, bodyHtml: `<p>${body.replace(/@(\w+)/g, (_, login) => tag(login))}</p>`, author: who(author), discussion: { id, resolvable: false, resolved: false }, awardEmoji: nodes(), ...fields };
+  return {
+    id,
+    url: `${url(1)}#note_${ids}`,
+    createdAt: at(-60 * MINUTE),
+    system: false,
+    body,
+    bodyHtml: `<p>${body.replace(/@(\w+)/g, (_, login) => tag(login))}</p>`,
+    author: who(author),
+    discussion: { id, resolvable: false, resolved: false },
+    awardEmoji: nodes(),
+    ...fields,
+  };
 };
 const thread = (id: string, resolved: boolean, ...of: Note[]): Note[] => of.map((one) => ({ ...one, discussion: { id, resolvable: true, resolved } }));
 
 // A merge request of mine that GitLab says is approved and mergeable, unless `fields` says otherwise.
 const mr = (iid: number, fields: Partial<MergeRequest> = {}): MergeRequest => ({
-  id: `gid://gitlab/MergeRequest/${iid}`, iid: String(iid), title: `Change ${iid}`, webUrl: url(iid), state: "opened", draft: false,
-  createdAt: at(-5 * DAY), updatedAt: at(-60 * MINUTE), description: "", descriptionHtml: "", author: who("me"), notes: nodes(), awardEmoji: nodes(),
-  project: { fullPath: "group/sub/app", repository: { rootRef: "main" }, ciCdSettings: null }, sourceBranch: `b${iid}`, targetBranch: "main", diffHeadSha: `sha${iid}`,
-  sourceProjectId: 1, targetProjectId: 1, assignees: nodes(), commits: nodes({ committedDate: at(-2 * DAY) }), headPipeline: { status: "SUCCESS" },
-  conflicts: false, detailedMergeStatus: "MERGEABLE", divergedFromTargetBranch: false, shouldBeRebased: false, rebaseInProgress: false, mergeError: null,
-  autoMergeEnabled: false, availableAutoMergeStrategies: [], mergeTrainsCount: null, approved: true, approvedBy: nodes(), userPermissions: { canMerge: true },
-  reviewers: nodes(), workItemRelations: nodes(), ...fields,
+  id: `gid://gitlab/MergeRequest/${iid}`,
+  iid: String(iid),
+  title: `Change ${iid}`,
+  webUrl: url(iid),
+  state: "opened",
+  draft: false,
+  createdAt: at(-5 * DAY),
+  updatedAt: at(-60 * MINUTE),
+  description: "",
+  descriptionHtml: "",
+  author: who("me"),
+  notes: nodes(),
+  awardEmoji: nodes(),
+  project: { fullPath: "group/sub/app", repository: { rootRef: "main" }, ciCdSettings: null },
+  sourceBranch: `b${iid}`,
+  targetBranch: "main",
+  diffHeadSha: `sha${iid}`,
+  sourceProjectId: 1,
+  targetProjectId: 1,
+  assignees: nodes(),
+  commits: nodes({ committedDate: at(-2 * DAY) }),
+  headPipeline: { status: "SUCCESS" },
+  conflicts: false,
+  detailedMergeStatus: "MERGEABLE",
+  divergedFromTargetBranch: false,
+  shouldBeRebased: false,
+  rebaseInProgress: false,
+  mergeError: null,
+  autoMergeEnabled: false,
+  availableAutoMergeStrategies: [],
+  mergeTrainsCount: null,
+  approved: true,
+  approvedBy: nodes(),
+  userPermissions: { canMerge: true },
+  reviewers: nodes(),
+  workItemRelations: nodes(),
+  ...fields,
 });
-const reviewer = (login: string, reviewState: string, updatedAt: string | null = at(-60 * MINUTE), bot = false) =>
-  ({ ...who(login, bot), mergeRequestInteraction: { reviewState, approvedAt: reviewState === "APPROVED" ? updatedAt : null, updatedAt } });
-const over = (iid: number, fields: Partial<EndedMergeRequest> = {}): EndedMergeRequest =>
-  ({ id: `gid://gitlab/MergeRequest/${iid}`, iid: String(iid), title: `Change ${iid}`, webUrl: url(iid), sourceBranch: `b${iid}`, mergedAt: null, closedAt: null, project: { fullPath: "group/sub/app" }, mergeUser: null, assignees: nodes(), ...fields });
-const issueThread = (iid: number, fields: Partial<IssueThread> = {}): IssueThread =>
-  ({ __typename: "Issue", id: `gid://gitlab/Issue/${iid}`, iid: String(iid), title: `Issue ${iid}`, webUrl: url(iid, "issues"), createdAt: at(-3 * DAY), updatedAt: at(-60 * MINUTE), state: "opened", reference: `group/sub/app#${iid}`, description: "", descriptionHtml: "", author: who("bob"), notes: nodes(), ...fields });
+const reviewer = (login: string, reviewState: string, updatedAt: string | null = at(-60 * MINUTE), bot = false) => ({
+  ...who(login, bot),
+  mergeRequestInteraction: { reviewState, approvedAt: reviewState === "APPROVED" ? updatedAt : null, updatedAt },
+});
+const over = (iid: number, fields: Partial<EndedMergeRequest> = {}): EndedMergeRequest => ({
+  id: `gid://gitlab/MergeRequest/${iid}`,
+  iid: String(iid),
+  title: `Change ${iid}`,
+  webUrl: url(iid),
+  sourceBranch: `b${iid}`,
+  mergedAt: null,
+  closedAt: null,
+  project: { fullPath: "group/sub/app" },
+  mergeUser: null,
+  assignees: nodes(),
+  ...fields,
+});
+const issueThread = (iid: number, fields: Partial<IssueThread> = {}): IssueThread => ({
+  __typename: "Issue",
+  id: `gid://gitlab/Issue/${iid}`,
+  iid: String(iid),
+  title: `Issue ${iid}`,
+  webUrl: url(iid, "issues"),
+  createdAt: at(-3 * DAY),
+  updatedAt: at(-60 * MINUTE),
+  state: "opened",
+  reference: `group/sub/app#${iid}`,
+  description: "",
+  descriptionHtml: "",
+  author: who("bob"),
+  notes: nodes(),
+  ...fields,
+});
 
 // What GitLab has: lists a test changes, the fields it's too old for, who it takes the token for, and who closed each.
-function gitLab(has: Partial<{ mine: MergeRequest[]; reviews: MergeRequest[]; merged: EndedMergeRequest[]; closed: EndedMergeRequest[]; todos: { createdAt: string; target: unknown }[]; issues: { iid: string }[] }> = {}) {
-  const site = { mine: [], reviews: [], merged: [], closed: [], todos: [], issues: [], me: "me" as string | null, origin: "https://gitlab.com", lacks: [] as [type: string, field: string][], refuses: "", closers: {} as Record<number, unknown>, broken: null as CliAnswer | null, partial: null as { asked: string; message: string; path: unknown[] } | null, leftOut: false, requests: [] as string[], written: [] as string[], ...has };
+function gitLab(
+  has: Partial<{
+    mine: MergeRequest[];
+    reviews: MergeRequest[];
+    merged: EndedMergeRequest[];
+    closed: EndedMergeRequest[];
+    todos: { createdAt: string; target: unknown }[];
+    issues: { iid: string }[];
+  }> = {},
+) {
+  const site = {
+    mine: [],
+    reviews: [],
+    merged: [],
+    closed: [],
+    todos: [],
+    issues: [],
+    me: "me" as string | null,
+    origin: "https://gitlab.com",
+    lacks: [] as [type: string, field: string][],
+    refuses: "",
+    closers: {} as Record<number, unknown>,
+    broken: null as CliAnswer | null,
+    partial: null as { asked: string; message: string; path: unknown[] } | null,
+    leftOut: false,
+    requests: [] as string[],
+    written: [] as string[],
+    ...has,
+  };
   const run: RunGlab = async (args, { input }) => {
     const host = args[args.indexOf("--hostname") + 1];
     const answer = (body: unknown, code = 0) => ({ code, stdout: JSON.stringify(body), stderr: "" });
@@ -67,10 +162,19 @@ function gitLab(has: Partial<{ mine: MergeRequest[]; reviews: MergeRequest[]; me
     if (lacking.length) return answer({ errors: lacking.map(([type, field]) => ({ message: `Field '${field}' doesn't exist on type '${type}'` })) }, 1);
     const reactions = Number(/awardEmoji\(first: (\d+)/.exec(query)?.[1]);
     const currentUser = site.me && { username: site.me, webUrl: `${site.origin}/${site.me}` };
-    const list = query.includes("mrs:") ? { mrs: nodes() } : query.includes("mergeRequests(approvedBy") ? nodes() : query.includes("issues(") ? nodes(...(variables.logins[0] === site.me ? site.issues : []))
-      : query.includes("todos(") ? { todos: nodes(...site.todos) }
-      : query.includes("state: merged") ? { merged: nodes(...site.merged), closed: nodes(...site.closed) }
-      : query.includes("reviewRequestedMergeRequests") ? { reviews: nodes(...site.reviews.filter(owing).slice(0, Number(/first: (\d+)/.exec(query)![1]))) } : { mine: site.leftOut ? null : nodes(...site.mine) };
+    const list = query.includes("mrs:")
+      ? { mrs: nodes() }
+      : query.includes("mergeRequests(approvedBy")
+        ? nodes()
+        : query.includes("issues(")
+          ? nodes(...(variables.logins[0] === site.me ? site.issues : []))
+          : query.includes("todos(")
+            ? { todos: nodes(...site.todos) }
+            : query.includes("state: merged")
+              ? { merged: nodes(...site.merged), closed: nodes(...site.closed) }
+              : query.includes("reviewRequestedMergeRequests")
+                ? { reviews: nodes(...site.reviews.filter(owing).slice(0, Number(/first: (\d+)/.exec(query)![1]))) }
+                : { mine: site.leftOut ? null : nodes(...site.mine) };
     const { asked = null, ...error } = site.partial ?? {};
     const read = JSON.parse(JSON.stringify(list), (key, value) => (key === "awardEmoji" && value ? { nodes: value.nodes.slice(0, reactions) } : value));
     return answer({ data: { currentUser, list: currentUser && read }, ...(asked !== null && query.includes(asked) ? { errors: [error] } : {}) });
@@ -86,8 +190,7 @@ async function shown(site: ReturnType<typeof gitLab>, config: Record<string, unk
   const refresh = () => (h.jump(MINUTE), h.service.get("live"));
   return { ...h, refresh, view: await now(h.service) };
 }
-const card = (view: AttentionView, iid: number, sigil = "!") =>
-  [...view.doing, ...view.waiting].flatMap(({ items }) => items).find((item) => item.key === `${REPO}${sigil}${iid}`);
+const card = (view: AttentionView, iid: number, sigil = "!") => [...view.doing, ...view.waiting].flatMap(({ items }) => items).find((item) => item.key === `${REPO}${sigil}${iid}`);
 const offered = (view: AttentionView, iid: number) => card(view, iid)?.actions ?? [];
 const chips = (view: AttentionView, iid: number) => card(view, iid)?.chips.map(({ text }) => text) ?? [];
 const ours = (view: AttentionView) => doing(view).filter((of) => of.startsWith("gitlab.com"));
@@ -103,7 +206,18 @@ describe("GitLab's words", () => {
 });
 
 describe("GitLab's verdict", () => {
-  it.each(["CI_STILL_RUNNING", "CI_MUST_PASS", "DISCUSSIONS_NOT_RESOLVED", "NOT_APPROVED", "BLOCKED_STATUS", "REQUESTED_CHANGES", "SECURITY_POLICIES_VIOLATIONS", "MERGE_TIME", "NOT_OPEN", "SOMETHING_NEW"])("PRS-13, PRS-04: %s never offers Merge, and GitLab's rules hold it up", async (detailedMergeStatus) => {
+  it.each([
+    "CI_STILL_RUNNING",
+    "CI_MUST_PASS",
+    "DISCUSSIONS_NOT_RESOLVED",
+    "NOT_APPROVED",
+    "BLOCKED_STATUS",
+    "REQUESTED_CHANGES",
+    "SECURITY_POLICIES_VIOLATIONS",
+    "MERGE_TIME",
+    "NOT_OPEN",
+    "SOMETHING_NEW",
+  ])("PRS-13, PRS-04: %s never offers Merge, and GitLab's rules hold it up", async (detailedMergeStatus) => {
     const { view } = await shown(gitLab({ mine: [mr(1, { detailedMergeStatus }), mr(2, { detailedMergeStatus, approved: false })] }));
     for (const iid of [1, 2]) {
       expect(card(view, iid)).toBeDefined();
@@ -151,7 +265,18 @@ describe("GitLab's verdict", () => {
   });
 
   it("PRS-05, UPS-01: conflicts are flagged, a draft is a draft, and what's stacked is one card", async () => {
-    const { view } = await shown(gitLab({ mine: [mr(1, { detailedMergeStatus: "CONFLICT", conflicts: true }), mr(2, { draft: true, detailedMergeStatus: "DRAFT_STATUS" }), mr(3), mr(4, { targetBranch: "b3" }), mr(5, { sourceProjectId: 9 }), mr(6, { targetBranch: "b5" })] }));
+    const { view } = await shown(
+      gitLab({
+        mine: [
+          mr(1, { detailedMergeStatus: "CONFLICT", conflicts: true }),
+          mr(2, { draft: true, detailedMergeStatus: "DRAFT_STATUS" }),
+          mr(3),
+          mr(4, { targetBranch: "b3" }),
+          mr(5, { sourceProjectId: 9 }),
+          mr(6, { targetBranch: "b5" }),
+        ],
+      }),
+    );
     expect(chips(view, 1)).toContain("conflicts");
     expect(card(view, 2)).toMatchObject({ section: "drafts", draft: true });
     expect(card(view, 3)!.children.map((child) => child.key)).toEqual([key(4)]);
@@ -162,7 +287,12 @@ describe("GitLab's verdict", () => {
 
 describe("pipelines", () => {
   it.each([
-    ["SUCCESS", "CI passed"], ["FAILED", "CI failing"], ["CANCELED", "CI failing"], ["RUNNING", "CI running"], ["CREATED", "CI running"], ["SCHEDULED", "CI running"],
+    ["SUCCESS", "CI passed"],
+    ["FAILED", "CI failing"],
+    ["CANCELED", "CI failing"],
+    ["RUNNING", "CI running"],
+    ["CREATED", "CI running"],
+    ["SCHEDULED", "CI running"],
   ])("PRS-01, PRS-04: %s reads as “%s”", async (status, said) => {
     const { view } = await shown(gitLab({ mine: [mr(1, { headPipeline: status === null ? null : { status } })] }));
     expect(chips(view, 1)).toContain(said);
@@ -180,25 +310,30 @@ describe("pipelines", () => {
     mr(iid, { headPipeline: { status: "MANUAL", path: `/group/sub/app/-/pipelines/${iid}` }, detailedMergeStatus, ...fields });
 
   it.each([
-    ["CI_MUST_PASS", true], ["CI_MUST_PASS", false],
-    ["CI_STILL_RUNNING", true], ["CI_STILL_RUNNING", false],
-  ])("PRS-01, PRS-09, WAI-01: a manual job that blocks the merge (%s, approved: %s) is mine to start, on its pipeline's page, with nothing to fix or rerun, until it's started", async (verdict, approved) => {
-    const fields = { approved, reviewers: nodes(reviewer("bob", approved ? "APPROVED" : "UNREVIEWED")), commits: nodes({ committedDate: at(-30 * DAY) }) };
-    const site = gitLab({ mine: [manual(1, verdict, fields), mr(2), manual(3, verdict, { targetBranch: "b2" })] });
-    site.origin = "https://gitlab.com:8443";
-    const h = await shown(site);
-    const found = card(h.view, 1)!;
-    expect(found.section).toBe("ci");
-    expect(chips(h.view, 1).filter((chip) => /job|CI|rules/.test(chip))).toEqual(["manual job to start"]);
-    expect(found.actions).toEqual(["start_job"]);
-    expect(found.wait?.tooLong).toBeUndefined(); // nobody to nudge before
-    expect(actionUrl("start_job", found)).toBe("https://gitlab.com:8443/group/sub/app/-/pipelines/1");
-    expect(card(h.view, 2)!.children.flatMap((row) => row.chips.map(({ text }) => text))).toContain("manual job to start");
-    site.mine = [mr(1, { ...fields, detailedMergeStatus: "CI_STILL_RUNNING", headPipeline: { status: "RUNNING" } })];
-    const view = await h.refresh();
-    expect(chips(view, 1)).not.toContain("manual job to start");
-    expect(offered(view, 1)).not.toContain("start_job");
-  });
+    ["CI_MUST_PASS", true],
+    ["CI_MUST_PASS", false],
+    ["CI_STILL_RUNNING", true],
+    ["CI_STILL_RUNNING", false],
+  ])(
+    "PRS-01, PRS-09, WAI-01: a manual job that blocks the merge (%s, approved: %s) is mine to start, on its pipeline's page, with nothing to fix or rerun, until it's started",
+    async (verdict, approved) => {
+      const fields = { approved, reviewers: nodes(reviewer("bob", approved ? "APPROVED" : "UNREVIEWED")), commits: nodes({ committedDate: at(-30 * DAY) }) };
+      const site = gitLab({ mine: [manual(1, verdict, fields), mr(2), manual(3, verdict, { targetBranch: "b2" })] });
+      site.origin = "https://gitlab.com:8443";
+      const h = await shown(site);
+      const found = card(h.view, 1)!;
+      expect(found.section).toBe("ci");
+      expect(chips(h.view, 1).filter((chip) => /job|CI|rules/.test(chip))).toEqual(["manual job to start"]);
+      expect(found.actions).toEqual(["start_job"]);
+      expect(found.wait?.tooLong).toBeUndefined(); // nobody to nudge before
+      expect(actionUrl("start_job", found)).toBe("https://gitlab.com:8443/group/sub/app/-/pipelines/1");
+      expect(card(h.view, 2)!.children.flatMap((row) => row.chips.map(({ text }) => text))).toContain("manual job to start");
+      site.mine = [mr(1, { ...fields, detailedMergeStatus: "CI_STILL_RUNNING", headPipeline: { status: "RUNNING" } })];
+      const view = await h.refresh();
+      expect(chips(view, 1)).not.toContain("manual job to start");
+      expect(offered(view, 1)).not.toContain("start_job");
+    },
+  );
 
   it.each(["MERGEABLE", "NOT_APPROVED", "DISCUSSIONS_NOT_RESOLVED"])("PRS-01: a manual job isn't said to block where GitLab says %s", async (verdict) => {
     const { view } = await shown(gitLab({ mine: [manual(1, verdict)] }));
@@ -217,7 +352,11 @@ describe("pipelines", () => {
 describe("reviews", () => {
   it("REV-01: someone's merge request is mine to review until I've reviewed it, though I stay a reviewer", async () => {
     const theirs = (iid: number, ...of: ReturnType<typeof reviewer>[]) => mr(iid, { author: who("bob"), reviewers: nodes(...of) });
-    const reviews = [theirs(1, reviewer("Me", "UNREVIEWED")), theirs(2, reviewer("me", "REVIEW_STARTED")), ...["REVIEWED", "APPROVED", "REQUESTED_CHANGES", "UNAPPROVED"].map((state, n) => theirs(3 + n, reviewer("me", state), reviewer("carol", "UNREVIEWED")))];
+    const reviews = [
+      theirs(1, reviewer("Me", "UNREVIEWED")),
+      theirs(2, reviewer("me", "REVIEW_STARTED")),
+      ...["REVIEWED", "APPROVED", "REQUESTED_CHANGES", "UNAPPROVED"].map((state, n) => theirs(3 + n, reviewer("me", state), reviewer("carol", "UNREVIEWED"))),
+    ];
     const { view } = await shown(gitLab({ reviews }));
     expect(ours(view).sort()).toEqual([key(1), key(2)]);
     expect(card(view, 1)).toMatchObject({ section: "review", person: { login: "bob", avatarUrl: "https://gitlab.com/uploads/-/system/user/avatar/1/avatar.png" } });
@@ -229,7 +368,10 @@ describe("reviews", () => {
     expect(ours(view)).toEqual([key(50)]);
   });
 
-  it.each(["Field 'reviewRequestedMergeRequests' doesn't accept argument 'reviewStates'", "Argument 'reviewStates' on Field 'reviewRequestedMergeRequests' has an invalid value ([UNREVIEWED, REVIEW_STARTED]). Expected type '[MergeRequestReviewState!]'."])("REV-01, HIS-01: a GitLab that can't tell them apart still lists them, and History: %s", async (refuses) => {
+  it.each([
+    "Field 'reviewRequestedMergeRequests' doesn't accept argument 'reviewStates'",
+    "Argument 'reviewStates' on Field 'reviewRequestedMergeRequests' has an invalid value ([UNREVIEWED, REVIEW_STARTED]). Expected type '[MergeRequestReviewState!]'.",
+  ])("REV-01, HIS-01: a GitLab that can't tell them apart still lists them, and History: %s", async (refuses) => {
     const site = gitLab({ reviews: ["APPROVED", "UNREVIEWED"].map((state, n) => mr(n + 1, { author: who("bob"), reviewers: nodes(reviewer("me", state)) })) });
     const { view } = await shown(Object.assign(site, { refuses }));
     expect([ours(view), view.feeds.live.error, view.feeds.history.error]).toEqual([[key(2)], null, null]);
@@ -237,13 +379,16 @@ describe("reviews", () => {
 
   it("WAI-01, PRS-12: mine waits on reviewers who owe a review, not on those who've given one", async () => {
     const pending = { approved: false, detailedMergeStatus: "NOT_APPROVED" };
-    const { view } = await shown(gitLab({ mine: [mr(1, { ...pending, reviewers: nodes(reviewer("bob", "UNREVIEWED"), reviewer("carol", "REVIEWED")) }), mr(2, { ...pending, reviewers: nodes(reviewer("carol", "REVIEWED")) })] }));
+    const { view } = await shown(
+      gitLab({ mine: [mr(1, { ...pending, reviewers: nodes(reviewer("bob", "UNREVIEWED"), reviewer("carol", "REVIEWED")) }), mr(2, { ...pending, reviewers: nodes(reviewer("carol", "REVIEWED")) })] }),
+    );
     expect(view.waiting.find(({ items }) => items.some((item) => item.key === key(1)))!.who).toMatchObject({ login: "bob", host: "gitlab.com" });
     expect(card(view, 2)!.section).toBe("needs_reviewer");
   });
 
   it("PRS-02: changes asked for are mine until a commit after them, or for good while GitLab doesn't say when they were", async () => {
-    const asked = (iid: number, when: string | null, committedDate: string) => mr(iid, { approved: false, detailedMergeStatus: "REQUESTED_CHANGES", commits: nodes({ committedDate }), reviewers: nodes(reviewer("bob", "REQUESTED_CHANGES", when)) });
+    const asked = (iid: number, when: string | null, committedDate: string) =>
+      mr(iid, { approved: false, detailedMergeStatus: "REQUESTED_CHANGES", commits: nodes({ committedDate }), reviewers: nodes(reviewer("bob", "REQUESTED_CHANGES", when)) });
     const { view } = await shown(gitLab({ mine: [asked(1, at(-DAY), at(-2 * DAY)), asked(2, at(-2 * DAY), at(-DAY)), asked(3, null, at(-2 * DAY))] }));
     expect([1, 2, 3].map((iid) => card(view, iid)!.section)).toEqual(["changes", "wait_reviewer", "changes"]);
   });
@@ -256,17 +401,32 @@ describe("reviews", () => {
 
   it("PRS-02: unresolved threads others spoke last in are mine; resolved ones, my own replies and GitLab's own notes aren't", async () => {
     const said = (iid: number, ...of: Note[]) => mr(iid, { notes: nodes(...of) });
-    const { view } = await shown(gitLab({ mine: [
-      said(1, ...thread("a", false, note("bob", "Rename it")), ...thread("b", false, note("bob", "And this"), note("me", "Done")), ...thread("c", true, note("bob", "Old"))),
-      said(2, ...thread("d", false, note("bob", "Why"), note("me", "Because"))),
-      said(3, note("bob", "requested review", { system: true }), ...thread("e", false, note("bob", "changed this line", { system: true }))),
-    ] }));
+    const { view } = await shown(
+      gitLab({
+        mine: [
+          said(1, ...thread("a", false, note("bob", "Rename it")), ...thread("b", false, note("bob", "And this"), note("me", "Done")), ...thread("c", true, note("bob", "Old"))),
+          said(2, ...thread("d", false, note("bob", "Why"), note("me", "Because"))),
+          said(3, note("bob", "requested review", { system: true }), ...thread("e", false, note("bob", "changed this line", { system: true }))),
+        ],
+      }),
+    );
     expect(chips(view, 1)).toContain("1 unresolved");
     expect([1, 2, 3].map((iid) => card(view, iid)!.section)).toEqual(["changes", "ready", "ready"]);
   });
 
   it("ATT-16: a comment on mine after my own is mine to answer, until I reacted to it, however many did before me", async () => {
-    const { view } = await shown(gitLab({ mine: [1, 2].map((iid) => mr(iid, { notes: nodes(note("me", "Ready", { createdAt: at(-120 * MINUTE) }), note("bob", "Looks slow", { awardEmoji: iid === 2 ? nodes(...Array.from({ length: 30 }, (_, n) => ({ user: { username: `fan${n}` } })), { user: { username: "me" } }) : nodes() })) })) }));
+    const { view } = await shown(
+      gitLab({
+        mine: [1, 2].map((iid) =>
+          mr(iid, {
+            notes: nodes(
+              note("me", "Ready", { createdAt: at(-120 * MINUTE) }),
+              note("bob", "Looks slow", { awardEmoji: iid === 2 ? nodes(...Array.from({ length: 30 }, (_, n) => ({ user: { username: `fan${n}` } })), { user: { username: "me" } }) : nodes() }),
+            ),
+          }),
+        ),
+      }),
+    );
     expect([1, 2].map((iid) => card(view, iid)!.section)).toEqual(["answered", "ready"]);
   });
 });
@@ -285,12 +445,16 @@ describe("mentions", () => {
 
   it("MEN-02: replying, reviewing or reacting since clears it, whatever its to-do says", async () => {
     const asked = (fields: Partial<Note> = {}) => note("bob", "@me please", { createdAt: at(-120 * MINUTE), ...fields });
-    const { view } = await shown(gitLab({ todos: [
-      todo(theirs(1, asked(), note("me", "Yes"))),
-      todo(theirs(2, asked({ awardEmoji: nodes({ user: { username: "ME" } }) }))),
-      todo({ ...theirs(3, asked()), reviewers: nodes(reviewer("me", "APPROVED")) }),
-      todo(theirs(4, asked())),
-    ] }));
+    const { view } = await shown(
+      gitLab({
+        todos: [
+          todo(theirs(1, asked(), note("me", "Yes"))),
+          todo(theirs(2, asked({ awardEmoji: nodes({ user: { username: "ME" } }) }))),
+          todo({ ...theirs(3, asked()), reviewers: nodes(reviewer("me", "APPROVED")) }),
+          todo(theirs(4, asked())),
+        ],
+      }),
+    );
     expect(ours(view)).toEqual([key(4)]);
   });
 
@@ -305,13 +469,17 @@ describe("mentions", () => {
   });
 
   it("MEN-05, MEN-01: a bot's comment, a system note, what's closed and what's older than mentionDays aren't waiting for me; a bot's thread to resolve is", async () => {
-    const { view } = await shown(gitLab({ todos: [
-      todo(theirs(1, note("bot", "@me hi", { author: who("bot", true) }))),
-      todo(theirs(2, note("bob", "@me assigned", { system: true }))),
-      todo({ ...theirs(3, note("bob", "@me")), state: "merged" }),
-      todo(theirs(4, note("bob", "@me")), at(-31 * DAY)),
-      todo(theirs(5, ...thread("t", false, note("bot", "@me fix this", { author: who("bot", true) })))),
-    ] }));
+    const { view } = await shown(
+      gitLab({
+        todos: [
+          todo(theirs(1, note("bot", "@me hi", { author: who("bot", true) }))),
+          todo(theirs(2, note("bob", "@me assigned", { system: true }))),
+          todo({ ...theirs(3, note("bob", "@me")), state: "merged" }),
+          todo(theirs(4, note("bob", "@me")), at(-31 * DAY)),
+          todo(theirs(5, ...thread("t", false, note("bot", "@me fix this", { author: who("bot", true) })))),
+        ],
+      }),
+    );
     expect(ours(view)).toEqual([key(5)]);
   });
 
@@ -329,7 +497,15 @@ describe("mentions", () => {
 
 describe("the rest of a refresh", () => {
   it("NXT-06, ATT-03: issues assigned to me are in Next up, by their own project and number, and my merge request is under the one it closes", async () => {
-    const issue = (iid: number) => ({ id: `gid://gitlab/Issue/${iid}`, iid: String(iid), title: `Issue ${iid}`, webUrl: url(iid, "work_items"), createdAt: at(-DAY), reference: `group/sub/app#${iid}`, labels: nodes({ title: "bug" }) });
+    const issue = (iid: number) => ({
+      id: `gid://gitlab/Issue/${iid}`,
+      iid: String(iid),
+      title: `Issue ${iid}`,
+      webUrl: url(iid, "work_items"),
+      createdAt: at(-DAY),
+      reference: `group/sub/app#${iid}`,
+      labels: nodes({ title: "bug" }),
+    });
     const workItem = { iid: "7", title: "Issue 7", webUrl: url(7, "work_items"), state: "OPEN", project: { fullPath: "group/sub/app" } };
     const site = gitLab({ mine: [mr(1, { workItemRelations: nodes({ workItem }) })], issues: [issue(7), issue(8)] });
     const h = await shown(site);
@@ -343,10 +519,16 @@ describe("the rest of a refresh", () => {
   });
 
   it("HIS-07, GH-01: who merged or closed mine is said, looked up once per close, and nobody is named while GitLab doesn't say", async () => {
-    const site = gitLab({ merged: [over(1, { mergedAt: at(-DAY), mergeUser: who("bob") }), over(2, { mergedAt: at(-DAY), mergeUser: who("me") })], closed: [over(3, { closedAt: at(-DAY) }), over(4, { closedAt: at(-DAY) }), over(5, { closedAt: at(-40 * DAY) }), over(6, { closedAt: at(-DAY) })] });
+    const site = gitLab({
+      merged: [over(1, { mergedAt: at(-DAY), mergeUser: who("bob") }), over(2, { mergedAt: at(-DAY), mergeUser: who("me") })],
+      closed: [over(3, { closedAt: at(-DAY) }), over(4, { closedAt: at(-DAY) }), over(5, { closedAt: at(-40 * DAY) }), over(6, { closedAt: at(-DAY) })],
+    });
     Object.assign(site.closers, { 3: { username: "carol" }, 4: null });
     const h = await shown(site);
-    const said = (view: AttentionView) => notes(view).flatMap(({ key: of, change }) => (of.includes("gitlab.com") || JSON.stringify(change).includes("gitlab.com") ? [`${change?.kind} ${change?.number} ${change?.actor}`] : [])).sort();
+    const said = (view: AttentionView) =>
+      notes(view)
+        .flatMap(({ key: of, change }) => (of.includes("gitlab.com") || JSON.stringify(change).includes("gitlab.com") ? [`${change?.kind} ${change?.number} ${change?.actor}`] : []))
+        .sort();
     expect(said(h.view)).toEqual(["closed 3 carol", "merged 1 bob"]);
     // One that can't be read is named, and can't need me.
     expect(feedLine(h.view.feeds.live)?.problems.join()).toContain(key(6));
@@ -380,7 +562,12 @@ describe("the rest of a refresh", () => {
 
   it("GH-01: a refresh is no more than 5 requests, however much there is", async () => {
     const many = Array.from({ length: 40 }, (_, n) => n + 1);
-    const site = gitLab({ mine: many.map((n) => mr(n)), reviews: many.map((n) => mr(100 + n, { author: who("bob"), reviewers: nodes(reviewer("me", "UNREVIEWED")) })), todos: many.map((n) => ({ createdAt: at(-60 * MINUTE), target: issueThread(n) })), merged: many.map((n) => over(200 + n, { mergedAt: at(-DAY), mergeUser: who("me") })) });
+    const site = gitLab({
+      mine: many.map((n) => mr(n)),
+      reviews: many.map((n) => mr(100 + n, { author: who("bob"), reviewers: nodes(reviewer("me", "UNREVIEWED")) })),
+      todos: many.map((n) => ({ createdAt: at(-60 * MINUTE), target: issueThread(n) })),
+      merged: many.map((n) => over(200 + n, { mergedAt: at(-DAY), mergeUser: who("me") })),
+    });
     const h = await shown(site);
     expect(site.requests.length).toBeLessThanOrEqual(9); // the first, with History's 4
     for (let refresh = 0; refresh < 2; refresh++) {
@@ -392,7 +579,12 @@ describe("the rest of a refresh", () => {
 
   it("SRC-01: a GitLab too old for some of it answers with less, not with an error", async () => {
     const site = gitLab({ mine: [mr(1, { mergeTrainsCount: undefined, workItemRelations: undefined })] });
-    site.lacks = [["MergeRequest", "mergeTrainsCount"], ["MergeRequest", "workItemRelations"], ["Note", "awardEmoji"], ["MergeRequest", "awardEmoji"]];
+    site.lacks = [
+      ["MergeRequest", "mergeTrainsCount"],
+      ["MergeRequest", "workItemRelations"],
+      ["Note", "awardEmoji"],
+      ["MergeRequest", "awardEmoji"],
+    ];
     const { view } = await shown(site);
     expect(offered(view, 1)).toEqual(["merge"]);
     expect(view.feeds.live.error).toBeNull();
@@ -476,7 +668,8 @@ describe("the rest of a refresh", () => {
   });
 
   describe("a required pipeline that never ran", () => {
-    const none = (fields: Partial<MergeRequest> = {}) => mr(1, { headPipeline: null, detailedMergeStatus: "CI_MUST_PASS", project: { fullPath: "group/sub/app", repository: { rootRef: "main" }, userPermissions: { createPipeline: true } }, ...fields });
+    const none = (fields: Partial<MergeRequest> = {}) =>
+      mr(1, { headPipeline: null, detailedMergeStatus: "CI_MUST_PASS", project: { fullPath: "group/sub/app", repository: { rootRef: "main" }, userPermissions: { createPipeline: true } }, ...fields });
 
     it("PRS-01, PRS-13: is mine to run, on the page of its pipelines, where GitLab says I may see them", async () => {
       const { view } = await shown(gitLab({ mine: [none()] }));
@@ -502,7 +695,10 @@ describe("the rest of a refresh", () => {
   it("FRESH-01: one that's only hidden from me is left out, and the rest is shown", async () => {
     const site = gitLab();
     const mine = [null, mr(2)] as MergeRequest[];
-    Object.assign(site, { mine, partial: { ...left("mine:", "mine", "nodes", 0), message: "The resource that you are attempting to access does not exist or you don't have permission to perform this action" } });
+    Object.assign(site, {
+      mine,
+      partial: { ...left("mine:", "mine", "nodes", 0), message: "The resource that you are attempting to access does not exist or you don't have permission to perform this action" },
+    });
     const { view } = await shown(site);
     expect([ours(view), view.feeds.live.error]).toEqual([[key(2)], null]);
   });

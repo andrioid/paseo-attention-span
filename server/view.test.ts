@@ -39,7 +39,11 @@ describe("dismiss", () => {
     ];
     const dismissed = Object.fromEntries(items.map((i) => [i.key, { at, section: i.section }]));
     expect(buildView(attention(items), [], dismissed, meta).dismissed).toEqual({ doing: 2, waiting: 2 });
-    expect(dismissedIn(items, dismissed, "waiting").map((i) => i.key).sort()).toEqual(["both", "w"]);
+    expect(
+      dismissedIn(items, dismissed, "waiting")
+        .map((i) => i.key)
+        .sort(),
+    ).toEqual(["both", "w"]);
   });
 
   it("ATT-09: counts what is visible in Doing; other tabs get their own lists", () => {
@@ -105,7 +109,11 @@ describe("waiting", () => {
   });
 
   it("WAI-01: someone tagged by another spelling of their name is one person; a team is apart from a person of its name", () => {
-    const items = [waiting("a", "wait_answer", "2026-10-01", [who("Alice")]), waiting("b", "wait_review", "2026-10-02", [who("alice")]), waiting("c", "wait_review", "2026-10-03", [who("alice", true)])];
+    const items = [
+      waiting("a", "wait_answer", "2026-10-01", [who("Alice")]),
+      waiting("b", "wait_review", "2026-10-02", [who("alice")]),
+      waiting("c", "wait_review", "2026-10-03", [who("alice", true)]),
+    ];
     expect(groups(items)).toEqual([
       ["Alice", ["a", "b"]],
       ["alice", ["c"]],
@@ -137,7 +145,10 @@ describe("pending changes", () => {
     const pr = item("a", "ready");
     const { attention, history } = applyPending(lists([pr, item("b", "ci")]), [item("old", "done")], { a: pending({ kind: "done", item: doneItem(pr, at) }) });
     expect(attention!.items.map((i) => i.key)).toEqual(["b"]);
-    expect(history.map((i) => [i.key, i.section, i.closedAt])).toEqual([["a", "done", at], ["old", "done", undefined]]);
+    expect(history.map((i) => [i.key, i.section, i.closedAt])).toEqual([
+      ["a", "done", at],
+      ["old", "done", undefined],
+    ]);
   });
 
   it("FRESH-02: once History has it, the prediction isn't shown twice", () => {
@@ -202,7 +213,15 @@ describe("History's weeks", () => {
   it("HIS-01: a fetch from before a new week began shows only the weeks it is now, in the device's time zone", () => {
     const now = new Date("2026-11-15T16:00:00Z"); // Monday 01:00 in Tokyo, a new week; still Sunday in UTC
     const view = (timeZone: string) =>
-      buildView(null, [item("old", "done", { closedAt: "2026-11-09T02:00:00Z" }), item("new", "done", { closedAt: "2026-11-15T16:00:00Z" })], {}, viewMeta({ config: AttentionConfig.parse({ historyWeeks: 1 }) }), undefined, now, timeZone).history.map((shown) => shown.key);
+      buildView(
+        null,
+        [item("old", "done", { closedAt: "2026-11-09T02:00:00Z" }), item("new", "done", { closedAt: "2026-11-15T16:00:00Z" })],
+        {},
+        viewMeta({ config: AttentionConfig.parse({ historyWeeks: 1 }) }),
+        undefined,
+        now,
+        timeZone,
+      ).history.map((shown) => shown.key);
     expect(view("Asia/Tokyo")).toEqual(["new"]);
     expect(view("UTC")).toEqual(["old", "new"]);
   });
@@ -234,6 +253,9 @@ describe("asking to close an issue", () => {
   it("ATT-24: Next up keeps an issue it asks about, saying its PRs merged", () => {
     const ask = { key: "acme/shop#12", repo: "acme/shop", number: 12, title: "Export", url: "u", prs: [], mergedAt: "2026-11-01T00:00:00Z" };
     const view = buildView({ ...attention([]), assigned: [issue("acme/shop#12"), issue("acme/shop#13")] }, [], {}, { ...meta, closeAsks: [ask] }, undefined, now);
-    expect(view.assigned.map((next) => [next.key, !!next.prsMerged])).toEqual([["acme/shop#12", true], ["acme/shop#13", false]]);
+    expect(view.assigned.map((next) => [next.key, !!next.prsMerged])).toEqual([
+      ["acme/shop#12", true],
+      ["acme/shop#13", false],
+    ]);
   });
 });

@@ -67,7 +67,11 @@ function live(now: Date): LiveData {
   const none = { mentions: [], involved: [], assigned: [], unclaimed: [], ended: [], endedIssues: [], issues: {}, boardStatuses: {} };
   // "priority::1" and the like, as they rank.
   const issue = (path: string, number: number, title: string, labels: string[] = [], more: Partial<Issue> = {}): Issue => ({
-    ...ref(path, number, title, "#"), createdAt: ago(number), labels, sources: [`org:${path.split("/")[0]}`], openChanges: [],
+    ...ref(path, number, title, "#"),
+    createdAt: ago(number),
+    labels,
+    sources: [`org:${path.split("/")[0]}`],
+    openChanges: [],
     fields: labels.flatMap((label) => (label.includes("::") ? [{ name: label.split("::")[0], value: label.split("::")[1], rank: Number(/\d+/.exec(label)?.[0] ?? 1) - 1 }] : [])),
     ...more,
   });
@@ -89,8 +93,20 @@ function live(now: Date): LiveData {
       change("acme/platform/billing", 47, "Name the invoice fields", { behindBy: 0 }),
       change("acme/platform/billing", 35, "Send invoices in batches", { requested: [who("bob")], decision: "undecided" }),
       change("acme/shop", 37, "Move the exporter off cron", { checks: "failing", requested: [who("carol")] }),
-      change("acme/platform/billing", 39, "Charge in the ledger's currency", { checks: "none", decision: "approved", mergeBlocked: true, manualJob: { url: `https://${HOST}/acme/platform/billing/-/pipelines/8` } }),
-      change("acme/platform/billing", 49, "Round payouts down", { checks: "none", nothingRan: true, mergeBlocked: true, requested: [who("bob")], decision: "approved", pipelineMissing: { url: `https://${HOST}/acme/platform/billing/-/merge_requests/49/pipelines` } }),
+      change("acme/platform/billing", 39, "Charge in the ledger's currency", {
+        checks: "none",
+        decision: "approved",
+        mergeBlocked: true,
+        manualJob: { url: `https://${HOST}/acme/platform/billing/-/pipelines/8` },
+      }),
+      change("acme/platform/billing", 49, "Round payouts down", {
+        checks: "none",
+        nothingRan: true,
+        mergeBlocked: true,
+        requested: [who("bob")],
+        decision: "approved",
+        pipelineMissing: { url: `https://${HOST}/acme/platform/billing/-/merge_requests/49/pipelines` },
+      }),
       // A stack whose upper change fails, so the card shows its rows.
       change("ops/infra/runner", 9, "Pin the runner image", { requested: [who("carol")] }),
       change("ops/infra/runner", 10, "Read the image from the registry", { base: "branch-9", checks: "failing", requested: [who("carol")] }),
@@ -111,7 +127,12 @@ function history(now: Date): HistoryData {
   const { ago, who, ref } = on(now);
   const none = { reviewed: [], closed: [], referenced: {} };
   const merged = (path: string, number: number, title: string) => ({ ...ref(path, number, title), mergedAt: ago(0.2), mergedBy: who("me"), labels: [], linked: [], closing: [] });
-  return { ...none, viewer: who("me"), merged: [merged("acme/shop", 28, "Load the tax tables once")], reviewed: [{ ...ref("acme/platform/billing", 11, "Store invoice totals"), author: who("bob"), mergedAt: ago(0.3), mergedBy: who("bob"), labels: [] }] };
+  return {
+    ...none,
+    viewer: who("me"),
+    merged: [merged("acme/shop", 28, "Load the tax tables once")],
+    reviewed: [{ ...ref("acme/platform/billing", 11, "Store invoice totals"), author: who("bob"), mergedAt: ago(0.3), mergedBy: who("bob"), labels: [] }],
+  };
 }
 
 const GROUPS = ["acme", "acme/platform", "ops"];
@@ -126,7 +147,11 @@ export const fixtureGitLab = (does: Asks & Partial<Changes>, cliStatus: Asks["cl
     const known = (kind === "org" ? GROUPS : PROJECTS).find((one) => sameName(one, name.trim()));
     return known ? { name: known, error: null } : { name: null, error: `${name.trim()} wasn't found as a ${kind === "org" ? "group" : "project"} on ${HOST}, or glab's account can't see it` };
   },
-  issueFields: async () => [{ name: "effort", options: ["1 day", "2 days"], orgs: [] }, { name: "priority", options: ["1", "2", "3"], orgs: [] }, { name: "scope", options: ["invoices", "ledger"], orgs: [] }],
+  issueFields: async () => [
+    { name: "effort", options: ["1 day", "2 days"], orgs: [] },
+    { name: "priority", options: ["1", "2", "3"], orgs: [] },
+    { name: "scope", options: ["invoices", "ledger"], orgs: [] },
+  ],
   // All its failing jobs are in one pipeline, and it has people to ask rather than teams.
   itemDetails: async (subject, target, checks) => {
     const details = await does.itemDetails(subject, target, checks);

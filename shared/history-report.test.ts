@@ -35,7 +35,11 @@ describe("History's weeks and their copy", () => {
     const debt = item(7, "done", 0, { ...sameWeek(), kind: "issue", work: { name: "debt", kind: "debt" } });
     const spikePr = item(8, "done", 0, { ...sameWeek(), work: { name: "spike" } });
     const spikeIssue = item(9, "done", 0, { ...sameWeek(), kind: "issue", work: { name: "spike" } });
-    expect(week(epic, debt, spikePr, spikeIssue).split("\n").map((line) => line.split(" [")[0])).toEqual(["- 🏔️", "- 🧾", "-", "- 🔀"]);
+    expect(
+      week(epic, debt, spikePr, spikeIssue)
+        .split("\n")
+        .map((line) => line.split(" [")[0]),
+    ).toEqual(["- 🏔️", "- 🧾", "-", "- 🔀"]);
   });
 
   it("HIS-02, HIS-03: each copied list is sorted by kind, epics and features first and PRs of no kind last, newest first within each", () => {
@@ -78,7 +82,11 @@ describe("History's weeks and their copy", () => {
     const [week] = historyWeeks(all, ["changed"]).weeks;
     expect(week.changed.map((entry) => entry.number)).toEqual([4]);
     expect(week.copy.links).toBe(1);
-    expect(historyWeeks(all, ["reviewed", "changed"]).weeks.flatMap((entry) => [...entry.done, ...entry.reviewed, ...entry.changed]).map((entry) => entry.number)).not.toContain(5);
+    expect(
+      historyWeeks(all, ["reviewed", "changed"])
+        .weeks.flatMap((entry) => [...entry.done, ...entry.reviewed, ...entry.changed])
+        .map((entry) => entry.number),
+    ).not.toContain(5);
   });
 
   it("HIS-07: a week of only what the filter hides isn't shown, but still keeps the Filter button", () => {

@@ -84,7 +84,7 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
   };
   // Poll a condition on this side (config.json, a count), failing with what was awaited.
   const until = async (condition, what, timeout = 10000) => {
-    for (const end = Date.now() + timeout; !(await condition()); ) {
+    for (const end = Date.now() + timeout; !(await condition());) {
       if (Date.now() > end) throw new Error(`Timed out waiting for ${what}`);
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
@@ -118,7 +118,12 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
             const y = sheet.getBoundingClientRect().y;
             return { y, height: Math.max(...texts(sheet).map((n) => n.getBoundingClientRect().bottom)) - y };
           })
-        : await page.getByRole("dialog").or(page.getByRole("menu")).last().boundingBox().catch(() => null);
+        : await page
+            .getByRole("dialog")
+            .or(page.getByRole("menu"))
+            .last()
+            .boundingBox()
+            .catch(() => null);
       const { width, height } = page.viewportSize();
       const y = box ? Math.max(0, Math.floor(box.y) - 80) : 0;
       return { x: 0, y, width, height: Math.min(height - y, MAX_HEIGHT, box ? Math.ceil(box.height) + 160 : MAX_HEIGHT) };
@@ -129,7 +134,12 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
   const openAttention = async (until = page.getByRole("button", { name: "Refresh now" })) => {
     const entry = page.getByText("Attention", { exact: true }).first();
     await entry.waitFor({ state: "attached", timeout: 15000 });
-    if (!(await entry.isVisible())) await page.getByRole("button", { name: /menu|sidebar/i }).first().click().catch(() => {});
+    if (!(await entry.isVisible()))
+      await page
+        .getByRole("button", { name: /menu|sidebar/i })
+        .first()
+        .click()
+        .catch(() => {});
     await entry.click();
     await until.waitFor({ timeout: 15000 });
   };
@@ -146,7 +156,10 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
     await settled();
     // An earlier layout's or failed scenario's dismissals live on in the daemon; bring back each tab's.
     for (const name of ["Waiting", "Doing"]) {
-      await page.getByRole("tab", { name: new RegExp(name) }).first().click();
+      await page
+        .getByRole("tab", { name: new RegExp(name) })
+        .first()
+        .click();
       await settled();
       const restore = page.getByText(/dismissed · show them again/);
       if (await restore.isVisible()) {
@@ -158,7 +171,10 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
   };
   // A tab, scrolled to its top, so a scenario looks the same whether or not others ran before it.
   const tab = async (name) => {
-    await page.getByRole("tab", { name: new RegExp(name) }).first().click();
+    await page
+      .getByRole("tab", { name: new RegExp(name) })
+      .first()
+      .click();
     await page.evaluate(`(${scroller.toString()})()?.scrollTo(0, 0)`);
     await settled();
   };
@@ -198,14 +214,21 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
   };
   const sheetOpen = () => page.getByText(/^Open (issue|PR|MR)( on (GitHub|GitLab))?$/).last();
   const openSheet = async (title) => {
-    await page.getByRole("button", { name: `${title}, more` }).first().click();
+    await page
+      .getByRole("button", { name: `${title}, more` })
+      .first()
+      .click();
     await sheetOpen().waitFor({ timeout: 10000 });
     await settled();
   };
   const closeSheet = async () => {
     await page.keyboard.press("Escape");
     await settled();
-    if (await sheetOpen().isVisible()) await page.getByRole("button", { name: /^(?!Close issue).*close/i }).last().click(); // the sheet's ×, not its Close issue entry
+    if (await sheetOpen().isVisible())
+      await page
+        .getByRole("button", { name: /^(?!Close issue).*close/i })
+        .last()
+        .click(); // the sheet's ×, not its Close issue entry
     await settled();
   };
   const sheet = (tabName, title, name) => async () => {
@@ -264,12 +287,19 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
     "wrap-details": async () => {
       await tab("Doing");
       for (const [number, title] of [
-        [186, "Split the invoice PDF job"], [172, "Fix VAT on credit notes"], [152, "Customer statements as PDF"],
-        [176, "Round prices per currency"], [178, "Cache the tax tables"], [179, "Drop the legacy exporter"],
+        [186, "Split the invoice PDF job"],
+        [172, "Fix VAT on credit notes"],
+        [152, "Customer statements as PDF"],
+        [176, "Round prices per currency"],
+        [178, "Cache the tax tables"],
+        [179, "Drop the legacy exporter"],
       ]) {
         const details = page.getByRole("button", { name: `Details for #${number}`, exact: true });
         // Start with the body; then check the chevron opens the same sheet.
-        await page.getByRole("button", { name: `${title}, more`, exact: true }).first().click();
+        await page
+          .getByRole("button", { name: `${title}, more`, exact: true })
+          .first()
+          .click();
         const dialog = layout.isMobile ? page.getByRole("slider").filter({ hasText: title }).last() : page.getByRole("dialog");
         await dialog.waitFor({ timeout: 10000 });
         await closeModal();
@@ -336,7 +366,10 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
       await face.scrollIntoViewIfNeeded();
       await face.hover();
       // Hints show after a rest longer than settled() waits, so wait for the words.
-      await page.getByText(/^Waiting on bob since/).first().waitFor({ timeout: 5000 });
+      await page
+        .getByText(/^Waiting on bob since/)
+        .first()
+        .waitFor({ timeout: 5000 });
       await settled();
       await capture("doing-hint", () => around(face));
       await page.mouse.move(0, 0);
@@ -344,7 +377,10 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
       const details = page.getByRole("button", { name: /^Details for #\d+$/ }).first();
       await details.scrollIntoViewIfNeeded();
       await details.hover();
-      await page.getByText(/^Details for #\d+$/).first().waitFor({ timeout: 5000 });
+      await page
+        .getByText(/^Details for #\d+$/)
+        .first()
+        .waitFor({ timeout: 5000 });
       await settled();
       await capture("doing-details-hint", () => around(details));
       await page.mouse.move(0, 0);
@@ -359,7 +395,10 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
       const age = page.getByLabel(/^Waited too long:/).first();
       await age.scrollIntoViewIfNeeded();
       await age.hover();
-      await page.getByText(/^Waited too long:/).first().waitFor({ timeout: 5000 });
+      await page
+        .getByText(/^Waited too long:/)
+        .first()
+        .waitFor({ timeout: 5000 });
       await settled();
       await capture("waiting-too-long", () => around(age));
       await page.mouse.move(0, 0);
@@ -475,7 +514,10 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
     // week's other lists under Finished [HIS-02, HIS-07], and copies of a week and of one card's link [HIS-03, ATT-15].
     "history-filter": async () => {
       await tab("History");
-      await page.getByRole("button", { name: /^Filter/ }).first().click();
+      await page
+        .getByRole("button", { name: /^Filter/ })
+        .first()
+        .click();
       await page.getByText("Show in each week").waitFor({ timeout: 10000 });
       await settled();
       await modalShot("history-filter");
@@ -495,15 +537,24 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
       });
       const read = await clipboard();
       // The newest week with work in it: on a Monday, "This week" has none yet.
-      await page.getByRole("button", { name: /^Copy links from / }).first().click();
+      await page
+        .getByRole("button", { name: /^Copy links from / })
+        .first()
+        .click();
       await page.getByText(/^Copied \d+ links? from /).waitFor({ timeout: 5000 });
       await shot("history-copied");
       const week = await read();
-      await page.getByRole("button", { name: /^Copy link to #\d+$/ }).first().click();
+      await page
+        .getByRole("button", { name: /^Copy link to #\d+$/ })
+        .first()
+        .click();
       await settled();
       await writeFile(`/out/${prefix}-history-clipboard.txt`, `${week}\n---\n${await read()}\n`);
       // Clear the filter: the choice is saved, and every scenario starts from Finished only.
-      await page.getByRole("button", { name: /^Filter/ }).first().click();
+      await page
+        .getByRole("button", { name: /^Filter/ })
+        .first()
+        .click();
       await page.getByRole("button", { name: "Clear" }).click();
       await done();
       await toastGone(/^Copied \d+ links? /);
@@ -578,7 +629,10 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
       const stillTicked = await page.getByRole("checkbox", { checked: true }).count();
       if (stillTicked) throw new Error(`Clear left ${stillTicked} filter(s) ticked`);
       await done();
-      const label = await page.getByRole("button", { name: /^Filter/ }).first().getAttribute("aria-label");
+      const label = await page
+        .getByRole("button", { name: /^Filter/ })
+        .first()
+        .getAttribute("aria-label");
       if (label !== "Filter") throw new Error(`Filter button after Clear: ${label}`);
       await shot("next-up-cleared");
       // Projects with their statuses nested under them [NXT-03, NXT-12]: all of Ideas, and TODO's Todo only, so TODO shows
@@ -635,7 +689,10 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
         const withSource = await config();
         if (withSource.nextUp?.repos?.[0] !== "me/tool" || !withSource.nextUp.mine || !withSource.nextUp.effort) throw new Error(`config.json after adding to Next up: ${JSON.stringify(withSource)}`);
         // Next up's fields: Priority and Scope found by their names, Effort as config.json has it [NXT-04].
-        await page.getByText(/Picked by its name/).first().waitFor({ timeout: 10000 });
+        await page
+          .getByText(/Picked by its name/)
+          .first()
+          .waitFor({ timeout: 10000 });
         await settled();
         await capture("settings-fields", from("Next up fields", 500));
         // Scope set to another field is saved; Priority, never picked, is left to its name, and Effort keeps its order.
@@ -687,7 +744,11 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
         await page.getByRole("tab", { name: /Doing/ }).first().waitFor({ timeout: 15000 });
         await writeFile(signedOutPath, "");
         await openSettings(/Sign in to GitHub/);
-        for (const add of await page.getByLabel(/^Add a/).and(page.getByRole("textbox")).all()) if (await add.isEditable()) throw new Error("something can be added while signed out");
+        for (const add of await page
+          .getByLabel(/^Add a/)
+          .and(page.getByRole("textbox"))
+          .all())
+          if (await add.isEditable()) throw new Error("something can be added while signed out");
         await top("settings-signed-out");
       } finally {
         await start();
@@ -699,7 +760,10 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
       const look = async (shown) => {
         await tab("Doing");
         await page.getByRole("button", { name: "Attention Span settings" }).click();
-        await page.getByText(/Signed in as me with gh/).first().waitFor({ timeout: 15000 });
+        await page
+          .getByText(/Signed in as me with gh/)
+          .first()
+          .waitFor({ timeout: 15000 });
         await page.getByRole("switch", { name: "gitlab.com" }).waitFor({ state: shown ? "visible" : "detached", timeout: 15000 });
         await settled();
       };
@@ -727,7 +791,10 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
         await until(async () => (await config()).gitlab?.nextUp?.groups?.[0] === "acme", "config.json to save GitLab's Next up");
         const saved = await config();
         if (saved.gitlab.groups?.[0] !== "ops" || saved.orgs?.[0] !== "acme" || !saved.nextUp?.effort) throw new Error(`config.json after GitLab's settings: ${JSON.stringify(saved)}`);
-        await page.getByText(/Picked by its name/).first().waitFor({ timeout: 10000 });
+        await page
+          .getByText(/Picked by its name/)
+          .first()
+          .waitFor({ timeout: 10000 });
         await settled();
         await capture("gitlab-settings-inside", inside);
         await page.goto("http://127.0.0.1:6767/", { waitUntil: "domcontentloaded" });
@@ -740,7 +807,10 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
         await page.getByRole("button", { name: "Got it", exact: true }).first().click();
         await page.getByText(/^Attention Span now shows your work/).waitFor({ state: "detached", timeout: 10000 });
         await settled();
-        for (const [how, text, shot] of [["partly", "Partly updated", "partly"], ["waiting", "Waiting to update", "limited"]]) {
+        for (const [how, text, shot] of [
+          ["partly", "Partly updated", "partly"],
+          ["waiting", "Waiting to update", "limited"],
+        ]) {
           await writeFile(gitLabPath, how);
           await page.getByRole("button", { name: "Refresh now" }).click();
           await page.locator(`text="${text}" >> visible=true`).first().waitFor({ timeout: 10000 });
@@ -798,7 +868,11 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
         await page.getByRole("button", { name: "Open gitlab.com" }).click();
         await addGroup.waitFor({ timeout: 10000 });
         await settled();
-        for (const add of await page.getByLabel(/^Add a/).and(page.getByRole("textbox")).all()) if (await add.isEditable()) throw new Error("something can be added on GitLab while signed out");
+        for (const add of await page
+          .getByLabel(/^Add a/)
+          .and(page.getByRole("textbox"))
+          .all())
+          if (await add.isEditable()) throw new Error("something can be added on GitLab while signed out");
         await capture("gitlab-settings-out", inside);
         await page.goto("http://127.0.0.1:6767/", { waitUntil: "domcontentloaded" });
         await openAttention();
@@ -826,7 +900,10 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
     // The line above the lists, and what's behind Details.
     "update-line": async () => {
       try {
-        for (const [path, text, name] of [[partlyPath, "Partly updated", "update-partly"], [failingPath, "Couldn't update", "update-failed"]]) {
+        for (const [path, text, name] of [
+          [partlyPath, "Partly updated", "update-partly"],
+          [failingPath, "Couldn't update", "update-failed"],
+        ]) {
           await writeFile(path, "");
           await tab("Doing");
           await page.getByRole("button", { name: "Refresh now" }).click();
@@ -876,7 +953,10 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
       await cardButton(title, "Open session");
       await bandShot("doing-claim-started", "In progress", "Enjoying Attention Span");
       await toastGone("Session started on #162");
-      await page.getByRole("button", { name: `${title}, more` }).first().click();
+      await page
+        .getByRole("button", { name: `${title}, more` })
+        .first()
+        .click();
       await page.getByRole("button", { name: "Unclaim", exact: true }).last().click();
       await page.getByText("Unclaimed #162").waitFor({ timeout: 10000 });
       await settled();
@@ -914,7 +994,10 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
         await details.waitFor({ state: "detached" });
         await settled();
       }
-      await page.getByRole("button", { name: /^Details for #/ }).first().click();
+      await page
+        .getByRole("button", { name: /^Details for #/ })
+        .first()
+        .click();
       await page.getByRole("button", { name: "Dismiss", exact: true }).last().click();
       await page.getByText("Undo", { exact: true }).waitFor({ timeout: 10000 });
       await settled();
@@ -967,7 +1050,10 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
         await page.getByText("Order list takes 8 seconds").first().waitFor({ timeout: 15000 });
         await tab("Next up");
         await page.getByRole("button", { name: "Refresh now" }).click();
-        await page.getByRole("button", { name: /^Start / }).first().waitFor({ timeout: 15000 });
+        await page
+          .getByRole("button", { name: /^Start / })
+          .first()
+          .waitFor({ timeout: 15000 });
       } finally {
         await page.setViewportSize(tall);
       }

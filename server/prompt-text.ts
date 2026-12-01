@@ -18,7 +18,7 @@ export function clip(text: string | null | undefined, max: number): string {
 // (**url**, _url_).
 function trimLink(url: string, before: string): string {
   let link = url;
-  for (let previous = ""; previous !== link; ) {
+  for (let previous = ""; previous !== link;) {
     previous = link;
     link = link.replace(/[.,;:!?]+$/, "");
     if (link.endsWith(")") && (link.match(/\(/g)?.length ?? 0) < (link.match(/\)/g)?.length ?? 0)) link = link.slice(0, -1);

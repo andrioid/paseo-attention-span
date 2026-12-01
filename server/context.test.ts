@@ -84,9 +84,7 @@ describe("sessionContext: start and review", () => {
         { number: 6, head: "b", base: "a", review: true },
       ],
     };
-    expect(await sessionContext("review", stacked)).toBe(
-      "Stack, bottom first:\n- #5: a (on main), mine\n- #6: b (on a), review requested: https://github.com/acme/app/pull/6",
-    );
+    expect(await sessionContext("review", stacked)).toBe("Stack, bottom first:\n- #5: a (on main), mine\n- #6: b (on a), review requested: https://github.com/acme/app/pull/6");
     expect(gh.runGh).not.toHaveBeenCalled();
   });
 });
@@ -126,7 +124,13 @@ describe("sessionContext: review asked for again", () => {
   const reviewed = { at: "2026-11-10T00:00:00Z", oid: "old" };
   const again: Target = { ...pr, stack: [{ number: 7, head: "feature", base: "main", review: true, reviewed }] };
   type Review = { author: { login: string }; state: string; body: string; submittedAt: string; commit: { oid: string } | null };
-  const review = (login: string, state: string, body: string, oid: string | null = "old"): Review => ({ author: { login }, state, body, submittedAt: "2026-11-10T00:00:00Z", commit: oid ? { oid } : null });
+  const review = (login: string, state: string, body: string, oid: string | null = "old"): Review => ({
+    author: { login },
+    state,
+    body,
+    submittedAt: "2026-11-10T00:00:00Z",
+    commit: oid ? { oid } : null,
+  });
   const thread = (isResolved: boolean, ...comments: [string, string][]) => ({
     isResolved,
     path: "src/cart.ts",
@@ -196,7 +200,13 @@ describe("sessionContext: review asked for again", () => {
 
   it("REV-02, ATT-04: a stack gets a part for each PR asked again, after its branches", async () => {
     github([review("me", "COMMENTED", "")], []);
-    const stacked: Target = { ...pr, stack: [{ number: 5, head: "a", base: "main", review: true, reviewed }, { number: 6, head: "b", base: "a", review: true }] };
+    const stacked: Target = {
+      ...pr,
+      stack: [
+        { number: 5, head: "a", base: "main", review: true, reviewed },
+        { number: 6, head: "b", base: "a", review: true },
+      ],
+    };
     const context = await sessionContext("review", stacked);
     expect(context).toMatch(/^Stack, bottom first:/);
     expect(context).toContain("Your last review of #5: commented");

@@ -1,7 +1,26 @@
 import { GITHUB_HOST, repoPlace } from "../shared/identity";
 import { named, sameName } from "../shared/names";
 import type { CliStatus, HostCli } from "../shared/setup";
-import { type AssignedIssue, asksMe, assigned, change, type ClosedWorkItem, type Context, conversation, ended, endedIssue, type EndedMergeRequest, involved, type IssueThread, listed, type MergeRequest, type MergeRequestThread, type Nodes, person, scopesRanked } from "./gitlab-adapter";
+import {
+  type AssignedIssue,
+  asksMe,
+  assigned,
+  change,
+  type ClosedWorkItem,
+  type Context,
+  conversation,
+  ended,
+  endedIssue,
+  type EndedMergeRequest,
+  involved,
+  type IssueThread,
+  listed,
+  type MergeRequest,
+  type MergeRequestThread,
+  type Nodes,
+  person,
+  scopesRanked,
+} from "./gitlab-adapter";
 import { gitLabActions } from "./gitlab-actions";
 import { type Ask, contextOf, gitLabAsk, otherAccount, signIn } from "./gitlab-ask";
 import { gitLabContext, gitLabDefaultBranch, gitLabDetails } from "./gitlab-context";
@@ -62,7 +81,8 @@ const KEYRING_HINT = "If glab works in your terminal, its token seems to be in a
 async function cliStatus(run: RunGlab, host: string, known: string | null, asked = authStatus(run, host)): Promise<CliStatus> {
   try {
     const status = await asked;
-    if (status?.state === "success" && status.user) return { found: true, login: status.user, error: null, ...((await readsOnly(run, host, status)) ? { warning: "Its token can read but not write." } : {}) };
+    if (status?.state === "success" && status.user)
+      return { found: true, login: status.user, error: null, ...((await readsOnly(run, host, status)) ? { warning: "Its token can read but not write." } : {}) };
     const error = status?.error ?? `it isn't signed in to ${host}`;
     if (status && LATE.test(error)) return { found: true, login: null, error, unanswered: true };
     return { found: true, login: null, error: !status || status.token_source === "none" ? `${error}. ${KEYRING_HINT}` : error };
@@ -147,7 +167,10 @@ function gitLabLive(login: () => string | null): (ask: Ask, asked: LiveAsk) => P
     const closed = present(listed(over.list.closed).map((mr) => ended(mr, false, at))).filter((mr) => mr.closedAt >= since && covered(mr));
     // Never asked first, then those due longest, so those that can't be read hold up no other.
     const due = (mr: EndedChange) => unread.get(closing(mr))?.dueAt ?? 0;
-    const asking = closed.filter((mr) => !closers.has(closing(mr)) && due(mr) <= now.getTime()).sort((a, b) => due(a) - due(b)).slice(0, Math.max(0, Math.min(CLOSERS, ask.spare() - KEPT - 1)));
+    const asking = closed
+      .filter((mr) => !closers.has(closing(mr)) && due(mr) <= now.getTime())
+      .sort((a, b) => due(a) - due(b))
+      .slice(0, Math.max(0, Math.min(CLOSERS, ask.spare() - KEPT - 1)));
     const closedBy = await Promise.all(closed.map((mr) => withCloser(ask, mr, asking.includes(mr) ? now : null, at)));
     const unsaid = closed.filter((mr) => unread.get(closing(mr))?.hidden === false).map(({ key }) => key);
     // A note of it never needs me.
@@ -165,7 +188,9 @@ function gitLabLive(login: () => string | null): (ask: Ask, asked: LiveAsk) => P
     const all = [...changes.mine, ...changes.reviews];
     const linked = new Set(all.flatMap(({ linkedIssues }) => linkedIssues.map(({ key }) => key)));
     const described = new Set(all.flatMap((of) => of.closing).filter((key) => !linked.has(key)));
-    const mineToDo = listed(own.list).map((issue) => assigned(issue, at)).filter(covered);
+    const mineToDo = listed(own.list)
+      .map((issue) => assigned(issue, at))
+      .filter(covered);
     // With what's open to close each issue to pick up [NXT-10]. What isn't read of them isn't said.
     const taken = new Set(mineToDo.map(({ key }) => key));
     const pickable = scopesRanked([...mineToDo, ...unclaimed.issues(me).filter(({ key }) => !taken.has(key))]);
@@ -176,7 +201,9 @@ function gitLabLive(login: () => string | null): (ask: Ask, asked: LiveAsk) => P
         viewer: person(me, at)!,
         ...changes,
         mentions: present([...looked.values()].map((node) => conversation(node, at))).filter(covered),
-        involved: present(ofMine.map((mr) => conversation(mr, at))).filter(covered).map(involved),
+        involved: present(ofMine.map((mr) => conversation(mr, at)))
+          .filter(covered)
+          .map(involved),
         assigned: withChanges.slice(0, mineToDo.length),
         unclaimed: withChanges.slice(mineToDo.length),
         ended: [...merged, ...closedBy],
@@ -225,7 +252,11 @@ function gitLabSource(run: RunGlab, host: string, login: () => string | null, lo
 async function glabHost(run: RunGlab): Promise<string | null> {
   const answer = await run(["config", "get", "host"], { timeoutMs: STATUS_TIMEOUT_MS });
   if (answer.code !== 0) throw new Error(glabError(answer));
-  const host = answer.stdout.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+  const host = answer.stdout
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .replace(/\/.*$/, "");
   return /^[\w.-]+$/.test(host) && host !== GITHUB_HOST ? host : null;
 }
 
@@ -237,7 +268,19 @@ export function gitLabHost(glab: RunGlab, now: () => number = Date.now): Adapter
   const looked = new Map<string, Promise<AuthStatus | undefined>>();
   return {
     provider: "gitlab",
-    source: (host) => sources.get(host) ?? sources.set(host, gitLabSource(run, host, () => logins.get(host) ?? null, () => looked.get(host))).get(host)!,
+    source: (host) =>
+      sources.get(host) ??
+      sources
+        .set(
+          host,
+          gitLabSource(
+            run,
+            host,
+            () => logins.get(host) ?? null,
+            () => looked.get(host),
+          ),
+        )
+        .get(host)!,
     async hosts(listed) {
       looked.clear();
       try {

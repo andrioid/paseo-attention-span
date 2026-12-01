@@ -8,10 +8,37 @@ import { prKey, type SearchName } from "./queries";
 type Path = (string | number)[];
 
 // Facts wherever they're null: never so in a whole answer.
-const FACTS = new Set(["id", "number", "url", "repository", "nameWithOwner", "createdAt", "commits", "assignees", "reviewRequests", "latestReviews", "reviewThreads", "comments", "timelineItems", "closingIssuesReferences", "nodes"]);
+const FACTS = new Set([
+  "id",
+  "number",
+  "url",
+  "repository",
+  "nameWithOwner",
+  "createdAt",
+  "commits",
+  "assignees",
+  "reviewRequests",
+  "latestReviews",
+  "reviewThreads",
+  "comments",
+  "timelineItems",
+  "closingIssuesReferences",
+  "nodes",
+]);
 // What decides nothing: without it a card shows less, or more than it should, but nothing that's on me goes and nothing is
 // offered. A reviewer I can't see still counts as asked.
-const EXTRAS = new Set<string | number>(["author", "opener", "requestedReviewer", "labels", "issueType", "issueFieldValues", "projectItems", "reactionGroups", "closedByPullRequestsReferences", "defaultBranchRef"]);
+const EXTRAS = new Set<string | number>([
+  "author",
+  "opener",
+  "requestedReviewer",
+  "labels",
+  "issueType",
+  "issueFieldValues",
+  "projectItems",
+  "reactionGroups",
+  "closedByPullRequestsReferences",
+  "defaultBranchRef",
+]);
 // Facts only where an error is of them, by list, as a whole answer may lack some: null reads as not a draft, not in
 // conflict, not from a fork, undecided, merged by someone else or as no words of mine, and so on.
 const PULL = ["isDraft", "updatedAt", "baseRefName", "headRefName", "isCrossRepository"];

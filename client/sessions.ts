@@ -10,16 +10,7 @@ import { providerOf, repoOfProject, repoPlace } from "../shared/identity";
 import * as rpc from "../shared/rpc";
 import type { SessionWorkspaceEntry } from "../shared/item-sessions";
 import type { PaseoAgentEntry } from "../shared/linked-sessions";
-import {
-  applySnapshot,
-  applyUpdates,
-  type SessionEntries,
-  type SessionResult,
-  type SessionUpdate,
-  sessionsOf,
-  type Stamp,
-  writeResult,
-} from "../shared/session-cache";
+import { applySnapshot, applyUpdates, type SessionEntries, type SessionResult, type SessionUpdate, sessionsOf, type Stamp, writeResult } from "../shared/session-cache";
 import { VIEW_QUERY_KEY, writeView } from "./data";
 import { sameName } from "../shared/names";
 import { wordsAt } from "../shared/words";
@@ -220,12 +211,7 @@ export interface Checkout {
 }
 
 // The item's own repo, or for an issue the repo its code lives in [SES-05, SES-07].
-export async function findCheckout(
-  paseo: Paseo,
-  config: Pick<AttentionConfig, "codeRepos">,
-  target: Target,
-  defaultBranch: (repo: string) => Promise<string | null>,
-): Promise<Checkout> {
+export async function findCheckout(paseo: Paseo, config: Pick<AttentionConfig, "codeRepos">, target: Target, defaultBranch: (repo: string) => Promise<string | null>): Promise<Checkout> {
   const repo = target.kind === "issue" ? codeRepoFor(config, target.repo) : target.repo;
   const project = await findProject(paseo, repo);
   if (sameName(repo, target.repo)) return { repo, project, baseBranch: target.defaultBranch };
@@ -286,8 +272,7 @@ export async function resolveAgentConfig(
 ): Promise<{ agent: AgentConfig; label: string }> {
   const { config: daemon } = await paseo.config.get();
   const profiles = daemon.agentProfiles ?? [];
-  const byName = (name: string | undefined) =>
-    name ? profiles.find((p) => p.id === name || sameName(p.name, name)) : undefined;
+  const byName = (name: string | undefined) => (name ? profiles.find((p) => p.id === name || sameName(p.name, name)) : undefined);
   const profile = profileId ? byName(profileId) : (byName(config.profiles[kind]) ?? byName(config.profiles.default));
   // A profile that names its model needs no provider lookup.
   const providers = profile?.model ? [] : await (source.readyProviders?.() ?? fetchProviders());

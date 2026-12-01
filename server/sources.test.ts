@@ -9,7 +9,35 @@ import { EMPTY_LEDGER } from "./changes";
 import type { AttentionService } from "./service";
 import { builders, fixture, fixtureChanges, REPO } from "./fixture";
 import { historyData } from "./github-adapter";
-import { at, both, type Both, type BothOptions, checksDone, deferred, doing, finished, fixtureSource, found, harness, HOST, mergedModel, MINUTE, never, noHistory, noted, notedOn, notes, now, onHost, only, ours, restarted, settle, SETTLES, START } from "./test-harness";
+import {
+  at,
+  both,
+  type Both,
+  type BothOptions,
+  checksDone,
+  deferred,
+  doing,
+  finished,
+  fixtureSource,
+  found,
+  harness,
+  HOST,
+  mergedModel,
+  MINUTE,
+  never,
+  noHistory,
+  noted,
+  notedOn,
+  notes,
+  now,
+  onHost,
+  only,
+  ours,
+  restarted,
+  settle,
+  SETTLES,
+  START,
+} from "./test-harness";
 import type { HistoryData } from "./model";
 import type { LiveFound, Source } from "./source";
 import { SETTLE_MS } from "./view";
@@ -22,7 +50,11 @@ const OTHER_KEY = ours(KEY);
 const ANOTHER = `${REPO}#108`; // and another
 const updating = { kind: "chip", chip: { text: "updating", tone: "neutral" } } as const;
 const paseo = {} as Parameters<AttentionService["turnEnded"]>[0];
-const chips = (view: AttentionView, key: string) => view.doing.flatMap((section) => section.items).find((item) => item.key === key)?.chips.map((chip) => chip.text);
+const chips = (view: AttentionView, key: string) =>
+  view.doing
+    .flatMap((section) => section.items)
+    .find((item) => item.key === key)
+    ?.chips.map((chip) => chip.text);
 const onGitHub = (keys: string[]) => keys.filter((key) => !key.startsWith(HOST));
 const theirs = (keys: string[]) => keys.filter((key) => key.startsWith(HOST));
 const isShown = (view: AttentionView) => JSON.stringify({ ...view, config: null }).includes(HOST);
@@ -59,7 +91,9 @@ describe("one view of two sources", () => {
       });
     // GitHub's, in order: P3s 161 tiny, 162 small (30 days old), 163 small (8 days old), 164 large, then 166 medium and 165.
     source.live.mockImplementation(async ({ now: when }) =>
-      found(when, () => ({ unclaimed: [pick(1, "🏝 P3 Low", "🐇 Small (0.5-2d)", at(-20 * 86_400_000)), pick(2, "🏝 P3 Low", "🐂 Medium (2-5d)", at(0)), pick(3, undefined, undefined, at(-999 * 86_400_000))] })),
+      found(when, () => ({
+        unclaimed: [pick(1, "🏝 P3 Low", "🐇 Small (0.5-2d)", at(-20 * 86_400_000)), pick(2, "🏝 P3 Low", "🐂 Medium (2-5d)", at(0)), pick(3, undefined, undefined, at(-999 * 86_400_000))],
+      })),
     );
     await start();
     const view = await now(service);
@@ -294,12 +328,20 @@ describe("what a source can't do", () => {
     const says = ({ view, card }: Awaited<ReturnType<typeof doingOnly>>, key: string) => [asksReviewers(card(key), view), actionDetail("ready", card(key), view).includes("review")];
     const h = await doingOnly("setReady");
     expect(h.offered(116)).toEqual(["ready"]);
-    expect([says(h, draft), says(h, ours(draft))]).toEqual([[true, true], [false, false]]);
+    expect([says(h, draft), says(h, ours(draft))]).toEqual([
+      [true, true],
+      [false, false],
+    ]);
   });
 
   it("NXT-05, NXT-07, NXT-11: Next up starts an issue there without claiming it, and neither claims, gives back nor closes it", async () => {
     const { view } = await doingOnly("merge");
-    const offers = (key: string, unclaimed: boolean) => issueOffers((unclaimed ? view.unclaimed : view.assigned).find((issue) => issue.key === key)!, unclaimed, view);
+    const offers = (key: string, unclaimed: boolean) =>
+      issueOffers(
+        (unclaimed ? view.unclaimed : view.assigned).find((issue) => issue.key === key)!,
+        unclaimed,
+        view,
+      );
     const [mine, free] = [`${REPO}#150`, `${REPO}#160`];
     expect(offers(free, true)).toEqual({ start: "Claim & start", claims: true, unclaims: false, closes: true });
     expect(offers(mine, false)).toEqual({ start: "Start", claims: false, unclaims: true, closes: true });
@@ -311,7 +353,12 @@ describe("what a source can't do", () => {
     const { view } = await doingOnly();
     const merged = `${REPO}#194`;
     const rows = wrapItems(view, [agent("a", merged), agent("b", ours(merged))], new Date(START)).map(({ wrap }) => [wrap.itemKey, !!wrap.ask, wrap.sessions.map(({ id }) => id)]);
-    expect(rows).toEqual(expect.arrayContaining([[`${REPO}#152`, true, ["a"]], [ours(merged), false, ["b"]]]));
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        [`${REPO}#152`, true, ["a"]],
+        [ours(merged), false, ["b"]],
+      ]),
+    );
     expect(rows).toHaveLength(2);
   });
 
@@ -332,7 +379,12 @@ describe("what others did", () => {
     const all = await now(h.service);
     expect(onGitHub(notedOn(all)).map(ours)).toEqual(theirs(notedOn(all)));
     const tapped = notes(all).find((note) => note.repo.startsWith(HOST) === key.startsWith(HOST))!;
-    expect(notes(all).map((note) => note.closedAt!)).toEqual(notes(all).map((note) => note.closedAt!).sort().reverse()); // newest first, whoever's
+    expect(notes(all).map((note) => note.closedAt!)).toEqual(
+      notes(all)
+        .map((note) => note.closedAt!)
+        .sort()
+        .reverse(),
+    ); // newest first, whoever's
     const others = notedOn(all).filter((note) => note !== `${tapped.repo}#${tapped.number}`);
     expect(notedOn(await h.service.gotIt([tapped.change!.id], true))).toEqual(others);
     const again = await restarted(h);
@@ -380,7 +432,10 @@ describe("extra refreshes", () => {
   });
 
   const running = async ({ github }: Both) => void github.live.mockImplementationOnce(async (_config, when) => fixture(when));
-  const others = (change?: Parameters<typeof found>[1]) => async ({ source }: Both) => void source.live.mockImplementationOnce(async ({ now: when }) => found(when, change));
+  const others =
+    (change?: Parameters<typeof found>[1]) =>
+    async ({ source }: Both) =>
+      void source.live.mockImplementationOnce(async ({ now: when }) => found(when, change));
   const checking = (data: LiveFound["data"]) => ({ mine: data.mine.map((pr) => ({ ...pr, checks: "passing" as const, checking: pr.key === OTHER_KEY })) });
   it.each([
     ["checks running on GitHub refresh", "github", running],

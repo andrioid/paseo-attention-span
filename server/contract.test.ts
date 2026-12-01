@@ -18,7 +18,12 @@ let cli: (args: string[], input: string) => Answer | null = () => null;
 vi.mock("node:child_process", async (original) => ({
   ...(await original<object>()),
   spawn: (_command: string, args: string[]) => {
-    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), kill: () => {}, stdin: Object.assign(new EventEmitter(), { end: (input: string) => ask(input) }) });
+    const child = Object.assign(new EventEmitter(), {
+      stdout: new EventEmitter(),
+      stderr: new EventEmitter(),
+      kill: () => {},
+      stdin: Object.assign(new EventEmitter(), { end: (input: string) => ask(input) }),
+    });
     const ask = (input: string) => {
       const answer = cli(args, input);
       if (!answer) return;
@@ -37,7 +42,10 @@ const nodes = <T>(...found: T[]) => ({ nodes: found });
 // to me; mine that others merged or closed; and what I merged, in History.
 type List = "mine" | "reviews" | "assigned" | "merged";
 const has = () => ({
-  mine: [1, 2], reviews: [11, 12], assigned: [21, 22], merged: [31, 32],
+  mine: [1, 2],
+  reviews: [11, 12],
+  assigned: [21, 22],
+  merged: [31, 32],
   taken: {} as Record<number, string>,
   // Missing where the site doesn't say who, GitHub with an error, and null for an account that's gone.
   ended: [] as { number: number; merged: boolean; by?: string | null }[],
@@ -75,7 +83,8 @@ function gitHubSite(): Site {
   const { pr, pickable } = builders(new Date(START));
   const repository = { nameWithOwner: SHOP };
   const node = (number: number) => ({ id: `PR_${number}`, number, title: `Change ${number}`, url: `https://github.com/${SHOP}/pull/${number}`, repository });
-  const error = (hidden: boolean, path: unknown[]) => (hidden ? { type: "FORBIDDEN", message: "Resource protected by organization SAML enforcement.", path } : { message: "Something went wrong while executing your query.", path });
+  const error = (hidden: boolean, path: unknown[]) =>
+    hidden ? { type: "FORBIDDEN", message: "Resource protected by organization SAML enforcement.", path } : { message: "Something went wrong while executing your query.", path };
   const users = (...logins: string[]) => nodes(...logins.map((login) => ({ login })));
   cli = (args, input) => {
     if (site.hangs) return null;
@@ -89,13 +98,57 @@ function gitHubSite(): Site {
     const errors: object[] = [];
     const checks = ["commits", "nodes", 0, "commit", "statusCheckRollup"];
     const lists: Record<string, () => { found: unknown[]; errors: object[] }> = {
-      mine: () => listOf(facts, "mine", facts.mine, (n) => pr(n, { title: `Café ${n}`, assignees: users(...(facts.taken[n] ? [facts.taken[n]] : [])) }, "FAILURE"), (found) => ({ ...found, commits: nodes({ commit: { committedDate: at(-DAY), statusCheckRollup: null } }) }), checks, error),
-      reviews: () => listOf(facts, "reviews", facts.reviews, (n) => pr(n, { author: bob, reviewRequests: nodes({ requestedReviewer: { login } }) }), (found) => found, [], error),
-      assigned: () => listOf(facts, "assigned", facts.assigned, (n) => ({ ...pickable(n, {}), id: `I_${n}` }), (found) => found, [], error),
-      merged: () => listOf(facts, "merged", facts.merged, (n) => ({ ...node(n), body: "", mergedAt: at(-DAY), mergedBy: { login }, closingIssuesReferences: nodes() }), (found) => found, [], error),
+      mine: () =>
+        listOf(
+          facts,
+          "mine",
+          facts.mine,
+          (n) => pr(n, { title: `Café ${n}`, assignees: users(...(facts.taken[n] ? [facts.taken[n]] : [])) }, "FAILURE"),
+          (found) => ({ ...found, commits: nodes({ commit: { committedDate: at(-DAY), statusCheckRollup: null } }) }),
+          checks,
+          error,
+        ),
+      reviews: () =>
+        listOf(
+          facts,
+          "reviews",
+          facts.reviews,
+          (n) => pr(n, { author: bob, reviewRequests: nodes({ requestedReviewer: { login } }) }),
+          (found) => found,
+          [],
+          error,
+        ),
+      assigned: () =>
+        listOf(
+          facts,
+          "assigned",
+          facts.assigned,
+          (n) => ({ ...pickable(n, {}), id: `I_${n}` }),
+          (found) => found,
+          [],
+          error,
+        ),
+      merged: () =>
+        listOf(
+          facts,
+          "merged",
+          facts.merged,
+          (n) => ({ ...node(n), body: "", mergedAt: at(-DAY), mergedBy: { login }, closingIssuesReferences: nodes() }),
+          (found) => found,
+          [],
+          error,
+        ),
       ended: () => {
         const who = (by: string | null) => by && { login: by };
-        const found = facts.ended.map(({ number, merged, by }) => ({ ...node(number), merged, mergedAt: merged ? at(-MINUTE) : null, closedAt: at(-MINUTE), mergedBy: (merged && by && who(by)) || null, assignees: nodes(), timelineItems: nodes({ actor: who(by ?? null) }) }));
+        const found = facts.ended.map(({ number, merged, by }) => ({
+          ...node(number),
+          merged,
+          mergedAt: merged ? at(-MINUTE) : null,
+          closedAt: at(-MINUTE),
+          mergedBy: (merged && by && who(by)) || null,
+          assignees: nodes(),
+          timelineItems: nodes({ actor: who(by ?? null) }),
+        }));
         const unsaid = facts.ended.flatMap(({ merged, by }, at) => (by === undefined ? [error(false, ["nodes", at, ...(merged ? ["mergedBy"] : ["timelineItems", "nodes", 0, "actor"])])] : []));
         return { found, errors: unsaid };
       },
@@ -108,7 +161,16 @@ function gitHubSite(): Site {
     for (const [, alias, id] of query.matchAll(/(a\d+): node\(id: "PR_(\d+)"\)/g)) {
       const by = facts.taken[Number(id)];
       const broken = site.broken.includes(Number(id));
-      data[alias] = broken || !by ? null : { __typename: "PullRequest", ...node(Number(id)), state: "OPEN", assignees: users(by), timelineItems: nodes({ __typename: "AssignedEvent", createdAt: at(-MINUTE), actor: { login: by }, assignee: { login: by } }) };
+      data[alias] =
+        broken || !by
+          ? null
+          : {
+              __typename: "PullRequest",
+              ...node(Number(id)),
+              state: "OPEN",
+              assignees: users(by),
+              timelineItems: nodes({ __typename: "AssignedEvent", createdAt: at(-MINUTE), actor: { login: by }, assignee: { login: by } }),
+            };
       if (broken) errors.push(site.pathless ? { message: "Timeout" } : { message: "Timeout", path: [alias] });
     }
     return answered({ data, ...(errors.length ? { errors } : {}) });
@@ -122,7 +184,10 @@ function gitLabSite(): Site {
   const who = (username: string) => ({ username, avatarUrl: null, bot: false });
   const project = { fullPath: path, repository: { rootRef: "main" } };
   const brief = (iid: number, kind = "MergeRequest") => ({ id: `gid://gitlab/${kind}/${iid}`, iid: String(iid), title: `Café ${iid}`, webUrl: `https://${host}/${path}/-/${iid}`, project });
-  const error = (hidden: boolean, at: unknown[]) => ({ message: hidden ? "The resource that you are attempting to access does not exist or you don't have permission to perform this action" : "Request timed out", path: at });
+  const error = (hidden: boolean, at: unknown[]) => ({
+    message: hidden ? "The resource that you are attempting to access does not exist or you don't have permission to perform this action" : "Request timed out",
+    path: at,
+  });
   cli = (args, input) => {
     if (site.hangs) return null;
     if (args[0] === "config") return { code: 0, stdout: `${host}\n` };
@@ -131,27 +196,105 @@ function gitLabSite(): Site {
     // An account that's gone has given its work to the Ghost User.
     if (!input) return closed ? answered({ closed_by: closed.by === undefined ? null : { username: closed.by ?? "ghost" } }) : { code: 1, stdout: "" };
     const { query, variables = {} } = JSON.parse(input) as { query: string; variables?: { logins?: string[] } };
-    const asked = query.includes("a0: ") ? "lookup" : query.includes("mine:") ? "mine" : query.includes("mrs: authored") ? "merged" : query.includes("reviews:") ? "reviews" : query.includes("assigneeUsernames") && query.includes("opened") ? "assigned" : query.includes("state: closed, updatedAfter") ? "ended" : query.includes("todos(") ? "todos" : "other";
+    const asked = query.includes("a0: ")
+      ? "lookup"
+      : query.includes("mine:")
+        ? "mine"
+        : query.includes("mrs: authored")
+          ? "merged"
+          : query.includes("reviews:")
+            ? "reviews"
+            : query.includes("assigneeUsernames") && query.includes("opened")
+              ? "assigned"
+              : query.includes("state: closed, updatedAfter")
+                ? "ended"
+                : query.includes("todos(")
+                  ? "todos"
+                  : "other";
     const login = site.me(asked);
     const facts = login === "me" ? site : { ...THEIRS, me: site.me };
     const data: Record<string, unknown> = { currentUser: { username: login, webUrl: `https://${host}/${login}` } };
     const errors: object[] = [];
     const mr = (iid: number, fields: object = {}) => ({
-      ...brief(iid), state: "opened", draft: false, createdAt: at(-2 * DAY), updatedAt: at(-DAY), description: "", descriptionHtml: "", author: who(login), notes: nodes(), reviewers: nodes(),
-      sourceBranch: `b${iid}`, targetBranch: "main", diffHeadSha: `sha${iid}`, sourceProjectId: 1, targetProjectId: 1, assignees: nodes(...(facts.taken[iid] ? [who(facts.taken[iid])] : [])), commits: nodes(),
-      headPipeline: { status: "FAILED" } as object | null, conflicts: false, detailedMergeStatus: "CI_MUST_PASS", divergedFromTargetBranch: false, shouldBeRebased: false, rebaseInProgress: false, mergeError: null,
-      autoMergeEnabled: false, approved: true, approvedBy: nodes(), userPermissions: { canMerge: true }, ...fields,
+      ...brief(iid),
+      state: "opened",
+      draft: false,
+      createdAt: at(-2 * DAY),
+      updatedAt: at(-DAY),
+      description: "",
+      descriptionHtml: "",
+      author: who(login),
+      notes: nodes(),
+      reviewers: nodes(),
+      sourceBranch: `b${iid}`,
+      targetBranch: "main",
+      diffHeadSha: `sha${iid}`,
+      sourceProjectId: 1,
+      targetProjectId: 1,
+      assignees: nodes(...(facts.taken[iid] ? [who(facts.taken[iid])] : [])),
+      commits: nodes(),
+      headPipeline: { status: "FAILED" } as object | null,
+      conflicts: false,
+      detailedMergeStatus: "CI_MUST_PASS",
+      divergedFromTargetBranch: false,
+      shouldBeRebased: false,
+      rebaseInProgress: false,
+      mergeError: null,
+      autoMergeEnabled: false,
+      approved: true,
+      approvedBy: nodes(),
+      userPermissions: { canMerge: true },
+      ...fields,
     });
     const lists: Record<string, () => { found: unknown[]; errors: object[] }> = {
       mine: () => listOf(facts, "mine", facts.mine, mr, (found) => ({ ...found, headPipeline: null }), ["headPipeline"], error),
-      reviews: () => listOf(facts, "reviews", facts.reviews, (n) => mr(n, { author: who("bob"), reviewers: nodes({ ...who(login), mergeRequestInteraction: { reviewState: "UNREVIEWED" } }) }), (found) => found, [], error),
-      assigned: () => listOf(facts, "assigned", variables.logins?.[0] === login ? facts.assigned : [], (n) => ({ ...brief(n, "Issue"), createdAt: at(-DAY), reference: `${path}#${n}`, labels: nodes() }), (found) => found, [], error),
-      merged: () => listOf(facts, "merged", facts.merged, (n) => ({ ...brief(n), mergedAt: at(-DAY), author: who(login), mergeUser: who(login), labels: nodes() }), (found) => found, [], error),
+      reviews: () =>
+        listOf(
+          facts,
+          "reviews",
+          facts.reviews,
+          (n) => mr(n, { author: who("bob"), reviewers: nodes({ ...who(login), mergeRequestInteraction: { reviewState: "UNREVIEWED" } }) }),
+          (found) => found,
+          [],
+          error,
+        ),
+      assigned: () =>
+        listOf(
+          facts,
+          "assigned",
+          variables.logins?.[0] === login ? facts.assigned : [],
+          (n) => ({ ...brief(n, "Issue"), createdAt: at(-DAY), reference: `${path}#${n}`, labels: nodes() }),
+          (found) => found,
+          [],
+          error,
+        ),
+      merged: () =>
+        listOf(
+          facts,
+          "merged",
+          facts.merged,
+          (n) => ({ ...brief(n), mergedAt: at(-DAY), author: who(login), mergeUser: who(login), labels: nodes() }),
+          (found) => found,
+          [],
+          error,
+        ),
     };
     const list = lists[asked]?.() ?? { found: [], errors: [] };
     const within: Record<string, string[]> = { mine: ["mine"], reviews: ["reviews"], merged: ["mrs"] };
     errors.push(...list.errors.map((of) => ({ ...of, path: ["list", ...(within[asked] ?? []), ...(of as { path: unknown[] }).path] })));
-    const ended = (merged: boolean) => nodes(...facts.ended.filter((of) => of.merged === merged).map(({ number, by }) => ({ ...brief(number), sourceBranch: "b", mergedAt: merged ? at(-MINUTE) : null, closedAt: at(-MINUTE), mergeUser: merged && by !== undefined ? who(by ?? "ghost") : null, assignees: nodes() })));
+    const ended = (merged: boolean) =>
+      nodes(
+        ...facts.ended
+          .filter((of) => of.merged === merged)
+          .map(({ number, by }) => ({
+            ...brief(number),
+            sourceBranch: "b",
+            mergedAt: merged ? at(-MINUTE) : null,
+            closedAt: at(-MINUTE),
+            mergeUser: merged && by !== undefined ? who(by ?? "ghost") : null,
+            assignees: nodes(),
+          })),
+      );
     if (asked === "mine" || asked === "reviews") data.list = { [asked]: nodes(...list.found) };
     else if (asked === "assigned") data.list = nodes(...list.found);
     else if (asked === "ended") data.list = { merged: ended(true), closed: ended(false) };
@@ -160,7 +303,15 @@ function gitLabSite(): Site {
     for (const [, alias, id] of query.matchAll(/(a\d+): mergeRequest\(id: "gid:\/\/gitlab\/MergeRequest\/(\d+)"\)/g)) {
       const by = facts.taken[Number(id)];
       const broken = site.broken.includes(Number(id));
-      data[alias] = broken || !by ? null : { ...brief(Number(id)), state: "opened", assignees: nodes(who(by)), notes: nodes({ body: `assigned to @${by}`, createdAt: at(-MINUTE), author: who(by), systemNoteMetadata: { action: "assignee" } }) };
+      data[alias] =
+        broken || !by
+          ? null
+          : {
+              ...brief(Number(id)),
+              state: "opened",
+              assignees: nodes(who(by)),
+              notes: nodes({ body: `assigned to @${by}`, createdAt: at(-MINUTE), author: who(by), systemNoteMetadata: { action: "assignee" } }),
+            };
       if (broken) errors.push(site.pathless ? { message: "Timeout" } : { message: "Timeout", path: [alias] });
     }
     return answered({ data, ...(errors.length ? { errors } : {}) });
@@ -178,17 +329,31 @@ async function shown(site: Site, config: object = {}) {
 const listed = (view: AttentionView): Record<List, number[]> => {
   const cards = view.doing.flatMap(({ items }) => items);
   const numbers = (of: { number: number }[]) => of.map(({ number }) => number).sort((a, b) => a - b);
-  return { mine: numbers(cards.filter(({ section }) => section !== "review")), reviews: numbers(cards.filter(({ section }) => section === "review")), assigned: numbers(view.assigned), merged: numbers(view.history.filter(({ section }) => section === "done")) };
+  return {
+    mine: numbers(cards.filter(({ section }) => section !== "review")),
+    reviews: numbers(cards.filter(({ section }) => section === "review")),
+    assigned: numbers(view.assigned),
+    merged: numbers(view.history.filter(({ section }) => section === "done")),
+  };
 };
-const chips = (view: AttentionView, key: string) => view.doing.flatMap(({ items }) => items).find((item) => item.key === key)?.chips.map(({ text }) => text) ?? [];
-const said = (view: AttentionView) => notes(view).map(({ change }) => [change!.kind, change!.number, change!.actor].filter(Boolean).join(" ")).sort();
+const chips = (view: AttentionView, key: string) =>
+  view.doing
+    .flatMap(({ items }) => items)
+    .find((item) => item.key === key)
+    ?.chips.map(({ text }) => text) ?? [];
+const said = (view: AttentionView) =>
+  notes(view)
+    .map(({ change }) => [change!.kind, change!.number, change!.actor].filter(Boolean).join(" "))
+    .sort();
 const feedOf = (list: List) => (list === "merged" ? "history" : "live");
 
 beforeEach(() => void vi.spyOn(console, "error").mockImplementation(() => {}));
 afterEach(() => void vi.restoreAllMocks());
 
-describe.each([["GitHub", gitHubSite], ["GitLab", gitLabSite]] as const)("%s", (name, made) => {
-
+describe.each([
+  ["GitHub", gitHubSite],
+  ["GitLab", gitLabSite],
+] as const)("%s", (name, made) => {
   it("SRC-01: what's answered is what's shown", async () => {
     const site = made();
     const { view } = await shown(site);
@@ -228,27 +393,45 @@ describe.each([["GitHub", gitHubSite], ["GitLab", gitLabSite]] as const)("%s", (
 
   it("HIS-07: who merged or closed mine is said", async () => {
     const site = made();
-    site.ended = [{ number: 41, merged: true, by: "bob" }, { number: 42, merged: false, by: "carol" }, { number: 43, merged: true, by: "me" }];
+    site.ended = [
+      { number: 41, merged: true, by: "bob" },
+      { number: 42, merged: false, by: "carol" },
+      { number: 43, merged: true, by: "me" },
+    ];
     expect(said((await shown(site)).view)).toEqual(["closed 42 carol", "merged 41 bob"]);
   });
 
   it("HIS-07: an account that's gone merged or closed mine: someone did, and not me", async () => {
     const site = made();
-    site.ended = [{ number: 41, merged: true, by: null }, { number: 42, merged: false, by: null }];
-    expect((await shown(site)).view.history.filter(({ change }) => change).map(({ change }) => `${change!.kind} ${change!.number}`).sort()).toEqual(["closed 42", "merged 41"]);
+    site.ended = [
+      { number: 41, merged: true, by: null },
+      { number: 42, merged: false, by: null },
+    ];
+    expect(
+      (await shown(site)).view.history
+        .filter(({ change }) => change)
+        .map(({ change }) => `${change!.kind} ${change!.number}`)
+        .sort(),
+    ).toEqual(["closed 42", "merged 41"]);
   });
 
   // GitHub answers that with an error, and for an account that's gone with nothing.
   it("HIS-07: who merged or closed mine isn't known: nobody's said to have", async () => {
     const site = made();
     const h = await shown(site);
-    site.ended = [{ number: 41, merged: true }, { number: 42, merged: false }];
+    site.ended = [
+      { number: 41, merged: true },
+      { number: 42, merged: false },
+    ];
     const view = await h.refresh();
     expect([said(view), view.feeds.live.error === null]).toEqual([[], name === "GitLab"]);
   });
 
   const PLACE = { gitlab: { nextUp: { projects: ["group/app"] } }, nextUp: { repos: [SHOP] } };
-  it.each([["", {}], [", Next up looking somewhere too", PLACE]])("PRIV-01: signed in as someone else since, the lists are theirs and my notes gone, and what I dismissed stays so%s", async (_where, config) => {
+  it.each([
+    ["", {}],
+    [", Next up looking somewhere too", PLACE],
+  ])("PRIV-01: signed in as someone else since, the lists are theirs and my notes gone, and what I dismissed stays so%s", async (_where, config) => {
     const site = made();
     site.ended = [{ number: 41, merged: true, by: "bob" }];
     const h = await shown(site, config);

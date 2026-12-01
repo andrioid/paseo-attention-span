@@ -122,7 +122,13 @@ function Coverage() {
           disabled={saving}
           canAdd={canAdd}
           onChange={(next) => keep({ nextUp: next }, () => saveNextUp({ host, ...next }))}
-          caption={nextUp.mine || nextUp.orgs.length || nextUp.repos.length ? "Next up suggests unclaimed issues from these." : orgs.length || repos.length ? `None chosen: using the ${gitHub ? "orgs and repos" : "groups and projects"} above.` : `None chosen: using your Paseo projects${gitHub ? "" : ` on ${host}`}.`}
+          caption={
+            nextUp.mine || nextUp.orgs.length || nextUp.repos.length
+              ? "Next up suggests unclaimed issues from these."
+              : orgs.length || repos.length
+                ? `None chosen: using the ${gitHub ? "orgs and repos" : "groups and projects"} above.`
+                : `None chosen: using your Paseo projects${gitHub ? "" : ` on ${host}`}.`
+          }
         />
         <NextUpFields at={{ host, provider }} value={fields} disabled={saving} onChange={(role, field) => keep({ fields: { ...fields, [role]: field } }, () => saveFields({ host, [role]: field }))} />
       </>
@@ -136,14 +142,22 @@ function Coverage() {
           <SettingsCard>
             <SettingsSwitch
               label="Follow threads I've commented on"
-              hint={followThreads ? "Recent replies after your comment on other people's threads show under Answered" : "Only tags bring other people's threads back. Your own issues and PRs show any recent reply"}
+              hint={
+                followThreads
+                  ? "Recent replies after your comment on other people's threads show under Answered"
+                  : "Only tags bring other people's threads back. Your own issues and PRs show any recent reply"
+              }
               value={followThreads}
               disabled={saving}
               onValueChange={(on) => void write(null, { followThreads: on }, () => saveFollow({ on }))}
             />
             <SettingsSwitch
               label="Only questions wait"
-              hint={onlyQuestionsWait ? "Your issues and comments wait on someone only when they ask a question. A tag alone waits on nobody" : "Your issues and comments wait on whoever they tag, and on an answer to any question"}
+              hint={
+                onlyQuestionsWait
+                  ? "Your issues and comments wait on someone only when they ask a question. A tag alone waits on nobody"
+                  : "Your issues and comments wait on whoever they tag, and on an answer to any question"
+              }
               value={onlyQuestionsWait}
               disabled={saving}
               onValueChange={(on) => void write(null, { onlyQuestionsWait: on }, () => saveOnlyQuestions({ on }))}
@@ -158,7 +172,13 @@ function Coverage() {
       </View>
       <SettingsSection title="Hosts">
         {/* Above the hosts, as a lone one is long. */}
-        {setup.data ? uncheckedLines(setup.data).map((line) => <Text key={line} style={styles.muted}>{line}</Text>) : null}
+        {setup.data
+          ? uncheckedLines(setup.data).map((line) => (
+              <Text key={line} style={styles.muted}>
+                {line}
+              </Text>
+            ))
+          : null}
         <SettingsCard>
           {setup.data ? (
             hostRows(withTaps(setup.data.hosts, taps), coverage.data, opened).map((row) => (
@@ -196,7 +216,11 @@ function Host({ row, error, onFold, onSwitch, children }: { row: HostRow; error:
         <View style={{ flex: 1, minWidth: 0, alignItems: "flex-start", gap: 4 }}>
           <Text style={styles.text}>{host}</Text>
           <Text style={[styles.muted, help ? { color: styles.c.statusDanger } : null]}>{text}</Text>
-          {help ? <View style={{ flexDirection: "row", marginTop: 6 }}><Button label={help.label} variant="calm" onPress={() => getHelp(help)} /></View> : null}
+          {help ? (
+            <View style={{ flexDirection: "row", marginTop: 6 }}>
+              <Button label={help.label} variant="calm" onPress={() => getHelp(help)} />
+            </View>
+          ) : null}
           {error ? <Text style={styles.danger}>{error}</Text> : null}
         </View>
         {folds ? <Button icon={open ? "chevronDown" : "chevronRight"} variant="ghost" accessibilityLabel={`${open ? "Fold" : "Open"} ${host}`} onPress={onFold} /> : null}
@@ -224,7 +248,21 @@ function Group({ title, caption, children }: { title: string; caption: string; c
 }
 
 // Where Next up looks [NXT-04]: my own repos, orgs I belong to, and single repos. Each is its own chip on Next up [NXT-09].
-function NextUpSources({ at: { host, provider }, value, disabled, canAdd, onChange, caption }: { at: At; value: Chosen["nextUp"]; disabled: boolean; canAdd: boolean; onChange: (next: Chosen["nextUp"]) => Promise<void>; caption: string }) {
+function NextUpSources({
+  at: { host, provider },
+  value,
+  disabled,
+  canAdd,
+  onChange,
+  caption,
+}: {
+  at: At;
+  value: Chosen["nextUp"];
+  disabled: boolean;
+  canAdd: boolean;
+  onChange: (next: Chosen["nextUp"]) => Promise<void>;
+  caption: string;
+}) {
   const fetchOrgs = useRpc(rpc.myOrgs);
   const myOrgs = useQuery({ queryKey: myOrgsKey(host), queryFn: () => fetchOrgs({ host }), enabled: canAdd });
   const { anOrg, orgs, mine } = WORDS[provider].covers;
@@ -250,7 +288,14 @@ function NextUpSources({ at: { host, provider }, value, disabled, canAdd, onChan
           onValueChange={(org) => void (org && onChange({ ...value, orgs: [...value.orgs, org] }))}
         />
       )}
-      <AddRow at={{ host, provider }} kind="repo" placeholder={provider === "github" ? "owner/name" : undefined} existing={value.repos} disabled={disabled || !canAdd} onAdd={(name) => onChange({ ...value, repos: [...value.repos, name] })} />
+      <AddRow
+        at={{ host, provider }}
+        kind="repo"
+        placeholder={provider === "github" ? "owner/name" : undefined}
+        existing={value.repos}
+        disabled={disabled || !canAdd}
+        onAdd={(name) => onChange({ ...value, repos: [...value.repos, name] })}
+      />
     </Group>
   );
 }
@@ -272,7 +317,17 @@ const SCOPE_HINT: Record<FieldRole, string> = {
 
 // Which org issue fields rank and filter Next up [NXT-04], picked from the fields its orgs have, or on GitLab the scopes of the
 // labels where it looks. Until I pick, one named after the role is used, so an org with Priority and Effort needs no setup.
-function NextUpFields({ at: { host, provider }, value, disabled, onChange }: { at: At; value: Chosen["fields"]; disabled: boolean; onChange: (role: FieldRole, field: string | null) => Promise<void> }) {
+function NextUpFields({
+  at: { host, provider },
+  value,
+  disabled,
+  onChange,
+}: {
+  at: At;
+  value: Chosen["fields"];
+  disabled: boolean;
+  onChange: (role: FieldRole, field: string | null) => Promise<void>;
+}) {
   const fetchFields = useRpc(rpc.issueFields);
   const available = useQuery({ queryKey: fieldsKey(host), queryFn: () => fetchFields({ host }) });
   const gitHub = provider === "github";
@@ -296,8 +351,8 @@ function NextUpFields({ at: { host, provider }, value, disabled, onChange }: { a
             ? "None of the places Next up looks in have scoped labels, so it lists issues oldest first."
             : "Scopes of labels like priority::1. Values without a number rank by name until config.json gives them an order."
           : available.data && fields.length === 0
-          ? "None of the organizations Next up looks in have issue fields, so it lists issues oldest first."
-          : "Org issue fields from the organizations Next up looks in. Values rank in the order the organization lists them."
+            ? "None of the organizations Next up looks in have issue fields, so it lists issues oldest first."
+            : "Org issue fields from the organizations Next up looks in. Values rank in the order the organization lists them."
       }
     >
       {FIELD_ROLES.map((role) => {
@@ -336,7 +391,9 @@ function ProjectsRow() {
   const access = useQuery({ queryKey: PROJECTS_QUERY_KEY, queryFn: () => check({}), staleTime: 0 });
   const status = access.data;
   if (status?.state === "missing" && status.token === "gh")
-    return <SettingsAction label="Projects" hint={`Needs the read:project scope. Run ${SCOPE_COMMAND} on this host`} actionLabel="Copy command" onPress={() => copy(SCOPE_COMMAND, "Copied the command")} />;
+    return (
+      <SettingsAction label="Projects" hint={`Needs the read:project scope. Run ${SCOPE_COMMAND} on this host`} actionLabel="Copy command" onPress={() => copy(SCOPE_COMMAND, "Copied the command")} />
+    );
   const hint =
     status?.state === "missing"
       ? `Your token comes from ${status.token}. Give it read:project (classic) or Projects: read (fine-grained), then restart the daemon`
@@ -357,7 +414,21 @@ function ProjectsRow() {
 }
 
 // Each name is checked on its host before it's saved; the exact name it has there is what's kept.
-function AddRow({ at: { host, provider }, kind, placeholder, existing, disabled, onAdd }: { at: At; kind: CoverageKind; placeholder?: string; existing: string[]; disabled: boolean; onAdd: (name: string) => Promise<void> }) {
+function AddRow({
+  at: { host, provider },
+  kind,
+  placeholder,
+  existing,
+  disabled,
+  onAdd,
+}: {
+  at: At;
+  kind: CoverageKind;
+  placeholder?: string;
+  existing: string[];
+  disabled: boolean;
+  onAdd: (name: string) => Promise<void>;
+}) {
   const styles = useStyles();
   const check = useRpc(rpc.checkCoverage);
   const [text, setText] = useState("");

@@ -49,7 +49,8 @@ export class UpdateCheck {
 
   private cached(): Promise<UpdateNotice | null> {
     if (this.last && this.now() - this.last.at < this.last.ttl) return Promise.resolve(this.last.notice);
-    this.inFlight ??= this.paseo.check()
+    this.inFlight ??= this.paseo
+      .check()
       .then(
         (notice) => (this.last = { at: this.now(), ttl: EVERY_MS, notice }),
         (error) => {

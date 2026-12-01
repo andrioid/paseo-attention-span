@@ -2,17 +2,7 @@ import { openExternalUrl } from "@getpaseo/plugin/client";
 import { useMemo, useState } from "react";
 import { Text, View } from "react-native";
 import { ago } from "../shared/format";
-import {
-  type AgentSummary,
-  type Chip,
-  type Hosts,
-  type IssueCloseReason,
-  matchSessions,
-  type NextUpIssue,
-  type ProjectInfo,
-  type UnclaimedSource,
-  type Viewer,
-} from "../shared/attention";
+import { type AgentSummary, type Chip, type Hosts, type IssueCloseReason, matchSessions, type NextUpIssue, type ProjectInfo, type UnclaimedSource, type Viewer } from "../shared/attention";
 import type { NextUpSource } from "../shared/config";
 import { issueOffers, sessionSignal } from "../shared/item-view";
 import { closeReasons, numberOf, wordsAt } from "../shared/words";
@@ -69,10 +59,42 @@ interface Props {
 
 export type IssueRowProps = RowProps;
 
-type RowProps = Omit<Props, "calm" | "openSettings" | "assigned" | "unclaimed" | "unclaimedFrom" | "selected" | "sources" | "selectedSources" | "projects" | "selectedProjects" | "onFilter" | "byRepo" | "onByRepo" | "onNewIssue">;
+type RowProps = Omit<
+  Props,
+  | "calm"
+  | "openSettings"
+  | "assigned"
+  | "unclaimed"
+  | "unclaimedFrom"
+  | "selected"
+  | "sources"
+  | "selectedSources"
+  | "projects"
+  | "selectedProjects"
+  | "onFilter"
+  | "byRepo"
+  | "onByRepo"
+  | "onNewIssue"
+>;
 
 // Assigned issues first [NXT-06], then unclaimed ones [NXT-01]; both already ranked by the server [NXT-02].
-export function NextUpList({ calm, openSettings, assigned, unclaimed, unclaimedFrom, selected, sources, selectedSources, projects, selectedProjects, onFilter, byRepo, onByRepo, onNewIssue, ...rowProps }: Props) {
+export function NextUpList({
+  calm,
+  openSettings,
+  assigned,
+  unclaimed,
+  unclaimedFrom,
+  selected,
+  sources,
+  selectedSources,
+  projects,
+  selectedProjects,
+  onFilter,
+  byRepo,
+  onByRepo,
+  onNewIssue,
+  ...rowProps
+}: Props) {
   const styles = useStyles();
   const filter = useMemo(
     () => nextUpFilter({ unclaimed, selected, sources, selectedSources, projects, selectedProjects }),
@@ -125,14 +147,7 @@ export function NextUpList({ calm, openSettings, assigned, unclaimed, unclaimedF
           }
         />
         {/* Source, project and scope filters behind one button, so they take no room above the list [NXT-03, NXT-09]. */}
-        {filtering ? (
-          <FilterSheet
-            groups={groups}
-            onToggle={(kind, id) => onFilter(filter.toggle(kind, id))}
-            onClear={() => onFilter(CLEAR_FILTER)}
-            onClose={() => setFiltering(false)}
-          />
-        ) : null}
+        {filtering ? <FilterSheet groups={groups} onToggle={(kind, id) => onFilter(filter.toggle(kind, id))} onClear={() => onFilter(CLEAR_FILTER)} onClose={() => setFiltering(false)} /> : null}
         {unclaimedFrom === "none" ? (
           <Text style={styles.text}>No repos to look in. Register a project in Paseo, or choose where Next up looks in Settings.</Text>
         ) : shown.length === 0 ? (
@@ -195,7 +210,20 @@ const KIND_TONES: Partial<Record<WorkKind, Tone>> = { bug: "bad", feature: "good
 const issueFacts = (issue: NextUpIssue) => [`${ago(issue.createdAt)} old`, ...(issue.work ? [issue.work.name] : [])];
 
 // Its main action and ›; tapping it opens the sheet with the description, Claim or Unclaim [ATT-06, NXT-07].
-export function IssueRow({ issue, claim, first, agents, viewer, busy, fetchDetails, onStart, onOptions, onClaim, onCloseIssue, onOpenAgent }: RowProps & { issue: NextUpIssue; claim: boolean; first: boolean }) {
+export function IssueRow({
+  issue,
+  claim,
+  first,
+  agents,
+  viewer,
+  busy,
+  fetchDetails,
+  onStart,
+  onOptions,
+  onClaim,
+  onCloseIssue,
+  onOpenAgent,
+}: RowProps & { issue: NextUpIssue; claim: boolean; first: boolean }) {
   const [sheet, setSheet] = useState(false);
   // The sheet opens at once; what it fetches fills in [ATT-06].
   const open = () => setSheet(true);
@@ -215,7 +243,11 @@ export function IssueRow({ issue, claim, first, agents, viewer, busy, fetchDetai
       mark={{ icon: kind ? KIND_ICONS[kind] : "issue", tone: (kind && KIND_TONES[kind]) ?? "neutral" }}
       title={issue.title}
       accessibilityLabel={`${issue.work ? `${issue.work.name}: ` : ""}${issue.title}, more`}
-      meta={{ place: { ...place, viewer }, when: issueFacts(issue).join(" · "), signals: sessions[0] ? [...prSignal(issue, viewer?.hosts), sessionSignal(sessions[0])] : prSignal(issue, viewer?.hosts) }}
+      meta={{
+        place: { ...place, viewer },
+        when: issueFacts(issue).join(" · "),
+        signals: sessions[0] ? [...prSignal(issue, viewer?.hosts), sessionSignal(sessions[0])] : prSignal(issue, viewer?.hosts),
+      }}
       extra={<IssuePills issue={issue} />}
       onOpen={open}
       hover={prefetch}
@@ -298,14 +330,32 @@ function IssueSheet({
         ]),
     ...(offers.claims ? [{ key: "claim", icon: "claim" as const, label: "Claim", detail: "Assigns you, without starting a session", onPress: close(() => onClaim(issue, true)) }] : []),
     ...(offers.unclaims
-      ? [{ key: "unclaim", icon: "unclaim" as const, label: "Unclaim", detail: "Removes you as assignee, so it goes back to Unclaimed", housekeeping: true, onPress: close(() => onClaim(issue, false)) }]
+      ? [
+          {
+            key: "unclaim",
+            icon: "unclaim" as const,
+            label: "Unclaim",
+            detail: "Removes you as assignee, so it goes back to Unclaimed",
+            housekeeping: true,
+            onPress: close(() => onClaim(issue, false)),
+          },
+        ]
       : []),
     // Someone's PR open against it sits beside the issue [ATT-12].
     githubEntry({ kind: "issue", ...issue }, (url) => close(() => void openExternalUrl(url))(), hosts, issue.openPrs[0]),
     ...(sessions.length ? [startAnotherEntry(true, withOptions)] : []),
     // Giving it up or closing it sits apart, below the work [ATT-06].
     ...(offers.closes
-      ? [{ key: "close", icon: "issueClosed" as const, label: "Close issue", detail: `Asks first${closeReasons(issue.repo, hosts).length ? ": as completed or not planned" : ""}, with an optional comment`, housekeeping: true, onPress: close(onCloseIssue) }]
+      ? [
+          {
+            key: "close",
+            icon: "issueClosed" as const,
+            label: "Close issue",
+            detail: `Asks first${closeReasons(issue.repo, hosts).length ? ": as completed or not planned" : ""}, with an optional comment`,
+            housekeeping: true,
+            onPress: close(onCloseIssue),
+          },
+        ]
       : []),
   ];
   return (

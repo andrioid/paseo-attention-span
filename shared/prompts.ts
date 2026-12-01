@@ -33,7 +33,12 @@ Do not post anything to {{provider}}.
 }
 
 export const PROMPT_TEMPLATES: Record<SessionKind, string> = {
-  review: reviewTemplate("Review {{change}} {{repo}}{{sigil}}{{number}}: \"{{title}}\" ({{url}}). You are in a checkout of the {{pr}} branch.", "read the description and the diff against {{base}}.", "the code it touches", ""),
+  review: reviewTemplate(
+    'Review {{change}} {{repo}}{{sigil}}{{number}}: "{{title}}" ({{url}}). You are in a checkout of the {{pr}} branch.',
+    "read the description and the diff against {{base}}.",
+    "the code it touches",
+    "",
+  ),
 
   fix: `The checks on {{change}} {{repo}}{{sigil}}{{number}} "{{title}}" ({{url}}) are failing.
 
@@ -82,7 +87,7 @@ export const REVIEW_STACK_TEMPLATE = reviewTemplate(STACK_INTRO, `${STACK_DIFF} 
 // Review asked for again after I reviewed, while config.json doesn't replace the review template: what changed since, and
 // whether my earlier comments were taken up; the context says how to find it [REV-02].
 export const REVIEW_AGAIN_TEMPLATE = reviewTemplate(
-  "Review {{change}} {{repo}}{{sigil}}{{number}}: \"{{title}}\" ({{url}}) again. You reviewed it before, and review was asked for again. You are in a checkout of the {{pr}} branch.",
+  'Review {{change}} {{repo}}{{sigil}}{{number}}: "{{title}}" ({{url}}) again. You reviewed it before, and review was asked for again. You are in a checkout of the {{pr}} branch.',
   `${AGAIN_STEP} For context, the {{pr}}'s whole diff is against {{base}}.`,
   "the code the new commits touch",
   "",
@@ -105,13 +110,7 @@ export const ACTION_SESSION: Partial<Record<ActionId, SessionKind>> = {
   start: "start",
 };
 
-export function renderPrompt(
-  kind: SessionKind,
-  target: Target,
-  context: string,
-  config: Pick<AttentionConfig, "prompts">,
-  hosts?: Hosts,
-): string {
+export function renderPrompt(kind: SessionKind, target: Target, context: string, config: Pick<AttentionConfig, "prompts">, hosts?: Hosts): string {
   const stack = target.stack ?? [];
   const reviewStack = kind === "review" && stack.length > 1;
   const again = kind === "review" && reviewAgain(target).length > 0;

@@ -1,4 +1,18 @@
-import { type AttentionView, type DismissTab, type FeedId, changesOn, type FeedStatus, type HistoryFilter, type Item, memberKeys, type ProjectsAccess, type Reviewer, SOURCE_ACTIONS, type SourceAction, type Target } from "../shared/attention";
+import {
+  type AttentionView,
+  type DismissTab,
+  type FeedId,
+  changesOn,
+  type FeedStatus,
+  type HistoryFilter,
+  type Item,
+  memberKeys,
+  type ProjectsAccess,
+  type Reviewer,
+  SOURCE_ACTIONS,
+  type SourceAction,
+  type Target,
+} from "../shared/attention";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { AttentionConfig, coverageOf, type FieldRole, offHosts } from "../shared/config";
 import { newIssueRepos } from "../shared/new-issue";
@@ -64,21 +78,23 @@ export class AttentionService {
   private list(): void {
     const before = this.sources;
     const off = offHosts(this.config);
-    this.sources = this.known.filter(({ host }) => !off.has(host)).map(
-      (source) =>
-        before.find(({ host }) => host === source.host) ??
-        new SourceFeeds(source, {
-          port: this.port,
-          config: () => ({ ...this.config, ...coverageOf(this.config, source.provider) }),
-          timeZone: () => this.timeZone,
-          reloadConfig: () => this.reloadConfig(),
-          projectRepos: async (host) => (await this.listProjects(), this.projectsOn(host)),
-          changed: () => this.changed(),
-          save: () => this.save(),
-          grouped: () => this.shown().attention?.items ?? [],
-          failed: () => void (this.port.sources.includes(source) || this.look()),
-        }),
-    );
+    this.sources = this.known
+      .filter(({ host }) => !off.has(host))
+      .map(
+        (source) =>
+          before.find(({ host }) => host === source.host) ??
+          new SourceFeeds(source, {
+            port: this.port,
+            config: () => ({ ...this.config, ...coverageOf(this.config, source.provider) }),
+            timeZone: () => this.timeZone,
+            reloadConfig: () => this.reloadConfig(),
+            projectRepos: async (host) => (await this.listProjects(), this.projectsOn(host)),
+            changed: () => this.changed(),
+            save: () => this.save(),
+            grouped: () => this.shown().attention?.items ?? [],
+            failed: () => void (this.port.sources.includes(source) || this.look()),
+          }),
+      );
     const added = this.sources.filter((feeds) => !before.includes(feeds));
     const gone = before.filter((feeds) => !this.sources.includes(feeds));
     // One I switched off is no news when it's switched on again.
@@ -149,7 +165,11 @@ export class AttentionService {
     await this.port.store.moveOldFiles().catch((error) => console.error("Couldn't move the old settings folder:", error));
     this.load(await this.port.store.loadState());
     // What was listed shows at once, before it's asked whether it is still.
-    this.found = (this.port.adapters ?? []).map((adapter) => this.everListed(adapter.provider).filter((host) => !this.state.hosts[host].unlisted).map((host) => adapter.source(host)));
+    this.found = (this.port.adapters ?? []).map((adapter) =>
+      this.everListed(adapter.provider)
+        .filter((host) => !this.state.hosts[host].unlisted)
+        .map((host) => adapter.source(host)),
+    );
     await this.reloadConfig().catch(() => this.list()); // shown as the screen's error
     this.schedule();
     void this.refreshStale();
@@ -253,7 +273,9 @@ export class AttentionService {
     await Promise.race([this.look(), late]);
     const hosts = await Promise.all([...own, ...this.found.flat().map((source) => asked(source, true))]);
     cancel();
-    const silent = (this.port.adapters ?? []).flatMap(({ provider }, at) => (over && this.looks[at] && !this.failures[at] && !this.found[at]?.length ? [{ provider, error: noAnswer(WORDS[provider].provider) }] : []));
+    const silent = (this.port.adapters ?? []).flatMap(({ provider }, at) =>
+      over && this.looks[at] && !this.failures[at] && !this.found[at]?.length ? [{ provider, error: noAnswer(WORDS[provider].provider) }] : [],
+    );
     return { hosts, unchecked: [...this.unchecked, ...silent] };
   }
 
@@ -304,7 +326,12 @@ export class AttentionService {
     // Led by something else since the screen showed it, only what it showed is dismissed.
     const changes = changesOn(card).filter((change) => card.key === key || change.key === key);
     for (const { host, state } of this.sources)
-      state.dismissed = dismissing(state.dismissed, key, card.key === key ? card : { ...changes[0], section: card.section }, changes.filter((change) => hostOfKey(change.key) === host));
+      state.dismissed = dismissing(
+        state.dismissed,
+        key,
+        card.key === key ? card : { ...changes[0], section: card.section },
+        changes.filter((change) => hostOfKey(change.key) === host),
+      );
     await this.save();
     return this.view();
   }
@@ -363,7 +390,10 @@ export class AttentionService {
     const wanted = itemKey.toLowerCase();
     const view = this.view();
     const items = [...view.history, ...(view.ownClosed ?? []), ...view.doing.flatMap((section) => section.items), ...view.waiting.flatMap((group) => group.items)];
-    const found = items.map(memberKeys).filter((keys) => keySet(keys).has(wanted)).flat();
+    const found = items
+      .map(memberKeys)
+      .filter((keys) => keySet(keys).has(wanted))
+      .flat();
     return uniqueKeys([itemKey, ...found, ...(view.groups?.[wanted] ?? [])]);
   }
 
@@ -371,7 +401,13 @@ export class AttentionService {
   // History's unread notes [ATT-22, HIS-07]. A failure leaves the row to try again.
   // A worktree that stayed keeps its row, as a kept row [ATT-22].
   async archive(paseo: PluginHandlerContext["paseo"], targets: ArchiveTarget[], confirm: boolean, terminals: string[] = []): Promise<ArchiveOutcome> {
-    const answer = await this.port.paseo.archive(paseo, targets.flatMap((target) => target.agentIds), confirm, terminals, []);
+    const answer = await this.port.paseo.archive(
+      paseo,
+      targets.flatMap((target) => target.agentIds),
+      confirm,
+      terminals,
+      [],
+    );
     if (!answer.ok) return { ...answer, view: this.view() };
     this.remember(answer.kept, (kept) => targets.find((target) => target.agentIds.some((id) => kept.sessionIds.includes(id))));
     const view = await this.acknowledge(targets.flatMap((target) => target.keys));
@@ -424,7 +460,9 @@ export class AttentionService {
   // Orgs and repos chosen in settings [SRC-02], of this host's provider. Its lists follow right away; History catches up behind them.
   async setCoverage(orgs: string[], repos: string[], host = GITHUB_HOST): Promise<void> {
     this.configure(await this.port.store.saveCoverage(orgs, repos, this.providerAt(host)));
-    void this.at(host)?.refresh("history", true).catch(() => {});
+    void this.at(host)
+      ?.refresh("history", true)
+      .catch(() => {});
     await this.refreshed(host);
   }
 
@@ -448,7 +486,9 @@ export class AttentionService {
 
   // A host's live feed, fetched from now unless it's under way and that will do; one beside GitHub that doesn't answer is waited for no longer than LATE_MS.
   private async refreshed(host: string, fresh = true): Promise<void> {
-    const fetched = this.at(host)?.refresh("live", fresh).catch(() => {});
+    const fetched = this.at(host)
+      ?.refresh("live", fresh)
+      .catch(() => {});
     if (!fetched) return;
     await (this.port.sources.some((source) => source.host === host) ? fetched : this.together([Promise.resolve(true), fetched.then(() => true)]));
   }
@@ -652,7 +692,11 @@ export class AttentionService {
 
   private view(): AttentionView {
     const { parts, now, ...shown } = this.shown();
-    const status = (id: FeedId): FeedStatus => combineStatuses(this.sources.map((feeds) => ({ host: feeds.host, status: feeds.status(id, this.configError) })), this.configError);
+    const status = (id: FeedId): FeedStatus =>
+      combineStatuses(
+        this.sources.map((feeds) => ({ host: feeds.host, status: feeds.status(id, this.configError) })),
+        this.configError,
+      );
     // When the live feed is next refreshed by itself, so the screen reads the view soon after [FRESH-01, FRESH-04].
     const nextAt = Math.min(this.timer ? this.tickAt : Infinity, ...this.sources.map((feeds) => feeds.extraAt));
     const saved = this.sources.map((feeds) => feeds.state);

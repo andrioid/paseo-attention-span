@@ -22,7 +22,12 @@ function settings(on: boolean) {
   return {
     client,
     waiting,
-    tap: (to: boolean) => client.getMutationCache().build(client, options).execute({ host: "github.com", on: to }).catch((error: Error) => error.message),
+    tap: (to: boolean) =>
+      client
+        .getMutationCache()
+        .build(client, options)
+        .execute({ host: "github.com", on: to })
+        .catch((error: Error) => error.message),
     answer: async () => {
       const { tap, resolve } = waiting.shift()!;
       resolve({ view: { ...viewMeta(), revision: ++revision } as unknown as AttentionView, host: github(tap.on) });
@@ -30,7 +35,10 @@ function settings(on: boolean) {
     },
     // What the switch shows.
     shows: () => {
-      const taps = client.getMutationCache().findAll({ mutationKey: SWITCH_HOST_KEY, status: "pending" }).map(({ state }) => state.variables as HostTap);
+      const taps = client
+        .getMutationCache()
+        .findAll({ mutationKey: SWITCH_HOST_KEY, status: "pending" })
+        .map(({ state }) => state.variables as HostTap);
       return hostRows(withTaps(client.getQueryData<SetupStatus>(SETUP_QUERY_KEY)!.hosts, taps), { orgs: [], repos: [] }, new Set())[0].on;
     },
     revision: () => client.getQueryData<AttentionView>(VIEW_QUERY_KEY)?.revision,

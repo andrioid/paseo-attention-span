@@ -21,9 +21,7 @@ export function daysSince(iso: string, now: Date): number {
 // "- 🐞 [title](url)" [HIS-03, HIS-04]; or a nudge, each led by why and how long so it skims down the left edge:
 // "- Review 2h: [title](url)" [WAI-03].
 export function linkList(items: { title: string; url: string; lead?: string; mark?: string }[]): string {
-  return items
-    .map(({ title, url, lead, mark }) => `- ${mark ? `${mark} ` : ""}${lead ? `${lead}: ` : ""}[${title.replace(/[[\]\\]/g, "\\$&")}](${url})`)
-    .join("\n");
+  return items.map(({ title, url, lead, mark }) => `- ${mark ? `${mark} ` : ""}${lead ? `${lead}: ` : ""}[${title.replace(/[[\]\\]/g, "\\$&")}](${url})`).join("\n");
 }
 
 // Where a card's item lives: "app" for my own repos, "acme/app" for anyone else's, so same-named repos don't blur [ATT-05, NXT-10].

@@ -39,7 +39,9 @@ function tick(from: NextUpFilterInput, ...taps: [FilterKind, string][]): NextUpF
 
 const shownNumbers = (state: NextUpFilterInput) => nextUpFilter(state).shown.map((one) => one.number);
 const options = (state: NextUpFilterInput, title: string) =>
-  nextUpFilter(state).groups.find((group) => group.title === title)?.options.map((option) => `${option.indent ? "  " : ""}${option.label}${option.dim ? " (dim)" : ""}${option.state ? ` [${option.state}]` : ""}`);
+  nextUpFilter(state)
+    .groups.find((group) => group.title === title)
+    ?.options.map((option) => `${option.indent ? "  " : ""}${option.label}${option.dim ? " (dim)" : ""}${option.state ? ` [${option.state}]` : ""}`);
 
 describe("Next up filter", () => {
   const ui = issue("o/r#1", { scope: "ui" });
@@ -81,21 +83,8 @@ describe("Next up filter", () => {
   });
 
   it("NXT-03, NXT-12: a project lists the board's statuses in order, dims unused ones, then retired ones, No status, and No project last", () => {
-    const unclaimed = [
-      issue("o/r#1", { projects: onBoard("Doing") }),
-      issue("o/r#2", { projects: onBoard("Parked") }),
-      issue("o/r#3", { projects: onBoard() }),
-      issue("o/r#4", { projects: [] }),
-    ];
-    expect(options(input(unclaimed, { projects: [board] }), "Project")).toEqual([
-      "Roadmap [off]",
-      "  Todo (dim)",
-      "  Doing",
-      "  Done (dim)",
-      "  Parked",
-      "  No status",
-      "No project",
-    ]);
+    const unclaimed = [issue("o/r#1", { projects: onBoard("Doing") }), issue("o/r#2", { projects: onBoard("Parked") }), issue("o/r#3", { projects: onBoard() }), issue("o/r#4", { projects: [] })];
+    expect(options(input(unclaimed, { projects: [board] }), "Project")).toEqual(["Roadmap [off]", "  Todo (dim)", "  Doing", "  Done (dim)", "  Parked", "  No status", "No project"]);
   });
 
   it("NXT-12: without readable projects there's no Project choice", () => {

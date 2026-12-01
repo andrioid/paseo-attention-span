@@ -33,7 +33,7 @@ export const PARENT_AGENT_LABEL = "paseo.parent-agent-id";
 export function subAgentsOf<A extends Pick<PaseoAgentEntry, "id" | "labels" | "archivedAt">>(agents: A[], sessionIds: string[]): A[] {
   const found: A[] = [];
   const seen = new Set(sessionIds);
-  for (let parents = [...seen]; parents.length; ) {
+  for (let parents = [...seen]; parents.length;) {
     const children = agents.filter((agent) => !seen.has(agent.id) && parents.includes(agent.labels?.[PARENT_AGENT_LABEL] ?? ""));
     for (const child of children) seen.add(child.id);
     found.push(...children);

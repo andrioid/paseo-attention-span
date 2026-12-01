@@ -111,15 +111,7 @@ function priorityColor(styles: Styles, issue: NextUpIssue): string | undefined {
 // A board it's on, and its column there in the board's color.
 export function ProjectPill({ project }: { project: IssueProject }) {
   const styles = useStyles();
-  return (
-    <Pill
-      icon="kanban"
-      label={project.title}
-      value={project.status}
-      color={githubColor(styles, project.color)}
-      hint={`Project ${project.title}: ${project.status ?? "no status"}`}
-    />
-  );
+  return <Pill icon="kanban" label={project.title} value={project.status} color={githubColor(styles, project.color)} hint={`Project ${project.title}: ${project.status ?? "no status"}`} />;
 }
 
 // One of its fields. `full` (the sheet) names the field and keeps the value whole, as phones can't show a pill's hint;

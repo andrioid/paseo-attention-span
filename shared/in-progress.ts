@@ -30,12 +30,7 @@ type ProjectionView = WrapView & Pick<AttentionView, "count" | "assigned" | "unc
 // issue whose PRs are listed under it, a reply on it, a close it waits for, and it closing [ATT-03, ATT-22, ATT-24]. A card
 // I dismissed counts too, so dismissing it doesn't bring the issue back here [ATT-08].
 function shownKeys(view: ProjectionView, wrap: WrapItem[]): Set<string> {
-  const items: Item[] = [
-    ...view.doing.flatMap((section) => section.items),
-    ...view.waiting.flatMap((group) => group.items),
-    ...view.history,
-    ...(view.ownClosed ?? []),
-  ];
+  const items: Item[] = [...view.doing.flatMap((section) => section.items), ...view.waiting.flatMap((group) => group.items), ...view.history, ...(view.ownClosed ?? [])];
   return keySet([
     ...(view.activeKeys ?? []),
     ...items.flatMap(memberKeys),

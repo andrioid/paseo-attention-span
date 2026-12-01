@@ -176,11 +176,7 @@ function Entry({ entry, first, last }: { entry: SheetEntry; first: boolean; last
   return (
     <View style={[stacked ? null : [styles.row, { gap: 0, alignItems: "stretch" }], line]}>
       <Half entry={entry} corners={stacked ? { topLeft: first, topRight: first } : { topLeft: first, bottomLeft: last }} />
-      {stacked ? (
-        <View style={{ height: 1, backgroundColor: styles.c.surface1 }} />
-      ) : (
-        <View style={{ width: 1, marginVertical: 8, backgroundColor: styles.c.border }} />
-      )}
+      {stacked ? <View style={{ height: 1, backgroundColor: styles.c.surface1 }} /> : <View style={{ width: 1, marginVertical: 8, backgroundColor: styles.c.border }} />}
       <Half entry={{ key: `${entry.key}-beside`, ...beside }} corners={stacked ? { bottomLeft: last, bottomRight: last } : { topRight: first, bottomRight: last }} />
     </View>
   );
@@ -248,12 +244,7 @@ function Half({ entry, corners }: { entry: SheetEntry; corners: { topLeft?: bool
 // The line that opens an item where it is, for anything Attention Span doesn't cover [ATT-12], with its link to share [ATT-15].
 // An issue with a PR has the PR beside it, with the same weight, so reaching the PR doesn't mean going through the issue;
 // in a stack it's the PR the actions apply to, and says where it sits.
-export function githubEntry(
-  item: { kind: "pr" | "issue"; repo: string; number: number; url: string },
-  onOpen: (url: string) => void,
-  hosts: Hosts | undefined,
-  pr?: BesideIssue,
-): SheetEntry {
+export function githubEntry(item: { kind: "pr" | "issue"; repo: string; number: number; url: string }, onOpen: (url: string) => void, hosts: Hosts | undefined, pr?: BesideIssue): SheetEntry {
   const { copy, beside, ...line } = openLabels(item, pr, hosts);
   const icon = providerIcon(item.repo, hosts);
   const entry = { key: "github", icon, ...line, onPress: () => onOpen(item.url), copy: { text: item.url, ...copy } };

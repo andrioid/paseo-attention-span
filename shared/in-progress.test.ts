@@ -90,7 +90,11 @@ describe("In progress", () => {
 
   it("PRS-05: drafts and started issues mix, whatever waits on me first, then the latest session; drafts without one keep their order last", () => {
     const drafts = [item("acme/shop#1", "drafts"), item("acme/shop#2", "drafts"), item("acme/shop#3", "drafts")];
-    const agents = [agent("d2", "acme/shop#2", { lastActivityAt: hoursAgo(3) }), started("i", "acme/shop#7", { lastActivityAt: hoursAgo(1) }), started("j", "acme/shop#8", { requiresAttention: true, lastActivityAt: hoursAgo(9) })];
+    const agents = [
+      agent("d2", "acme/shop#2", { lastActivityAt: hoursAgo(3) }),
+      started("i", "acme/shop#7", { lastActivityAt: hoursAgo(1) }),
+      started("j", "acme/shop#8", { requiresAttention: true, lastActivityAt: hoursAgo(9) }),
+    ];
     const shown = project(view(), agents);
     const order = inProgressEntries(drafts, shown.started, agents).map((entry) => (entry.kind === "draft" ? entry.item.number : entry.started.number));
     expect(order).toEqual([8, 7, 2, 1, 3]);

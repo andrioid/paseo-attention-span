@@ -4,7 +4,19 @@ import { AttentionConfig, SessionKind } from "./config";
 import { renderPrompt } from "./prompts";
 
 const config = AttentionConfig.parse({});
-const target = { kind: "pr" as const, repo: "o/r", number: 7, title: "T", url: "https://x/7", headRefName: "feature", baseRefName: "main", stack: [{ number: 7, head: "feature", base: "main" }, { number: 8, head: "next", base: "feature" }] };
+const target = {
+  kind: "pr" as const,
+  repo: "o/r",
+  number: 7,
+  title: "T",
+  url: "https://x/7",
+  headRefName: "feature",
+  baseRefName: "main",
+  stack: [
+    { number: 7, head: "feature", base: "main" },
+    { number: 8, head: "next", base: "feature" },
+  ],
+};
 
 describe("prompts", () => {
   it("SES-04: fills a built-in template with the item, its stack and the fetched context", () => {

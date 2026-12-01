@@ -12,8 +12,15 @@ import type { Store } from "./store";
 
 const HOST = "git.example.com";
 const nodes = <T>(...found: T[]) => ({ nodes: found });
-const issue = (path: string, iid: number) =>
-  ({ id: `gid://gitlab/Issue/${iid}`, iid: String(iid), title: `Issue ${iid}`, webUrl: `https://${HOST}/${path}/-/issues/${iid}`, createdAt: new Date().toISOString(), reference: `${path}#${iid}`, labels: nodes({ title: `severity::${iid}` }) });
+const issue = (path: string, iid: number) => ({
+  id: `gid://gitlab/Issue/${iid}`,
+  iid: String(iid),
+  title: `Issue ${iid}`,
+  webUrl: `https://${HOST}/${path}/-/issues/${iid}`,
+  createdAt: new Date().toISOString(),
+  reference: `${path}#${iid}`,
+  labels: nodes({ title: `severity::${iid}` }),
+});
 const site = { signedIn: true, assigned: [] as object[], labels: {} as Record<string, string[]>, requests: 0, written: [] as string[] };
 const refused = (status: string): CliAnswer => ({ code: 1, stdout: JSON.stringify({ message: status }), stderr: `glab: ${status}` });
 const said = (body: unknown): CliAnswer => ({ code: 0, stdout: JSON.stringify(body), stderr: "" });
@@ -38,15 +45,46 @@ async function glab(args: string[], { input }: { input?: string }): Promise<CliA
   if (!query.startsWith("query")) site.written.push(query);
   const currentUser = { username: "me", webUrl: `https://${HOST}/me` };
   if (/\ba0: /.test(query))
-    return said({ data: { currentUser, ...Object.fromEntries([...query.matchAll(/(a\d+): \w+(?:\(fullPath: "([^"]+)"\))? (.*)/g)].map(([, alias, path, asked]) => [alias, asked.includes("labels(searchTerm") ? { labels: nodes(...(site.labels[path] ?? []).map((title) => ({ title }))) } : asked.includes("workItems") ? null : { issues: nodes(issue(path, 1), issue(path, 2)) }])) } });
-  const list = query.includes("mrs:") ? { mrs: nodes() } : query.includes("mergeRequests(approvedBy") ? nodes() : query.includes("issues(") ? nodes(...(query.includes("closedAt moved") ? [] : site.assigned))
-    : query.includes("todos(") ? { todos: nodes() } : query.includes("state: merged") ? { merged: nodes(), closed: nodes() } : query.includes("reviewRequested") ? { reviews: nodes() } : { mine: nodes() };
+    return said({
+      data: {
+        currentUser,
+        ...Object.fromEntries(
+          [...query.matchAll(/(a\d+): \w+(?:\(fullPath: "([^"]+)"\))? (.*)/g)].map(([, alias, path, asked]) => [
+            alias,
+            asked.includes("labels(searchTerm")
+              ? { labels: nodes(...(site.labels[path] ?? []).map((title) => ({ title }))) }
+              : asked.includes("workItems")
+                ? null
+                : { issues: nodes(issue(path, 1), issue(path, 2)) },
+          ]),
+        ),
+      },
+    });
+  const list = query.includes("mrs:")
+    ? { mrs: nodes() }
+    : query.includes("mergeRequests(approvedBy")
+      ? nodes()
+      : query.includes("issues(")
+        ? nodes(...(query.includes("closedAt moved") ? [] : site.assigned))
+        : query.includes("todos(")
+          ? { todos: nodes() }
+          : query.includes("state: merged")
+            ? { merged: nodes(), closed: nodes() }
+            : query.includes("reviewRequested")
+              ? { reviews: nodes() }
+              : { mine: nodes() };
   return said({ data: { currentUser, list } });
 }
 
 let stop = () => {};
 let dir = "";
-const before = { $note: "mine", orgs: ["ours"], hostsOff: ["github.com"], nextUp: { mine: true, effort: { field: "Effort", order: ["S"] } }, gitlab: { $kept: 1, projects: ["ops/infra"], nextUp: { $too: 2, priority: { field: "severity", order: ["2", "1"] } } } };
+const before = {
+  $note: "mine",
+  orgs: ["ours"],
+  hostsOff: ["github.com"],
+  nextUp: { mine: true, effort: { field: "Effort", order: ["S"] } },
+  gitlab: { $kept: 1, projects: ["ops/infra"], nextUp: { $too: 2, priority: { field: "severity", order: ["2", "1"] } } },
+};
 const file = () => JSON.parse(readFileSync(join(dir, "config.json"), "utf8"));
 
 async function plugin(config: string = JSON.stringify(before)) {
@@ -65,7 +103,12 @@ async function plugin(config: string = JSON.stringify(before)) {
   stop = contribute({ handle: (rpc: { name: string }, handler: never) => void handlers.set(rpc.name, handler), on: () => {} } as never);
   const ask = async <T>(name: string, input: object = {}) => (await handlers.get(name)!({ host: HOST, ...input }, { paseo: {} })) as T;
   await vi.waitFor(async () => expect((await ask<{ hosts: { host: string }[] }>("setup.status")).hosts.map(({ host }) => host)).toContain(HOST));
-  return { ask, check: (kind: string, name: string) => ask<CoverageCheck>("config.check-coverage", { kind, name }), chosen: async () => (await ask<ConfigStatus>("config.coverage")).gitlab!, view: () => ask<AttentionView>("attention.get", { cached: true }) };
+  return {
+    ask,
+    check: (kind: string, name: string) => ask<CoverageCheck>("config.check-coverage", { kind, name }),
+    chosen: async () => (await ask<ConfigStatus>("config.coverage")).gitlab!,
+    view: () => ask<AttentionView>("attention.get", { cached: true }),
+  };
 }
 
 beforeEach(() => {
@@ -82,15 +125,24 @@ afterEach(() => {
 
 describe("adding on GitLab", () => {
   it.each([
-    ["org", " ACME/platform/ ", "Acme/Platform"], ["org", `https://${HOST}/groups/acme/platform/-/issues`, "Acme/Platform"], ["org", "acme", "Acme"],
-    ["repo", "Acme/platform/BILLING", "Acme/Platform/billing"], ["repo", `${HOST}/acme/platform/billing/-/merge_requests/1`, "Acme/Platform/billing"], ["repo", "old/billing", "Acme/Platform/billing"],
+    ["org", " ACME/platform/ ", "Acme/Platform"],
+    ["org", `https://${HOST}/groups/acme/platform/-/issues`, "Acme/Platform"],
+    ["org", "acme", "Acme"],
+    ["repo", "Acme/platform/BILLING", "Acme/Platform/billing"],
+    ["repo", `${HOST}/acme/platform/billing/-/merge_requests/1`, "Acme/Platform/billing"],
+    ["repo", "old/billing", "Acme/Platform/billing"],
   ])("SRC-02: the %s %j is added under the exact name it has", async (kind, name, exact) => {
     expect(await (await plugin()).check(kind, name)).toEqual({ name: exact, error: null });
   });
 
   it.each([
-    ["org", "acme/platform/billing", /wasn't found as a group on git\.example\.com/], ["repo", "acme/platform", /wasn't found as a project/], ["repo", "billing", /project's path/],
-    ["org", "", /group's path/], ["org", "https://gitlab.com/acme", /wasn't found as a group|group's path/], ["repo", "acme/../users/1?x=", /project's path/], ["org", "acme --method DELETE", /group's path/],
+    ["org", "acme/platform/billing", /wasn't found as a group on git\.example\.com/],
+    ["repo", "acme/platform", /wasn't found as a project/],
+    ["repo", "billing", /project's path/],
+    ["org", "", /group's path/],
+    ["org", "https://gitlab.com/acme", /wasn't found as a group|group's path/],
+    ["repo", "acme/../users/1?x=", /project's path/],
+    ["org", "acme --method DELETE", /group's path/],
   ])("SRC-02: the %s %j isn't, and it says why", async (kind, name, error) => {
     const { check } = await plugin();
     expect((await check(kind, name)).error).toMatch(error);
@@ -120,7 +172,10 @@ describe("saving what GitLab covers", () => {
   it("NXT-04: Next up's sources and label scopes are saved apart, an order kept, and GitHub's as they were", async () => {
     const { ask, chosen, view } = await plugin();
     await ask("config.set-next-up", { mine: false, orgs: [], repos: ["Acme/shop"] });
-    expect((await view()).unclaimed.map(({ number, priority }) => [number, priority])).toEqual([[2, "2"], [1, "1"]]);
+    expect((await view()).unclaimed.map(({ number, priority }) => [number, priority])).toEqual([
+      [2, "2"],
+      [1, "1"],
+    ]);
     await ask("config.set-next-up-fields", { priority: "Severity" });
     expect((await view()).unclaimed.map(({ number }) => number)).toEqual([2, 1]);
     await ask("config.set-next-up-fields", { priority: null, scope: "area" });
@@ -131,14 +186,23 @@ describe("saving what GitLab covers", () => {
 
   it("FRESH-04: saves asked for together all last", async () => {
     const { ask, chosen } = await plugin();
-    await Promise.all([ask("config.set-coverage", { orgs: ["Acme"], repos: [] }), ask("config.set-next-up", { mine: true, orgs: ["ops"], repos: [] }), ask("config.set-next-up-fields", { effort: "size" })]);
+    await Promise.all([
+      ask("config.set-coverage", { orgs: ["Acme"], repos: [] }),
+      ask("config.set-next-up", { mine: true, orgs: ["ops"], repos: [] }),
+      ask("config.set-next-up-fields", { effort: "size" }),
+    ]);
     expect(await chosen()).toEqual({ orgs: ["Acme"], repos: [], nextUp: { mine: true, orgs: ["ops"], repos: [] }, fields: { priority: "severity", effort: "size" } });
   });
 
   it.each(["{ broken", JSON.stringify({ gitlab: { groups: "acme" } })])("SRC-02: a file that can't be read, %s, isn't overwritten", async (broken) => {
     const { ask } = await plugin();
     writeFileSync(join(dir, "config.json"), broken);
-    for (const [name, input] of [["config.set-coverage", { orgs: ["Acme"], repos: [] }], ["config.set-next-up", { mine: true, orgs: [], repos: [] }], ["config.set-next-up-fields", { scope: null }]] as const) await expect(ask(name, input)).rejects.toThrow(/config\.json/);
+    for (const [name, input] of [
+      ["config.set-coverage", { orgs: ["Acme"], repos: [] }],
+      ["config.set-next-up", { mine: true, orgs: [], repos: [] }],
+      ["config.set-next-up-fields", { scope: null }],
+    ] as const)
+      await expect(ask(name, input)).rejects.toThrow(/config\.json/);
     expect(readFileSync(join(dir, "config.json"), "utf8")).toBe(broken);
     expect((await ask<ConfigStatus>("config.coverage")).error).toMatch(/config\.json/);
   });
@@ -157,7 +221,10 @@ describe("the label scopes there are", () => {
     site.labels = { "ops/infra": ["priority::10", "priority::2", "bug", "a::b::c"], other: ["nope::1"] };
     const { ask } = await plugin();
     const { fields } = await ask<{ fields: IssueField[] }>("config.issue-fields");
-    expect(fields.map(({ name, options }) => [name, options])).toEqual([["a::b", ["c"]], ["priority", ["2", "10"]]]);
+    expect(fields.map(({ name, options }) => [name, options])).toEqual([
+      ["a::b", ["c"]],
+      ["priority", ["2", "10"]],
+    ]);
   });
 
   it("GH-01: in no more than 3 requests, however many places there are", async () => {

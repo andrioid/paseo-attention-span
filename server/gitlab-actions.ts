@@ -30,7 +30,12 @@ const NOT_FOUND = /\b404\b/;
 // REST's reasons, which come in several shapes.
 function reason(body: { message?: unknown; error?: unknown; error_description?: unknown } | null): string {
   const { message, error, error_description: described } = body ?? {};
-  const said = typeof message === "object" && message ? Object.entries(message).map(([of, what]) => `${Array.isArray(message) || of === "base" ? "" : `${of} `}${[what].flat().join(", ")}`).join("; ") : (message ?? described ?? error);
+  const said =
+    typeof message === "object" && message
+      ? Object.entries(message)
+          .map(([of, what]) => `${Array.isArray(message) || of === "base" ? "" : `${of} `}${[what].flat().join(", ")}`)
+          .join("; ")
+      : (message ?? described ?? error);
   return typeof said === "string" ? said : "";
 }
 
@@ -80,7 +85,10 @@ export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliS
 
   // A request that changes something, answered with what it's on afterwards; null where GitLab answers with nothing.
   async function send<T>(method: "POST" | "PUT", path: string, body: object, refusing?: (said: string) => void): Promise<T | null> {
-    const answer = await run(["api", "--hostname", host, "--method", method, "--header", "Content-Type: application/json", "--input", "-", path], { input: JSON.stringify(body), timeoutMs: WRITE_TIMEOUT_MS });
+    const answer = await run(["api", "--hostname", host, "--method", method, "--header", "Content-Type: application/json", "--input", "-", path], {
+      input: JSON.stringify(body),
+      timeoutMs: WRITE_TIMEOUT_MS,
+    });
     const said = parsed<T & { message?: unknown }>(answer.stdout);
     if (answer.code !== 0) {
       refusing?.(reason(said));
@@ -124,7 +132,8 @@ export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliS
   function place({ kind, key, repo, number }: Target, wanted: Target["kind"]) {
     const { host: on, path } = repoPlace(repo);
     const own = itemKey(repo, number, wanted === "pr" ? "!" : "#");
-    if (kind !== wanted || on !== host || !/^[\w.-]+(\/[\w.-]+)+$/.test(path) || !Number.isSafeInteger(number) || number < 1 || (key ?? own) !== own) throw new Error(`${itemKey(repo, number)} is not ${wanted === "pr" ? "a merge request" : "an issue"} on ${host}.`);
+    if (kind !== wanted || on !== host || !/^[\w.-]+(\/[\w.-]+)+$/.test(path) || !Number.isSafeInteger(number) || number < 1 || (key ?? own) !== own)
+      throw new Error(`${itemKey(repo, number)} is not ${wanted === "pr" ? "a merge request" : "an issue"} on ${host}.`);
     return { path, iid: String(number) };
   }
   const mergeRequest = (target: Target) => place(target, "pr");
@@ -153,7 +162,11 @@ export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliS
   async function assign(target: Target, on: boolean): Promise<void> {
     const at = place(target, "issue");
     type Assignees = { assignees: Nodes<{ username: string }> | null } | null | undefined;
-    const { found, me } = await ask.each<string, { issue: Assignees }>([at.iid], 1, (iid) => `project(fullPath: ${JSON.stringify(at.path)}) { issue(iid: "${iid}") { assignees(first: 20) { nodes { username } } } }`);
+    const { found, me } = await ask.each<string, { issue: Assignees }>(
+      [at.iid],
+      1,
+      (iid) => `project(fullPath: ${JSON.stringify(at.path)}) { issue(iid: "${iid}") { assignees(first: 20) { nodes { username } } } }`,
+    );
     const before = found.get(at.iid)?.issue;
     if (!before && found.has(at.iid)) throw new Error(notFound(itemKey(target.repo, target.number)));
     if (!before || !me) throw new Error(`${itemKey(target.repo, target.number)} couldn't be read on ${host}.`);
@@ -194,7 +207,10 @@ export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliS
     async updateBranch(target: Target) {
       const path = restOf(target);
       const sha = seen(target);
-      const read = () => ask.rest<{ state: string; sha: string | null; rebase_in_progress?: boolean; merge_error?: string | null; diverged_commits_count?: number }>(`${path}?include_rebase_in_progress=true&include_diverged_commits_count=true`);
+      const read = () =>
+        ask.rest<{ state: string; sha: string | null; rebase_in_progress?: boolean; merge_error?: string | null; diverged_commits_count?: number }>(
+          `${path}?include_rebase_in_progress=true&include_diverged_commits_count=true`,
+        );
       const before = await read();
       if (!before) throw new Error(`${target.key ?? path} couldn't be read on ${host}.`);
       if (before.state !== "opened") throw new Error(`GitLab says it's ${before.state}.`);
@@ -202,7 +218,7 @@ export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliS
       if (before.rebase_in_progress) throw new Error("GitLab is rebasing it already.");
       await send("PUT", `${path}/rebase`, {});
       let ran = false;
-      for (const until = Date.now() + FOLLOW_MS; Date.now() < until; ) {
+      for (const until = Date.now() + FOLLOW_MS; Date.now() < until;) {
         await new Promise((resolve) => setTimeout(resolve, POLL_MS));
         const now = await read().catch(() => null);
         if (now?.rebase_in_progress) ran = true;
@@ -254,7 +270,9 @@ export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliS
       const { path } = mergeRequest(target);
       const found = await ask.rest<{ username: string; avatar_url?: string | null; state?: string; access_level?: number }[]>(`projects/${encodeURIComponent(path)}/members/all?per_page=100`);
       // Guests can't review, and a project's own tokens are members named like this.
-      const people = (Array.isArray(found) ? found : []).filter((one) => one.state === "active" && (one.access_level ?? 0) >= 20 && !sameName(one.username, login) && !/^(project|group)_\d+_bot/.test(one.username));
+      const people = (Array.isArray(found) ? found : []).filter(
+        (one) => one.state === "active" && (one.access_level ?? 0) >= 20 && !sameName(one.username, login) && !/^(project|group)_\d+_bot/.test(one.username),
+      );
       const members = people.map((one): Reviewer => ({ login: one.username, avatarUrl: one.avatar_url ?? undefined, team: false }));
       return { suggested: [], recent, teams: [], members, ...(found ? {} : { teamsNote: "The project's members couldn't be read" }) };
     },
@@ -266,18 +284,27 @@ export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliS
       const team = reviewers.find((name) => !/^[\w.-]+$/.test(name));
       if (team !== undefined) throw new Error(`${team} isn't someone on ${host}: only people can be asked.`);
       type Reviews = Nodes<{ id: string; username: string; mergeRequestInteraction: { reviewState?: string | null } | null }>;
-      const { reviewers: of, activity } = await now<{ reviewers: Reviews | null; activity: Nodes<Activity> | null }>(at, `reviewers(first: 100) { nodes { id username mergeRequestInteraction { reviewState } } } activity: ${ACTIVITY}`);
+      const { reviewers: of, activity } = await now<{ reviewers: Reviews | null; activity: Nodes<Activity> | null }>(
+        at,
+        `reviewers(first: 100) { nodes { id username mergeRequestInteraction { reviewState } } } activity: ${ACTIVITY}`,
+      );
       const asked = listed(of);
       const named = (name: string) => asked.find(({ username }) => sameName(username, name));
       if (!on) {
-        const reviewed = reviewers.find((name) => (named(name) && !owes(named(name)!)) || listed(activity).some(({ author, systemNoteMetadata: is }) => sameName(author?.username, name) && (is?.action ?? "") in DID));
+        const reviewed = reviewers.find(
+          (name) => (named(name) && !owes(named(name)!)) || listed(activity).some(({ author, systemNoteMetadata: is }) => sameName(author?.username, name) && (is?.action ?? "") in DID),
+        );
         if (reviewed) throw new Error(`GitLab can't take back asking ${reviewed}, who has reviewed it.`);
       }
       const again = on ? reviewers.flatMap((name) => (named(name) && !owes(named(name)!) ? [named(name)!] : [])) : [];
       const names = reviewers.filter((name) => !!named(name) !== on);
       if (!again.every(({ id }) => /^gid:\/\/gitlab\/User\/\d+$/.test(id))) throw new Error(`Couldn't tell who's who on ${host}.`);
       if (!again.length && !names.length) return; // it's so already
-      const set = names.length ? [`set: mergeRequestSetReviewers(input: { projectPath: $path, iid: $iid, reviewerUsernames: $names, operationMode: ${on ? "APPEND" : "REMOVE"} }) { errors mergeRequest { reviewers(first: 100) { nodes { username } } } }`] : [];
+      const set = names.length
+        ? [
+            `set: mergeRequestSetReviewers(input: { projectPath: $path, iid: $iid, reviewerUsernames: $names, operationMode: ${on ? "APPEND" : "REMOVE"} }) { errors mergeRequest { reviewers(first: 100) { nodes { username } } } }`,
+          ]
+        : [];
       const rereviews = again.map((_, n) => `again${n}: mergeRequestReviewerRereview(input: { projectPath: $path, iid: $iid, userId: $u${n} }) { errors }`);
       const declared = ["$path: ID!", "$iid: String!", ...(set.length ? ["$names: [String!]!"] : []), ...again.map((_, n) => `$u${n}: UserID!`)].join(", ");
       const done = await mutate<{ mergeRequest?: { reviewers: Nodes<{ username: string }> | null } | null }>(`mutation(${declared}) { ${[...set, ...rereviews].join(" ")} }`, {
@@ -297,7 +324,11 @@ export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliS
       const own = [target.number, ...ownStack(target).map(({ number }) => number)];
       const wanted = failing.flatMap(({ pr, runs }) => runs.map(({ id }) => ({ iid: String(pr), pipeline: `gid://gitlab/Ci::Pipeline/${id}`, mine: own.includes(pr) && Number.isSafeInteger(id) })));
       if (!wanted.length || !wanted.every(({ mine }) => mine)) throw new Error(`Those aren't pipelines of ${itemKey(target.repo, target.number, "!")}.`);
-      const read = await eachNow<{ headPipeline: { id: string } | null }>(path, wanted.map(({ iid }) => iid), "headPipeline { id }");
+      const read = await eachNow<{ headPipeline: { id: string } | null }>(
+        path,
+        wanted.map(({ iid }) => iid),
+        "headPipeline { id }",
+      );
       const newer = wanted.find(({ pipeline }, n) => read[n].headPipeline?.id !== pipeline);
       if (newer) throw new Error(`!${newer.iid} has another pipeline by now. Refresh and try again.`);
       for (const { pipeline } of wanted) await mutate("mutation($id: CiPipelineID!) { done: pipelineRetry(input: { id: $id }) { errors } }", { id: pipeline });

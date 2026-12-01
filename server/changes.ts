@@ -151,15 +151,7 @@ function change(subject: ItemRef & { id: string }, kind: "pr" | "issue", what: O
 // The ledger after a refresh. New events count only within `windowDays` (mentionDays), so a first run catches up that far
 // and no further; kept for `keepDays`, long enough for History. Work back in my hands drops its handover unless it was
 // cleared, which stays in its week. What couldn't be looked up is left to retry next time.
-export function nextLedger(
-  ledger: ChangeLedger,
-  data: Data,
-  lookups: Lookups,
-  now: Date,
-  windowDays: number,
-  keepDays: number,
-  reopens: ReopenLookups = new Map(),
-): ChangeLedger {
+export function nextLedger(ledger: ChangeLedger, data: Data, lookups: Lookups, now: Date, windowDays: number, keepDays: number, reopens: ReopenLookups = new Map()): ChangeLedger {
   const me = data.viewer;
   const since = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString();
   const found: OthersChange[] = [];
@@ -268,9 +260,7 @@ export function changeItems(ledger: ChangeLedger, now: Date, windowDays: number,
     closedAt: change.at,
     change,
   });
-  const notes = ledger.events
-    .filter((change) => !gotIt.has(change.id) && change.at >= since)
-    .map((change): Item => ({ ...base(change, `change:${change.id}`, "changed"), actions: ["got_it"] }));
+  const notes = ledger.events.filter((change) => !gotIt.has(change.id) && change.at >= since).map((change): Item => ({ ...base(change, `change:${change.id}`, "changed"), actions: ["got_it"] }));
   const history = ledger.events
     // A merge or an issue close is the week's Finished, not a change repeated under it [HIS-07].
     .filter((change) => gotIt.has(change.id) && !isFinishedChange(change) && change.at >= historySince)
@@ -278,16 +268,14 @@ export function changeItems(ledger: ChangeLedger, now: Date, windowDays: number,
   // A merge or close someone else did is finished work at once, not only when History's daily fetch catches up [HIS-07].
   const finished = ledger.events
     .filter((change) => isFinishedChange(change) && change.at >= historySince)
-    .map(
-      (change): Item => ({
-        ...base(change, change.key, "done"),
-        // The week's cards say it in the finished wording, not the note's: "merged 2h ago by dave" [HIS-05, HIS-07].
-        change: undefined,
-        ...(change.kind === "merged" && change.actor ? { mergedBy: change.actor } : {}),
-        ...(change.kind === "issue_closed" && change.actor ? { closedBy: change.actor } : {}),
-        ...(change.reason === "not_planned" ? { notPlanned: true as const } : {}),
-      }),
-    );
+    .map((change): Item => ({
+      ...base(change, change.key, "done"),
+      // The week's cards say it in the finished wording, not the note's: "merged 2h ago by dave" [HIS-05, HIS-07].
+      change: undefined,
+      ...(change.kind === "merged" && change.actor ? { mergedBy: change.actor } : {}),
+      ...(change.kind === "issue_closed" && change.actor ? { closedBy: change.actor } : {}),
+      ...(change.reason === "not_planned" ? { notPlanned: true as const } : {}),
+    }));
   return { notes, history, finished };
 }
 

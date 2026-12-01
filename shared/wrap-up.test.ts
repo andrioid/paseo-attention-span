@@ -4,8 +4,7 @@ import { agent, item as base, change, clock } from "./test-builders";
 import { cleanSingle, doingCount, rememberGroups, sessionCleanliness, unreadChanges, wrapItems } from "./wrap-up";
 
 const { now, hoursAgo } = clock(new Date("2026-11-13T12:00:00Z"));
-const item = (key: string, section: Item["section"], hours: number, children: Item["children"] = []) =>
-  base(key, section, { othersActivityAt: hoursAgo(hours), closedAt: hoursAgo(hours), children });
+const item = (key: string, section: Item["section"], hours: number, children: Item["children"] = []) => base(key, section, { othersActivityAt: hoursAgo(hours), closedAt: hoursAgo(hours), children });
 const clean = { kind: "worktree" as const, name: "wt", dirty: false, ahead: 0 };
 const session = (id: string, itemKey: string, fields: Partial<AgentSummary> = {}) =>
   agent(id, itemKey, { title: id, workspaceId: `ws-${id}`, lastActivityAt: hoursAgo(1), workspace: clean, ...fields });
@@ -52,11 +51,7 @@ describe("Wrap up membership", () => {
   });
 
   it("ATT-22: a finished item with an idle session is a row, newest finish first", () => {
-    const rows = wrapItems(
-      view([item("acme/shop#1", "done", 2), item("acme/shop#2", "done", 5)]),
-      [session("a", "acme/shop#1"), session("b", "acme/shop#2")],
-      now,
-    );
+    const rows = wrapItems(view([item("acme/shop#1", "done", 2), item("acme/shop#2", "done", 5)]), [session("a", "acme/shop#1"), session("b", "acme/shop#2")], now);
     expect(rows.map((row) => row.number)).toEqual([1, 2]);
     expect(rows[0]).toMatchObject({ section: "wrap", actions: [], wrap: { finish: "merged 2h ago" } });
   });

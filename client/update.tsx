@@ -93,7 +93,9 @@ export function UpdateNotice() {
         <Button label={busy ? "Updating…" : notice.error ? "Try again" : "Update"} icon="update" variant="solid" busy={busy} onPress={() => void update()} />
         {notice.error ? <Button label="Copy command" icon="copy" onPress={() => copy(notice.command, "Copied the update command")} /> : null}
         <Button label="What's new" icon="github" onPress={() => void openExternalUrl(notice.notes)} />
-        {busy ? null : <Button label="Not now" variant="ghost" accessibilityLabel={`Not now: hide until a version newer than ${notice.latest}`} busy={skipping} disabled={skipping} onPress={() => void notNow()} />}
+        {busy ? null : (
+          <Button label="Not now" variant="ghost" accessibilityLabel={`Not now: hide until a version newer than ${notice.latest}`} busy={skipping} disabled={skipping} onPress={() => void notNow()} />
+        )}
       </View>
     </View>
   );
@@ -108,17 +110,46 @@ export function FeedLine({ feed, setup }: { feed: FeedStatus; setup?: SetupStatu
   const [open, setOpen] = useState(false);
   const line = feedLine(feed, setup);
   if (!line) return null;
-  const said = (problem: string) => <Text key={problem} selectable style={styles.text}>{problem}</Text>;
-  const lacked = line.lacked.length ? [<Text key="lacked" style={styles.muted}>The list shown also lacked:</Text>, ...line.lacked.map(said)] : [];
-  const details = [...line.problems.map(said), ...lacked, <Text key="log" style={styles.muted}>The log says more. Run this on the machine that runs Paseo:</Text>];
+  const said = (problem: string) => (
+    <Text key={problem} selectable style={styles.text}>
+      {problem}
+    </Text>
+  );
+  const lacked = line.lacked.length
+    ? [
+        <Text key="lacked" style={styles.muted}>
+          The list shown also lacked:
+        </Text>,
+        ...line.lacked.map(said),
+      ]
+    : [];
+  const details = [
+    ...line.problems.map(said),
+    ...lacked,
+    <Text key="log" style={styles.muted}>
+      The log says more. Run this on the machine that runs Paseo:
+    </Text>,
+  ];
   return (
     <View style={{ gap: 4 }} accessibilityLiveRegion="polite">
       <View style={styles.row}>
         <Text style={feed.error && !feed.waiting ? styles.danger : styles.muted}>{line.text}</Text>
         <Button label="Details" variant="ghost" onPress={() => setOpen(true)} />
       </View>
-      {line.plain.map((text) => <Text key={text} style={styles.danger}>{text}</Text>)}
-      {open ? <ActionSheet title={line.text} top={details} entries={[{ key: "log", icon: "copy", label: "Copy command", detail: LOG_COMMAND, onPress: () => copy(LOG_COMMAND, "Copied the log command") }]} bottom={null} onClose={() => setOpen(false)} /> : null}
+      {line.plain.map((text) => (
+        <Text key={text} style={styles.danger}>
+          {text}
+        </Text>
+      ))}
+      {open ? (
+        <ActionSheet
+          title={line.text}
+          top={details}
+          entries={[{ key: "log", icon: "copy", label: "Copy command", detail: LOG_COMMAND, onPress: () => copy(LOG_COMMAND, "Copied the log command") }]}
+          bottom={null}
+          onClose={() => setOpen(false)}
+        />
+      ) : null}
     </View>
   );
 }

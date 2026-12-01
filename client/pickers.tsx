@@ -60,17 +60,7 @@ export function AcknowledgeSheet({ item, onReact, onClose }: { item: Item; onRea
 
 // Who should review a PR: the provider's suggestions, who reviewed my other PRs in the repo, its teams, or anyone typed in.
 // All start unticked; requesting keeps whoever is already asked [PRS-12].
-export function ReviewerSheet({
-  item,
-  afterReady,
-  onRequest,
-  onClose,
-}: {
-  item: Item;
-  afterReady: boolean;
-  onRequest: (reviewers: string[]) => void;
-  onClose: () => void;
-}) {
+export function ReviewerSheet({ item, afterReady, onRequest, onClose }: { item: Item; afterReady: boolean; onRequest: (reviewers: string[]) => void; onClose: () => void }) {
   const styles = useStyles();
   const { hosts } = usePlaces();
   const words = wordsAt(item.target.repo, hosts);
@@ -131,13 +121,7 @@ export function ReviewerSheet({
         <Button label="Add" variant="calm" disabled={!text.trim()} onPress={add} />
       </View>
       <View style={styles.wrap}>
-        <Button
-          label={`Request ${count}`}
-          icon="claim"
-          variant="solid"
-          disabled={picked.size === 0}
-          onPress={() => onRequest([...picked])}
-        />
+        <Button label={`Request ${count}`} icon="claim" variant="solid" disabled={picked.size === 0} onPress={() => onRequest([...picked])} />
         <Button label={afterReady ? "Skip" : "Cancel"} onPress={onClose} />
       </View>
     </Dialog>
@@ -236,9 +220,13 @@ export function CodeRepoPicker({ issueRepo, missing, onPick, onClose }: { issueR
   return (
     <Dialog title={`Where does the code for ${issueRepo} live?`} onClose={onClose}>
       <View style={{ gap: 10 }}>
-        <Text style={styles.text}>No Paseo project has {missing} as its {provider} remote. Pick the project that holds the code for issues in {issueRepo}.</Text>
+        <Text style={styles.text}>
+          No Paseo project has {missing} as its {provider} remote. Pick the project that holds the code for issues in {issueRepo}.
+        </Text>
         {projects.isLoading ? <Loading text="Loading projects…" /> : null}
-        {projects.data?.length === 0 ? <Text style={styles.danger}>No Paseo project has {host === GITHUB_HOST ? "a GitHub remote" : `a remote on ${host}`}. Add the code repository as a project first.</Text> : null}
+        {projects.data?.length === 0 ? (
+          <Text style={styles.danger}>No Paseo project has {host === GITHUB_HOST ? "a GitHub remote" : `a remote on ${host}`}. Add the code repository as a project first.</Text>
+        ) : null}
         <View style={styles.wrap}>
           {projects.data?.map((project) => (
             <Button key={project.projectId} label={project.repo} icon="play" variant="calm" onPress={() => onPick(project.repo)} />

@@ -12,7 +12,10 @@ const GITLAB = "git.example.com/acme/shop";
 const gitLab = (key: string, section: Item["section"], fields: Partial<Item> = {}) => item(`${GITLAB}${key}`, section, fields);
 
 // Everything an item's sheet says its actions will do, as one text.
-const said = (of: Item) => sheetPlan(of, [], viewer).map((step) => ("detail" in step ? step.detail : "")).join("\n");
+const said = (of: Item) =>
+  sheetPlan(of, [], viewer)
+    .map((step) => ("detail" in step ? step.detail : ""))
+    .join("\n");
 
 describe("an item in its provider's words", () => {
   it("ATT-06: a merge request's actions are said as GitLab's, a pull request's as GitHub's", () => {
@@ -31,7 +34,10 @@ describe("an item in its provider's words", () => {
     expect(openLabels(item("acme/shop#12", "ready"), undefined, hosts)).toMatchObject({ label: "Open PR on GitHub", detail: "acme/shop#12", copy: { label: "Copy link to #12" } });
     const issue = gitLab("#5", "reply", { kind: "issue" });
     expect(openLabels(issue, { number: 12, url: "u", key: `${GITLAB}!12` }, hosts).beside).toMatchObject({ label: "Open MR", detail: "!12", accessibilityLabel: "Open MR !12 on GitLab" });
-    expect(openLabels(issue, { number: 12, url: "u", repo: "acme/shop" }, hosts)).toMatchObject({ accessibilityLabel: "Open issue #5 on GitLab", beside: { label: "Open PR", accessibilityLabel: "Open PR #12 on GitHub" } });
+    expect(openLabels(issue, { number: 12, url: "u", repo: "acme/shop" }, hosts)).toMatchObject({
+      accessibilityLabel: "Open issue #5 on GitLab",
+      beside: { label: "Open PR", accessibilityLabel: "Open PR #12 on GitHub" },
+    });
   });
 
   it("ATT-24: merge requests that merged under an issue are told by their own numbers", () => {

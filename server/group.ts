@@ -49,4 +49,13 @@ function knownIssues(sources: { host: string; attention: Attention }[]): Map<str
 
 const withRows = (card: Item) => ({ card, rows: card.kind === "pr" && card.named?.row ? [card.named.row, ...card.children] : card.children });
 
-const relatedRow = ({ key, number, title, url }: ItemRef): SubRow => ({ key, issue: true, number, title, url, draft: false, chips: [{ text: `related ${issueName(key)}`, tone: "neutral" }], attention: false });
+const relatedRow = ({ key, number, title, url }: ItemRef): SubRow => ({
+  key,
+  issue: true,
+  number,
+  title,
+  url,
+  draft: false,
+  chips: [{ text: `related ${issueName(key)}`, tone: "neutral" }],
+  attention: false,
+});

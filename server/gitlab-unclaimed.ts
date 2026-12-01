@@ -43,10 +43,12 @@ export function unclaimedPlaces({ orgs, repos, nextUp }: Coverage, projectRepos:
 }
 
 // Whether something is in a chosen group, its subgroups or a chosen project; with none chosen, everything is.
-export const covering = ({ orgs, repos }: Coverage) => ({ repo }: Pick<ItemRef, "repo">): boolean => {
-  const { path } = repoPlace(repo);
-  return (!orgs.length && !repos.length) || orgs.some((group) => within(path, group)) || repos.some((project) => sameName(project, path));
-};
+export const covering =
+  ({ orgs, repos }: Coverage) =>
+  ({ repo }: Pick<ItemRef, "repo">): boolean => {
+    const { path } = repoPlace(repo);
+    return (!orgs.length && !repos.length) || orgs.some((group) => within(path, group)) || repos.some((project) => sameName(project, path));
+  };
 
 const idOf = ({ kind, path }: Pick<Place, "kind" | "path">) => `${kind}:${path}`;
 

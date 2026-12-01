@@ -52,7 +52,11 @@ const row = async ({ service }: Pick<Started, "service">, host: string) => hostR
 // What Settings and the checklist say besides the hosts' rows.
 const unchecked = ({ service }: Started) => uncheckedLines(service);
 // What was saved of a host listed before, with one merge request.
-const before = (host: string) => ({ provider: "gitlab", account: "me", live: { fetchedAt: at(-MINUTE), attention: { login: "me", items: [item(`${host}/acme/shop!7`, "ci")], assigned: [], unclaimed: [], projects: [] } } });
+const before = (host: string) => ({
+  provider: "gitlab",
+  account: "me",
+  live: { fetchedAt: at(-MINUTE), attention: { login: "me", items: [item(`${host}/acme/shop!7`, "ci")], assigned: [], unclaimed: [], projects: [] } },
+});
 
 afterEach(() => (vi.restoreAllMocks(), vi.unstubAllEnvs()));
 const quiet = () => vi.spyOn(console, "error").mockImplementation(() => {});
@@ -218,14 +222,17 @@ describe("what Settings says of a GitLab sign-in", () => {
     expect(help).toMatchObject({ command: "glab auth login --hostname gitlab.com" });
   });
 
-  it.each([new NoAnswer("GitLab", 10_000), json({ hosts: [failed("gitlab.com", "dial tcp: i/o timeout")] }, 1)])("SET-01: a check that timed out isn't said to be a sign-in that's missing", async (broken) => {
-    quiet();
-    const on = machine(signedIn("gitlab.com"));
-    const h = await started(on);
-    on.glab.broken = broken;
-    const { text, help } = (await row(h, "gitlab.com"))!;
-    expect([text, help]).toEqual([expect.stringMatching(/^GitLab couldn't be checked: .*(didn't answer|timeout)/), null]);
-  });
+  it.each([new NoAnswer("GitLab", 10_000), json({ hosts: [failed("gitlab.com", "dial tcp: i/o timeout")] }, 1)])(
+    "SET-01: a check that timed out isn't said to be a sign-in that's missing",
+    async (broken) => {
+      quiet();
+      const on = machine(signedIn("gitlab.com"));
+      const h = await started(on);
+      on.glab.broken = broken;
+      const { text, help } = (await row(h, "gitlab.com"))!;
+      expect([text, help]).toEqual([expect.stringMatching(/^GitLab couldn't be checked: .*(didn't answer|timeout)/), null]);
+    },
+  );
 
   it("SET-01, GH-01: its sign-in is asked no more than once each time Settings opens, and as it's now", async () => {
     quiet();

@@ -83,7 +83,12 @@ export function personAt(login: string, host = "github.com"): Person {
 export function changeModel(key: string, author: Person, fields: Partial<Change> = {}): Change {
   const { repo, number, title, url } = item(key, "ready");
   return {
-    key, repo, number, title, url, author,
+    key,
+    repo,
+    number,
+    title,
+    url,
+    author,
     id: key,
     draft: false,
     createdAt: "2026-10-27T00:00:00Z",
@@ -138,5 +143,16 @@ export function liveModel(viewer: Person, fields: Partial<LiveData> = {}): LiveD
 // What buildView needs besides the lists.
 export function viewMeta(fields: { config?: AttentionConfig; feed?: FeedStatus } = {}) {
   const status = fields.feed ?? feed();
-  return { feeds: { live: status, history: status }, scopes: [], sources: [], projectFilter: [], unclaimedByRepo: false, historyFilter: [], config: fields.config ?? AttentionConfig.parse({}), pending: 0, newIssue: { repos: [] as string[], repo: null, profileId: null }, revision: 1 };
+  return {
+    feeds: { live: status, history: status },
+    scopes: [],
+    sources: [],
+    projectFilter: [],
+    unclaimedByRepo: false,
+    historyFilter: [],
+    config: fields.config ?? AttentionConfig.parse({}),
+    pending: 0,
+    newIssue: { repos: [] as string[], repo: null, profileId: null },
+    revision: 1,
+  };
 }
