@@ -80,14 +80,14 @@ export default function contribute(server: PluginServerContext) {
     void ready(() => attention.look()); // behind it: the hosts are asked for apart
     return configStatus(store);
   });
-  server.handle(rpc.checkCoverage, ({ kind, name }) => ready(async () => (await attention.sourceAt().checkCoverage?.(kind, name)) ?? { name: null, error: "It can't be checked there yet" }));
-  server.handle(rpc.setCoverage, ({ orgs, repos }) => ready(() => attention.setCoverage(orgs, repos)).then(() => ({ ok: true as const })));
-  server.handle(rpc.setNextUpSources, (sources) => ready(() => attention.setNextUpSources(sources)).then(() => ({ ok: true as const })));
-  server.handle(rpc.issueFields, () => ready(async () => ({ fields: await attention.issueFields() })));
-  server.handle(rpc.setNextUpFields, (fields) => ready(() => attention.setNextUpFields(fields)).then(() => ({ ok: true as const })));
+  server.handle(rpc.checkCoverage, ({ host, kind, name }) => ready(async () => (await attention.sourceAt(host).checkCoverage?.(kind, name)) ?? { name: null, error: "It can't be checked there yet" }));
+  server.handle(rpc.setCoverage, ({ host, orgs, repos }) => ready(() => attention.setCoverage(orgs, repos, host)).then(() => ({ ok: true as const })));
+  server.handle(rpc.setNextUpSources, ({ host, ...sources }) => ready(() => attention.setNextUpSources(sources, host)).then(() => ({ ok: true as const })));
+  server.handle(rpc.issueFields, ({ host }) => ready(async () => ({ fields: await attention.issueFields(host) })));
+  server.handle(rpc.setNextUpFields, ({ host, ...fields }) => ready(() => attention.setNextUpFields(fields, host)).then(() => ({ ok: true as const })));
   server.handle(rpc.setFollowThreads, ({ on }) => ready(() => attention.setFollowThreads(on)).then(() => ({ ok: true as const })));
   server.handle(rpc.setOnlyQuestionsWait, ({ on }) => ready(() => attention.setOnlyQuestionsWait(on)).then(() => ({ ok: true as const })));
-  server.handle(rpc.myOrgs, () => ready(async () => ({ orgs: (await attention.sourceAt().myOrgs?.()) ?? [] })));
+  server.handle(rpc.myOrgs, ({ host }) => ready(async () => ({ orgs: (await attention.sourceAt(host).myOrgs?.()) ?? [] })));
   server.handle(rpc.setScopes, ({ scopes }) => ready(() => attention.setScopes(scopes)).then(shown));
   server.handle(rpc.setSources, ({ sources }) => ready(() => attention.setSources(sources)).then(shown));
   server.handle(rpc.setProjectFilter, ({ projects }) => ready(() => attention.setProjectFilter(projects)).then(shown));

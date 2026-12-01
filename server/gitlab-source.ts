@@ -5,6 +5,7 @@ import { type AssignedIssue, asksMe, assigned, change, type ClosedWorkItem, type
 import { gitLabActions } from "./gitlab-actions";
 import { type Ask, contextOf, gitLabAsk, signIn } from "./gitlab-ask";
 import { gitLabContext, gitLabDefaultBranch, gitLabDetails } from "./gitlab-context";
+import { gitLabCoverage, labelScopes } from "./gitlab-coverage";
 import { closers as closersOf, gitLabHistory, lookUpHands, lookUpIssues, lookUpReopenings, present, refsOf } from "./gitlab-lookups";
 import { covering, unclaimedIssues, unclaimedPlaces } from "./gitlab-unclaimed";
 import { glabError, NoGlab, parsed, type RunGlab } from "./glab";
@@ -178,17 +179,20 @@ function gitLabLive(ask: Ask, login: () => string | null): Source["live"] {
 function gitLabSource(run: RunGlab, host: string, login: () => string | null): Source {
   const ask = gitLabAsk(run, host);
   return {
+    ...gitLabCoverage(run, host),
     ...gitLabActions(run, ask.tapped, () => cliStatus(run, host)),
     host,
     provider: "gitlab",
     cli: cli(host),
     settleMs: SETTLE_MS,
     followsUpdates: true,
+    covers: true,
     live: gitLabLive(ask, login),
     hands: (ids) => lookUpHands(ask, ids),
     reopenings: (ids) => lookUpReopenings(ask, ids),
     history: gitLabHistory(ask, () => ask.account ?? login()),
     issues: (refs) => lookUpIssues(ask, refs),
+    issueFields: ({ config, projectRepos }) => labelScopes(ask.tapped, unclaimedPlaces(config, projectRepos).places),
     itemDetails: (subject, target, checks) => gitLabDetails(ask.tapped, subject, target, checks),
     defaultBranch: (repo) => gitLabDefaultBranch(ask.tapped, repo),
     sessionContext: (kind, target) => gitLabContext(ask.tapped, kind, target),

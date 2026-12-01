@@ -5,15 +5,21 @@ import type { ProviderId } from "./identity";
 
 // What getting started needs, for the setup checklist [SET-01] and the settings screen [SRC-02].
 
-export interface ConfigStatus {
-  // Why config.json can't be read, if it can't. The settings screen won't overwrite it then.
-  error: string | null;
+// What's chosen of a provider's hosts; on GitLab orgs are groups, repos projects and fields the scopes of labels.
+export interface Chosen {
   orgs: string[];
   repos: string[];
   // Where Next up looks; none chosen falls back to `orgs` and `repos`, then my Paseo projects [NXT-04, NXT-08].
   nextUp: { mine: boolean; orgs: string[]; repos: string[] };
   // The issue field chosen for each role, null when turned off; a role left out uses the field named after it [NXT-04].
   fields: Partial<Record<FieldRole, string | null>>;
+}
+
+// GitHub's, with GitLab's beside it and what's everyone's.
+export interface ConfigStatus extends Chosen {
+  // Why config.json can't be read, if it can't. The settings screen won't overwrite it then.
+  error: string | null;
+  gitlab?: Chosen;
   // Replies on others' threads count without a tag [ATT-17].
   followThreads: boolean;
   // A tag waits only if it asks a question [WAI-01].
@@ -48,7 +54,7 @@ export interface HostStatus {
   cli: HostCli;
   // Null while it's switched off, as its CLI isn't asked then, and until it has answered.
   status: CliStatus | null;
-  // Whether what it covers is chosen in settings: config.json's `orgs`, `repos` and `nextUp` are github.com's.
+  // Whether what it covers is chosen in settings.
   covers: boolean;
 }
 

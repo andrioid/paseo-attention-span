@@ -250,12 +250,11 @@ export class AttentionService {
     const source = this.known.find((known) => known.host === host);
     if (!source) throw new Error(`Attention Span doesn't work with ${host} yet.`);
     this.configure(await this.port.store.saveHost(host, on));
-    const fetched = on ? this.at(host)?.refresh("live").catch(() => {}) : null;
-    const [status] = await Promise.all([this.hostStatus(source), this.port.sources.includes(source) || !fetched ? fetched : this.together([Promise.resolve(true), fetched.then(() => true)])]);
+    const [status] = await Promise.all([this.hostStatus(source), on ? this.refreshed(host, false) : null]);
     return { view: this.view(), host: status };
   }
 
-  // The one at a host: GitHub's for setup and settings, which don't name one yet.
+  // The one at a host; GitHub's where none is named.
   sourceAt(host = GITHUB_HOST): Source {
     return this.listed(host).source;
   }
@@ -399,35 +398,49 @@ export class AttentionService {
     return this.view();
   }
 
-  // Orgs and repos chosen in settings [SRC-02]. The lists follow right away; History catches up behind them.
-  async setCoverage(orgs: string[], repos: string[]): Promise<void> {
-    this.configure(await this.port.store.saveCoverage(orgs, repos));
-    void this.refresh("history");
-    await this.refresh("live");
+  // Orgs and repos chosen in settings [SRC-02], of this host's provider. Its lists follow right away; History catches up behind them.
+  async setCoverage(orgs: string[], repos: string[], host = GITHUB_HOST): Promise<void> {
+    this.configure(await this.port.store.saveCoverage(orgs, repos, this.providerAt(host)));
+    void this.at(host)?.refresh("history", true).catch(() => {});
+    await this.refreshed(host);
   }
 
   // Where Next up looks, chosen in settings [NXT-04]. Only the live feed has Next up.
-  async setNextUpSources(sources: Pick<AttentionConfig["nextUp"], "mine" | "orgs" | "repos">): Promise<void> {
-    this.configure(await this.port.store.saveNextUpSources(sources));
-    await this.refresh("live");
+  async setNextUpSources(sources: Pick<AttentionConfig["nextUp"], "mine" | "orgs" | "repos">, host = GITHUB_HOST): Promise<void> {
+    this.configure(await this.port.store.saveNextUpSources(sources, this.providerAt(host)));
+    await this.refreshed(host);
   }
 
-  // Which org issue fields Next up uses, chosen in settings [NXT-04]. Only the live feed has Next up.
-  async setNextUpFields(fields: Partial<Record<FieldRole, string | null>>): Promise<void> {
-    this.configure(await this.port.store.saveNextUpFields(fields));
-    await this.refresh("live");
+  // Which fields Next up uses, chosen in settings [NXT-04]. Only the live feed has Next up.
+  async setNextUpFields(fields: Partial<Record<FieldRole, string | null>>, host = GITHUB_HOST): Promise<void> {
+    this.configure(await this.port.store.saveNextUpFields(fields, this.providerAt(host)));
+    await this.refreshed(host);
   }
 
-  // The single-select fields of every org Next up might pick from, merged by name, for settings [NXT-04]:
-  // the orgs chosen, the owners of the repos chosen and of my projects, and of the issues it last showed.
-  async issueFields(): Promise<IssueField[]> {
+  private providerAt(host: string): ProviderId {
+    const source = this.known.find((known) => known.host === host);
+    if (!source) throw new Error(`Attention Span doesn't work with ${host} yet.`);
+    return source.provider;
+  }
+
+  // A host's live feed, fetched from now unless it's under way and that will do; one beside GitHub that doesn't answer is waited for no longer than LATE_MS.
+  private async refreshed(host: string, fresh = true): Promise<void> {
+    const fetched = this.at(host)?.refresh("live", fresh).catch(() => {});
+    if (!fetched) return;
+    await (this.port.sources.some((source) => source.host === host) ? fetched : this.together([Promise.resolve(true), fetched.then(() => true)]));
+  }
+
+  // The fields Next up might use at a host, merged by name, for settings [NXT-04]. On GitHub the single-select fields of every
+  // org it might pick from: the orgs chosen, the owners of the repos chosen and of my projects, and of the issues it last showed.
+  async issueFields(host = GITHUB_HOST): Promise<IssueField[]> {
     await this.reloadConfig().catch(() => {});
     const { orgs, repos, nextUp } = this.config;
-    const github = this.at(GITHUB_HOST);
-    const live = github?.state.live?.attention;
+    const feeds = this.at(host);
+    const live = feeds?.state.live?.attention;
     const shown = [...(live?.unclaimed ?? []), ...(live?.assigned ?? [])].map((issue) => issue.repo);
-    const owners = [...orgs, ...nextUp.orgs, ...[...repos, ...nextUp.repos, ...this.projectsOn(GITHUB_HOST), ...shown].map((repo) => repo.split("/")[0])];
-    return github?.source.issueFields?.(uniqueKeys(owners)) ?? [];
+    const projectRepos = this.projectsOn(host);
+    const owners = host === GITHUB_HOST ? [...orgs, ...nextUp.orgs, ...[...repos, ...nextUp.repos, ...projectRepos, ...shown].map((repo) => repo.split("/")[0])] : [];
+    return feeds?.source.issueFields?.({ owners: uniqueKeys(owners), config: { ...this.config, ...coverageOf(this.config, feeds.source.provider) }, projectRepos }) ?? [];
   }
 
   // Replies on others' threads without a tag [ATT-17]. Only the live feed has them.

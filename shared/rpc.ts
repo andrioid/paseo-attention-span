@@ -61,22 +61,24 @@ export const setCodeRepo = defineRpc({ name: "config.set-code-repo", input: z.ob
 export const setupStatus = defineRpc({ name: "setup.status", input: z.object({}), output: z.custom<SetupStatus>() });
 // A host on or off, from settings or the checklist [SRC-07].
 export const setHost = defineRpc({ name: "config.set-host", input: z.object({ host: z.string(), on: z.boolean() }), output: z.custom<HostSwitched>() });
-// The settings screen: the orgs and repos in config.json, each checked on GitHub as it's added [SRC-02].
+// A host's settings; GitHub's without one.
+const at = { host: z.string().optional() };
+// The settings screen: the orgs and repos in config.json, each checked on their host as it's added [SRC-02].
 export const getCoverage = defineRpc({ name: "config.coverage", input: z.object({}), output: z.custom<ConfigStatus>() });
-export const checkCoverage = defineRpc({ name: "config.check-coverage", input: z.object({ kind: CoverageKind, name: z.string() }), output: z.custom<CoverageCheck>() });
-export const setCoverage = defineRpc({ name: "config.set-coverage", input: z.object({ orgs: z.array(z.string()), repos: z.array(z.string()) }), output: done });
+export const checkCoverage = defineRpc({ name: "config.check-coverage", input: z.object({ ...at, kind: CoverageKind, name: z.string() }), output: z.custom<CoverageCheck>() });
+export const setCoverage = defineRpc({ name: "config.set-coverage", input: z.object({ ...at, orgs: z.array(z.string()), repos: z.array(z.string()) }), output: done });
 // Where Next up looks, chosen in settings [NXT-04]; orgs are picked from the ones I belong to.
-export const setNextUpSources = defineRpc({ name: "config.set-next-up", input: z.object({ mine: z.boolean(), orgs: z.array(z.string()), repos: z.array(z.string()) }), output: done });
+export const setNextUpSources = defineRpc({ name: "config.set-next-up", input: z.object({ ...at, mine: z.boolean(), orgs: z.array(z.string()), repos: z.array(z.string()) }), output: done });
 // The org issue fields settings offers for Next up, and which one each role uses [NXT-04].
-export const issueFields = defineRpc({ name: "config.issue-fields", input: z.object({}), output: z.custom<{ fields: IssueField[] }>() });
+export const issueFields = defineRpc({ name: "config.issue-fields", input: z.object(at), output: z.custom<{ fields: IssueField[] }>() });
 // Only the roles given change; one left out keeps what config.json says, including finding its field by name.
 const fieldChoice = z.string().nullable().optional();
-export const setNextUpFields = defineRpc({ name: "config.set-next-up-fields", input: z.object({ priority: fieldChoice, effort: fieldChoice, scope: fieldChoice }), output: done });
+export const setNextUpFields = defineRpc({ name: "config.set-next-up-fields", input: z.object({ ...at, priority: fieldChoice, effort: fieldChoice, scope: fieldChoice }), output: done });
 // Replies on others' threads without a tag, from settings [ATT-17].
 export const setFollowThreads = defineRpc({ name: "config.set-follow-threads", input: z.object({ on: z.boolean() }), output: done });
 // Only questions wait, from settings [WAI-01].
 export const setOnlyQuestionsWait = defineRpc({ name: "config.set-only-questions-wait", input: z.object({ on: z.boolean() }), output: done });
-export const myOrgs = defineRpc({ name: "config.my-orgs", input: z.object({}), output: z.object({ orgs: z.array(z.string()) }) });
+export const myOrgs = defineRpc({ name: "config.my-orgs", input: z.object(at), output: z.object({ orgs: z.array(z.string()) }) });
 // Remember the scopes and sources ticked in Next up's filter [NXT-03, NXT-09].
 export const setScopes = defineRpc({ name: "next-up.scopes", input: z.object({ scopes: z.array(z.string()) }), output: view });
 export const setSources = defineRpc({ name: "next-up.sources", input: z.object({ sources: z.array(z.string()) }), output: view });

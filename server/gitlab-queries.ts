@@ -120,6 +120,12 @@ export const UNCLAIMED = ({ kind, path }: Place, missing: ReadonlySet<string>) =
   if (kind === "mine") return `currentUser { namespace { projects(first: 20) { nodes { archived ${issues(20)} } } } }`;
   return kind === "group" ? `group(fullPath: ${JSON.stringify(path)}) { ${issues(50, "includeSubgroups: true, ")} }` : `project(fullPath: ${JSON.stringify(path)}) { archived ${issues(50)} }`;
 };
+// The scoped labels there.
+export const LABELS = ({ kind, path }: Place) => {
+  const labels = (more = "") => `labels(searchTerm: "::", ${more}first: 100) { nodes { title } }`;
+  if (kind === "mine") return `currentUser { namespace { projects(first: 20) { nodes { ${labels()} } } } }`;
+  return `${kind}(fullPath: ${JSON.stringify(path)}) { ${labels(`includeAncestorGroups: true, ${kind === "group" ? "includeDescendantGroups: true, " : ""}`)} }`;
+};
 // A project's issues, at most 20, with the merge requests that close each.
 export const ISSUES = {
   size: 4,

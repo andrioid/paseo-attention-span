@@ -98,7 +98,7 @@ export function gitHubSource(github: GitHub, actions: GitHubActions, now: () => 
     reopenings: async (ids, missed) => each(await github.reopenings(ids, missed), reopening),
     history: async (config, at, timeZone, partly) => historyData(await github.history(config, at, timeZone, partly)),
     issues: async (refs, partly) => referencedIssues(await github.issues(refs, partly)),
-    issueFields: (owners) => github.issueFields(owners),
+    issueFields: ({ owners }) => github.issueFields(owners),
     // What went wrong reading projects on the last refresh, while they're on, like boards an org's SSO hides, rides along for
     // Settings; a later probe that works doesn't clear it, only a refresh that reads them cleanly.
     async projectsAccess(force) {

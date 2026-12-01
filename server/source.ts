@@ -96,7 +96,7 @@ export interface Asks {
   cliStatus(): Promise<CliStatus>;
 }
 
-// For settings' coverage: my orgs [NXT-04], and whether an org or repo exists there, under the exact name it has [SRC-02].
+// For settings' coverage: my orgs, or groups [NXT-04], and whether an org or repo (a group or project) exists there, under the exact name it has [SRC-02].
 export interface Coverage {
   myOrgs(): Promise<string[]>;
   checkCoverage(kind: CoverageKind, input: string): Promise<CoverageCheck>;
@@ -107,7 +107,7 @@ export interface Source extends Partial<Changes>, Partial<Coverage>, Asks {
   readonly host: string;
   readonly provider: ProviderId;
   readonly cli: HostCli;
-  // Whether settings chooses what it covers; only config.json's `orgs`, `repos` and `nextUp` do so far, which are GitHub's.
+  // Whether settings chooses what it covers.
   readonly covers?: boolean;
   // Its updateBranch is done once it answers, or left to what a fetch says of it: nothing is shown on its own.
   readonly followsUpdates?: boolean;
@@ -122,8 +122,8 @@ export interface Source extends Partial<Changes>, Partial<Coverage>, Asks {
   history(config: AttentionConfig, now: Date, timeZone: string, partly: Partly): Promise<HistoryData>;
   // The issues Wrap up asks to close, by key; what couldn't be looked up is left out [ATT-24].
   issues(refs: IssueRef[], partly: Partly): Promise<Record<string, ReferencedIssue>>;
-  // Settings' Next up fields, GitHub's only: whether the login may read projects [NXT-12], and the single-select fields of
-  // these orgs, merged by name [NXT-04].
+  // Settings' Next up fields: whether the login may read projects, GitHub's only [NXT-12], and the fields there are, merged by
+  // name [NXT-04], of these orgs or where Next up looks.
   projectsAccess?(force: boolean): Promise<ProjectsAccess>;
-  issueFields?(owners: string[]): Promise<IssueField[]>;
+  issueFields?(of: { owners: string[] } & Pick<LiveAsk, "config" | "projectRepos">): Promise<IssueField[]>;
 }

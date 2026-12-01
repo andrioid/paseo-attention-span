@@ -5,7 +5,7 @@ import { z } from "zod";
 import { type Attention, changeKeys, type CloseAsk, type HistoryFilter, type Item, memberKeys, type RememberedGroups, type SectionId, SECTIONS } from "../shared/attention";
 import { AttentionConfig, FIELD_ROLES, type FieldRole } from "../shared/config";
 import type { KeptRow } from "../shared/archive";
-import { GITHUB_HOST, hostOfKey, parseKey } from "../shared/identity";
+import { GITHUB_HOST, hostOfKey, parseKey, type ProviderId } from "../shared/identity";
 import type { OthersChange } from "../shared/changes";
 import { type ChangeLedger, EMPTY_LEDGER } from "./changes";
 import { isDismissed, nothingNew, onEveryChange, type Pending } from "./view";
@@ -246,24 +246,28 @@ export function createStore(dir: string, oldDir?: string) {
     });
   }
 
-  // The orgs and repos chosen in settings [SRC-02].
-  function saveCoverage(orgs: string[], repos: string[]): Promise<AttentionConfig> {
-    return updateConfig((file) => ({ ...file, orgs, repos }));
+  // Changes a provider's part of the file: GitHub's is the file itself, GitLab's is under its name. The rest of it is kept.
+  function updateAt(provider: ProviderId, change: (part: Record<string, unknown>) => Record<string, unknown>): Promise<AttentionConfig> {
+    return updateConfig((file) => (provider === "github" ? { ...file, ...change(file) } : { ...file, [provider]: { ...partOf(file, provider), ...change(partOf(file, provider)) } }));
+  }
+  const partOf = (file: Record<string, unknown>, key: string) => (file[key] && typeof file[key] === "object" ? (file[key] as Record<string, unknown>) : {});
+  const named = (provider: ProviderId, orgs: string[], repos: string[]) => (provider === "github" ? { orgs, repos } : { groups: orgs, projects: repos });
+
+  // The orgs and repos chosen in settings, or on GitLab groups and projects [SRC-02].
+  function saveCoverage(orgs: string[], repos: string[], provider: ProviderId = "github"): Promise<AttentionConfig> {
+    return updateAt(provider, () => named(provider, orgs, repos));
   }
 
   // Where Next up looks, chosen in settings [NXT-04]. The fields and the rest of nextUp are kept.
-  function saveNextUpSources(sources: Pick<AttentionConfig["nextUp"], "mine" | "orgs" | "repos">): Promise<AttentionConfig> {
-    return updateConfig((file) => {
-      const nextUp = file.nextUp && typeof file.nextUp === "object" ? (file.nextUp as Record<string, unknown>) : {};
-      return { ...file, nextUp: { ...nextUp, ...sources } };
-    });
+  function saveNextUpSources({ mine, orgs, repos }: Pick<AttentionConfig["nextUp"], "mine" | "orgs" | "repos">, provider: ProviderId = "github"): Promise<AttentionConfig> {
+    return updateAt(provider, (part) => ({ nextUp: { ...partOf(part, "nextUp"), mine, ...named(provider, orgs, repos) } }));
   }
 
-  // Which org issue fields Next up uses, from settings [NXT-04]: null turns one off, a role left out is kept as it is.
+  // Which fields Next up uses, from settings [NXT-04]: null turns one off, a role left out is kept as it is.
   // A field kept as it was keeps its order.
-  function saveNextUpFields(fields: Partial<Record<FieldRole, string | null>>): Promise<AttentionConfig> {
-    return updateConfig((file) => {
-      const nextUp = file.nextUp && typeof file.nextUp === "object" ? (file.nextUp as Record<string, unknown>) : {};
+  function saveNextUpFields(fields: Partial<Record<FieldRole, string | null>>, provider: ProviderId = "github"): Promise<AttentionConfig> {
+    return updateAt(provider, (part) => {
+      const nextUp = partOf(part, "nextUp");
       const chosen = Object.fromEntries(
         FIELD_ROLES.filter((role) => fields[role] !== undefined).map((role) => {
           const before = nextUp[role] as { field?: unknown } | null | undefined;
@@ -271,7 +275,7 @@ export function createStore(dir: string, oldDir?: string) {
           return [role, field === null ? null : before && typeof before.field === "string" && sameName(before.field, field) ? { ...before, field } : { field }];
         }),
       );
-      return { ...file, nextUp: { ...nextUp, ...chosen } };
+      return { nextUp: { ...nextUp, ...chosen } };
     });
   }
 
