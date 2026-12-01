@@ -323,7 +323,10 @@ export interface CardChange extends Pick<Item, "key" | "othersActivityAt" | "min
 }
 
 // An item with nothing on it yet: no chips, actions or sub-rows, and no one else's activity unless given. Callers add the rest.
-export function baseItem({ key, section, kind, repo, number, title, url }: Pick<Item, "key" | "section" | "kind" | "repo" | "number" | "title" | "url">, othersActivityAt = "1970-01-01T00:00:00Z"): Item {
+export function baseItem(
+  { key, section, kind, repo, number, title, url }: Pick<Item, "key" | "section" | "kind" | "repo" | "number" | "title" | "url">,
+  othersActivityAt = "1970-01-01T00:00:00Z",
+): Item {
   return { key, section, kind, draft: false, repo, number, title, url, chips: [], actions: [], children: [], target: { kind, repo, number, title, url }, othersActivityAt };
 }
 
@@ -567,7 +570,10 @@ export function liftActive(items: Item[], agents: AgentSummary[]): Item[] {
     if (agent?.requiresAttention) return 0;
     return agent && isWorking(agent) ? 1 : 2;
   };
-  return items.map((item) => ({ item, rank: rank(item) })).sort((a, b) => a.rank - b.rank).map(({ item }) => item);
+  return items
+    .map((item) => ({ item, rank: rank(item) }))
+    .sort((a, b) => a.rank - b.rank)
+    .map(({ item }) => item);
 }
 
 // Sessions none of the item's actions would have started: no kind saved, or the action's gone, like Fix CI once checks pass.

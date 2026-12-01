@@ -84,19 +84,25 @@ const FINISHED = `id iid title webUrl mergedAt project { fullPath } author { ${W
 
 // Each list's query, with what it's asked with.
 export const LISTS = {
-  mine: (missing: ReadonlySet<string>) => `query { ${ME} list: currentUser { mine: authoredMergeRequests(state: opened, first: 40, sort: UPDATED_DESC) { nodes { ${fragments(missing).change(true)} } } } }`,
+  mine: (missing: ReadonlySet<string>) =>
+    `query { ${ME} list: currentUser { mine: authoredMergeRequests(state: opened, first: 40, sort: UPDATED_DESC) { nodes { ${fragments(missing).change(true)} } } } }`,
   // Reviewers stay listed once they've reviewed, so only those owing one are asked for; an older GitLab's answer has who does.
-  reviews: (missing: ReadonlySet<string>) => `query { ${ME} list: currentUser { reviews: reviewRequestedMergeRequests(state: opened, ${inStates(missing, ...OWED)}first: 30, sort: UPDATED_DESC) { nodes { ${fragments(missing).change(false)} activity: ${ACTIVITY} } } } }`,
+  reviews: (missing: ReadonlySet<string>) =>
+    `query { ${ME} list: currentUser { reviews: reviewRequestedMergeRequests(state: opened, ${inStates(missing, ...OWED)}first: 30, sort: UPDATED_DESC) { nodes { ${fragments(missing).change(false)} activity: ${ACTIVITY} } } } }`,
   // By when they changed, as GitLab takes when they closed only between two dates.
   ended: (missing: ReadonlySet<string>) => `query($since: Time!) { ${ME} list: currentUser {
     merged: authoredMergeRequests(state: merged, updatedAfter: $since, first: 50, sort: UPDATED_DESC) { nodes { ${fragments(missing).ended} } }
     closed: authoredMergeRequests(state: closed, updatedAfter: $since, first: 50, sort: UPDATED_DESC) { nodes { ${fragments(missing).ended} } }
   } }`,
   // Where I may be mentioned: what's a to-do, done or not, only says where to look. Nothing marks one done.
-  todos: (missing: ReadonlySet<string>) => `query { ${ME} list: currentUser { todos(action: [mentioned, directly_addressed], state: [pending, done], type: [MERGEREQUEST, ISSUE], sort: CREATED_DESC, first: 30) { nodes {
+  todos: (
+    missing: ReadonlySet<string>,
+  ) => `query { ${ME} list: currentUser { todos(action: [mentioned, directly_addressed], state: [pending, done], type: [MERGEREQUEST, ISSUE], sort: CREATED_DESC, first: 30) { nodes {
     createdAt target { __typename ... on MergeRequest { ${fragments(missing).thread} } ... on Issue { ${fragments(missing).issueThread} } }
   } } } }`,
-  assigned: (missing: ReadonlySet<string>) => `query($logins: [String!]${saysCloser(missing) ? ", $since: Time!" : ""}) { ${ME} list: issues(assigneeUsernames: $logins, state: opened, first: 50, sort: UPDATED_DESC) { nodes { ${pickable(missing)} } }
+  assigned: (
+    missing: ReadonlySet<string>,
+  ) => `query($logins: [String!]${saysCloser(missing) ? ", $since: Time!" : ""}) { ${ME} list: issues(assigneeUsernames: $logins, state: opened, first: 50, sort: UPDATED_DESC) { nodes { ${pickable(missing)} } }
     ${closedBy(missing, 50)} }`,
 
   // History's, each from `since`, which has a time of day.
@@ -109,8 +115,11 @@ export const LISTS = {
     return `query($since: Time!) { ${ME} list: currentUser { mrs: reviewRequestedMergeRequests(state: merged, ${states}mergedAfter: $since, first: ${states ? 100 : 50}, sort: MERGED_AT_DESC) { nodes { ${FINISHED} ${states ? "" : "reviewers(first: 20) { nodes { username mergeRequestInteraction { reviewState } } }"} } } } }`;
   },
   // Where my approval stood, a reviewer or not.
-  approved: () => `query($since: Time!, $logins: [String!]) { ${ME} list: mergeRequests(approvedBy: $logins, state: merged, mergedAfter: $since, first: 100, sort: MERGED_AT_DESC) { nodes { ${FINISHED} } } }`,
-  closed: (missing: ReadonlySet<string>) => `query($since: Time!, $logins: [String!]) { ${ME} list: issues(assigneeUsernames: $logins, state: closed, closedAfter: $since, first: 100, sort: CLOSED_AT_DESC) { nodes { id iid title webUrl closedAt moved reference(full: true) ${missing.has("Issue.type") ? "" : "type"} labels(first: 20) { nodes { title } } } }
+  approved: () =>
+    `query($since: Time!, $logins: [String!]) { ${ME} list: mergeRequests(approvedBy: $logins, state: merged, mergedAfter: $since, first: 100, sort: MERGED_AT_DESC) { nodes { ${FINISHED} } } }`,
+  closed: (
+    missing: ReadonlySet<string>,
+  ) => `query($since: Time!, $logins: [String!]) { ${ME} list: issues(assigneeUsernames: $logins, state: closed, closedAfter: $since, first: 100, sort: CLOSED_AT_DESC) { nodes { id iid title webUrl closedAt moved reference(full: true) ${missing.has("Issue.type") ? "" : "type"} labels(first: 20) { nodes { title } } } }
     ${closedBy(missing, 100)} }`,
 };
 
@@ -120,7 +129,8 @@ const gid = (id: string) => `id: ${JSON.stringify(id)}`;
 // What's looked up by GitLab's own ids, or by project and number, with how many fit in a request.
 export const HANDS = {
   size: 5,
-  query: (id: string) => (/\/Issue\//.test(id) ? `issue(${gid(id)}) { id iid title webUrl state reference(full: true) ${HELD} }` : `mergeRequest(${gid(id)}) { id iid title webUrl state project { fullPath } ${HELD} }`),
+  query: (id: string) =>
+    /\/Issue\//.test(id) ? `issue(${gid(id)}) { id iid title webUrl state reference(full: true) ${HELD} }` : `mergeRequest(${gid(id)}) { id iid title webUrl state project { fullPath } ${HELD} }`,
 };
 export const STATE = { size: 20, query: (id: string) => `mergeRequest(${gid(id)}) { id iid title state project { id } }` };
 // Open issues nobody is assigned to, the newest, of a group with its subgroups, of a project, or of my own projects.

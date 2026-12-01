@@ -31,8 +31,7 @@ describe("PR state marks", () => {
     const notPlanned = { icon: "notPlanned", tone: "neutral" };
     expect(stateMark(item("o/r#3", "done", { kind: "issue", closedAt, chips: [{ text: "bug", tone: "neutral" }] }))).toEqual(completed);
     expect(stateMark(item("o/r#4", "done", { kind: "issue", closedAt, notPlanned: true }))).toEqual(notPlanned);
-    const note = (reason: "completed" | "not_planned") =>
-      item("o/r#5", "done", { kind: "issue", change: change("issue_closed", "o/r#5", { subject: "issue", reason }) });
+    const note = (reason: "completed" | "not_planned") => item("o/r#5", "done", { kind: "issue", change: change("issue_closed", "o/r#5", { subject: "issue", reason }) });
     expect(stateMark(note("completed"))).toEqual(completed);
     expect(stateMark(note("not_planned"))).toEqual(notPlanned);
   });

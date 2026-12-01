@@ -30,7 +30,10 @@ describe("updateNotice", () => {
   });
 
   it("UPD-01: updates a registry install to its reviewed pin, which Paseo won't let it name", () => {
-    const registry = npm("update", "0.4.2", "0.4.3").map((entry) => ({ ...entry, current: { ...entry.current, identity: { ...entry.current.identity, registry: { url: "https://plugins.paseo.sh", id: "andrioid/attention-span" } } } }));
+    const registry = npm("update", "0.4.2", "0.4.3").map((entry) => ({
+      ...entry,
+      current: { ...entry.current, identity: { ...entry.current.identity, registry: { url: "https://plugins.paseo.sh", id: "andrioid/attention-span" } } },
+    }));
     expect(updateNotice("attention-span", registry)).toMatchObject({ source: "registry", args: ["--yes"], latest: "0.4.3" });
   });
 
@@ -47,7 +50,12 @@ describe("updateNotice", () => {
     expect(updateNotice("attention-span", npm("current", "0.4.3", "0.4.3"))).toBeNull();
     expect(updateNotice("attention-span", [{ id: "attention-span", outcome: "local", current: { identity: { kind: "directory", path: "/plugin" } }, links: [] }])).toBeNull();
     expect(updateNotice("attention-span", [{ id: "attention-span", outcome: "error", links: [], error: "Plugin is not configured: attention-span" }])).toBeNull();
-    expect(updateNotice("attention-span", npm("update", "0.4.2", "0.4.3").map((entry) => ({ ...entry, id: "other" })))).toBeNull();
+    expect(
+      updateNotice(
+        "attention-span",
+        npm("update", "0.4.2", "0.4.3").map((entry) => ({ ...entry, id: "other" })),
+      ),
+    ).toBeNull();
     expect(updateNotice("attention-span", "not json output")).toBeNull();
   });
 });

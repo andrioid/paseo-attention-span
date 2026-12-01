@@ -27,9 +27,7 @@ function paseoFor(agents: FakeAgent[], fail: { refresh?: boolean; list?: boolean
       }),
       list: async ({ filter, page }: { filter?: { labels?: Record<string, string>; includeArchived?: boolean }; page?: { cursor?: string } } = {}) => {
         if (fail.list) throw new Error("offline");
-        const matching = agents.filter(
-          (agent) => (filter?.includeArchived || !agent.archivedAt) && Object.entries(filter?.labels ?? {}).every(([key, value]) => agent.labels?.[key] === value),
-        );
+        const matching = agents.filter((agent) => (filter?.includeArchived || !agent.archivedAt) && Object.entries(filter?.labels ?? {}).every(([key, value]) => agent.labels?.[key] === value));
         const start = Number(page?.cursor ?? 0);
         const next = start + 2;
         return { entries: matching.slice(start, next).map((agent) => ({ agent })), pageInfo: { hasMore: next < matching.length, nextCursor: next < matching.length ? String(next) : null } };

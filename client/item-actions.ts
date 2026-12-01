@@ -2,7 +2,21 @@ import { openExternalUrl, type PluginScreenProps, usePaseo, useRpc } from "@getp
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { type ActionId, type AgentSummary, type AttentionView, can, type DismissTab, type FailingChecks, type HistoryFilter, type IssueCloseReason, type Item, type NextUpIssue, type Target, type Viewer, type WrapItem } from "../shared/attention";
+import {
+  type ActionId,
+  type AgentSummary,
+  type AttentionView,
+  can,
+  type DismissTab,
+  type FailingChecks,
+  type HistoryFilter,
+  type IssueCloseReason,
+  type Item,
+  type NextUpIssue,
+  type Target,
+  type Viewer,
+  type WrapItem,
+} from "../shared/attention";
 import type { AttentionConfig, SessionKind } from "../shared/config";
 import { summarizeRerun } from "../shared/checks";
 import { ALL_NOTES, ALL_WRAP } from "../shared/got-it";
@@ -297,7 +311,13 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
         // [HIS-07]
         if (action === "got_it" && item.change) {
           const { id } = item.change;
-          return change(item.key, "Got it", () => gotIt({ ids: [id], on: true }), `Cleared the note on “${item.title}”`, () => gotIt({ ids: [id], on: false }));
+          return change(
+            item.key,
+            "Got it",
+            () => gotIt({ ids: [id], on: true }),
+            `Cleared the note on “${item.title}”`,
+            () => gotIt({ ids: [id], on: false }),
+          );
         }
         if (session) return void startWithDefaults(item.key, session, target);
         // Failed, what the provider says of it is on the card by then.
@@ -305,10 +325,22 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
         if (action === "update") change(item.key, "Update", updating, `Updating ${pr} ${target.number} with ${target.baseRefName}`);
         // [PRS-11]
         if (action === "ready")
-          change(item.key, "Ready for review", () => setReady({ key: item.key, target, ready: true }), `${pr} ${target.number} is ready for review`, () => setReady({ key: item.key, target, ready: false }));
+          change(
+            item.key,
+            "Ready for review",
+            () => setReady({ key: item.key, target, ready: true }),
+            `${pr} ${target.number} is ready for review`,
+            () => setReady({ key: item.key, target, ready: false }),
+          );
         // [PRS-10]
         if (action === "automerge")
-          change(item.key, "Auto-merge", () => setAutoMerge({ key: item.key, target, on: true }), `${pr} ${target.number} merges once checks pass`, () => setAutoMerge({ key: item.key, target, on: false }));
+          change(
+            item.key,
+            "Auto-merge",
+            () => setAutoMerge({ key: item.key, target, on: true }),
+            `${pr} ${target.number} merges once checks pass`,
+            () => setAutoMerge({ key: item.key, target, on: false }),
+          );
       },
       // [PRS-09]
       rerun: (item, known) => {
@@ -328,15 +360,25 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
       requestReviewers: (item, reviewers) => {
         const { target } = item;
         const names = reviewers.length === 1 ? reviewers[0] : `${reviewers.length} reviewers`;
-        change(item.key, "Request review", () => requestReviewers({ key: item.key, target, reviewers, on: true }), `Asked ${names} to review ${prOf(item)} ${target.number}`, () =>
-          requestReviewers({ key: item.key, target, reviewers, on: false }),
+        change(
+          item.key,
+          "Request review",
+          () => requestReviewers({ key: item.key, target, reviewers, on: true }),
+          `Asked ${names} to review ${prOf(item)} ${target.number}`,
+          () => requestReviewers({ key: item.key, target, reviewers, on: false }),
         );
       },
       // [MEN-07]
       acknowledge: (item, ids) => {
         const { key = item.key } = item.person ?? {};
         const set = (on: boolean) => react({ key: item.key, target: { key, repo: parseKey(key)?.repo ?? item.repo }, subjectIds: ids, on });
-        change(item.key, "Acknowledge", () => set(true), `Acknowledged ${ids.length === 1 ? "a comment" : `${ids.length} comments`} on ${numberOf(item, hosts)}`, () => set(false));
+        change(
+          item.key,
+          "Acknowledge",
+          () => set(true),
+          `Acknowledged ${ids.length === 1 ? "a comment" : `${ids.length} comments`} on ${numberOf(item, hosts)}`,
+          () => set(false),
+        );
       },
       confirm: (item, action, comment) =>
         action === "merge"
@@ -352,9 +394,23 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
       gotItAll: (items) => {
         const ids = items.flatMap((item) => (item.change ? [item.change.id] : []));
         const notes = `${ids.length} note${ids.length === 1 ? "" : "s"}`;
-        change(ALL_NOTES, "Mark all as read", () => gotIt({ ids, on: true }), `Cleared ${notes} on changes by others`, () => gotIt({ ids, on: false }));
+        change(
+          ALL_NOTES,
+          "Mark all as read",
+          () => gotIt({ ids, on: true }),
+          `Cleared ${notes} on changes by others`,
+          () => gotIt({ ids, on: false }),
+        );
       },
-      dismiss: (item) => change(item.key, "Dismiss", () => dismiss({ key: item.key }), `Dismissed “${item.title}”`, () => undismiss({ key: item.key }), true),
+      dismiss: (item) =>
+        change(
+          item.key,
+          "Dismiss",
+          () => dismiss({ key: item.key }),
+          `Dismissed “${item.title}”`,
+          () => undismiss({ key: item.key }),
+          true,
+        ),
     };
   }
 
@@ -379,7 +435,13 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
     onCloseIssue: (issue: NextUpIssue, reason: IssueCloseReason | undefined, comment: string) => {
       const target = issueTarget(issue);
       const done = `Closed ${numberOf(target, hosts)}${asReason(reason)}`;
-      change(issue.key, "Close", () => closeIssue({ key: issue.key, target, reason, comment: comment || undefined }), done, () => reopenIssue({ key: issue.key, target }));
+      change(
+        issue.key,
+        "Close",
+        () => closeIssue({ key: issue.key, target, reason, comment: comment || undefined }),
+        done,
+        () => reopenIssue({ key: issue.key, target }),
+      );
     },
   };
 
@@ -393,11 +455,23 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
       const key = item.wrap.itemKey;
       const target: Target = { kind: "issue", repo: item.repo, number: item.number, title: item.title, url: item.url };
       const [reason] = closeReasons(target.repo, hosts);
-      change(item.key, "Close", () => closeIssue({ key, target, reason }), `Closed ${numberOf(target, hosts)}${asReason(reason)}`, () => reopenIssue({ key, target }));
+      change(
+        item.key,
+        "Close",
+        () => closeIssue({ key, target, reason }),
+        `Closed ${numberOf(target, hosts)}${asReason(reason)}`,
+        () => reopenIssue({ key, target }),
+      );
     },
     onKeepOpen: (item: WrapItem) => {
       const key = item.wrap.itemKey;
-      change(item.key, "Keep open", () => keepOpen({ key, on: true }), `Kept ${numberOf(item, hosts)} open`, () => keepOpen({ key, on: false }));
+      change(
+        item.key,
+        "Keep open",
+        () => keepOpen({ key, on: true }),
+        `Kept ${numberOf(item, hosts)} open`,
+        () => keepOpen({ key, on: false }),
+      );
     },
   };
 

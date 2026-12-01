@@ -345,9 +345,9 @@ describe("archive safety", () => {
 
   it("ATT-22: terminals that can't be listed don't keep the worktree", async () => {
     const { paseo, archivedWorkspaces } = paseoFor([{ id: "a1", workspaceId: "w1" }], [worktree({ workspaceDirectory: clone() })]);
-    paseo.terminals.list = (async () => {
+    paseo.terminals.list = async () => {
       throw new Error("no terminals");
-    });
+    };
     expect(await archiveSessions(paseo, ["a1"], false)).toMatchObject({ ok: true, kept: [], archivedWorkspaces: ["w1"] });
     expect(archivedWorkspaces).toEqual(["w1"]);
   });
@@ -367,9 +367,9 @@ describe("archive safety", () => {
 
   it("ATT-22: a worktree Paseo won't remove stays, with Paseo's reason, after the sessions are put away", async () => {
     const { paseo, archivedAgents } = paseoFor([{ id: "a1", workspaceId: "w1" }], [worktree()]);
-    paseo.workspaces.archive = (async () => {
+    paseo.workspaces.archive = async () => {
       throw new Error("busy");
-    });
+    };
     expect(await archiveSessions(paseo, ["a1"], false)).toEqual({
       ok: true,
       kept: [{ workspaceId: "w1", name: "b", reason: "refused", detail: "busy", sessionIds: ["a1"] }],

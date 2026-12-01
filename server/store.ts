@@ -62,7 +62,10 @@ function pendingForEarlier(pending: SourceState["pending"], items: Item[]): Sour
 }
 
 // What a cached feed's refresh went without, and whether nothing's in doubt by it: one saved as text alone is.
-const partly = z.array(z.object({ text: z.string(), settled: z.boolean().optional() }).or(z.string().transform((text) => ({ text })))).optional().catch(undefined);
+const partly = z
+  .array(z.object({ text: z.string(), settled: z.boolean().optional() }).or(z.string().transform((text) => ({ text }))))
+  .optional()
+  .catch(undefined);
 
 // What's kept for one source: what I did to its items, and its cached feeds. What it's keyed by is the source's own.
 const sourceFields = {
@@ -73,7 +76,13 @@ const sourceFields = {
   unlisted: z.boolean().optional().catch(undefined),
   dismissed: z.record(z.string(), savedDismissal).default(() => ({})),
   // Item key -> what I just changed there, until a fetch shows it [FRESH-02].
-  pending: z.record(z.string(), z.custom<Pending>((value) => typeof (value as Pending)?.at === "string" && !!(value as Pending)?.effect)).default(() => ({})).catch(() => ({})),
+  pending: z
+    .record(
+      z.string(),
+      z.custom<Pending>((value) => typeof (value as Pending)?.at === "string" && !!(value as Pending)?.effect),
+    )
+    .default(() => ({}))
+    .catch(() => ({})),
   // What others did to my work, kept until Got it or an archive and for History [HIS-06, HIS-07, ATT-22].
   changes: z
     .object({
@@ -82,22 +91,42 @@ const sourceFields = {
       assigned: z.record(z.string(), z.string()).nullable(),
       handed: z.record(z.string(), z.string()),
       // PRs seen closed, to notice a reopen by someone else [HIS-07].
-      tracked: z.record(z.string(), z.custom<ChangeLedger["tracked"][string]>((value) => typeof (value as { key?: string })?.key === "string")).default(() => ({})),
+      tracked: z
+        .record(
+          z.string(),
+          z.custom<ChangeLedger["tracked"][string]>((value) => typeof (value as { key?: string })?.key === "string"),
+        )
+        .default(() => ({})),
     })
     .default(() => EMPTY_LEDGER)
     .catch(() => EMPTY_LEDGER),
   // Key -> an open change's head when last seen, when it was first seen to differ from the one before, and when it was last
   // seen (not in an earlier version's), where the source doesn't know when it's pushed, with what went wrong there, and from an
   // earlier head. None on GitHub.
-  heads: z.record(z.string(), z.object({ head: z.string(), pushedAt: z.string().optional(), at: z.string().optional(), error: z.string().optional(), old: z.string().optional() })).optional().catch(undefined),
+  heads: z
+    .record(z.string(), z.object({ head: z.string(), pushedAt: z.string().optional(), at: z.string().optional(), error: z.string().optional(), old: z.string().optional() }))
+    .optional()
+    .catch(undefined),
   // Key -> the keys of the stack or issue group it was last seen in, and when, so Wrap up still knows a merged PR's open
   // siblings after History lists it on its own [ATT-22, ATT-04].
-  groups: z.record(z.string(), z.object({ keys: z.array(z.string()), at: z.string() })).default(() => ({})).catch(() => ({})) satisfies z.ZodType<RememberedGroups>,
+  groups: z
+    .record(z.string(), z.object({ keys: z.array(z.string()), at: z.string() }))
+    .default(() => ({}))
+    .catch(() => ({})) satisfies z.ZodType<RememberedGroups>,
   // Issue key -> the latest merge under it when I chose Keep open; a later merge asks again [ATT-24].
-  keptOpen: z.record(z.string(), z.string()).default(() => ({})).catch(() => ({})),
+  keptOpen: z
+    .record(z.string(), z.string())
+    .default(() => ({}))
+    .catch(() => ({})),
   // Issue key -> an issue closed when Wrap up asked, with my merged PRs under it, as History's search can't find one not
   // assigned to me; kept for History's weeks [ATT-24].
-  closedAsks: z.record(z.string(), z.custom<Item>((value) => typeof (value as Item)?.key === "string" && Array.isArray((value as Item)?.children))).default(() => ({})).catch(() => ({})),
+  closedAsks: z
+    .record(
+      z.string(),
+      z.custom<Item>((value) => typeof (value as Item)?.key === "string" && Array.isArray((value as Item)?.children)),
+    )
+    .default(() => ({}))
+    .catch(() => ({})),
   // The last fetch of each feed. A cache from an older version is dropped rather than shown wrong, like one with an item in a
   // section that's gone (Waiting too long was one) [ATT-11].
   live: z
@@ -105,8 +134,7 @@ const sourceFields = {
       fetchedAt: z.string(),
       partly,
       attention: z.custom<Attention>(
-        (value) =>
-          knownSections((value as Attention)?.items) && (value as Attention).unclaimed?.every?.((issue) => Array.isArray(issue.sources) && Array.isArray(issue.openPrs)),
+        (value) => knownSections((value as Attention)?.items) && (value as Attention).unclaimed?.every?.((issue) => Array.isArray(issue.sources) && Array.isArray(issue.openPrs)),
       ),
     })
     .nullable()
@@ -117,7 +145,10 @@ const sourceFields = {
       partly,
       items: z.custom<Item[]>(knownSections),
       // Open issues whose PRs of mine have all merged, to ask about closing [ATT-24].
-      asks: z.array(z.custom<CloseAsk>((value) => typeof (value as CloseAsk)?.key === "string" && Array.isArray((value as CloseAsk)?.prs))).default([]).catch([]),
+      asks: z
+        .array(z.custom<CloseAsk>((value) => typeof (value as CloseAsk)?.key === "string" && Array.isArray((value as CloseAsk)?.prs)))
+        .default([])
+        .catch([]),
     })
     .nullable()
     .catch(null),
@@ -132,7 +163,13 @@ export type SourceState = z.infer<typeof SourceState>;
 export const State = z.object({
   cacheVersion: z.number().default(CACHE_VERSION).catch(0),
   ...sourceFields,
-  hosts: z.record(z.string(), SourceState.catch(() => SourceState.parse({}))).default(() => ({})).catch(() => ({})),
+  hosts: z
+    .record(
+      z.string(),
+      SourceState.catch(() => SourceState.parse({})),
+    )
+    .default(() => ({}))
+    .catch(() => ({})),
   // Scopes ticked in Next up's filter; none means all [NXT-03].
   scopes: z.array(z.string()).default([]),
   // Sources ticked in Next up's filter; none means all [NXT-09].
@@ -142,7 +179,10 @@ export const State = z.object({
   // Unclaimed grouped by repository rather than one list by priority [NXT-14].
   unclaimedByRepo: z.boolean().default(false).catch(false),
   // Reviewed and Changed by others shown in each of History's weeks; none means finished only [HIS-07].
-  historyFilter: z.array(z.enum(["reviewed", "changed"])).default([]).catch([] as HistoryFilter[]),
+  historyFilter: z
+    .array(z.enum(["reviewed", "changed"]))
+    .default([])
+    .catch([] as HistoryFilter[]),
   // The device's IANA time zone, which History's weeks follow; the last device to send one wins. UTC until then [HIS-01].
   timeZone: z.string().nullable().default(null).catch(null),
   // The update notice put off with Not now, by the version it offered [UPD-01].
@@ -150,9 +190,15 @@ export const State = z.object({
   // Hosts beside GitHub that the notice of them was read for, or that were switched off: it's shown once for each [SRC-07].
   announced: z.array(z.string()).default([]).catch([]),
   // Wrap up rows whose sessions were archived but whose worktree stayed, until it goes or is dismissed [ATT-22].
-  kept: z.array(z.custom<KeptRow>((value) => typeof (value as KeptRow)?.workspaceId === "string" && typeof (value as KeptRow)?.itemKey === "string")).default([]).catch([]),
+  kept: z
+    .array(z.custom<KeptRow>((value) => typeof (value as KeptRow)?.workspaceId === "string" && typeof (value as KeptRow)?.itemKey === "string"))
+    .default([])
+    .catch([]),
   // The repository and agent profile the New issue sheet last started with [ISS-01].
-  newIssue: z.object({ repo: z.string().nullable().default(null), profileId: z.string().nullable().default(null) }).default({ repo: null, profileId: null }).catch({ repo: null, profileId: null }),
+  newIssue: z
+    .object({ repo: z.string().nullable().default(null), profileId: z.string().nullable().default(null) })
+    .default({ repo: null, profileId: null })
+    .catch({ repo: null, profileId: null }),
   // My Paseo projects' repositories when last listed, for refreshes before the app has connected [NXT-08].
   projectRepos: z.array(z.string()).default([]),
 });
@@ -191,7 +237,13 @@ export function toMemory({ hosts, ...state }: State): Memory {
 
 export function toSaved({ hosts, ...own }: Memory): State {
   const { [GITHUB_HOST]: github, ...others } = hosts;
-  return { ...own, ...github, dismissed: forEarlier(github.dismissed, github.live?.attention.items ?? []), pending: pendingForEarlier(github.pending, github.live?.attention.items ?? []), hosts: others };
+  return {
+    ...own,
+    ...github,
+    dismissed: forEarlier(github.dismissed, github.live?.attention.items ?? []),
+    pending: pendingForEarlier(github.pending, github.live?.attention.items ?? []),
+    hosts: others,
+  };
 }
 
 async function exists(path: string): Promise<boolean> {

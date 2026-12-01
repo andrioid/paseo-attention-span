@@ -76,8 +76,7 @@ export function nextUpFilter({ unclaimed, selected, sources, selectedSources, pr
     const any = children.some((child) => activeProjects.includes(child));
     return { projectFilter: any ? activeProjects.filter((other) => !children.includes(other)) : [...activeProjects, ...children] };
   };
-  const toggle = (kind: FilterKind, id: string): FilterChange =>
-    kind === "scopes" ? { scopes: flip(active, id) } : kind === "sources" ? { sources: flip(activeSources, id) } : toggleProject(id);
+  const toggle = (kind: FilterKind, id: string): FilterChange => (kind === "scopes" ? { scopes: flip(active, id) } : kind === "sources" ? { sources: flip(activeSources, id) } : toggleProject(id));
   const projectsPicked = tree.reduce((sum, node) => {
     const on = node.children.filter((child) => activeProjects.includes(child.id)).length;
     return sum + (on === node.children.length ? 1 : on);
@@ -85,10 +84,7 @@ export function nextUpFilter({ unclaimed, selected, sources, selectedSources, pr
   const projectOptions: FilterOption[] = tree.flatMap((node) => {
     if (node.children.length === 1 && node.children[0].id === node.id) return [{ id: node.id, label: node.title }];
     const on = node.children.filter((child) => activeProjects.includes(child.id)).length;
-    return [
-      { id: node.id, label: node.title, strong: true, state: on === 0 ? "off" : on === node.children.length ? "on" : "partial" },
-      ...node.children.map((child) => ({ ...child, indent: true })),
-    ];
+    return [{ id: node.id, label: node.title, strong: true, state: on === 0 ? "off" : on === node.children.length ? "on" : "partial" }, ...node.children.map((child) => ({ ...child, indent: true }))];
   });
   const groups: FilterGroup[] = [
     ...(sources.length > 1 ? [{ kind: "sources" as const, title: "Source", options: sources, active: activeSources }] : []),

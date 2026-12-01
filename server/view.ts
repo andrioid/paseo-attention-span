@@ -1,4 +1,27 @@
-import { type Attention, type AttentionView, baseItem, type CardChange, changesOn, type Chip, type CloseAsk, type DismissTab, type FeedId, type FeedStatus, type HistoryFilter, type Hosts, type Item, memberKeys, type NewHost, type NextUpIssue, type Section, SECTION_ORDER, SECTIONS, type TabId, type WaitingGroup, waitingKey } from "../shared/attention";
+import {
+  type Attention,
+  type AttentionView,
+  baseItem,
+  type CardChange,
+  changesOn,
+  type Chip,
+  type CloseAsk,
+  type DismissTab,
+  type FeedId,
+  type FeedStatus,
+  type HistoryFilter,
+  type Hosts,
+  type Item,
+  memberKeys,
+  type NewHost,
+  type NextUpIssue,
+  type Section,
+  SECTION_ORDER,
+  SECTIONS,
+  type TabId,
+  type WaitingGroup,
+  waitingKey,
+} from "../shared/attention";
 import type { AttentionConfig } from "../shared/config";
 import type { KeptRow } from "../shared/archive";
 import type { NewIssueInfo } from "../shared/new-issue";
@@ -179,13 +202,7 @@ function waitingGroups(items: Item[]): WaitingGroup[] {
   }
   const byWait = (a: Item, b: Item) => (a.wait?.since ?? "").localeCompare(b.wait?.since ?? "");
   const groups = [...people.values()].map((group) => ({ ...group, items: group.items.sort(byWait) }));
-  groups.sort(
-    (a, b) =>
-      Number(!!a.who!.bot) - Number(!!b.who!.bot) ||
-      b.items.length - a.items.length ||
-      oldest(a.items).localeCompare(oldest(b.items)) ||
-      a.who!.login.localeCompare(b.who!.login),
-  );
+  groups.sort((a, b) => Number(!!a.who!.bot) - Number(!!b.who!.bot) || b.items.length - a.items.length || oldest(a.items).localeCompare(oldest(b.items)) || a.who!.login.localeCompare(b.who!.login));
   return nobody.length ? [...groups, { items: nobody.sort(byWait) }] : groups;
 }
 

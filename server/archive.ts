@@ -213,4 +213,3 @@ export async function archiveSessions(paseo: Paseo, agentIds: string[], confirm:
   }
   return { ok: true, kept, archivedAgents, archivedWorkspaces };
 }
-

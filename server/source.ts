@@ -1,4 +1,15 @@
-import { EVERY_ACTION, type FailingChecks, type IssueCloseReason, type ItemDetails, type ProjectsAccess, type Reviewer, type ReviewerChoices, type SourceAction, type Target, type UnclaimedSource } from "../shared/attention";
+import {
+  EVERY_ACTION,
+  type FailingChecks,
+  type IssueCloseReason,
+  type ItemDetails,
+  type ProjectsAccess,
+  type Reviewer,
+  type ReviewerChoices,
+  type SourceAction,
+  type Target,
+  type UnclaimedSource,
+} from "../shared/attention";
 import type { AttentionConfig, SessionKind } from "../shared/config";
 import type { ProviderId } from "../shared/identity";
 import type { CliStatus, CoverageCheck, CoverageKind, HostCli, IssueField } from "../shared/setup";

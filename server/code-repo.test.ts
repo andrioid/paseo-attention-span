@@ -15,8 +15,7 @@ beforeAll(async () => {
 });
 
 const issue: Target = { kind: "issue", repo: "acme/issues", number: 7, title: "Export breaks", url: "u", defaultBranch: "trunk" };
-const paseo = (keys: string[]) =>
-  ({ projects: { list: async () => ({ projects: keys.map((key, i) => ({ projectId: `p${i}`, projectKey: key, projectRootPath: `/src/${i}` })) }) } }) as never;
+const paseo = (keys: string[]) => ({ projects: { list: async () => ({ projects: keys.map((key, i) => ({ projectId: `p${i}`, projectKey: key, projectRootPath: `/src/${i}` })) }) } }) as never;
 const branches = async (repo: string) => (repo === "acme/shop" ? "main" : null);
 
 describe("code repos", () => {

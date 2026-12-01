@@ -349,7 +349,12 @@ describe("issues closed and PRs reopened by others", () => {
     expect(ledger.events).toHaveLength(3);
     const target = ledger.events[0];
     const after = acknowledge(ledger, [target.key]);
-    expect(after.gotIt.toSorted()).toEqual(ledger.events.filter((event) => event.key === target.key).map((event) => event.id).toSorted());
+    expect(after.gotIt.toSorted()).toEqual(
+      ledger.events
+        .filter((event) => event.key === target.key)
+        .map((event) => event.id)
+        .toSorted(),
+    );
     expect(acknowledge(after, ["acme/shop#999"]).gotIt).toEqual(after.gotIt);
   });
 

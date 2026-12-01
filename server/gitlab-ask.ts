@@ -30,7 +30,13 @@ export interface Ask {
   list: <T, More = unknown>(name: keyof typeof LISTS, partly: Partly, variables?: Record<string, unknown>) => Promise<{ me: Me; list: T } & More>;
   // Each item's answer, asked by alias, `size` to a request: null where it's gone or hidden, left out where it couldn't be
   // looked up, which `failed` says of those that were asked. `reserve` requests are left for others, and `again` when it's sent again.
-  each<T, Node>(items: T[], size: number, query: (item: T, missing: ReadonlySet<string>) => string, reserve?: number, again?: number): Promise<{ found: Map<T, Node | null>; me: Me | null; failed: T[] }>;
+  each<T, Node>(
+    items: T[],
+    size: number,
+    query: (item: T, missing: ReadonlySet<string>) => string,
+    reserve?: number,
+    again?: number,
+  ): Promise<{ found: Map<T, Node | null>; me: Me | null; failed: T[] }>;
   // One thing of the REST API, or its text; null when it can't be read, which `failed` hears unless it's hidden or gone.
   rest<T>(path: string, failed?: () => void): Promise<T | null>;
   text(path: string, failed?: () => void): Promise<string | null>;
@@ -111,7 +117,10 @@ function asking(run: RunGlab, host: string, known: Known, timeoutMs: number, tap
       const { data, errors } = await query<{ list: T | null }>(LISTS[name], variables);
       // What an error left null is no fact: an item would be gone, or its failing checks none.
       const weighed = weigh(data, name, errors, host);
-      log(`${host} answered ${name} with errors`, unread(errors).map((error) => JSON.stringify(error)));
+      log(
+        `${host} answered ${name} with errors`,
+        unread(errors).map((error) => JSON.stringify(error)),
+      );
       if (weighed.missing.length) throw new Error(weighed.missing.join(" "));
       if (!data.list) throw new Error(`GitLab left out ${nameOfList(name)}.`);
       for (const mr of weighed.unread) (mr as MergeRequest).unread = true;
@@ -132,7 +141,10 @@ function asking(run: RunGlab, host: string, known: Known, timeoutMs: number, tap
         me = data.currentUser as Me;
         if (account && !sameName(me.username, account)) throw otherAccount(host);
         const failed = unread(errors);
-        log(`${host} couldn't answer some of what was asked`, failed.map(({ message }) => message));
+        log(
+          `${host} couldn't answer some of what was asked`,
+          failed.map(({ message }) => message),
+        );
         batch.forEach((item, index) => {
           const alias = `a${index}`;
           if (alias in data && !failed.some(({ path }) => !path || path[0] === alias)) found.set(item, (data as Record<string, Node | null>)[alias]);

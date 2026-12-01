@@ -113,7 +113,12 @@ describe("extra live refreshes", () => {
 
   it("FRESH-04, SES-08: a sub-agent's turn counts for its session, and so does a session Paseo links to the item's PR", async () => {
     const pr = paseoWorkspace("W1", "fix-vat", { githubRuntime: { pullRequest: { url: `https://github.com/${REPO}/pull/101` } } });
-    const agents = [startedAgent("a1", KEY), paseoAgent("sub", { labels: { [PARENT_AGENT_LABEL]: "a1" } }), paseoAgent("subsub", { labels: { [PARENT_AGENT_LABEL]: "sub" } }), paseoAgent("linked", { workspaceId: "W1" })];
+    const agents = [
+      startedAgent("a1", KEY),
+      paseoAgent("sub", { labels: { [PARENT_AGENT_LABEL]: "a1" } }),
+      paseoAgent("subsub", { labels: { [PARENT_AGENT_LABEL]: "sub" } }),
+      paseoAgent("linked", { workspaceId: "W1" }),
+    ];
     for (const ended of [turn("subsub", "sub"), turn("linked")]) {
       const { service, github, advance } = await quiet(agents, [pr]);
       await service.turnEnded(paseo, ended);
@@ -246,8 +251,18 @@ describe("what I just did", () => {
   it("FRESH-03, ATT-22: a merge seen live counts for Wrap up at once and fetches History once, after GitHub caught up", async () => {
     const { service, github, start, advance } = harness({ refreshMinutes: 10 });
     const merged = {
-      id: "PR_77", number: 77, title: "Merged on GitHub", url: "u", headRefName: "fix-77", merged: true, mergedAt: new Date(START).toISOString(),
-      closedAt: new Date(START).toISOString(), repository: { nameWithOwner: REPO }, mergedBy: { login: "me" }, assignees: { nodes: [] }, timelineItems: { nodes: [] },
+      id: "PR_77",
+      number: 77,
+      title: "Merged on GitHub",
+      url: "u",
+      headRefName: "fix-77",
+      merged: true,
+      mergedAt: new Date(START).toISOString(),
+      closedAt: new Date(START).toISOString(),
+      repository: { nameWithOwner: REPO },
+      mergedBy: { login: "me" },
+      assignees: { nodes: [] },
+      timelineItems: { nodes: [] },
     };
     github.live.mockImplementation(async (_config, at) => {
       const { data, details } = fixture(at);
@@ -274,7 +289,19 @@ describe("what I just did", () => {
     }));
     github.live.mockImplementation(async (_config, now) => {
       const { data, details } = fixture(now);
-      const merged = { id: "PR_41", number: 41, title: "Verify", url: "u", merged: true, mergedAt: at, closedAt: at, repository: { nameWithOwner: REPO.toUpperCase() }, mergedBy: null, assignees: { nodes: [] }, timelineItems: { nodes: [] } };
+      const merged = {
+        id: "PR_41",
+        number: 41,
+        title: "Verify",
+        url: "u",
+        merged: true,
+        mergedAt: at,
+        closedAt: at,
+        repository: { nameWithOwner: REPO.toUpperCase() },
+        mergedBy: null,
+        assignees: { nodes: [] },
+        timelineItems: { nodes: [] },
+      };
       return { data: { ...data, ended: { nodes: [merged] } }, details };
     });
     await start();
@@ -484,7 +511,9 @@ describe("kept worktrees", () => {
     h.paseo.archive = async () => ({ ok: true, kept: [kept], archivedAgents: [], archivedWorkspaces: [] });
     await h.start();
     const { view } = await h.service.archive(paseo, [target], false);
-    expect(view.kept).toEqual([{ workspaceId: "w1", name: "Fix VAT", reason: "session", detail: "Fix flaky test", agentId: "a2", itemKey: KEY, title: "Fix VAT", repo: REPO, number: 101, kind: "pr", at: expect.any(String) }]);
+    expect(view.kept).toEqual([
+      { workspaceId: "w1", name: "Fix VAT", reason: "session", detail: "Fix flaky test", agentId: "a2", itemKey: KEY, title: "Fix VAT", repo: REPO, number: 101, kind: "pr", at: expect.any(String) },
+    ]);
     expect(h.saved.at(-1)?.kept).toHaveLength(1);
     await h.service.forgetKept("w1");
     expect(h.saved.at(-1)?.kept).toEqual([]);
@@ -683,7 +712,19 @@ describe("what GitHub answers", () => {
 
   it("HIS-07: GitHub's lookups say the same: one left out failed, a null one is gone", async () => {
     const { service, github, start } = harness();
-    const ended = { id: "PR_77", number: 77, title: "T", url: "u", merged: true, mergedAt: at(0), closedAt: at(0), repository: { nameWithOwner: REPO }, mergedBy: { login: "carol" }, assignees: { nodes: [{ login: "carol" }] }, timelineItems: { nodes: [] } };
+    const ended = {
+      id: "PR_77",
+      number: 77,
+      title: "T",
+      url: "u",
+      merged: true,
+      mergedAt: at(0),
+      closedAt: at(0),
+      repository: { nameWithOwner: REPO },
+      mergedBy: { login: "carol" },
+      assignees: { nodes: [{ login: "carol" }] },
+      timelineItems: { nodes: [] },
+    };
     github.live.mockImplementation(async (_config, when) => {
       const { data, details } = fixture(when);
       return { data: { ...data, ended: { nodes: [ended] } }, details };
@@ -720,7 +761,11 @@ describe("load on GitHub", () => {
       requests += 1;
       const { data } = fixture(new Date(START));
       const [asked] = Object.values(data.referenced!); // what Wrap up asks to close, if it's looked up
-      return { ...(/\bi0:/.test(query) ? { i0: { issueOrPullRequest: asked } } : {}), viewer: { login: "me", id: "U_me", projectsV2: { nodes: [] } }, ...Object.fromEntries(Object.keys(variables).map((name) => [name, data[name as keyof typeof data]])) };
+      return {
+        ...(/\bi0:/.test(query) ? { i0: { issueOrPullRequest: asked } } : {}),
+        viewer: { login: "me", id: "U_me", projectsV2: { nodes: [] } },
+        ...Object.fromEntries(Object.keys(variables).map((name) => [name, data[name as keyof typeof data]])),
+      };
     };
     const real = gitHub({
       graphql: async (query: string, variables?: Record<string, unknown>) => answer(query, variables),

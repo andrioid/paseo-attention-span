@@ -52,16 +52,33 @@ function combineAttention(parts: Part[]): Attention | null {
   const from = all.flatMap(({ unclaimedFrom }) => unclaimedFrom ?? []);
   const combined: Attention = {
     login: parts.find(({ host }) => host === GITHUB_HOST)?.attention?.login ?? "",
-    items: interleave(all.map(({ items }) => items), compareItems),
-    assigned: interleave(all.map(({ assigned }) => assigned), byRank),
-    unclaimed: interleave(all.map(({ unclaimed }) => unclaimed), byRank),
+    items: interleave(
+      all.map(({ items }) => items),
+      compareItems,
+    ),
+    assigned: interleave(
+      all.map(({ assigned }) => assigned),
+      byRank,
+    ),
+    unclaimed: interleave(
+      all.map(({ unclaimed }) => unclaimed),
+      byRank,
+    ),
     // Nowhere to look only when that's so everywhere [NXT-08].
     unclaimedFrom: (["config", "projects", "none"] as const).find((where) => from.includes(where)),
-    projects: interleave(all.map(({ projects }) => projects ?? []), (a, b) => a.title.localeCompare(b.title)),
+    projects: interleave(
+      all.map(({ projects }) => projects ?? []),
+      (a, b) => a.title.localeCompare(b.title),
+    ),
     ownClosed: all.flatMap(({ ownClosed }) => ownClosed ?? []),
     askOff: all.flatMap(({ askOff }) => askOff ?? []),
   };
-  return parts.length < 2 ? combined : groupAcross(combined, parts.flatMap(({ host, attention }) => (attention ? [{ host, attention }] : [])));
+  return parts.length < 2
+    ? combined
+    : groupAcross(
+        combined,
+        parts.flatMap(({ host, attention }) => (attention ? [{ host, attention }] : [])),
+      );
 }
 
 // Each source's notes, newest first, under ids no other source's have [HIS-07].
@@ -86,7 +103,10 @@ function combineLogins(parts: Part[]): { logins?: Record<string, string> } {
 export function combineParts(parts: Part[]) {
   return {
     attention: combineAttention(parts),
-    history: interleave(parts.map(({ history }) => history), compareItems),
+    history: interleave(
+      parts.map(({ history }) => history),
+      compareItems,
+    ),
     closeAsks: parts.flatMap(({ closeAsks }) => closeAsks),
     ledger: combineLedgers(parts),
     ...combineLogins(parts),
@@ -110,6 +130,13 @@ export function combineStatuses(parts: { host: string; status: FeedStatus }[], c
     fetchedAt: times.length < statuses.length ? null : (times.sort()[0] ?? null),
     refreshing: statuses.some(({ refreshing }) => refreshing),
     error: errors.length ? [...new Set(errors)].join("; ") : null,
-    ...(problems.length ? { problems: [...new Set(problems)], ...(lacked.length ? { lacked: [...new Set(lacked)] } : {}), ...(waiting ? { waiting } : {}), ...(statuses.every(({ problems, settled }) => !problems || settled) ? { settled: true as const } : {}) } : {}),
+    ...(problems.length
+      ? {
+          problems: [...new Set(problems)],
+          ...(lacked.length ? { lacked: [...new Set(lacked)] } : {}),
+          ...(waiting ? { waiting } : {}),
+          ...(statuses.every(({ problems, settled }) => !problems || settled) ? { settled: true as const } : {}),
+        }
+      : {}),
   };
 }

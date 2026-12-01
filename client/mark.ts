@@ -18,8 +18,7 @@ export function stackMark(row: Pick<SubRow, "state" | "draft" | "mergedAt" | "is
 }
 
 // An issue closed as completed is done like a merged PR, in GitHub's purple; one closed as not planned was set aside.
-const issueClosedMark = (notPlanned: boolean): CardProps["mark"] =>
-  notPlanned ? { icon: "notPlanned", tone: "neutral" } : { icon: "issueClosed", tone: "good", color: "PURPLE" };
+const issueClosedMark = (notPlanned: boolean): CardProps["mark"] => (notPlanned ? { icon: "notPlanned", tone: "neutral" } : { icon: "issueClosed", tone: "good", color: "PURPLE" });
 
 // What the card is: open, draft, merged or closed. Urgency stays in the chips and section headers.
 // A note on what someone else did shows what happened instead; its words say it too, so color isn't the only sign [HIS-07].

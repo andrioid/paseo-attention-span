@@ -38,23 +38,42 @@ export function SetupChecklist({
   const { config } = status;
   const getHelp = useHelp();
   const { switchHost, taps } = useHostSwitch();
-  const get = (help: Help) => ("switchOn" in help ? void switchHost(help.switchOn, true).catch((failure: Error) => toast.error(`Couldn't switch ${help.switchOn} on: ${failure.message}`)) : getHelp(help));
+  const get = (help: Help) =>
+    "switchOn" in help ? void switchHost(help.switchOn, true).catch((failure: Error) => toast.error(`Couldn't switch ${help.switchOn} on: ${failure.message}`)) : getHelp(help);
 
-  const lines: Line[] = hostLines(status).map(({ help, ...line }) => ({ ...line, action: help && { label: help.label, busy: "switchOn" in help && taps.some(({ host }) => host === help.switchOn), onPress: () => get(help) } }));
+  const lines: Line[] = hostLines(status).map(({ help, ...line }) => ({
+    ...line,
+    action: help && { label: help.label, busy: "switchOn" in help && taps.some(({ host }) => host === help.switchOn), onPress: () => get(help) },
+  }));
   // With every host off nothing is covered, so what would be isn't said.
   const off = everyHostOff(status);
-  if (config.error || !off) lines.push(
-    config.error
-      ? { key: "config", state: "missing", title: "Fix config.json", detail: config.error }
-      : {
-          key: "coverage",
-          state: status.hosts.some((of) => !of.off && [chosenAt(of, config)].some(({ orgs, repos }) => orgs.length || repos.length)) ? "done" : "optional",
-          title: coverageTitle(status),
-          action: openSettings ? { label: status.hosts.some(({ off, provider }) => !off && provider !== "github") ? "Choose what's covered" : "Choose orgs and repos", onPress: openSettings } : undefined,
-        },
-  );
-  if (projects.data && !off) lines.push(projectsLine(status, projects.data.map(({ repo }) => repo)));
-  if (profiles.data) lines.push(agentLine(profiles.data.map((profile) => profile.name), (loaded ?? AttentionConfig.parse({})).profiles));
+  if (config.error || !off)
+    lines.push(
+      config.error
+        ? { key: "config", state: "missing", title: "Fix config.json", detail: config.error }
+        : {
+            key: "coverage",
+            state: status.hosts.some((of) => !of.off && [chosenAt(of, config)].some(({ orgs, repos }) => orgs.length || repos.length)) ? "done" : "optional",
+            title: coverageTitle(status),
+            action: openSettings
+              ? { label: status.hosts.some(({ off, provider }) => !off && provider !== "github") ? "Choose what's covered" : "Choose orgs and repos", onPress: openSettings }
+              : undefined,
+          },
+    );
+  if (projects.data && !off)
+    lines.push(
+      projectsLine(
+        status,
+        projects.data.map(({ repo }) => repo),
+      ),
+    );
+  if (profiles.data)
+    lines.push(
+      agentLine(
+        profiles.data.map((profile) => profile.name),
+        (loaded ?? AttentionConfig.parse({})).profiles,
+      ),
+    );
 
   return (
     <View style={{ gap: 16 }}>
@@ -97,6 +116,11 @@ function agentLine(names: string[], profiles: AttentionConfig["profiles"]): Line
   const fallback = has(profiles.default) ? `the ${profiles.default} profile` : "Paseo's default agent";
   const review = has(profiles.review ?? "") ? `the ${profiles.review} profile` : fallback;
   if (!has(profiles.default) && !has(profiles.review ?? ""))
-    return { key: "agent", state: "optional", title: "Sessions use Paseo's default agent", detail: `Add an agent profile named ${profiles.review} for reviews, or ${profiles.default} for every session.` };
+    return {
+      key: "agent",
+      state: "optional",
+      title: "Sessions use Paseo's default agent",
+      detail: `Add an agent profile named ${profiles.review} for reviews, or ${profiles.default} for every session.`,
+    };
   return { key: "agent", state: "done", title: `Reviews use ${review}; other sessions use ${fallback}` };
 }

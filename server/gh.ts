@@ -39,7 +39,11 @@ export async function graphqlResult<T>(
 }
 
 // The data that resolved, whatever errors came beside it; `judge` hears them, and fails the call by throwing.
-export async function graphql<T>(query: string, variables: Record<string, unknown> = {}, { judge, ...options }: { judge?: (failures: GraphqlFailure[], data: T) => void; timeoutMs?: number } = {}): Promise<T> {
+export async function graphql<T>(
+  query: string,
+  variables: Record<string, unknown> = {},
+  { judge, ...options }: { judge?: (failures: GraphqlFailure[], data: T) => void; timeoutMs?: number } = {},
+): Promise<T> {
   const { data, failures } = await graphqlResult<T>(query, variables, options);
   judge?.(failures, data as T);
   return data as T;

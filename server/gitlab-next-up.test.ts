@@ -15,20 +15,91 @@ const DAY = 86_400_000;
 const nodes = <T>(...found: T[]) => ({ nodes: found });
 const who = (username: string) => ({ username, avatarUrl: null, bot: false });
 const url = (path: string, iid: number, kind = "issues") => `https://gitlab.com/${path}/-/${kind}/${iid}`;
-const issue = (path: string, iid: number, labels: string[] = [], fields: object = {}) =>
-  ({ id: `gid://gitlab/Issue/${iid}`, iid: String(iid), title: `Issue ${iid}`, webUrl: url(path, iid), createdAt: at(-iid * DAY), reference: `${path}#${iid}`, type: "ISSUE", labels: nodes(...labels.map((title) => ({ title }))), ...fields });
-const brief = (path: string, iid: number, fields: object = {}) =>
-  ({ id: `gid://gitlab/MergeRequest/${path}/${iid}`, iid: String(iid), title: `Change ${iid}`, webUrl: url(path, iid, "merge_requests"), project: { fullPath: path, repository: { rootRef: "main" } }, assignees: nodes(), labels: nodes(), author: who("me"), mergeUser: who("me"), ...fields });
+const issue = (path: string, iid: number, labels: string[] = [], fields: object = {}) => ({
+  id: `gid://gitlab/Issue/${iid}`,
+  iid: String(iid),
+  title: `Issue ${iid}`,
+  webUrl: url(path, iid),
+  createdAt: at(-iid * DAY),
+  reference: `${path}#${iid}`,
+  type: "ISSUE",
+  labels: nodes(...labels.map((title) => ({ title }))),
+  ...fields,
+});
+const brief = (path: string, iid: number, fields: object = {}) => ({
+  id: `gid://gitlab/MergeRequest/${path}/${iid}`,
+  iid: String(iid),
+  title: `Change ${iid}`,
+  webUrl: url(path, iid, "merge_requests"),
+  project: { fullPath: path, repository: { rootRef: "main" } },
+  assignees: nodes(),
+  labels: nodes(),
+  author: who("me"),
+  mergeUser: who("me"),
+  ...fields,
+});
 const mr = (path: string, iid: number, fields: object = {}) =>
-  brief(path, iid, { state: "opened", createdAt: at(-5 * DAY), updatedAt: at(-MINUTE), description: "", notes: nodes(), diffHeadSha: "a", commits: nodes(), sourceBranch: `b${iid}`, targetBranch: "main", headPipeline: { status: "FAILED" }, approvedBy: nodes(), reviewers: nodes(), detailedMergeStatus: "MERGEABLE", userPermissions: { canMerge: true }, ...fields });
-const mentioned = (path: string, iid: number) =>
-  ({ createdAt: at(-MINUTE), target: { __typename: "Issue", ...issue(path, iid), state: "opened", updatedAt: at(-MINUTE), author: who("bob"), description: "", descriptionHtml: "", notes: nodes({ id: `n${iid}`, createdAt: at(-MINUTE), system: false, body: "@me?", bodyHtml: '<a class="gfm gfm-project_member" data-user="7" data-original="@me">@me</a>?', author: who("bob"), discussion: null, awardEmoji: nodes() }) } });
+  brief(path, iid, {
+    state: "opened",
+    createdAt: at(-5 * DAY),
+    updatedAt: at(-MINUTE),
+    description: "",
+    notes: nodes(),
+    diffHeadSha: "a",
+    commits: nodes(),
+    sourceBranch: `b${iid}`,
+    targetBranch: "main",
+    headPipeline: { status: "FAILED" },
+    approvedBy: nodes(),
+    reviewers: nodes(),
+    detailedMergeStatus: "MERGEABLE",
+    userPermissions: { canMerge: true },
+    ...fields,
+  });
+const mentioned = (path: string, iid: number) => ({
+  createdAt: at(-MINUTE),
+  target: {
+    __typename: "Issue",
+    ...issue(path, iid),
+    state: "opened",
+    updatedAt: at(-MINUTE),
+    author: who("bob"),
+    description: "",
+    descriptionHtml: "",
+    notes: nodes({
+      id: `n${iid}`,
+      createdAt: at(-MINUTE),
+      system: false,
+      body: "@me?",
+      bodyHtml: '<a class="gfm gfm-project_member" data-user="7" data-original="@me">@me</a>?',
+      author: who("bob"),
+      discussion: null,
+      awardEmoji: nodes(),
+    }),
+  },
+});
 
 // What GitLab has, and each request's query. `places` answers for a group, a project or my namespace by its path.
 function gitLab() {
   const site = {
-    mine: [] as object[], reviews: [] as object[], todos: [] as object[], assigned: [] as object[], merged: [] as object[], closed: [] as object[], over: [] as object[],
-    places: {} as Record<string, object | null>, closers: {} as Record<string, object[]>, broken: null as string | null, slow: (_query: string): boolean => false, limited: "", now: START, all: 0, lacks: [] as string[], says: (): CliAnswer | null => null, me: "me", queries: [] as string[],
+    mine: [] as object[],
+    reviews: [] as object[],
+    todos: [] as object[],
+    assigned: [] as object[],
+    merged: [] as object[],
+    closed: [] as object[],
+    over: [] as object[],
+    places: {} as Record<string, object | null>,
+    closers: {} as Record<string, object[]>,
+    broken: null as string | null,
+    slow: (_query: string): boolean => false,
+    limited: "",
+    now: START,
+    all: 0,
+    lacks: [] as string[],
+    says: (): CliAnswer | null => null,
+    me: "me",
+    queries: [] as string[],
   };
   const run: RunGlab = async (args, { input }) => {
     const answer = (body: unknown, code = 0) => ({ code, stdout: JSON.stringify(body), stderr: "" });
@@ -56,10 +127,19 @@ function gitLab() {
       });
       return answer({ data: { currentUser, ...Object.fromEntries(found) }, ...(errors.length ? { errors } : {}) });
     }
-    const list = query.includes("mrs:") ? { mrs: query.includes("authored") ? nodes(...site.merged) : nodes() } : query.includes("mergeRequests(approvedBy") ? nodes()
-      : query.includes("issues(") ? nodes(...(query.includes("closedAt moved") ? site.closed : site.assigned))
-      : query.includes("todos(") ? { todos: nodes(...site.todos) } : query.includes("state: merged") ? { merged: nodes(), closed: nodes(...site.over) }
-      : query.includes("reviewRequested") ? { reviews: nodes(...site.reviews) } : { mine: nodes(...site.mine) };
+    const list = query.includes("mrs:")
+      ? { mrs: query.includes("authored") ? nodes(...site.merged) : nodes() }
+      : query.includes("mergeRequests(approvedBy")
+        ? nodes()
+        : query.includes("issues(")
+          ? nodes(...(query.includes("closedAt moved") ? site.closed : site.assigned))
+          : query.includes("todos(")
+            ? { todos: nodes(...site.todos) }
+            : query.includes("state: merged")
+              ? { merged: nodes(), closed: nodes(...site.over) }
+              : query.includes("reviewRequested")
+                ? { reviews: nodes(...site.reviews) }
+                : { mine: nodes(...site.mine) };
     return answer({ data: { currentUser, list } });
   };
   return Object.assign(site, { run });
@@ -67,7 +147,10 @@ function gitLab() {
 type Site = ReturnType<typeof gitLab>;
 
 async function shown(site: Site, gitlab?: object, { projects = [] as string[], config = {}, state = {} } = {}) {
-  const h = harness({ refreshMinutes: 600, hostsOff: ["github.com"], ...config, ...(gitlab ? { gitlab } : {}) }, undefined, { adapters: [gitLabHost(site.run, () => site.now)], state: { projectRepos: projects, ...state } });
+  const h = harness({ refreshMinutes: 600, hostsOff: ["github.com"], ...config, ...(gitlab ? { gitlab } : {}) }, undefined, {
+    adapters: [gitLabHost(site.run, () => site.now)],
+    state: { projectRepos: projects, ...state },
+  });
   await h.start();
   const refresh = async (ms = MINUTE) => (h.jump(ms), (site.now += ms), h.service.get("live"));
   return { ...h, refresh, view: await now(h.service) };
@@ -79,14 +162,15 @@ beforeEach(() => void vi.spyOn(console, "error").mockImplementation(() => {}));
 afterEach(() => void vi.restoreAllMocks());
 
 describe("what GitLab covers", () => {
-  const everywhere = () => Object.assign(gitLab(), {
-    mine: [mr("acme/platform/billing", 1), mr("ops/infra", 2), mr("acmeish/app", 3)],
-    reviews: ["acme/shop", "ops/infra"].map((path, n) => mr(path, 11 + n, { author: who("bob"), reviewers: nodes({ ...who("me"), mergeRequestInteraction: { reviewState: "UNREVIEWED" } }) })),
-    todos: [mentioned("acme/shop", 21), mentioned("ops/infra", 22)],
-    assigned: [issue("acme/shop", 31), issue("ops/infra", 32)],
-    merged: [brief("acme/shop", 41, { mergedAt: at(-MINUTE) }), brief("ops/infra", 42, { mergedAt: at(-MINUTE) })],
-    closed: [issue("acme/shop", 51, [], { closedAt: at(-MINUTE) }), issue("ops/infra", 52, [], { closedAt: at(-MINUTE) })],
-  });
+  const everywhere = () =>
+    Object.assign(gitLab(), {
+      mine: [mr("acme/platform/billing", 1), mr("ops/infra", 2), mr("acmeish/app", 3)],
+      reviews: ["acme/shop", "ops/infra"].map((path, n) => mr(path, 11 + n, { author: who("bob"), reviewers: nodes({ ...who("me"), mergeRequestInteraction: { reviewState: "UNREVIEWED" } }) })),
+      todos: [mentioned("acme/shop", 21), mentioned("ops/infra", 22)],
+      assigned: [issue("acme/shop", 31), issue("ops/infra", 32)],
+      merged: [brief("acme/shop", 41, { mergedAt: at(-MINUTE) }), brief("ops/infra", 42, { mergedAt: at(-MINUTE) })],
+      closed: [issue("acme/shop", 51, [], { closedAt: at(-MINUTE) }), issue("ops/infra", 52, [], { closedAt: at(-MINUTE) })],
+    });
   const everything = (view: AttentionView) => [...doing(view), ...view.assigned.map(({ key }) => key), ...finished(view)].map((key) => Number(/\d+$/.exec(key)![0])).sort((a, b) => a - b);
 
   it("SRC-01: a group covers its subgroups and nothing beside it, a project itself, and nothing chosen covers everything", async () => {
@@ -102,12 +186,15 @@ describe("what GitLab covers", () => {
 });
 
 describe("where unclaimed issues on GitLab come from", () => {
-  const site = () => Object.assign(gitLab(), {
-    places: {
-      acme: from([issue("acme/platform/billing", 1), issue("acme/shop", 2)]), "acme/shop": from([issue("acme/shop", 2)]), "ops/infra": from([issue("ops/infra", 3)]),
-      "": { namespace: { projects: nodes(from([issue("me/tool", 4)]), { ...from([issue("me/old", 5)]), archived: true }) } },
-    },
-  });
+  const site = () =>
+    Object.assign(gitLab(), {
+      places: {
+        acme: from([issue("acme/platform/billing", 1), issue("acme/shop", 2)]),
+        "acme/shop": from([issue("acme/shop", 2)]),
+        "ops/infra": from([issue("ops/infra", 3)]),
+        "": { namespace: { projects: nodes(from([issue("me/tool", 4)]), { ...from([issue("me/old", 5)]), archived: true }) } },
+      },
+    });
 
   it("NXT-08: with nothing chosen, my Paseo projects on that host, and with none, nowhere", async () => {
     const { view } = await shown(site(), undefined, { projects: ["acme/shop", "gitlab.com/ops/infra", "git.example.com/acme/shop"] });
@@ -132,7 +219,9 @@ describe("where unclaimed issues on GitLab come from", () => {
     expect(sources.map(({ label }) => label)).toEqual(["acme", "acme · gitlab.com", "acme/shop · gitlab.com", "gone/project · gitlab.com"]);
     const picked = (...labels: string[]) => {
       const ids = sources.filter(({ label }) => labels.includes(label)).map(({ id }) => id);
-      return nextUpFilter({ unclaimed: view.unclaimed, selected: [], sources, selectedSources: ids, projects: [], selectedProjects: [] }).shown.map(({ number }) => number).sort((a, b) => a - b);
+      return nextUpFilter({ unclaimed: view.unclaimed, selected: [], sources, selectedSources: ids, projects: [], selectedProjects: [] })
+        .shown.map(({ number }) => number)
+        .sort((a, b) => a - b);
     };
     expect([picked("acme"), picked("acme · gitlab.com"), picked("acme/shop · gitlab.com")]).toEqual([[], [1, 2], [2]]);
   });
@@ -242,7 +331,12 @@ it("PRIV-01, SAFE-01: signed in as someone else while it was stopped, a Claim on
 describe("a GitLab with too many requests", () => {
   const limit = (wait: string) => `glab: HTTP 429 glab: rate limited by burst_traffic_per_user_free_plan${wait}`;
 
-  it.each([["26 s", ", retry after 26s", 26_000], ["a minute and a half", ", retry after 1m30s", 90_000], ["a minute, where it doesn't say", "", 60_000], ["half a second", ", retry after 500ms", 500]])("GH-01, FRESH-01: is asked nothing for %s, not by a tap either, and the lists are refreshed right after", async (_how, wait, ms) => {
+  it.each([
+    ["26 s", ", retry after 26s", 26_000],
+    ["a minute and a half", ", retry after 1m30s", 90_000],
+    ["a minute, where it doesn't say", "", 60_000],
+    ["half a second", ", retry after 500ms", 500],
+  ])("GH-01, FRESH-01: is asked nothing for %s, not by a tap either, and the lists are refreshed right after", async (_how, wait, ms) => {
     const of = Object.assign(gitLab(), { mine: [mr("acme/shop", 1)] });
     const h = await shown(of);
     of.limited = limit(wait);
@@ -367,11 +461,22 @@ describe("what a GitLab issue says on its card", () => {
   });
 
   it("NXT-15, HIS-04: its kind is its type where that says one, else its labels, and the same in History", async () => {
-    const kinds = [issue(P, 1, [], { type: "INCIDENT" }), issue(P, 2, ["bug"], { type: "TASK" }), issue(P, 3, ["type::bug"]), issue(P, 4, [], { title: "fix: rounding" }), issue(P, 5, [], { type: "EPIC" })];
+    const kinds = [
+      issue(P, 1, [], { type: "INCIDENT" }),
+      issue(P, 2, ["bug"], { type: "TASK" }),
+      issue(P, 3, ["type::bug"]),
+      issue(P, 4, [], { title: "fix: rounding" }),
+      issue(P, 5, [], { type: "EPIC" }),
+    ];
     const view = await list(kinds, {}, { closed: kinds.map((one) => ({ ...one, closedAt: at(-MINUTE) })) });
     const names = ["incident", "task", "bug", "bug", "epic"];
     expect(view.unclaimed.toSorted((a, b) => a.number - b.number).map(({ work }) => work?.name)).toEqual(names);
-    expect(view.history.filter(({ kind }) => kind === "issue").toSorted((a, b) => a.number - b.number).map(({ work }) => work?.name)).toEqual(names);
+    expect(
+      view.history
+        .filter(({ kind }) => kind === "issue")
+        .toSorted((a, b) => a.number - b.number)
+        .map(({ work }) => work?.name),
+    ).toEqual(names);
   });
 
   it("NXT-15: a GitLab that doesn't say types still has its labels", async () => {
@@ -380,7 +485,15 @@ describe("what a GitLab issue says on its card", () => {
 
   it("NXT-10: the merge requests open for it, whoever's, on mine too, and nothing of those that ended", async () => {
     const closer = (iid: number, state: string) => ({ mergeRequest: { iid: String(iid), title: "t", webUrl: url(P, iid, "merge_requests"), state, author: who("bob") } });
-    const closers = { [P]: [1, 2].map((iid) => ({ iid: String(iid), title: "t", webUrl: url(P, iid), state: "OPEN", widgets: [{ closingMergeRequests: nodes(closer(iid * 10, "opened"), closer(iid * 10 + 1, "merged")) }] })) };
+    const closers = {
+      [P]: [1, 2].map((iid) => ({
+        iid: String(iid),
+        title: "t",
+        webUrl: url(P, iid),
+        state: "OPEN",
+        widgets: [{ closingMergeRequests: nodes(closer(iid * 10, "opened"), closer(iid * 10 + 1, "merged")) }],
+      })),
+    };
     const view = await list([issue(P, 1)], {}, { closers, assigned: [issue(P, 2)] });
     expect([view.unclaimed[0].openPrs, view.assigned[0].openPrs]).toEqual([10, 20].map((number) => [{ number, url: url(P, number, "merge_requests"), author: "bob" }]));
   });

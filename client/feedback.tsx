@@ -48,17 +48,7 @@ export function FeedbackLine({ onPress }: { onPress: () => void }) {
 
 // Picking a line closes the sheet before the next one opens, as an item's sheet does for Options:
 // swapping the sheet for the next one inside it showed the wrong dialog on phones.
-export function FeedbackSheet({
-  agents,
-  onOpenAgent,
-  onAsk,
-  onClose,
-}: {
-  agents: AgentSummary[];
-  onOpenAgent: (agentId: string) => void;
-  onAsk: (kind: FeedbackKind) => void;
-  onClose: () => void;
-}) {
+export function FeedbackSheet({ agents, onOpenAgent, onAsk, onClose }: { agents: AgentSummary[]; onOpenAgent: (agentId: string) => void; onAsk: (kind: FeedbackKind) => void; onClose: () => void }) {
   const close = (then: () => void) => () => (onClose(), then());
   // Built with map, not a for loop: a closure must get its own kind on every JS engine the app runs on.
   const entries: SheetEntry[] = (["problem", "idea"] as const).flatMap((kind): SheetEntry[] => {
@@ -118,15 +108,7 @@ export function FeedbackAsk({
     <Dialog title={KINDS[kind].label} onClose={onClose}>
       <View style={{ gap: 10 }}>
         <Text style={styles.muted}>{KINDS[kind].ask}</Text>
-        <TextInput
-          style={[styles.input, { minHeight: 110 }]}
-          value={message}
-          onChangeText={setMessage}
-          placeholder={KINDS[kind].placeholder}
-          multiline
-          textAlignVertical="top"
-          autoFocus
-        />
+        <TextInput style={[styles.input, { minHeight: 110 }]} value={message} onChangeText={setMessage} placeholder={KINDS[kind].placeholder} multiline textAlignVertical="top" autoFocus />
         <Text style={styles.muted}>An agent asks what else it needs and shows you the post before anything goes to GitHub.</Text>
         <View style={styles.wrap}>
           <Button label={starting ? "Starting…" : "Start"} icon="agent" variant="solid" disabled={starting || !message.trim()} onPress={() => void start()} />
@@ -157,10 +139,12 @@ export function returnFromFeedback(client: Pick<PluginClientContext, "paseo" | "
     // An older host without workspace updates: the screen just stays where it is.
   }
   // Listing with a subscription is what makes the daemon stream workspace updates.
-  const listing = Promise.resolve().then(() => client.paseo.workspaces.list({ subscribe: {} })).then(
-    (result) => (result.entries.forEach(remember), result.subscription),
-    () => null,
-  );
+  const listing = Promise.resolve()
+    .then(() => client.paseo.workspaces.list({ subscribe: {} }))
+    .then(
+      (result) => (result.entries.forEach(remember), result.subscription),
+      () => null,
+    );
   return () => {
     stop();
     void listing.then((subscription) => subscription?.release());

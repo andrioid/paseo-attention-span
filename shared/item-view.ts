@@ -1,6 +1,26 @@
 // What an item's card and sheet say and offer, as plain data: client/attention-screen.tsx draws it and wires the presses
 // [ATT-05, ATT-06].
-import { type ActionId, type AgentSummary, type AttentionView, can, type Chip, type FailingChecks, isWorking, type Item, looseSessions, type NextUpIssue, ownStack, reviewAgain, SECTIONS, type SubRow, type TabId, type Viewer, waitingKey, type WaitingOn, type WrapItem } from "./attention";
+import {
+  type ActionId,
+  type AgentSummary,
+  type AttentionView,
+  can,
+  type Chip,
+  type FailingChecks,
+  isWorking,
+  type Item,
+  looseSessions,
+  type NextUpIssue,
+  ownStack,
+  reviewAgain,
+  SECTIONS,
+  type SubRow,
+  type TabId,
+  type Viewer,
+  waitingKey,
+  type WaitingOn,
+  type WrapItem,
+} from "./attention";
 import { summarizeRerun } from "./checks";
 import { nextUpSources, type SessionKind } from "./config";
 import { ago } from "./format";
@@ -80,8 +100,7 @@ export function actionDetail(action: Exclude<ActionId, "rerun">, item: Item, vie
   const comments = item.person?.comments ?? [];
   return {
     reply: item.person ? `Opens ${item.person.login}'s comment on ${wordsAt(item.repo, viewer?.hosts).provider}` : `Opens it on ${wordsAt(item.repo, viewer?.hosts).provider}`,
-    acknowledge:
-      comments.length === 1 ? `Reacts to ${comments[0].author}'s comment, which clears it` : `Pick which of the ${comments.length} waiting comments to react to`,
+    acknowledge: comments.length === 1 ? `Reacts to ${comments[0].author}'s comment, which clears it` : `Pick which of the ${comments.length} waiting comments to react to`,
     review: reviewAgain(target).length
       ? "An agent reviews what changed since your last review and checks your earlier comments. Nothing is posted"
       : (target.stack?.length ?? 0) > 1
@@ -277,7 +296,14 @@ export function stackMetaChips(item: Item, targetRow: SubRow | undefined): Chip[
 // Each tab's count: History's finished work in the weeks it shows [HIS-01], Doing with Wrap up's rows [ATT-09, ATT-22], work
 // waiting on several people once, and every issue in Next up.
 function nextUpUnclaimed(view: Pick<AttentionView, "unclaimed" | "scopes" | "config" | "sources" | "projects" | "projectFilter" | "hosts">) {
-  return nextUpFilter({ unclaimed: view.unclaimed, selected: view.scopes, sources: nextUpSources(view.config, view.hosts), selectedSources: view.sources, projects: view.projects, selectedProjects: view.projectFilter }).shown;
+  return nextUpFilter({
+    unclaimed: view.unclaimed,
+    selected: view.scopes,
+    sources: nextUpSources(view.config, view.hosts),
+    selectedSources: view.sources,
+    projects: view.projects,
+    selectedProjects: view.projectFilter,
+  }).shown;
 }
 
 export function tabCounts(

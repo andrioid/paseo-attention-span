@@ -78,7 +78,13 @@ export interface MergeRequest extends MergeRequestThread {
   diffHeadSha: string | null;
   sourceProjectId: number | null;
   targetProjectId: number;
-  project: { fullPath: string; repository: { rootRef: string | null } | null; ciCdSettings?: { mergeTrainsEnabled: boolean | null } | null; squashReadOnly?: boolean; userPermissions?: { createPipeline: boolean } | null } | null;
+  project: {
+    fullPath: string;
+    repository: { rootRef: string | null } | null;
+    ciCdSettings?: { mergeTrainsEnabled: boolean | null } | null;
+    squashReadOnly?: boolean;
+    userPermissions?: { createPipeline: boolean } | null;
+  } | null;
   assignees: Nodes<User> | null;
   commits: Nodes<{ committedDate: string | null }> | null;
   headPipeline: { status: string; path?: string | null } | null;
@@ -237,7 +243,10 @@ function askedAgain(mr: MergeRequestThread, at: Context): { review: Review; sinc
 // When GitLab doesn't say, a review is as old as its author's last comment, or as new as the last thing that happened: changes
 // asked for then stay mine, rather than count as answered by an earlier push [PRS-02].
 function reviews(mr: MergeRequestThread & { approvedBy?: Nodes<User> | null }, at: Context): Review[] {
-  const commented = (login: string) => listed(mr.notes).filter(({ system, author }) => !system && sameName(author?.username, login)).at(-1)?.createdAt;
+  const commented = (login: string) =>
+    listed(mr.notes)
+      .filter(({ system, author }) => !system && sameName(author?.username, login))
+      .at(-1)?.createdAt;
   const found = listed(mr.reviewers).flatMap((reviewer): Review[] => {
     const { reviewState, approvedAt, updatedAt } = reviewer.mergeRequestInteraction ?? {};
     const state = REVIEWS[reviewState ?? ""];
@@ -260,8 +269,19 @@ export function conversation(node: MergeRequestThread | IssueThread, at: Context
 
 // A pipeline skipped, or waiting for a job to be started by hand, checks nothing, and no pipeline is no checks.
 const CHECKS: Record<string, Change["checks"]> = {
-  SUCCESS: "passing", FAILED: "failing", CANCELED: "failing", SKIPPED: "none", MANUAL: "none",
-  CREATED: "pending", WAITING_FOR_RESOURCE: "pending", PREPARING: "pending", WAITING_FOR_CALLBACK: "pending", PENDING: "pending", RUNNING: "pending", CANCELING: "pending", SCHEDULED: "pending",
+  SUCCESS: "passing",
+  FAILED: "failing",
+  CANCELED: "failing",
+  SKIPPED: "none",
+  MANUAL: "none",
+  CREATED: "pending",
+  WAITING_FOR_RESOURCE: "pending",
+  PREPARING: "pending",
+  WAITING_FOR_CALLBACK: "pending",
+  PENDING: "pending",
+  RUNNING: "pending",
+  CANCELING: "pending",
+  SCHEDULED: "pending",
 };
 // Said only once nothing but the pipeline is in the way, so of one that waits by hand it's that job.
 const PIPELINE_BLOCKS = new Set(["CI_MUST_PASS", "CI_STILL_RUNNING"]);
@@ -341,13 +361,17 @@ export function change(mr: MergeRequest, at: Context): Change | null {
     nothingRan: checks === "none",
     ...(mr.unread ? { unread: true } : {}),
     ...(pipelineMissing(mr) ? { pipelineMissing: { url: `${mr.webUrl}/pipelines` } } : {}),
-    ...(mr.headPipeline?.status === "MANUAL" && PIPELINE_BLOCKS.has(mr.detailedMergeStatus ?? "") ? { manualJob: { url: mr.headPipeline.path ? new URL(mr.headPipeline.path, at.origin).href : mr.webUrl } } : {}),
+    ...(mr.headPipeline?.status === "MANUAL" && PIPELINE_BLOCKS.has(mr.detailedMergeStatus ?? "")
+      ? { manualJob: { url: mr.headPipeline.path ? new URL(mr.headPipeline.path, at.origin).href : mr.webUrl } }
+      : {}),
     ...verdict(mr),
     cannot: cannot(mr),
     ...(mr.rebaseInProgress ? { rebasing: true } : {}),
     ...(mr.mergeError ? { mergeError: mr.mergeError } : {}),
     decision: decision(mr),
-    requested: listed(mr.reviewers).filter(owes).map((reviewer) => person(reviewer, at)),
+    requested: listed(mr.reviewers)
+      .filter(owes)
+      .map((reviewer) => person(reviewer, at)),
     ...(again ? { askedAgain: { since: again.since } } : {}),
     reviews: reviews(mr, at),
     threads,
@@ -441,7 +465,12 @@ export const stateOf = (state: string): Hands["state"] | undefined => STATES[sta
 function assignments({ body, createdAt, author }: Activity, at: Context): Hands["events"] | null {
   const parts = [...body.matchAll(/\b(assigned to|unassigned)\b((?:(?!\b(?:assigned to|unassigned)\b)[^])*)/g)];
   const events = parts.flatMap(([, said, rest]) =>
-    [...rest.matchAll(/@([\w.-]*\w)/g)].map(([, login]): Hands["events"][number] => ({ kind: said === "unassigned" ? "unassigned" : "assigned", at: createdAt, by: person(author, at), who: { host: at.host, login, kind: "person" } })),
+    [...rest.matchAll(/@([\w.-]*\w)/g)].map(([, login]): Hands["events"][number] => ({
+      kind: said === "unassigned" ? "unassigned" : "assigned",
+      at: createdAt,
+      by: person(author, at),
+      who: { host: at.host, login, kind: "person" },
+    })),
   );
   // Someone unknown is nobody to name.
   return events.length && author ? events : null;
@@ -454,8 +483,17 @@ export function hands(node: Held, at: Context): Hands | null {
   const path = issue ? pathOf(node.reference!) : node.project?.fullPath;
   const state = stateOf(node.state);
   if (!path || !state) return null;
-  const events = listed(node.notes).filter((note) => note.systemNoteMetadata?.action === "assignee").map((note) => assignments(note, at));
-  return { ...ref(node, path, issue ? "#" : "!", at), id: node.id, kind: issue ? "issue" : "pr", state, assignees: people(node.assignees, at), events: events.includes(null) ? [] : events.flatMap((of) => of ?? []) };
+  const events = listed(node.notes)
+    .filter((note) => note.systemNoteMetadata?.action === "assignee")
+    .map((note) => assignments(note, at));
+  return {
+    ...ref(node, path, issue ? "#" : "!", at),
+    id: node.id,
+    kind: issue ? "issue" : "pr",
+    state,
+    assignees: people(node.assignees, at),
+    events: events.includes(null) ? [] : events.flatMap((of) => of ?? []),
+  };
 }
 
 // ---- History ----
@@ -478,7 +516,14 @@ export function reviewedChange(mr: FinishedMergeRequest, at: Context): ReviewedC
 // GitLab has no reason an issue closed for. `closedBy` by its id.
 export function closedIssue(issue: DoneIssue, closedBy: Map<string, Person | null>, at: Context): ClosedIssue | null {
   if (!issue.closedAt || issue.moved) return null;
-  return { ...ref(issue, pathOf(issue.reference), "#", at), closedAt: issue.closedAt, notPlanned: false, closedBy: closedBy.get(issue.id) ?? null, type: typeOf(issue.type), labels: titles(issue.labels) };
+  return {
+    ...ref(issue, pathOf(issue.reference), "#", at),
+    closedAt: issue.closedAt,
+    notPlanned: false,
+    closedBy: closedBy.get(issue.id) ?? null,
+    type: typeOf(issue.type),
+    labels: titles(issue.labels),
+  };
 }
 
 // A project's issues that were looked up, each with whether any merge request closing it is open.

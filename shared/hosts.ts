@@ -45,7 +45,16 @@ export function blocks(status: SetupStatus): boolean {
 export function hostLines(status: SetupStatus): ChecklistLine[] {
   const unchecked = uncheckedLines(status).map((title): ChecklistLine => ({ key: title, state: "optional", title }));
   if (everyHostOff(status))
-    return [...status.hosts.map(({ host }): ChecklistLine => ({ key: `off:${host}`, state: "optional", title: `${host} is switched off`, detail: "Nothing from it is shown or fetched.", help: { label: "Switch on", switchOn: host } })), ...unchecked];
+    return [
+      ...status.hosts.map(({ host }): ChecklistLine => ({
+        key: `off:${host}`,
+        state: "optional",
+        title: `${host} is switched off`,
+        detail: "Nothing from it is shown or fetched.",
+        help: { label: "Switch on", switchOn: host },
+      })),
+      ...unchecked,
+    ];
   const lines = status.hosts.flatMap((of): ChecklistLine[] => {
     const { host, cli, status: is } = of;
     if (!is) return [];
@@ -67,7 +76,10 @@ export function checklistIntro(status: SetupStatus): string {
 
 // The line above the lists after a refresh that didn't work in full, with each problem behind Details, and apart those the lists shown lacked already. `plain` is said
 // without a tap: why a feed never loaded, and what to do where I'm signed out.
-export function feedLine({ error, fetchedAt, problems = error ? [error] : [], lacked = [], waiting }: FeedStatus, status?: SetupStatus): { text: string; problems: string[]; lacked: string[]; plain: string[] } | null {
+export function feedLine(
+  { error, fetchedAt, problems = error ? [error] : [], lacked = [], waiting }: FeedStatus,
+  status?: SetupStatus,
+): { text: string; problems: string[]; lacked: string[]; plain: string[] } | null {
   if (problems.length === 0) return null;
   const missing = (status?.hosts ?? []).flatMap((of) => (of.off ? [] : (need(of) ?? [])));
   const todo = missing.map(({ title, help }) => `${title}${"command" in help ? `: run ${help.command}` : ""} on the machine that runs Paseo.`);
@@ -141,9 +153,18 @@ export function hostRows(hosts: HostStatus[], config: Config, opened: ReadonlySe
       : missing
         ? `${missing.title}. ${missing.detail}`
         : status
-          ? unanswered(of) ?? `Signed in as ${status.login} with ${cli.name} · ${coverage(of, config)}${status.warning ? `. ${status.warning}` : ""}`
+          ? (unanswered(of) ?? `Signed in as ${status.login} with ${cli.name} · ${coverage(of, config)}${status.warning ? `. ${status.warning}` : ""}`)
           : "Checking…";
-    return { host, provider: of.provider, text, help: missing?.help ?? null, on: !off, open: inside && (hosts.length === 1 || opened.has(host)), folds: inside && hosts.length > 1, canAdd: !off && !!status?.login };
+    return {
+      host,
+      provider: of.provider,
+      text,
+      help: missing?.help ?? null,
+      on: !off,
+      open: inside && (hosts.length === 1 || opened.has(host)),
+      folds: inside && hosts.length > 1,
+      canAdd: !off && !!status?.login,
+    };
   });
 }
 

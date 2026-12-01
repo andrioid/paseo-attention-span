@@ -63,7 +63,12 @@ export function AttentionScreen({ theme, layout, navigation, params, openSetting
   return (
     <StylesProvider theme={theme} compact={layout.compact}>
       <ViewPlaces>
-        <AttentionList navigation={navigation} params={params} openSettings={openSettings} device={{ device: layout.compact ? "phone" : "desktop", platform: layout.platform, theme: themeName(theme.colors.surface0) }} />
+        <AttentionList
+          navigation={navigation}
+          params={params}
+          openSettings={openSettings}
+          device={{ device: layout.compact ? "phone" : "desktop", platform: layout.platform, theme: themeName(theme.colors.surface0) }}
+        />
       </ViewPlaces>
     </StylesProvider>
   );
@@ -121,9 +126,7 @@ function AttentionList({
   // With every host off there's nothing for the tabs to show: the checklist says so, once it's known [SRC-07].
   if (!view || (view.everyHostOff && !setup.error)) {
     return (
-      <View style={[styles.screen, styles.content]}>
-        {attention.error ? <Text style={styles.danger}>Couldn't load Attention Span: {attention.error.message}</Text> : <Loading text="Loading…" />}
-      </View>
+      <View style={[styles.screen, styles.content]}>{attention.error ? <Text style={styles.danger}>Couldn't load Attention Span: {attention.error.message}</Text> : <Loading text="Loading…" />}</View>
     );
   }
 
@@ -135,7 +138,10 @@ function AttentionList({
   // Issues I started a session on leave Next up for In progress until a card of their own shows them [PRS-05, SES-11].
   const shown = withInProgress(view, agentsNow, wrap);
   // Notes about work Already in Wrap up wait there; archiving acknowledges them [HIS-07, ATT-22].
-  const notes = unreadChanges(view.history.filter((item) => item.section === "changed"), wrap);
+  const notes = unreadChanges(
+    view.history.filter((item) => item.section === "changed"),
+    wrap,
+  );
   // Calm only once a refresh that worked says Doing is empty, Wrap up included [ATT-18, ATT-22].
   // Sessions not known yet, or failing to load, leave Wrap up unknown: no calm on that [ATT-18, ATT-22].
   const sessionsKnown = agents.isSuccess && !agents.isError;
@@ -223,7 +229,9 @@ function AttentionList({
       ) : null}
       {tab === "doing" ? (
         <>
-          {clear ? <Still /> : wrap.length || kept.length || view.doing.length || shown.started.length ? (
+          {clear ? (
+            <Still />
+          ) : wrap.length || kept.length || view.doing.length || shown.started.length ? (
             <>
               {wrap.length + kept.length > 0 ? (
                 <WrapUp
@@ -388,8 +396,7 @@ function Waiting({ groups, actions }: { groups: WaitingGroup[]; actions: Actions
     const { who, items } = group;
     const links = `${items.length} link${items.length === 1 ? "" : "s"}`;
     const name = who && waitingName(who, groups);
-    const nudge = (name: string) =>
-      copy(linkList(items.map((item) => ({ ...item, lead: nudgeLead(item) }))), `Copied ${links} for ${name}`);
+    const nudge = (name: string) => copy(linkList(items.map((item) => ({ ...item, lead: nudgeLead(item) }))), `Copied ${links} for ${name}`);
     return (
       <View key={who ? waitingKey(who) : "nobody"}>
         <SectionHeader
@@ -409,4 +416,3 @@ function Waiting({ groups, actions }: { groups: WaitingGroup[]; actions: Actions
     );
   });
 }
-

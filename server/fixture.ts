@@ -203,9 +203,20 @@ export function fixture(now: Date): { data: SearchResult; details: Details } {
       pr(109, { title: "Store uploads locally in development", reviewRequests: { nodes: [{ requestedReviewer: frontend }] }, commits: commit("SUCCESS", 6) }),
       pr(110, { title: "requirements.yaml for the shop", isDraft: true, updatedAt: daysAgo(64) }),
       pr(111, { title: "Faster product search", reviewRequests: { nodes: [{ requestedReviewer: bob }] }, commits: commit("SUCCESS", 0.3) }),
-      pr(112, { title: "Translate the checkout emails", reviewDecision: "CHANGES_REQUESTED", latestReviews: { nodes: [{ author: alice, state: "CHANGES_REQUESTED", submittedAt: daysAgo(2) }] }, commits: commit("SUCCESS", 1) }),
+      pr(112, {
+        title: "Translate the checkout emails",
+        reviewDecision: "CHANGES_REQUESTED",
+        latestReviews: { nodes: [{ author: alice, state: "CHANGES_REQUESTED", submittedAt: daysAgo(2) }] },
+        commits: commit("SUCCESS", 1),
+      }),
       pr(113, { title: "Upgrade the payment SDK", reviewRequests: { nodes: [{ requestedReviewer: bob }, { requestedReviewer: alice }] } }, "PENDING"),
-      pr(114, { title: "Cache exchange rates daily", reviewDecision: "APPROVED", latestReviews: { nodes: [{ author: alice, state: "APPROVED", submittedAt: daysAgo(8) }] }, reviewRequests: { nodes: [{ requestedReviewer: bob }] }, commits: commit("SUCCESS", 9) }),
+      pr(114, {
+        title: "Cache exchange rates daily",
+        reviewDecision: "APPROVED",
+        latestReviews: { nodes: [{ author: alice, state: "APPROVED", submittedAt: daysAgo(8) }] },
+        reviewRequests: { nodes: [{ requestedReviewer: bob }] },
+        commits: commit("SUCCESS", 9),
+      }),
       pr(115, { title: "Split the settings page into tabs", isDraft: true, mergeable: "CONFLICTING" }),
       pr(116, { title: "Try a faster PDF renderer", isDraft: true }, "FAILURE"),
       pr(117, { title: "Harden the upload endpoint", reviewThreads: { nodes: [thread(bot, 1)] } }),
@@ -231,8 +242,18 @@ export function fixture(now: Date): { data: SearchResult; details: Details } {
       pr(196, { title: "Price rules: data model", author: bob, headRefName: "rules-1", commits: commit("SUCCESS", 0.4) }),
       pr(197, { title: "Price rules: admin screen", author: bob, baseRefName: "rules-1", headRefName: "rules-2", commits: commit("SUCCESS", 0.3) }),
       // Asked again after I reviewed: one with the Review session still open, one without [REV-02].
-      pr(198, { title: "Show shipping estimates at checkout", author: alice, latestReviews: { nodes: [{ author: me, state: "CHANGES_REQUESTED", submittedAt: daysAgo(2), commit: { oid: "oid198old" } }] }, commits: commit("SUCCESS", 0.2) }),
-      pr(199, { title: "Group order emails by customer", author: bob, latestReviews: { nodes: [{ author: me, state: "COMMENTED", submittedAt: daysAgo(3), commit: { oid: "oid199old" } }] }, commits: commit("SUCCESS", 0.5) }),
+      pr(198, {
+        title: "Show shipping estimates at checkout",
+        author: alice,
+        latestReviews: { nodes: [{ author: me, state: "CHANGES_REQUESTED", submittedAt: daysAgo(2), commit: { oid: "oid198old" } }] },
+        commits: commit("SUCCESS", 0.2),
+      }),
+      pr(199, {
+        title: "Group order emails by customer",
+        author: bob,
+        latestReviews: { nodes: [{ author: me, state: "COMMENTED", submittedAt: daysAgo(3), commit: { oid: "oid199old" } }] },
+        commits: commit("SUCCESS", 0.5),
+      }),
     ],
     mentions: [
       mention(95, [comment(bob, "@me should reminders go out on weekends too, or only on workdays?", 0.5)], { title: "Customers forget unpaid invoices", author: bob }),
@@ -263,10 +284,18 @@ export function fixture(now: Date): { data: SearchResult; details: Details } {
         "Invoice totals round wrong",
       ),
       // Answered on my own issue without mentioning me [ATT-16]; and a bot after my question, which doesn't count [MEN-05].
-      issue(142, [comment(me, "Does this happen on every shop, or only some?", 2), comment(alice, "Only the Danish one, as far as I can tell. It started after the **VAT change** on Monday.", 0.4)], "Order confirmation shows the wrong VAT", { author: me }),
+      issue(
+        142,
+        [comment(me, "Does this happen on every shop, or only some?", 2), comment(alice, "Only the Danish one, as far as I can tell. It started after the **VAT change** on Monday.", 0.4)],
+        "Order confirmation shows the wrong VAT",
+        { author: me },
+      ),
       issue(
         143,
-        [comment(me, "@bob can we drop the old endpoint yet?", 1, { bodyHTML: `<p>${tag("bob")} can we drop the old endpoint yet?</p>` }), comment(bot, "This issue has been labelled `needs-triage`.", 0.5)],
+        [
+          comment(me, "@bob can we drop the old endpoint yet?", 1, { bodyHTML: `<p>${tag("bob")} can we drop the old endpoint yet?</p>` }),
+          comment(bot, "This issue has been labelled `needs-triage`.", 0.5),
+        ],
         "Retire the v1 orders endpoint",
       ),
       // A comment on my PR's conversation [ATT-16].
@@ -297,7 +326,13 @@ export function fixture(now: Date): { data: SearchResult; details: Details } {
       },
       { ...pickable(162, fields("🏝 P3 Low", "🐇 Small (0.5-2d)", "🔙 Backend"), 30, "Debt", "Merge the two import commands"), ...onBoard(TODO_BOARD, "Backlog"), sources: ["org:acme"] },
       // In another repository, so Unclaimed has some to group [NXT-14].
-      { ...pickable(163, fields("🏝 P3 Low", "🐇 Small (0.5-2d)", "🖌 Frontend"), 8, "Bug", "Moving a task in the calendar loses its colour", "acme/web"), issueType: null, labels: labels("bug"), ...onBoard(TODO_BOARD, "Todo"), sources: ["org:acme"] },
+      {
+        ...pickable(163, fields("🏝 P3 Low", "🐇 Small (0.5-2d)", "🖌 Frontend"), 8, "Bug", "Moving a task in the calendar loses its colour", "acme/web"),
+        issueType: null,
+        labels: labels("bug"),
+        ...onBoard(TODO_BOARD, "Todo"),
+        sources: ["org:acme"],
+      },
       { ...pickable(164, fields("🏝 P3 Low", "🦑 Large (1-2w)", "📱 Mobile app"), 60, "Epic", "Offline mode for time tracking"), ...onBoard(IDEAS_BOARD, "Exploring"), sources: ["org:acme"] },
       // On a board without a status yet.
       { ...pickable(166, { Effort: "🐂 Medium (2-5d)", Scope: "🖌 Frontend" }, 150, "Spike", "Dark mode for the planner", "acme/web"), ...onBoard(IDEAS_BOARD), sources: ["org:acme"] },
@@ -317,7 +352,16 @@ export function fixture(now: Date): { data: SearchResult; details: Details } {
       { ...merged(195, "Statement PDF download", 3 / 24), body: "Closes #152" },
     ],
     reviewed: [
-      { number: 190, title: "Add the VAT export", url: `https://github.com/${REPO}/pull/190`, mergedAt: daysAgo(1), mergedBy: { login: "alice" }, repository, author: alice, labels: labels("feature") },
+      {
+        number: 190,
+        title: "Add the VAT export",
+        url: `https://github.com/${REPO}/pull/190`,
+        mergedAt: daysAgo(1),
+        mergedBy: { login: "alice" },
+        repository,
+        author: alice,
+        labels: labels("feature"),
+      },
       { number: 191, title: "Speed up the search index", url: `https://github.com/${REPO}/pull/191`, mergedAt: daysAgo(3), mergedBy: { login: "bob" }, repository, author: bob },
       { number: 182, title: "Sentry release tracking", url: `https://github.com/${REPO}/pull/182`, mergedAt: daysAgo(11), mergedBy: { login: "alice" }, repository, author: alice },
     ],
@@ -399,7 +443,10 @@ export function fixtureReviewerChoices(recent: Reviewer[]): ReviewerChoices {
   return {
     suggested: [{ login: "carol", avatarUrl: avatar(3), team: false }],
     recent,
-    teams: [{ login: "acme/frontend", team: true }, { login: "acme/payments", team: true }],
+    teams: [
+      { login: "acme/frontend", team: true },
+      { login: "acme/payments", team: true },
+    ],
   };
 }
 
@@ -439,7 +486,11 @@ export function fixturePort(store: Store, dir: string): Port {
   const signedOut = () => existsSync(join(dir, "fixture-signed-out"));
   // Signed in to GitLab too while this exists, or with "down" in it, GitLab doesn't answer, with "out" it's signed out of, and with "partly" or "waiting" that's how its refresh went: only its own shots show it.
   const glab = join(dir, "fixture-gitlab");
-  const gitLab = fixtureGitLab({ ...fixtureActions, reopen: did }, async () => (readFileSync(glab, "utf8") === "out" ? { found: true, login: null, error: "it isn't signed in to gitlab.com" } : fixtureAnswers.ghStatus()), () => readFileSync(glab, "utf8"));
+  const gitLab = fixtureGitLab(
+    { ...fixtureActions, reopen: did },
+    async () => (readFileSync(glab, "utf8") === "out" ? { found: true, login: null, error: "it isn't signed in to gitlab.com" } : fixtureAnswers.ghStatus()),
+    () => readFileSync(glab, "utf8"),
+  );
   return {
     adapters: [
       {
@@ -462,7 +513,7 @@ export function fixturePort(store: Store, dir: string): Port {
             // The last refresh failed, or went without something, while these exist.
             if (existsSync(join(dir, "fixture-failing"))) throw new Error("GitHub didn't answer within 60 s");
             if (existsSync(join(dir, "fixture-partly"))) for (const one of [cantTellBehind([`${REPO}#103`]), "Something in your review requests is no longer on GitHub."]) partly?.(one);
-            return dismissedKept.clear(), fixtureNow(now, quiet());
+            return (dismissedKept.clear(), fixtureNow(now, quiet()));
           },
           hands: async () => new Map(),
           reopenings: async () => new Map(),

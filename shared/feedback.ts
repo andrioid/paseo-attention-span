@@ -70,10 +70,7 @@ Issue: a title in their words. Body: one short paragraph on why, then "Proposed 
 Discussion: the title as a question or proposal, 2–4 short paragraphs, ending with the open question.`;
 
 // A problem without what it names, as nobody's repositories, items, organizations, hosts or files belong in feedback.
-export const unnamed = (problem: string): string =>
-  problem
-    .replace(/(^|\W)(["'`]).*?\2(?!\w)/g, "$1…")
-    .replace(/\S*[/#]\S*|\b[A-Z][A-Z0-9_]+-\d+\b|\b[\w-]+(\.[\w-]+)+(?=: )/g, "…");
+export const unnamed = (problem: string): string => problem.replace(/(^|\W)(["'`]).*?\2(?!\w)/g, "$1…").replace(/\S*[/#]\S*|\b[A-Z][A-Z0-9_]+-\d+\b|\b[\w-]+(\.[\w-]+)+(?=: )/g, "…");
 
 export function feedbackPrompt(kind: FeedbackKind, input: FeedbackContext): string {
   const facts = [

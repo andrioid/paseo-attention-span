@@ -66,7 +66,17 @@ afterEach(() => {
 
 const pr: Target = { kind: "pr", repo: "acme/shop", number: 7, title: "T", url: "u", id: "PR_7", headRefName: "feature", headRefOid: "seen", stack: [{ number: 7, head: "feature", base: "main" }] };
 const key = "acme/shop#7";
-const failing = [{ pr: 7, checks: [{ name: "lint", rerunnable: true }], runs: [{ id: 1, attempt: 1 }, { id: 2, attempt: 3 }] }, { pr: 8, checks: [], runs: [{ id: 5, attempt: 1 }] }];
+const failing = [
+  {
+    pr: 7,
+    checks: [{ name: "lint", rerunnable: true }],
+    runs: [
+      { id: 1, attempt: 1 },
+      { id: 2, attempt: 3 },
+    ],
+  },
+  { pr: 8, checks: [], runs: [{ id: 5, attempt: 1 }] },
+];
 // Every request that reaches a source, about `target`.
 const requests = (target: Target): [string, object][] => [
   ["pr.update-branch", { key, target }],
@@ -124,7 +134,13 @@ describe("setup and settings", () => {
   it("SRC-02, NXT-04: what's saved of GitHub keeps all that's GitLab's, and what it doesn't know", async () => {
     const before = { $note: 1, gitlab: { $kept: 1, groups: ["acme"], nextUp: { projects: ["ops/infra"], priority: { field: "severity", order: ["2"] } } } };
     const ask = await plugin(false, before);
-    for (const [name, input] of [["config.set-coverage", { orgs: ["ours"], repos: [] }], ["config.set-next-up", { mine: true, orgs: [], repos: [] }], ["config.set-next-up-fields", { effort: "Size" }], ["config.set-follow-threads", { on: true }]] as const) await ask(name, input);
+    for (const [name, input] of [
+      ["config.set-coverage", { orgs: ["ours"], repos: [] }],
+      ["config.set-next-up", { mine: true, orgs: [], repos: [] }],
+      ["config.set-next-up-fields", { effort: "Size" }],
+      ["config.set-follow-threads", { on: true }],
+    ] as const)
+      await ask(name, input);
     const saved = JSON.parse(readFileSync(join(process.env.PASEO_ATTENTION_SPAN_DIR!, "config.json"), "utf8"));
     expect(saved).toMatchObject({ $note: 1, orgs: ["ours"], nextUp: { mine: true, effort: { field: "Size" } }, followThreads: true });
     expect(saved.gitlab).toEqual(before.gitlab);

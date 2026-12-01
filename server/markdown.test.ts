@@ -32,9 +32,7 @@ describe("markdown", () => {
   });
 
   it("ATT-05: quotes are plain text: links keep their text, marks go", () => {
-    expect(plainText("See [the runbook](https://x/r), **really** and *soon*: `npm test` ~~old~~ <b>bold</b> <https://x/y>")).toBe(
-      "See the runbook, really and soon: npm test old bold https://x/y",
-    );
+    expect(plainText("See [the runbook](https://x/r), **really** and *soon*: `npm test` ~~old~~ <b>bold</b> <https://x/y>")).toBe("See the runbook, really and soon: npm test old bold https://x/y");
   });
 
   it("ATT-05: drops quoted replies, headings, list markers and code fences, but keeps snake_case", () => {

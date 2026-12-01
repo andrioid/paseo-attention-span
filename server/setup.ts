@@ -29,7 +29,10 @@ export async function myOrgs(): Promise<string[]> {
 // An org or repo is checked on GitHub before it's saved, so a typo shows right away [SRC-02].
 // Pasted GitHub URLs are accepted. The exact name GitHub returns is what gets saved.
 export async function checkCoverage(kind: CoverageKind, input: string, lookUp: typeof coverageOnGitHub): Promise<CoverageCheck> {
-  const name = input.trim().replace(/^(https?:\/\/)?github\.com\//i, "").replace(/\/+$/, "");
+  const name = input
+    .trim()
+    .replace(/^(https?:\/\/)?github\.com\//i, "")
+    .replace(/\/+$/, "");
   if (kind === "org" && !/^[\w.-]+$/.test(name)) return { name: null, error: "Use the organization's name, like acme" };
   if (kind === "repo" && !/^[\w.-]+\/[\w.-]+$/.test(name)) return { name: null, error: "Use owner/name, like acme/shop" };
   return lookUp(kind, name);
@@ -37,7 +40,7 @@ export async function checkCoverage(kind: CoverageKind, input: string, lookUp: t
 
 // GitHub's exact name for an org or repo, or why it isn't one [SRC-02].
 export async function coverageOnGitHub(kind: CoverageKind, name: string): Promise<CoverageCheck> {
-  const { code, stdout, stderr } = await runGh(["api", kind === "org" ? `users/${name}` : `repos/${name}`, "--jq", kind === "org" ? ".login + \" \" + .type" : ".full_name"]);
+  const { code, stdout, stderr } = await runGh(["api", kind === "org" ? `users/${name}` : `repos/${name}`, "--jq", kind === "org" ? '.login + " " + .type' : ".full_name"]);
   if (code !== 0) return { name: null, error: /404|Not Found/i.test(stderr) ? `${name} wasn't found on GitHub, or gh's account can't see it` : stderr.trim() || `gh exited with ${code}` };
   if (kind === "repo") return { name: stdout.trim(), error: null };
   // Searches use org:, which matches organizations only.

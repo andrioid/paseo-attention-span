@@ -25,12 +25,45 @@ export interface Words {
 const REPOSITORIES: Words["covers"] = { org: "organization", anOrg: "an organization", orgs: "organizations", repo: "repository", aRepo: "a repository", repos: "repositories", mine: "My repos" };
 
 export const WORDS: Record<ProviderId, Words> = {
-  github: { provider: "GitHub", change: "pull request", Change: "Pull request", changes: "pull requests", pr: "PR", aPr: "a PR", prs: "PRs", sigil: { pr: "#", issue: "#" }, ci: { name: "GitHub Actions", none: "none in GitHub Actions", not: "not GitHub Actions" }, covers: REPOSITORIES },
-  gitlab: { provider: "GitLab", change: "merge request", Change: "Merge request", changes: "merge requests", pr: "MR", aPr: "an MR", prs: "MRs", sigil: { pr: "!", issue: "#" }, ci: { name: "GitLab CI", none: "none in a pipeline you can retry", not: "in no pipeline you can retry", note: "Jobs allowed to fail restart too" }, covers: { org: "group", anOrg: "a group", orgs: "groups", repo: "project", aRepo: "a project", repos: "projects", mine: "My projects" } },
+  github: {
+    provider: "GitHub",
+    change: "pull request",
+    Change: "Pull request",
+    changes: "pull requests",
+    pr: "PR",
+    aPr: "a PR",
+    prs: "PRs",
+    sigil: { pr: "#", issue: "#" },
+    ci: { name: "GitHub Actions", none: "none in GitHub Actions", not: "not GitHub Actions" },
+    covers: REPOSITORIES,
+  },
+  gitlab: {
+    provider: "GitLab",
+    change: "merge request",
+    Change: "Merge request",
+    changes: "merge requests",
+    pr: "MR",
+    aPr: "an MR",
+    prs: "MRs",
+    sigil: { pr: "!", issue: "#" },
+    ci: { name: "GitLab CI", none: "none in a pipeline you can retry", not: "in no pipeline you can retry", note: "Jobs allowed to fail restart too" },
+    covers: { org: "group", anOrg: "a group", orgs: "groups", repo: "project", aRepo: "a project", repos: "projects", mine: "My projects" },
+  },
 };
 
 // A host that isn't listed, like an old session's, may run anything.
-const unlisted = (host: string): Words => ({ provider: host, change: "change", Change: "Change", changes: "changes", pr: "change", aPr: "a change", prs: "changes", sigil: { pr: "#", issue: "#" }, ci: { name: "CI", none: "none that can be retried", not: "not one to retry" }, covers: REPOSITORIES });
+const unlisted = (host: string): Words => ({
+  provider: host,
+  change: "change",
+  Change: "Change",
+  changes: "changes",
+  pr: "change",
+  aPr: "a change",
+  prs: "changes",
+  sigil: { pr: "#", issue: "#" },
+  ci: { name: "CI", none: "none that can be retried", not: "not one to retry" },
+  covers: REPOSITORIES,
+});
 
 // What an issue can be closed as, the usual first; none where it's just closed [NXT-11].
 export const closeReasons = (repo: string, hosts?: Hosts): IssueCloseReason[] => (providerAt(repo, hosts) === "github" ? ["completed", "not_planned"] : []);

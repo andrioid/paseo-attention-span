@@ -72,7 +72,10 @@ export function WrapUp({
                 label={`Archive all clean · ${clean.length}`}
                 icon="archive"
                 variant="ghost"
-                disabled={allWrapBusy(row.busy, items.map((item) => item.key))}
+                disabled={allWrapBusy(
+                  row.busy,
+                  items.map((item) => item.key),
+                )}
                 onPress={() => void onArchiveAll()}
               />
             </View>
@@ -82,7 +85,19 @@ export function WrapUp({
       <CardList>
         {items.map((item, index) =>
           item.wrap.ask ? (
-            <AskRow key={item.key} item={item} sessions={matchSessions(row.agents, item.wrap.keys)} first={index === 0} busy={row.busy} viewer={row.viewer} openSession={row.openAgent} fetchDetails={row.fetchDetails} onCloseIssue={onCloseIssue} onKeepOpen={onKeepOpen} onStartSession={onStartSession} />
+            <AskRow
+              key={item.key}
+              item={item}
+              sessions={matchSessions(row.agents, item.wrap.keys)}
+              first={index === 0}
+              busy={row.busy}
+              viewer={row.viewer}
+              openSession={row.openAgent}
+              fetchDetails={row.fetchDetails}
+              onCloseIssue={onCloseIssue}
+              onKeepOpen={onKeepOpen}
+              onStartSession={onStartSession}
+            />
           ) : (
             <WrapRow key={item.key} item={item} first={index === 0} {...row} />
           ),
@@ -146,16 +161,35 @@ function AskRow({
             openSession={openSession}
             onClose={close}
             entries={[
-              { ...startAnotherEntry(sessions.length > 0, () => { close(); onStartSession(item); }), disabled: blocked },
               {
-                key: "close", label: `Close ${name}`, icon: "issueClosed",
-                detail: `Closes${as}, with Undo`, disabled: blocked,
-                onPress: () => { close(); onCloseIssue(item); },
+                ...startAnotherEntry(sessions.length > 0, () => {
+                  close();
+                  onStartSession(item);
+                }),
+                disabled: blocked,
               },
               {
-                key: "keep", label: "Keep open", icon: "close",
-                detail: `Waits until another ${wordsAt(item.repo, viewer?.hosts).pr} merges before asking again`, housekeeping: true, disabled: blocked,
-                onPress: () => { close(); onKeepOpen(item); },
+                key: "close",
+                label: `Close ${name}`,
+                icon: "issueClosed",
+                detail: `Closes${as}, with Undo`,
+                disabled: blocked,
+                onPress: () => {
+                  close();
+                  onCloseIssue(item);
+                },
+              },
+              {
+                key: "keep",
+                label: "Keep open",
+                icon: "close",
+                detail: `Waits until another ${wordsAt(item.repo, viewer?.hosts).pr} merges before asking again`,
+                housekeeping: true,
+                disabled: blocked,
+                onPress: () => {
+                  close();
+                  onKeepOpen(item);
+                },
               },
             ]}
           />
@@ -237,21 +271,29 @@ function WrapRow({ item, first, busy, viewer, fixture, openAgent: openSession, f
             fetchDetails={fetchDetails}
             openSession={openSession}
             onClose={() => setSheet(null)}
-            entries={[{
-              key: "archive",
-              label: sessions.length === 2 ? "Archive both" : sessions.length > 1 ? `Archive ${sessions.length} sessions` : "Archive session",
-              icon: "archive",
-              detail: "Archives the sessions and their worktrees when no other session lives in them. Asks before losing unsaved work or closing terminals.",
-              housekeeping: true,
-              disabled: wrapBusy(busy, item.key),
-              onPress: () => { setSheet(null); void (sessions.length > 1 ? confirm(false) : press()); },
-            }]}
+            entries={[
+              {
+                key: "archive",
+                label: sessions.length === 2 ? "Archive both" : sessions.length > 1 ? `Archive ${sessions.length} sessions` : "Archive session",
+                icon: "archive",
+                detail: "Archives the sessions and their worktrees when no other session lives in them. Asks before losing unsaved work or closing terminals.",
+                housekeeping: true,
+                disabled: wrapBusy(busy, item.key),
+                onPress: () => {
+                  setSheet(null);
+                  void (sessions.length > 1 ? confirm(false) : press());
+                },
+              },
+            ]}
           />
         ) : sheet === "dirty" ? (
           <ArchiveSheet
             title={leaving.length === 1 ? `Archive "${leaving[0]}"?` : sessions.length > 1 ? `Archive the sessions on ${name}?` : `Archive the session on ${name}?`}
             unsaved={unsaved.length ? unsaved : [readingOf(sessions[0])]}
-            onOpen={() => { setSheet(null); openSession(unsaved[0]?.agentId ?? sessions[0].id); }}
+            onOpen={() => {
+              setSheet(null);
+              openSession(unsaved[0]?.agentId ?? sessions[0].id);
+            }}
             onArchive={() => void confirm(true)}
             onClose={() => setSheet(null)}
           />
@@ -262,7 +304,14 @@ function WrapRow({ item, first, busy, viewer, fixture, openAgent: openSession, f
 }
 
 // Wrap up owns its cleanup actions; the sheet uses the same details and entries as the other tabs [ATT-06, SES-03].
-function WrapItemSheet({ item, sessions = item.wrap.sessions, fetchDetails, openSession, entries, onClose }: {
+function WrapItemSheet({
+  item,
+  sessions = item.wrap.sessions,
+  fetchDetails,
+  openSession,
+  entries,
+  onClose,
+}: {
   item: WrapItem;
   // Navigation includes working sessions on close prompts; archive eligibility stays in item.wrap.sessions.
   sessions?: AgentSummary[];
@@ -288,12 +337,27 @@ function WrapItemSheet({ item, sessions = item.wrap.sessions, fetchDetails, open
       }
       entries={[
         ...sessions.map((session) => ({
-          ...sessionEntry(session, "Continue session", (id) => { onClose(); openSession(id); }),
-          ...(isIdle(session) ? {
-            detail: [session.title, sessionStateText(session), session.subAgents?.count ? `+${session.subAgents.count} sub-agent${session.subAgents.count === 1 ? "" : "s"}` : null].filter(Boolean).join(" · "),
-          } : {}),
+          ...sessionEntry(session, "Continue session", (id) => {
+            onClose();
+            openSession(id);
+          }),
+          ...(isIdle(session)
+            ? {
+                detail: [session.title, sessionStateText(session), session.subAgents?.count ? `+${session.subAgents.count} sub-agent${session.subAgents.count === 1 ? "" : "s"}` : null]
+                  .filter(Boolean)
+                  .join(" · "),
+              }
+            : {}),
         })),
-        githubEntry(item, (url) => { onClose(); void openExternalUrl(url); }, hosts, pr),
+        githubEntry(
+          item,
+          (url) => {
+            onClose();
+            void openExternalUrl(url);
+          },
+          hosts,
+          pr,
+        ),
         ...entries,
       ]}
       bottom={
@@ -393,12 +457,34 @@ function KeptWorktreeRow({
             onClose={() => setDetailsOpen(false)}
             top={<PlaceMeta place={{ ...row, viewer: null }} facts={[row.name, keptText(row)]} chips={[]} />}
             entries={[
-              { key: "primary", ...primary, detail: row.reason === "session" ? "Opens the session keeping this worktree" : "Checks the worktree before archiving; asks before losing unsaved work or closing terminals", disabled: busy, onPress: () => { setDetailsOpen(false); primary.onPress(); } },
-              { key: "dismiss", label: "Dismiss", icon: "close", detail: "Keeps the worktree and removes this reminder", housekeeping: true, disabled: busy, onPress: () => { setDetailsOpen(false); onDismiss(row); } },
+              {
+                key: "primary",
+                ...primary,
+                detail: row.reason === "session" ? "Opens the session keeping this worktree" : "Checks the worktree before archiving; asks before losing unsaved work or closing terminals",
+                disabled: busy,
+                onPress: () => {
+                  setDetailsOpen(false);
+                  primary.onPress();
+                },
+              },
+              {
+                key: "dismiss",
+                label: "Dismiss",
+                icon: "close",
+                detail: "Keeps the worktree and removes this reminder",
+                housekeeping: true,
+                disabled: busy,
+                onPress: () => {
+                  setDetailsOpen(false);
+                  onDismiss(row);
+                },
+              },
             ]}
             bottom={null}
           />
-        ) : sheet ? <ArchiveSheet title={`Archive "${row.name}"?`} unsaved={sheet.unsaved} onArchive={() => void archive(true)} onClose={() => setSheet(null)} /> : null
+        ) : sheet ? (
+          <ArchiveSheet title={`Archive "${row.name}"?`} unsaved={sheet.unsaved} onArchive={() => void archive(true)} onClose={() => setSheet(null)} />
+        ) : null
       }
     />
   );

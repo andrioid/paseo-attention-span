@@ -97,7 +97,9 @@ async function lastReview(repo: string, stacked: StackPr, named: boolean): Promi
     comments: [],
     threads: threads.map(talkThread),
     unread: [
-      longThreads ? `${longThreads === 1 ? "1 long review thread was" : `${longThreads} long review threads were`} read only to comment ${THREAD_COMMENTS} and may have yours further down; see ${pr.url}` : "",
+      longThreads
+        ? `${longThreads === 1 ? "1 long review thread was" : `${longThreads} long review threads were`} read only to comment ${THREAD_COMMENTS} and may have yours further down; see ${pr.url}`
+        : "",
       notShown(pr.reviewThreads.totalCount - pr.reviewThreads.nodes.length, "more review threads, some maybe yours", pr.url),
     ],
   };

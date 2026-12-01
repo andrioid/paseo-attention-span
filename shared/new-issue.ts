@@ -20,13 +20,7 @@ export interface NewIssueInfo {
 
 // The repositories Attention Span covers on a host: the ones chosen, and those of my Paseo projects and of the items it shows that fall
 // under a chosen org or my own account. With nothing chosen it covers everything involving me, so all of them [ISS-01].
-export function newIssueRepos(
-  { orgs, repos, nextUp }: Coverage,
-  projectRepos: string[],
-  shownRepos: string[],
-  login: string | null,
-  host = GITHUB_HOST,
-): string[] {
+export function newIssueRepos({ orgs, repos, nextUp }: Coverage, projectRepos: string[], shownRepos: string[], login: string | null, host = GITHUB_HOST): string[] {
   const chosen = [...repos, ...nextUp.repos].map((path) => repoOf({ host, path }));
   const owners = [...orgs, ...nextUp.orgs, ...(nextUp.mine && login ? [login] : [])];
   const nothingChosen = chosen.length === 0 && owners.length === 0 && !nextUp.mine;

@@ -8,7 +8,17 @@ const never = feed({ fetchedAt: null });
 
 // A view with nothing in any tab, both feeds as given.
 function empty(status: FeedStatus = feed(), fields: Partial<AttentionView> = {}) {
-  return { doing: [], waiting: [], history: [], assigned: [], unclaimed: [], unclaimedFrom: "config", feeds: { live: status, history: status }, config: AttentionConfig.parse({}), ...fields } as AttentionView;
+  return {
+    doing: [],
+    waiting: [],
+    history: [],
+    assigned: [],
+    unclaimed: [],
+    unclaimedFrom: "config",
+    feeds: { live: status, history: status },
+    config: AttentionConfig.parse({}),
+    ...fields,
+  } as AttentionView;
 }
 
 describe("sceneAt", () => {
@@ -40,13 +50,16 @@ describe("calm scenes", () => {
     expect(calm(empty(feed({ refreshing: true })))).toBe(true);
   });
 
-  it.each(Object.entries(scenes))("ATT-18, WAI-04, HIS-08, NXT-13: %s is never calm before the first refresh, after a failed one or one that left something in doubt, or when loading the view failed", (_, calm) => {
-    expect(calm(empty(never))).toBe(false);
-    expect(calm(empty(feed({ error: "gh: not logged in" })))).toBe(false);
-    expect(calm(empty(feed({ problems: ["Couldn't look up acme/shop#1."] })))).toBe(false);
-    expect(calm(empty(feed({ problems: ["Couldn't look up acme/shop#1."], settled: true })))).toBe(true);
-    expect(calm(empty(), true)).toBe(false);
-  });
+  it.each(Object.entries(scenes))(
+    "ATT-18, WAI-04, HIS-08, NXT-13: %s is never calm before the first refresh, after a failed one or one that left something in doubt, or when loading the view failed",
+    (_, calm) => {
+      expect(calm(empty(never))).toBe(false);
+      expect(calm(empty(feed({ error: "gh: not logged in" })))).toBe(false);
+      expect(calm(empty(feed({ problems: ["Couldn't look up acme/shop#1."] })))).toBe(false);
+      expect(calm(empty(feed({ problems: ["Couldn't look up acme/shop#1."], settled: true })))).toBe(true);
+      expect(calm(empty(), true)).toBe(false);
+    },
+  );
 
   it("ATT-18, ATT-22: Doing isn't calm while anything needs me, nor until Wrap up's rows are archived", () => {
     expect(isClear(empty(feed(), { doing: [{ id: "reply", title: "Waiting for your reply", items: [] } as unknown as Section] }))).toBe(false);

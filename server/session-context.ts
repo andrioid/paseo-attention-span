@@ -86,9 +86,19 @@ function feedbackText({ reviews, threads, moreThreads, comments = [], unread }: 
   const worded = reviews.some(({ body }) => body);
   const none = moreThreads ? "" : "No unresolved review threads.";
   return join(
-    list(worded ? "Review summaries" : "Reviews", reviews.map(({ by, state, body }) => `- ${who(by)}${body ? ` (${state}): ${clip(body, 1500)}` : `: ${state}`}`)),
-    list("Unresolved review threads", threads.map((of) => thread(of, url, 1500))) || none,
-    list("Latest comments outside threads", comments.map((remark) => says(remark, 800)), "\n\n"),
+    list(
+      worded ? "Review summaries" : "Reviews",
+      reviews.map(({ by, state, body }) => `- ${who(by)}${body ? ` (${state}): ${clip(body, 1500)}` : `: ${state}`}`),
+    ),
+    list(
+      "Unresolved review threads",
+      threads.map((of) => thread(of, url, 1500)),
+    ) || none,
+    list(
+      "Latest comments outside threads",
+      comments.map((remark) => says(remark, 800)),
+      "\n\n",
+    ),
     ...unread,
   );
 }
@@ -97,9 +107,19 @@ function againText({ number, url, me, did, reviewed, gone, head, base, reviews, 
   const { sigil, pr } = WORDS[provider];
   return join(
     `Your last review${number === undefined ? "" : ` of ${sigil.pr}${number}`}: ${did}.\n${sinceSteps(reviewed, head, base, { gone, pr })}`,
-    list("What you wrote in your reviews", reviews.map(({ state, at, body }) => `- ${state}${at ? `, ${at}` : ""}: ${clip(body, 1500)}`)),
-    list("What you wrote outside threads", comments.map((remark) => says(remark, 800, me)), "\n\n"),
-    list("Review threads you're in, with the replies", threads.map((of) => thread(of, url, 800, me))),
+    list(
+      "What you wrote in your reviews",
+      reviews.map(({ state, at, body }) => `- ${state}${at ? `, ${at}` : ""}: ${clip(body, 1500)}`),
+    ),
+    list(
+      "What you wrote outside threads",
+      comments.map((remark) => says(remark, 800, me)),
+      "\n\n",
+    ),
+    list(
+      "Review threads you're in, with the replies",
+      threads.map((of) => thread(of, url, 800, me)),
+    ),
     ...unread,
   );
 }
@@ -107,7 +127,10 @@ function againText({ number, url, me, did, reviewed, gone, head, base, reviews, 
 function checksText(checks: NonNullable<SessionContext["checks"]>): string {
   if (typeof checks === "string") return checks;
   return join(
-    list(checks.heading, checks.failed.map(({ name, url }) => `- ${name}${url === undefined ? "" : ` ${url}`}`)),
+    list(
+      checks.heading,
+      checks.failed.map(({ name, url }) => `- ${name}${url === undefined ? "" : ` ${url}`}`),
+    ),
     ...checks.logs.map(({ heading, text }) => `${heading} (last ${LOG_LINES} lines):\n${text.trim().split("\n").slice(-LOG_LINES).join("\n")}`),
   );
 }

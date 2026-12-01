@@ -26,7 +26,11 @@ describe("newIssueRepos", () => {
 describe("newIssueRepos on GitLab", () => {
   it("ISS-01: its projects with their host, those under a chosen group's subgroups too, and not one a name merely starts", () => {
     const chosen = config({ orgs: ["Acme"], repos: ["solo/tool"] });
-    expect(newIssueRepos(chosen, ["gitlab.com/acme/platform/api", "gitlab.com/acmeish/app"], ["gitlab.com/ops/infra"], "me", "gitlab.com")).toEqual(["gitlab.com/acme/platform/api", "gitlab.com/ops/infra", "gitlab.com/solo/tool"]);
+    expect(newIssueRepos(chosen, ["gitlab.com/acme/platform/api", "gitlab.com/acmeish/app"], ["gitlab.com/ops/infra"], "me", "gitlab.com")).toEqual([
+      "gitlab.com/acme/platform/api",
+      "gitlab.com/ops/infra",
+      "gitlab.com/solo/tool",
+    ]);
     expect(newIssueRepos(config({ nextUp: { mine: true } }), ["gitlab.com/me/dots", "gitlab.com/ops/infra"], [], "me", "gitlab.com")).toEqual(["gitlab.com/me/dots"]);
   });
 });
@@ -101,7 +105,15 @@ describe("newIssuePrompt", () => {
   });
 
   it("ISS-01: brings what the session I came from was doing, when I let it", () => {
-    const source = { title: "Fix login", workspace: "web", branch: "fix-login", messages: [{ from: "me" as const, text: "why\ntwice?" }, { from: "agent" as const, text: "a race" }] };
+    const source = {
+      title: "Fix login",
+      workspace: "web",
+      branch: "fix-login",
+      messages: [
+        { from: "me" as const, text: "why\ntwice?" },
+        { from: "agent" as const, text: "a race" },
+      ],
+    };
     const prompt = newIssuePrompt({ ...input, source });
     expect(prompt).toContain('I started this from the Paseo session "Fix login" in web on branch fix-login.');
     expect(prompt).toContain("> **Me:** why\n> twice?\n>\n> **Agent:** a race");
@@ -112,7 +124,15 @@ describe("newIssuePrompt", () => {
   it("ISS-01, ISS-02, SAFE-01: on GitLab it's the host's project, templates and tools, with the draft approved all the same", () => {
     const at = { ...input, repo: "git.example.com/acme/sub/web", codeRepo: "git.example.com/acme/sub/web", provider: "gitlab" as const };
     const prompt = newIssuePrompt(at);
-    for (const said of ["GitLab at git.example.com", "glab issue list -R https://git.example.com/acme/sub/web", ".gitlab/issue_templates/", "glab issue create -R https://git.example.com/acme/sub/web", "File anyway / Comment there instead / Cancel", "Post it / Change something / Cancel"]) expect(prompt).toContain(said);
+    for (const said of [
+      "GitLab at git.example.com",
+      "glab issue list -R https://git.example.com/acme/sub/web",
+      ".gitlab/issue_templates/",
+      "glab issue create -R https://git.example.com/acme/sub/web",
+      "File anyway / Comment there instead / Cancel",
+      "Post it / Change something / Cancel",
+    ])
+      expect(prompt).toContain(said);
     expect(prompt).not.toMatch(/GitHub|`gh |\{\{/);
     expect(newIssuePrompt({ ...at, codeRepo: "acme/web" })).toContain("projects/acme%2Fsub%2Fweb/templates/issues`; not the checkout's");
   });

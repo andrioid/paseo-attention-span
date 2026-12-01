@@ -19,15 +19,10 @@ const TINTS: Record<"dark" | "light", Record<Scene, string>> = {
 // Drawn on a 240 × 110 canvas; the waterline is at y = 66. Each layer is its own SVG so it can move on its own.
 const W = 240;
 const H = 110;
-const svg = (body: string) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">${body}</svg>`;
+const svg = (body: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">${body}</svg>`;
 
 // The sun or moon, moved right by `dx` to make room for a shore; the stars stay put.
-const sky = (scene: Scene, dx: number) =>
-  svg(
-    `<g transform="translate(${dx} 0)">${SUN[scene]}</g>` +
-      (scene === "night" ? STARS : ""),
-  );
+const sky = (scene: Scene, dx: number) => svg(`<g transform="translate(${dx} 0)">${SUN[scene]}</g>` + (scene === "night" ? STARS : ""));
 const SUN: Record<Scene, string> = {
   morning: `<path d="M100 66a20 20 0 0 1 40 0"/>`,
   midday: `<circle cx="120" cy="30" r="16"/>`,
@@ -35,18 +30,17 @@ const SUN: Record<Scene, string> = {
   night: `<path d="M126 18a16 16 0 1 0 14 22a12.5 12.5 0 0 1 -14 -22z"/>`,
 };
 const STARS = [
-        [70, 24],
-        [168, 16],
-        [190, 40],
-        [52, 46],
-      ]
+  [70, 24],
+  [168, 16],
+  [190, 40],
+  [52, 46],
+]
   .map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1" fill="currentColor" stroke="none" opacity=".6"/>`)
   .join("");
 
 // The sun's light on the water, fading downwards; wider under a low sun.
 const WIDTHS: Record<Scene, number[]> = { morning: [40, 26, 12], midday: [24, 16, 8], evening: [56, 40, 20], night: [30, 18, 8] };
-const water = (scene: Scene, dx: number) =>
-  svg(WIDTHS[scene].map((width, i) => `<path d="M${W / 2 + dx - width / 2} ${76 + i * 8}h${width}" stroke-opacity="${[0.45, 0.28, 0.15][i]}"/>`).join(""));
+const water = (scene: Scene, dx: number) => svg(WIDTHS[scene].map((width, i) => `<path d="M${W / 2 + dx - width / 2} ${76 + i * 8}h${width}" stroke-opacity="${[0.45, 0.28, 0.15][i]}"/>`).join(""));
 
 // One thing on the shore, left of the sun, in the line's muted colour: History's bench to look back from, Waiting's
 // jetty with nothing tied to it, Next up's signpost with blank boards. `dx` moves the sun right to make room.
@@ -73,12 +67,7 @@ const native = Platform.OS !== "web";
 // readable where the sun's tints are too pale for small text.
 type Way = { label: string; onPress: () => void; link?: boolean };
 
-export function Still({
-  shore,
-  title = "Nothing's on you.",
-  line = "Enjoy the quiet.",
-  way,
-}: { shore?: Shore; title?: string; line?: string; way?: Way } = {}) {
+export function Still({ shore, title = "Nothing's on you.", line = "Enjoy the quiet.", way }: { shore?: Shore; title?: string; line?: string; way?: Way } = {}) {
   const styles = useStyles();
   const dx = shore ? SHORES[shore].dx : 0;
   const theme = themeName(styles.c.surface0);
@@ -120,7 +109,10 @@ export function Still({
     return () => clearInterval(timer);
   }, [fade]);
 
-  const skyIn = { opacity: arrive.interpolate({ inputRange: [0, 0.65, 1], outputRange: [0, 1, 1] }), transform: [{ translateY: arrive.interpolate({ inputRange: [0, 0.65, 1], outputRange: [6, 0, 0] }) }] };
+  const skyIn = {
+    opacity: arrive.interpolate({ inputRange: [0, 0.65, 1], outputRange: [0, 1, 1] }),
+    transform: [{ translateY: arrive.interpolate({ inputRange: [0, 0.65, 1], outputRange: [6, 0, 0] }) }],
+  };
   const waterIn = { opacity: arrive.interpolate({ inputRange: [0, 0.35, 1], outputRange: [0, 0, 1] }) };
   // The shore settles in with the water, rising a little.
   const shoreIn = { opacity: waterIn.opacity, transform: [{ translateY: arrive.interpolate({ inputRange: [0, 0.35, 1], outputRange: [3, 3, 0] }) }] };
@@ -148,9 +140,7 @@ export function Still({
           <View style={{ position: "absolute", inset: 0, opacity: 0.6 }}>{layer(LINE, styles.c.foregroundMuted)}</View>
           {previous ? scenery(previous, fadeOut) : null}
           {scenery(scene, fade)}
-          {shore ? (
-            <Animated.View style={[{ position: "absolute", inset: 0 }, shoreIn]}>{layer(SHORES[shore], styles.c.foregroundMuted)}</Animated.View>
-          ) : null}
+          {shore ? <Animated.View style={[{ position: "absolute", inset: 0 }, shoreIn]}>{layer(SHORES[shore], styles.c.foregroundMuted)}</Animated.View> : null}
         </View>
         <View accessible style={{ alignItems: "center", gap: 12 }}>
           <Text style={{ color: styles.c.foreground, fontSize: 17, fontWeight: "600", marginTop: 6, textAlign: "center" }}>{title}</Text>
@@ -164,7 +154,12 @@ export function Still({
 }
 
 function WayOn({ way, color }: { way: Way; color: string }): ReactNode {
-  if (!way.link) return <View style={{ marginTop: 8 }}><Button label={way.label} icon="settings" onPress={way.onPress} /></View>;
+  if (!way.link)
+    return (
+      <View style={{ marginTop: 8 }}>
+        <Button label={way.label} icon="settings" onPress={way.onPress} />
+      </View>
+    );
   return (
     <Pressable accessibilityRole="link" onPress={way.onPress} hitSlop={8} style={{ marginTop: 8 }}>
       <Text style={{ color, fontSize: 13 }}>{way.label} ›</Text>

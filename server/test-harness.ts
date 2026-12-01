@@ -81,7 +81,12 @@ export function adapterOf(signedIn: () => Promise<Source[]>): Adapter {
 // The same adapter, with sources that can do everything.
 export const allowing = (adapter: Adapter): Adapter => ({ ...adapter, source: (host) => ({ ...fixtureActions, ...adapter.source(host) }) });
 // What to spread over a source for it to make only these changes.
-export const only = (...changes: SourceAction[]): Partial<Source> => Object.fromEntries(EVERY_ACTION.filter((action) => !changes.includes(action)).flatMap(methodsOf).map((method) => [method, undefined]));
+export const only = (...changes: SourceAction[]): Partial<Source> =>
+  Object.fromEntries(
+    EVERY_ACTION.filter((action) => !changes.includes(action))
+      .flatMap(methodsOf)
+      .map((method) => [method, undefined]),
+  );
 
 // GitHub, refreshed only as a test says with what it found, and any `others`.
 type Found = Parameters<ReturnType<typeof builders>["search"]>[0];
@@ -118,7 +123,11 @@ export const noted: ChangeLedger = { ...EMPTY_LEDGER, events: fixtureChanges(new
 
 // The service on a made-up GitHub (server/fixture.ts) and the `others`, or on `sources` alone, from a saved `state`, with a clock that
 // moves only when told and saves kept in order.
-export function harness(config: Record<string, unknown> = {}, history?: GitHub["history"], { others = [], adapters = [], state = {}, sources }: { others?: Source[]; adapters?: Port["adapters"]; state?: unknown; sources?: Source[] } = {}) {
+export function harness(
+  config: Record<string, unknown> = {},
+  history?: GitHub["history"],
+  { others = [], adapters = [], state = {}, sources }: { others?: Source[]; adapters?: Port["adapters"]; state?: unknown; sources?: Source[] } = {},
+) {
   let now = START;
   let timers: { at: number; run: () => void }[] = [];
   const saved: State[] = [];
@@ -213,7 +222,20 @@ export const stateBefore = {
   groups: { "acme/shop#103": { keys: ["acme/shop#90", "acme/shop#103"], at: "2026-11-14T12:00:00.000Z" } },
   keptOpen: { "acme/shop#152": "2026-11-14T09:00:00.000Z" },
   closedAsks: { "acme/shop#153": item("acme/shop#153", "done", { kind: "issue", closedAt: "2026-11-13T09:00:00.000Z" }) },
-  kept: [{ workspaceId: "WS_1", name: "tax-tables", reason: "terminal", detail: "dev server", itemKey: "acme/shop#178", title: "Tax tables", repo: "acme/shop", number: 178, kind: "pr", at: "2026-11-13T10:00:00.000Z" }],
+  kept: [
+    {
+      workspaceId: "WS_1",
+      name: "tax-tables",
+      reason: "terminal",
+      detail: "dev server",
+      itemKey: "acme/shop#178",
+      title: "Tax tables",
+      repo: "acme/shop",
+      number: 178,
+      kind: "pr",
+      at: "2026-11-13T10:00:00.000Z",
+    },
+  ],
   newIssue: { repo: "acme/shop", profileId: "profile" },
   projectRepos: ["acme/shop"],
   live: {
@@ -243,8 +265,18 @@ export function found(now: Date, change: (data: LiveFound["data"]) => Partial<Li
 }
 
 // A change of mine on the other host, merged a minute before the start, as its History has it.
-export const mergedModel = (number: number): HistoryData["merged"][number] =>
-  ({ key: ours(`${REPO}#${number}`), repo: ours(REPO), number, title: "t", url: "u", mergedAt: at(-MINUTE), mergedBy: null, labels: [], linked: [], closing: [] });
+export const mergedModel = (number: number): HistoryData["merged"][number] => ({
+  key: ours(`${REPO}#${number}`),
+  repo: ours(REPO),
+  number,
+  title: "t",
+  url: "u",
+  mergedAt: at(-MINUTE),
+  mergedBy: null,
+  labels: [],
+  linked: [],
+  closing: [],
+});
 export const noHistory: HistoryData = { merged: [], reviewed: [], closed: [], referenced: {} };
 
 // BothOptions sources, on an hourly schedule with no checks running, so only what a test does refreshes them. Others did things on

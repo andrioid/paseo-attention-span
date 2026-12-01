@@ -1,6 +1,22 @@
 import { parseKey, repoOf, repoPlace } from "../shared/identity";
 import { named, sameName } from "../shared/names";
-import { closedIssue, type ClosedWorkItem, type DoneIssue, type FinishedMergeRequest, hands, type Held, listed, mergedChange, type Nodes, person, type ProjectIssues, projectIssues, reviewedChange, stateOf, VERDICTS } from "./gitlab-adapter";
+import {
+  closedIssue,
+  type ClosedWorkItem,
+  type DoneIssue,
+  type FinishedMergeRequest,
+  hands,
+  type Held,
+  listed,
+  mergedChange,
+  type Nodes,
+  person,
+  type ProjectIssues,
+  projectIssues,
+  reviewedChange,
+  stateOf,
+  VERDICTS,
+} from "./gitlab-adapter";
 import { type Ask, contextOf, fatal, otherAccount } from "./gitlab-ask";
 import { covering } from "./gitlab-unclaimed";
 import { HANDS, ISSUES, STATE } from "./gitlab-queries";
@@ -47,7 +63,12 @@ export async function lookUpReopenings(ask: Ask, ids: string[], missed: (id: str
   const reopened = new Map<string, Reopening["reopened"]>();
   await Promise.all(
     open.map(async (node) => {
-      const events = node?.project && (await ask.rest<{ state: string; created_at: string; user: { username: string } | null }[]>(`projects/${node.project.id.split("/").at(-1)}/merge_requests/${node.iid}/resource_state_events?per_page=100`, () => missed(node.id)));
+      const events =
+        node?.project &&
+        (await ask.rest<{ state: string; created_at: string; user: { username: string } | null }[]>(
+          `projects/${node.project.id.split("/").at(-1)}/merge_requests/${node.iid}/resource_state_events?per_page=100`,
+          () => missed(node.id),
+        ));
       if (!Array.isArray(events)) return;
       const event = events.findLast(({ state }) => state === "reopened");
       reopened.set(node!.id, event?.user ? { by: person({ username: event.user.username }, contextOf(ask.host, me!)), at: event.created_at } : null);
@@ -112,7 +133,8 @@ export function gitLabHistory(asks: Ask, login: () => string | null): Source["hi
     const covered = covering(config);
     const merged = present(listed(mine.list.mrs).map((mr) => mergedChange(mr, at))).filter(covered);
     // An approval of my own isn't a review.
-    const verdict = ({ reviewers }: FinishedMergeRequest) => !reviewers || listed(reviewers).some(({ username, mergeRequestInteraction: is }) => sameName(username, me.username) && VERDICTS.includes(is?.reviewState ?? ""));
+    const verdict = ({ reviewers }: FinishedMergeRequest) =>
+      !reviewers || listed(reviewers).some(({ username, mergeRequestInteraction: is }) => sameName(username, me.username) && VERDICTS.includes(is?.reviewState ?? ""));
     const reviews = [...listed(asked.list.mrs).filter(verdict), ...listed(approved.list)].filter(({ author }) => !sameName(author?.username, me.username));
     const by = new Map<string, Person | null>(closers(closed.closedIssues).map((item) => [item.id.replace("/WorkItem/", "/Issue/"), person(item.closedBy, at)]));
     const done = present(listed(closed.list).map((issue) => closedIssue(issue, by, at))).filter(covered);

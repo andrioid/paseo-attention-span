@@ -63,7 +63,13 @@ function luminance(color: string): number | null {
 export function mix(a: string, b: string, share: number): string {
   const [x, y] = [channels(a), channels(b)];
   if (!x || !y) return a;
-  return `#${x.map((value, i) => Math.round(value * share + y[i] * (1 - share)).toString(16).padStart(2, "0")).join("")}`;
+  return `#${x
+    .map((value, i) =>
+      Math.round(value * share + y[i] * (1 - share))
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")}`;
 }
 
 // A fact as an icon half and a value half: the icon, with an optional label, says what the value is, in words on hover and
@@ -351,7 +357,16 @@ export function Button({
         height: 30,
         paddingHorizontal: label ? 11 : 8,
         borderRadius: 8,
-        backgroundColor: variant === "solid" ? c.accent : variant === "danger" ? mix(c.statusDanger, c.surface1, 0.18) : hovered || (pressed && variant === "ghost") ? c.border : variant === "ghost" ? "transparent" : c.surface2,
+        backgroundColor:
+          variant === "solid"
+            ? c.accent
+            : variant === "danger"
+              ? mix(c.statusDanger, c.surface1, 0.18)
+              : hovered || (pressed && variant === "ghost")
+                ? c.border
+                : variant === "ghost"
+                  ? "transparent"
+                  : c.surface2,
         opacity: disabled ? 0.5 : pressed ? 0.8 : 1,
       })}
     >

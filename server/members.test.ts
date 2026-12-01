@@ -10,15 +10,28 @@ import type { Change } from "./source-feeds";
 const { pr, comment, mention } = builders(new Date(START));
 const key = (number: number) => `${REPO}#${number}`;
 const [A, B, I, J] = [101, 102, 90, 91];
-const closes = (number: number) => ({ closingIssuesReferences: { nodes: [{ number, title: `Issue ${number}`, url: `https://github.com/${REPO}/issues/${number}`, repository: { nameWithOwner: REPO } }] } });
+const closes = (number: number) => ({
+  closingIssuesReferences: { nodes: [{ number, title: `Issue ${number}`, url: `https://github.com/${REPO}/issues/${number}`, repository: { nameWithOwner: REPO } }] },
+});
 const commented = (days: number) => ({ comments: { nodes: [comment(alice, "look", days)] } });
 const pushed = (days: number) => ({ commits: { nodes: [{ commit: { committedDate: new Date(START - days * 86_400_000).toISOString(), statusCheckRollup: { state: "SUCCESS" } } }] } });
 const failing = (number: number, fields = {}) => pr(number, fields, "FAILURE");
 const mentionedOn = (number: number, days = 1) => mention(number, [comment(alice, "@me please", days)]);
 
-const shown = (view: AttentionView) => doing(view).map((name) => Number(name.split("#")[1])).sort((a, b) => a - b);
-const beneath = (view: AttentionView, number: number) => view.doing.flatMap(({ items }) => items).find((item) => item.number === number)?.children.map((child) => child.number);
-const chips = (view: AttentionView, number: number) => view.doing.flatMap(({ items }) => items).find((item) => item.number === number)?.chips.map((chip) => chip.text);
+const shown = (view: AttentionView) =>
+  doing(view)
+    .map((name) => Number(name.split("#")[1]))
+    .sort((a, b) => a - b);
+const beneath = (view: AttentionView, number: number) =>
+  view.doing
+    .flatMap(({ items }) => items)
+    .find((item) => item.number === number)
+    ?.children.map((child) => child.number);
+const chips = (view: AttentionView, number: number) =>
+  view.doing
+    .flatMap(({ items }) => items)
+    .find((item) => item.number === number)
+    ?.chips.map((chip) => chip.text);
 
 describe("a dismissed change", () => {
   it.each([
@@ -318,7 +331,10 @@ describe("what I just did", () => {
   });
 
   it("FRESH-02: in an earlier version, what I just did shows on the card its change is on now, and a merge takes no other card off", async () => {
-    const [before, after] = [[pr(A, closes(I)), pr(B, closes(I))], [pr(A, closes(J)), pr(B, closes(I))]];
+    const [before, after] = [
+      [pr(A, closes(I)), pr(B, closes(I))],
+      [pr(A, closes(J)), pr(B, closes(I))],
+    ];
     // It looks by a card's key alone.
     const there = async (change: Change) => {
       const h = await onGitHub({ mine: before });
@@ -327,7 +343,10 @@ describe("what I just did", () => {
       const { pending } = JSON.parse(JSON.stringify(h.saved.at(-1))) as { pending: object };
       return [I, J].map((number) => key(number) in pending);
     };
-    expect([await there(updating), await there({ kind: "finished" })]).toEqual([[false, true], [false, false]]);
+    expect([await there(updating), await there({ kind: "finished" })]).toEqual([
+      [false, true],
+      [false, false],
+    ]);
   });
 
   it("FRESH-02: an issue an earlier version claimed stays mine, though a pull request is grouped under it", async () => {

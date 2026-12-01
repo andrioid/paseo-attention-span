@@ -82,7 +82,10 @@ describe("who leads", () => {
     const view = await now(h.service);
     expect(doing(view)).toEqual([key(90)]);
     const item = card(view, key(90))!;
-    expect([item.children.map((child) => child.key), item.related?.map((row) => row.key)]).toEqual([[key(A), key(B)], [ops(87), ops(88)]]);
+    expect([item.children.map((child) => child.key), item.related?.map((row) => row.key)]).toEqual([
+      [key(A), key(B)],
+      [ops(87), ops(88)],
+    ]);
     expect(nextUp(view)).toEqual([ops(87), ops(88)]);
     const session = agent("a", ops(87), { kind: "start" });
     expect(itemSessions([session], item)).toEqual([]);
@@ -104,7 +107,10 @@ describe("who leads", () => {
   });
 
   it("ATT-03: changes of several sources naming one issue are one card, most urgent first, with its actions and chips", async () => {
-    const gitlab = { ...fixtureSource(HOST, SETTLES), live: async () => ({ data: liveModel(personAt("me", HOST), { mine: [changeModel(ours(`${REPO}#7`), personAt("me", HOST), { head: "OPS-87" })] }) }) };
+    const gitlab = {
+      ...fixtureSource(HOST, SETTLES),
+      live: async () => ({ data: liveModel(personAt("me", HOST), { mine: [changeModel(ours(`${REPO}#7`), personAt("me", HOST), { head: "OPS-87" })] }) }),
+    };
     const view = await now((await grouped([pr(A, "OPS-87"), failing(B, "OPS-87")], assigned(87), { others: [gitlab] })).service);
     expect(doing(view)).toEqual([ops(87)]);
     expect(card(view, ops(87))).toMatchObject({ section: "ci", actions: ["fix", "rerun"], kind: "issue", target: { repo: REPO, number: B } });
@@ -183,7 +189,11 @@ describe("a source failing, starting or off", () => {
   it("SRC-01, ATT-03: switched off, its issues lead nothing, and on again they do", async () => {
     const config: Record<string, unknown> = {};
     const h = await grouped([pr(A, "OPS-87")], assigned(87), { config });
-    for (const [hostsOff, expected] of [[[JIRA], key(A)], [[], ops(87)], [["github.com"], undefined]] as const) {
+    for (const [hostsOff, expected] of [
+      [[JIRA], key(A)],
+      [[], ops(87)],
+      [["github.com"], undefined],
+    ] as const) {
       config.hostsOff = hostsOff;
       await h.service.get("live");
       await settle();
@@ -198,7 +208,17 @@ describe("grouping isn't closing", () => {
     const view = await h.service.act(ops(87), async () => {}, { kind: "finished" }, { key: key(A), repo: REPO });
     expect([doing(view), finished(view), nextUp(view), view.closeAsks]).toEqual([[], [key(A)], [ops(87)], []]);
     expect(wrapItems(view, [], new Date(START))).toEqual([]);
-    const merged = { number: A, title: "t", url: "u", headRefName: "feature/OPS-87", mergedAt: at(0), mergedBy: { login: "me" }, repository: { nameWithOwner: REPO }, closingIssuesReferences: { nodes: [] }, labels: { nodes: [] } };
+    const merged = {
+      number: A,
+      title: "t",
+      url: "u",
+      headRefName: "feature/OPS-87",
+      mergedAt: at(0),
+      mergedBy: { login: "me" },
+      repository: { nameWithOwner: REPO },
+      closingIssuesReferences: { nodes: [] },
+      labels: { nodes: [] },
+    };
     h.github.history.mockResolvedValue({ ...builders(new Date(START)).search({ merged: [merged] as never }) });
     await h.refresh({});
     const after = await h.service.get("history");
@@ -229,7 +249,10 @@ describe("what I do to a card led from elsewhere", () => {
   ])("FRESH-02, ATT-14: Undo finds it %s", async (_what, leads) => {
     const facts = assigned(87);
     const h = await grouped([made(A, { headRefName: "OPS-87", isDraft: true }), pr(B, "x")], facts);
-    const draft = (view: AttentionView) => cards(view).find(({ number, key: of }) => number === A || of === ops(87))!.chips.map((chip) => chip.text);
+    const draft = (view: AttentionView) =>
+      cards(view)
+        .find(({ number, key: of }) => number === A || of === ops(87))!
+        .chips.map((chip) => chip.text);
     await h.service.act(ops(87), async () => {}, { kind: "chip", chip: { text: "ready for review", tone: "good" } }, target);
     if (!leads) facts.assigned = [];
     h.jump(1000);
@@ -269,7 +292,11 @@ describe("what I do to a card led from elsewhere", () => {
   it("SES-03, SES-08: has the sessions of the issue and of each change, whichever started them", async () => {
     const view = await now((await grouped([pr(A, "OPS-87"), pr(B, "OPS-87")])).service);
     const agents = [agent("issue", ops(87)), agent("change", key(B)), agent("none", ops(88))];
-    expect(itemSessions(agents, card(view, ops(87))!).map(({ id }) => id).sort()).toEqual(["change", "issue"]);
+    expect(
+      itemSessions(agents, card(view, ops(87))!)
+        .map(({ id }) => id)
+        .sort(),
+    ).toEqual(["change", "issue"]);
     expect(withInProgress(view, [agent("issue", ops(87), { kind: "start" })], []).started).toEqual([]);
   });
 

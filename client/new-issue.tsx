@@ -220,21 +220,19 @@ export function NewIssueSheet({
               No Paseo project has {codeRepo} as its {wordsAt(codeRepo ?? repo, view.hosts).provider} remote. Pick the project that holds the code for {repo}, or add it as a project in Paseo.
             </Text>
             <View style={styles.wrap}>
-              {projects.data?.filter((project) => repoPlace(project.repo).host === repoPlace(repo).host).map((project) => (
-                <Button key={project.projectId} label={project.repo} icon="play" variant="calm" disabled={placing} onPress={() => void place(project.repo)} />
-              ))}
+              {projects.data
+                ?.filter((project) => repoPlace(project.repo).host === repoPlace(repo).host)
+                .map((project) => (
+                  <Button key={project.projectId} label={project.repo} icon="play" variant="calm" disabled={placing} onPress={() => void place(project.repo)} />
+                ))}
             </View>
           </View>
         ) : null}
-        <Text style={styles.muted}>An agent in your checkout asks what else it needs and shows you the issue before anything goes to {repo ? wordsAt(repo, view.hosts).provider : several ? "its host" : "GitHub"}.</Text>
+        <Text style={styles.muted}>
+          An agent in your checkout asks what else it needs and shows you the issue before anything goes to {repo ? wordsAt(repo, view.hosts).provider : several ? "its host" : "GitHub"}.
+        </Text>
         <View style={styles.wrap}>
-          <Button
-            label={starting ? "Starting…" : "Start"}
-            icon="agent"
-            variant="solid"
-            disabled={starting || !ready || !message.trim() || !checkout}
-            onPress={() => void start()}
-          />
+          <Button label={starting ? "Starting…" : "Start"} icon="agent" variant="solid" disabled={starting || !ready || !message.trim() || !checkout} onPress={() => void start()} />
           <Button label="Cancel" onPress={onClose} />
         </View>
       </View>

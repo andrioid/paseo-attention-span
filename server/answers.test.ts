@@ -21,7 +21,12 @@ let answer: (ask: Ask, data: Record<string, unknown>) => Answer = () => ({});
 vi.mock("node:child_process", async (original) => ({
   ...(await original<object>()),
   spawn: () => {
-    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), kill: () => void running.delete(child), stdin: { on: () => {}, end: (input: string) => reply(input) } });
+    const child = Object.assign(new EventEmitter(), {
+      stdout: new EventEmitter(),
+      stderr: new EventEmitter(),
+      kill: () => void running.delete(child),
+      stdin: { on: () => {}, end: (input: string) => reply(input) },
+    });
     const reply = (input: string) => {
       const { query, variables } = JSON.parse(input) as { query: string; variables: object };
       const asked = Object.keys(variables)[0] ?? query.match(/query (\w+)/)?.[1] ?? "login";
@@ -43,13 +48,20 @@ const merged = { number: 31, title: "Done", url: "u", body: "", mergedAt: at(-60
 const LISTS: Record<string, unknown[]> = {
   mine: [pr(1, { reviewDecision: "APPROVED" }, "FAILURE"), pr(2)],
   reviews: [pr(11, { author: bob }), pr(12, { author: bob })],
-  assigned: [{ ...pickable(21, {}), id: "I_21" }, { ...pickable(22, {}), id: "I_22" }],
+  assigned: [
+    { ...pickable(21, {}), id: "I_21" },
+    { ...pickable(22, {}), id: "I_22" },
+  ],
   merged: [merged, { ...merged, number: 32 }],
 };
 function usual(query: string, names: string[]): Record<string, unknown> {
   if (query.includes("ProjectsProbe")) return { viewer: { projectsV2: null } };
   const states = [...query.matchAll(/\b(m\d+):/g)].map(([, alias]) => [alias, { pullRequest: { mergeStateStatus: "CLEAN" } }]);
-  return { ...Object.fromEntries(states), ...(query.includes("viewer {") ? { viewer: { login: "me", id: "U_me" } } : {}), ...Object.fromEntries(names.map((name) => [name, nodes(...(LISTS[name] ?? []))])) };
+  return {
+    ...Object.fromEntries(states),
+    ...(query.includes("viewer {") ? { viewer: { login: "me", id: "U_me" } } : {}),
+    ...Object.fromEntries(names.map((name) => [name, nodes(...(LISTS[name] ?? []))])),
+  };
 }
 const without = (list: string) => ({ [list]: nodes(null, ...LISTS[list].slice(1)) });
 const first = (list: string) => [list, "nodes", 0];
@@ -88,7 +100,14 @@ describe("a gh that never answers", () => {
   beforeEach(() => void vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }));
   afterEach(() => void vi.useRealTimers());
 
-  it.each([["live", "mine"], ["live", "mentions"], ["live", "assigned"], ["live", "unclaimed"], ["live", "Details"], ["history", "merged"]] as const)("FRESH-01: fails the %s refresh when asked for %s, the last list stays, and a later one works", async (feed, request) => {
+  it.each([
+    ["live", "mine"],
+    ["live", "mentions"],
+    ["live", "assigned"],
+    ["live", "unclaimed"],
+    ["live", "Details"],
+    ["history", "merged"],
+  ] as const)("FRESH-01: fails the %s refresh when asked for %s, the last list stays, and a later one works", async (feed, request) => {
     const list = feed === "live" ? "mine" : "merged";
     const h = await onGh({ repos: [REPO] });
     answer = ({ asked }) => (asked === request ? null : {});
@@ -119,7 +138,15 @@ describe("a gh that never answers", () => {
     const closing = { merged: nodes({ ...merged, body: "Closes #900" }) };
     let stuck = false;
     answer = ({ asked }) =>
-      stuck && ["MergeState", "Assignments", "Referenced"].includes(asked) ? null : asked === "Referenced" ? { data: open } : asked === "mine" ? { data: { mine: nodes(...LISTS.mine, ...(stuck ? [handed] : [])) } } : asked === "merged" ? { data: closing } : {};
+      stuck && ["MergeState", "Assignments", "Referenced"].includes(asked)
+        ? null
+        : asked === "Referenced"
+          ? { data: open }
+          : asked === "mine"
+            ? { data: { mine: nodes(...LISTS.mine, ...(stuck ? [handed] : [])) } }
+            : asked === "merged"
+              ? { data: closing }
+              : {};
     const h = await onGh();
     stuck = true;
     const refreshed = vi.fn();
@@ -190,7 +217,8 @@ describe("signed in as someone else halfway through a refresh", () => {
 
   it("PRIV-01, ATT-24: so does the live refresh's look at the issues Wrap up asks to close", async () => {
     const issue = { number: 900, title: "t", url: "u", state: "OPEN", repository: { nameWithOwner: REPO }, closedByPullRequestsReferences: nodes() };
-    const usually = ({ asked }: Ask): Answer => (asked === "merged" ? { data: { merged: nodes({ ...merged, body: "Closes #900" }) } } : asked === "Referenced" ? { data: { i0: { issueOrPullRequest: issue } } } : {});
+    const usually = ({ asked }: Ask): Answer =>
+      asked === "merged" ? { data: { merged: nodes({ ...merged, body: "Closes #900" }) } } : asked === "Referenced" ? { data: { i0: { issueOrPullRequest: issue } } } : {};
     answer = usually;
     const h = await onGh();
     answer = (ask) => (ask.asked === "Referenced" ? { data: { ...usually(ask)!.data, ...other.data } } : usually(ask));
@@ -271,7 +299,10 @@ describe("a lookup that fails", () => {
 
   it.each([
     ["Assignments", { mine: nodes(pr(3, { assignees: nodes({ login: "bob" }) })) }],
-    ["Reopened", { ended: nodes({ ...pr(4), id: "F_4", merged: false, mergedAt: null, closedAt: at(-2 * MINUTE), mergedBy: null, timelineItems: nodes({ createdAt: at(-2 * MINUTE), actor: { login: "me" } }) }) }],
+    [
+      "Reopened",
+      { ended: nodes({ ...pr(4), id: "F_4", merged: false, mergedAt: null, closedAt: at(-2 * MINUTE), mergedBy: null, timelineItems: nodes({ createdAt: at(-2 * MINUTE), actor: { login: "me" } }) }) },
+    ],
   ] as [string, Record<string, unknown>][])("HIS-07, GH-01, ATT-18: %s answered with nothing and no error is asked three times at most, and isn't a problem", async (request, before) => {
     let asks = 0;
     let found = before;
@@ -309,7 +340,11 @@ describe("a lookup that fails", () => {
     let read = false;
     const issue = () => ({ number: 900, title: "Export", url: "u", state: "OPEN", repository, closedByPullRequestsReferences: read ? nodes() : null });
     answer = ({ asked }) =>
-      asked === "merged" ? { data: { merged: nodes({ ...merged, body: "Closes #900" }) } } : asked === "Referenced" ? { data: { i0: { issueOrPullRequest: issue() } }, errors: read ? undefined : [TIMEOUT] } : {};
+      asked === "merged"
+        ? { data: { merged: nodes({ ...merged, body: "Closes #900" }) } }
+        : asked === "Referenced"
+          ? { data: { i0: { issueOrPullRequest: issue() } }, errors: read ? undefined : [TIMEOUT] }
+          : {};
     const h = await onGh();
     expect(h.view.closeAsks ?? []).toEqual([]);
     read = true;
@@ -323,16 +358,42 @@ describe("a refresh partly updated", () => {
   const problems = (view: AttentionView, feed: "live" | "history" = "live") => view.feeds[feed].problems?.join(" ") ?? "";
   const closing = { merged: nodes({ ...merged, body: "Closes #900" }) };
   const handed = { mine: nodes(pr(3, { assignees: nodes({ login: "bob" }) })) };
-  const about = (list: string, data: object, request: string): typeof answer => ({ asked }) => (asked === list ? { data: { ...data } } : asked === request ? { errors: [TIMEOUT] } : {});
+  const about =
+    (list: string, data: object, request: string): typeof answer =>
+    ({ asked }) =>
+      asked === list ? { data: { ...data } } : asked === request ? { errors: [TIMEOUT] } : {};
   const gone = { errors: [{ type: "NOT_FOUND", message: TIMEOUT.message, path: first("mine") }], data: without("mine") };
   const cases: [string, "live" | "history", typeof answer, string, boolean?][] = [
     ["an item that's gone", "live", ({ asked }) => (asked === "mine" ? gone : {}), "your pull requests", true],
     ["an error beside a whole list", "history", ({ asked }) => (asked === "merged" ? { errors: [TIMEOUT] } : {}), "your merged pull requests", true],
     ["a PR's behind count", "live", ({ asked }) => (asked === "Details" ? { data: { c0: { ref: null } }, errors: [TIMEOUT] } : {}), `${REPO}#1`],
-    ["a PR's author", "live", ({ asked }) => (asked === "mine" ? { data: { mine: nodes({ ...pr(1), author: null }) }, errors: [{ ...TIMEOUT, path: [...first("mine"), "author"] }] } : {}), `${REPO}#1`, true],
-    ["a PR's author, and its body", "live", ({ asked }) => (asked === "mine" ? { data: { mine: nodes({ ...pr(1), author: null, body: null }) }, errors: ["body", "author"].map((field) => ({ ...TIMEOUT, path: [...first("mine"), field] })) } : {}), `${REPO}#1`],
-    ["an org's fields", "live", ({ asked }) => (asked === "Details" ? { data: { c0: { ref: { compare: { behindBy: 0 } } }, c1: { ref: { compare: { behindBy: 0 } } }, o0: null }, errors: [{ ...TIMEOUT, path: ["o0"] }] } : {}), "acme", true],
-    ["a merged PR's body", "history", ({ asked }) => (asked === "merged" ? { data: { merged: nodes({ ...merged, body: null }) }, errors: [{ ...TIMEOUT, path: [...first("merged"), "body"] }] } : {}), `${REPO}#31`],
+    [
+      "a PR's author",
+      "live",
+      ({ asked }) => (asked === "mine" ? { data: { mine: nodes({ ...pr(1), author: null }) }, errors: [{ ...TIMEOUT, path: [...first("mine"), "author"] }] } : {}),
+      `${REPO}#1`,
+      true,
+    ],
+    [
+      "a PR's author, and its body",
+      "live",
+      ({ asked }) =>
+        asked === "mine" ? { data: { mine: nodes({ ...pr(1), author: null, body: null }) }, errors: ["body", "author"].map((field) => ({ ...TIMEOUT, path: [...first("mine"), field] })) } : {},
+      `${REPO}#1`,
+    ],
+    [
+      "an org's fields",
+      "live",
+      ({ asked }) => (asked === "Details" ? { data: { c0: { ref: { compare: { behindBy: 0 } } }, c1: { ref: { compare: { behindBy: 0 } } }, o0: null }, errors: [{ ...TIMEOUT, path: ["o0"] }] } : {}),
+      "acme",
+      true,
+    ],
+    [
+      "a merged PR's body",
+      "history",
+      ({ asked }) => (asked === "merged" ? { data: { merged: nodes({ ...merged, body: null }) }, errors: [{ ...TIMEOUT, path: [...first("merged"), "body"] }] } : {}),
+      `${REPO}#31`,
+    ],
     ["a PR's merge state", "live", about("", {}, "MergeState"), `${REPO}#1`],
     ["a handover's lookup", "live", about("mine", handed, "Assignments"), `${REPO}#3`],
     ["an issue's lookup", "history", about("merged", closing, "Referenced"), `${REPO}#900`],
@@ -373,7 +434,8 @@ describe("a refresh partly updated", () => {
   });
 
   it("FRESH-01, HIS-07: what's hidden from me isn't said", async () => {
-    answer = ({ asked }) => (asked === "mine" ? { data: handed, errors: [{ ...HIDDEN, path: first("reviews") }] } : asked === "Assignments" ? { data: { a0: null }, errors: [{ ...HIDDEN, path: ["a0"] }] } : {});
+    answer = ({ asked }) =>
+      asked === "mine" ? { data: handed, errors: [{ ...HIDDEN, path: first("reviews") }] } : asked === "Assignments" ? { data: { a0: null }, errors: [{ ...HIDDEN, path: ["a0"] }] } : {};
     expect(problems((await onGh()).view)).toBe("");
   });
 });
@@ -472,14 +534,22 @@ describe("an answer with an error", () => {
   });
 
   // An answer whose item of `list` has null at the dotted place, and says so there.
-  const nulled = (list: string, place: string): typeof answer => ({ asked }) => {
-    if (asked !== list) return {};
-    const path = [...first(list), ...place.split(".").map((step) => (/^\d+$/.test(step) ? Number(step) : step))];
-    const item = structuredClone({ ...(LISTS[list]?.[0] ?? { ...merged, id: "X" }), reviewThreads: nodes({ isResolved: false, opener: nodes(null), comments: nodes() }), labels: nodes({ name: "l" }), issueFieldValues: nodes({ name: "v", field: null }), reviewRequests: nodes({ requestedReviewer: null }) }) as object;
-    const holder = path.slice(3, -1).reduce<object>((of, step) => ((of as Record<string | number, object>)[step] ??= {}), item);
-    (holder as Record<string | number, null>)[path.at(-1)!] = null;
-    return { data: { [list]: nodes(item, ...(LISTS[list] ?? []).slice(1)) }, errors: [{ ...TIMEOUT, path }] };
-  };
+  const nulled =
+    (list: string, place: string): typeof answer =>
+    ({ asked }) => {
+      if (asked !== list) return {};
+      const path = [...first(list), ...place.split(".").map((step) => (/^\d+$/.test(step) ? Number(step) : step))];
+      const item = structuredClone({
+        ...(LISTS[list]?.[0] ?? { ...merged, id: "X" }),
+        reviewThreads: nodes({ isResolved: false, opener: nodes(null), comments: nodes() }),
+        labels: nodes({ name: "l" }),
+        issueFieldValues: nodes({ name: "v", field: null }),
+        reviewRequests: nodes({ requestedReviewer: null }),
+      }) as object;
+      const holder = path.slice(3, -1).reduce<object>((of, step) => ((of as Record<string | number, object>)[step] ??= {}), item);
+      (holder as Record<string | number, null>)[path.at(-1)!] = null;
+      return { data: { [list]: nodes(item, ...(LISTS[list] ?? []).slice(1)) }, errors: [{ ...TIMEOUT, path }] };
+    };
 
   it.each([
     ["mine", ["author", "title", "body", "reviewRequests.nodes.0.requestedReviewer", "labels", "reviewThreads.nodes.0.opener", "reviewThreads.nodes.0.opener.nodes.0"]],
@@ -497,7 +567,10 @@ describe("an answer with an error", () => {
 
   const facts = "id number url repository createdAt commits assignees reviewRequests latestReviews reviewThreads comments closingIssuesReferences";
   it.each([
-    ["mine", `${facts} isDraft updatedAt baseRefName headRefName headRefOid isCrossRepository mergeable mergeStateStatus reviewDecision autoMergeRequest repository.squashMergeAllowed repository.mergeCommitAllowed commits.nodes commits.nodes.0 commits.nodes.0.commit commits.nodes.0.commit.statusCheckRollup reviewThreads.nodes.0.comments`],
+    [
+      "mine",
+      `${facts} isDraft updatedAt baseRefName headRefName headRefOid isCrossRepository mergeable mergeStateStatus reviewDecision autoMergeRequest repository.squashMergeAllowed repository.mergeCommitAllowed commits.nodes commits.nodes.0 commits.nodes.0.commit commits.nodes.0.commit.statusCheckRollup reviewThreads.nodes.0.comments`,
+    ],
     ["reviews", `${facts} isDraft`],
     ["mentions", "body"],
     ["opened", "bodyHTML"],
@@ -526,7 +599,10 @@ describe("an answer with an error", () => {
   it("PRS-04: one that leaves out my PR's checks never makes failing CI ready to merge", async () => {
     const h = await onGh();
     const unchecked = { ...pr(1, { reviewDecision: "APPROVED" }), commits: nodes({ commit: { committedDate: at(-MINUTE), statusCheckRollup: null } }) };
-    const left = (error: Failure): typeof answer => ({ asked }) => (asked === "mine" ? { data: { mine: nodes({ ...unchecked, repository: { nameWithOwner: REPO, autoMergeAllowed: true } }, pr(2)) }, errors: [error] } : {});
+    const left =
+      (error: Failure): typeof answer =>
+      ({ asked }) =>
+        asked === "mine" ? { data: { mine: nodes({ ...unchecked, repository: { nameWithOwner: REPO, autoMergeAllowed: true } }, pr(2)) }, errors: [error] } : {};
     answer = left({ ...TIMEOUT, path: [...first("mine"), "commits"] });
     const shown = card(await h.refresh(), 1);
     expect(shown.chips.map(({ text }) => text)).toContain("CI failing");
@@ -584,7 +660,10 @@ describe("an answer with an error", () => {
     const h = await onGh();
     const r0 = { pullRequest: { commits: nodes({ commit: { statusCheckRollup: null } }) } };
     const unchecked = { ...pr(5), commits: nodes({ commit: { committedDate: at(-MINUTE), statusCheckRollup: null } }) };
-    for (const [mine, saying] of [[unchecked, false], [pr(5), true]] as const) {
+    for (const [mine, saying] of [
+      [unchecked, false],
+      [pr(5), true],
+    ] as const) {
       answer = ({ asked }) => (asked === "mine" ? { data: { mine: nodes(mine) } } : asked === "Details" ? { data: { c0: { ref: { compare: { behindBy: 0 } } }, r0 }, errors: [TIMEOUT] } : {});
       const said = (await h.refresh()).feeds.live.problems?.join() ?? "";
       expect(said.includes("required")).toBe(saying);
@@ -593,12 +672,14 @@ describe("an answer with an error", () => {
 
   it("PRS-04: checks or a behind count hidden from me are unknown: no Merge, no Auto-merge, no chip, and nothing said", async () => {
     const rollup = ["commits", "nodes", 0, "commit", "statusCheckRollup"];
-    const hide = (list: string | null, path: (string | number)[], details: object, state: string | null): typeof answer => ({ asked }) => {
-      const mine = { ...pr(5, { reviewDecision: "APPROVED", repository: { nameWithOwner: REPO, autoMergeAllowed: true } }, state) };
-      const errors = [{ ...HIDDEN, path }];
-      if (asked === "mine") return { data: { mine: nodes(mine) }, errors: list ? errors : undefined };
-      return asked === "Details" ? { data: { c0: { ref: { compare: { behindBy: 0 } } }, r0: null, ...details }, errors: list ? undefined : errors } : {};
-    };
+    const hide =
+      (list: string | null, path: (string | number)[], details: object, state: string | null): typeof answer =>
+      ({ asked }) => {
+        const mine = { ...pr(5, { reviewDecision: "APPROVED", repository: { nameWithOwner: REPO, autoMergeAllowed: true } }, state) };
+        const errors = [{ ...HIDDEN, path }];
+        if (asked === "mine") return { data: { mine: nodes(mine) }, errors: list ? errors : undefined };
+        return asked === "Details" ? { data: { c0: { ref: { compare: { behindBy: 0 } } }, r0: null, ...details }, errors: list ? undefined : errors } : {};
+      };
     const cases: [typeof answer, string[]][] = [
       [hide("mine", [...first("mine"), ...rollup], {}, null), ["approved"]],
       [hide(null, ["r0", "pullRequest", ...rollup], {}, "SUCCESS"), ["approved"]],
@@ -640,8 +721,10 @@ describe("an answer with an error", () => {
   });
 
   describe("with projects", () => {
-    const boards = (error: Failure, data: object): typeof answer => ({ asked, query }) =>
-      asked === "ProjectsProbe" ? { data: { viewer: { projectsV2: nodes() } } } : query.includes("projectItems") ? { data: { ...data }, errors: [error] } : {};
+    const boards =
+      (error: Failure, data: object): typeof answer =>
+      ({ asked, query }) =>
+        asked === "ProjectsProbe" ? { data: { viewer: { projectsV2: nodes() } } } : query.includes("projectItems") ? { data: { ...data }, errors: [error] } : {};
 
     it("NXT-12: one about boards costs no issue, even where GitHub leaves out the issue with them", async () => {
       answer = boards({ ...TIMEOUT, path: [...first("assigned"), "projectItems"] }, without("assigned"));
@@ -679,8 +762,12 @@ describe("an answer with an error", () => {
     });
 
     it("NXT-12: a board that takes its issue along doesn't turn projects off when something else leaves out another", async () => {
-      const errors = [{ ...HIDDEN, path: ["assigned", "nodes", 1, "projectItems"] }, { ...TIMEOUT, path: first("assigned") }];
-      answer = ({ asked, query }) => (asked === "ProjectsProbe" ? { data: { viewer: { projectsV2: nodes() } } } : query.includes("projectItems") ? { data: { assigned: nodes(null, null) }, errors } : {});
+      const errors = [
+        { ...HIDDEN, path: ["assigned", "nodes", 1, "projectItems"] },
+        { ...TIMEOUT, path: first("assigned") },
+      ];
+      answer = ({ asked, query }) =>
+        asked === "ProjectsProbe" ? { data: { viewer: { projectsV2: nodes() } } } : query.includes("projectItems") ? { data: { assigned: nodes(null, null) }, errors } : {};
       expect(await (await onGh()).service.projectsAccess()).toMatchObject({ state: "on" });
     });
 

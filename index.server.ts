@@ -63,7 +63,9 @@ export default function contribute(server: PluginServerContext) {
     if (archived.waiting) void ready(() => archived.notice(paseo));
     void ready(() => attention.turnEnded(paseo, agent));
   });
-  server.handle(rpc.archiveSessions, ({ targets, confirm, terminals }, { paseo }) => ready(() => attention.archive(paseo, targets, confirm, terminals)).then((outcome) => ({ ...outcome, view: shown(outcome.view) })));
+  server.handle(rpc.archiveSessions, ({ targets, confirm, terminals }, { paseo }) =>
+    ready(() => attention.archive(paseo, targets, confirm, terminals)).then((outcome) => ({ ...outcome, view: shown(outcome.view) })),
+  );
   server.handle(rpc.archiveWorktree, ({ workspaceId, confirm, terminals }, { paseo }) =>
     ready(() => attention.archiveWorktree(paseo, workspaceId, confirm, terminals)).then((outcome) => ({ ...outcome, view: shown(outcome.view) })),
   );
@@ -91,13 +93,23 @@ export default function contribute(server: PluginServerContext) {
   server.handle(rpc.setUnclaimedByRepo, ({ on }) => ready(() => attention.setUnclaimedByRepo(on)).then(shown));
   server.handle(rpc.setNewIssueChoice, ({ repo, profileId }) => ready(() => attention.setNewIssueChoice(repo, profileId)).then(shown));
   server.handle(rpc.projectsAccess, () => ready(() => attention.projectsAccess(true)));
-  server.handle(rpc.updateBranch, ({ key, target }) => act(key, target, "updateBranch", (at) => at.updateBranch(seen(target)), (at) => (at.followsUpdates ? { kind: "fetched" } : chip("updating"))));
+  server.handle(rpc.updateBranch, ({ key, target }) =>
+    act(
+      key,
+      target,
+      "updateBranch",
+      (at) => at.updateBranch(seen(target)),
+      (at) => (at.followsUpdates ? { kind: "fetched" } : chip("updating")),
+    ),
+  );
   server.handle(rpc.mergePullRequest, ({ key, target }) => act(key, target, "merge", (at) => at.merge(seen(target)), { kind: "finished" }));
   server.handle(rpc.closePullRequest, ({ key, target, comment }) => act(key, target, "close", (at) => at.close(target, comment), { kind: "gone" }));
   server.handle(rpc.reopenPullRequest, ({ key, target }) => act(key, target, "reopen", (at) => at.reopen(target), null));
   server.handle(rpc.claimIssue, ({ key, target }) => act(key, target, "claim", (at) => at.claim(target), { kind: "claimed" }));
   server.handle(rpc.unclaimIssue, ({ key, target }) => act(key, target, "claim", (at) => at.unclaim(target), { kind: "unclaimed" }));
-  server.handle(rpc.closeIssue, ({ key, target, reason, comment }) => act(key, target, "closeIssue", (at) => at.closeIssue(target, reason, comment), { kind: "finished", notPlanned: reason === "not_planned" }));
+  server.handle(rpc.closeIssue, ({ key, target, reason, comment }) =>
+    act(key, target, "closeIssue", (at) => at.closeIssue(target, reason, comment), { kind: "finished", notPlanned: reason === "not_planned" }),
+  );
   server.handle(rpc.reopenIssue, ({ key, target }) => act(key, target, "closeIssue", (at) => at.reopenIssue(target), null));
   server.handle(rpc.setReady, ({ key, target, ready }) => act(key, target, "setReady", (at) => at.setReady(target, ready), ready ? chip("ready for review", "good") : null));
   server.handle(rpc.setAutoMerge, ({ key, target, on }) => act(key, target, "setAutoMerge", (at) => at.setAutoMerge(on ? seen(target) : target, on), on ? chip("auto-merge on", "good") : null));
@@ -112,19 +124,23 @@ export default function contribute(server: PluginServerContext) {
   );
   server.handle(rpc.react, ({ key, target, subjectIds, on }) => act(key, target, "react", (at) => at.react(subjectIds, on), on ? chip("acknowledged", "neutral", "thumbUp") : null));
   server.handle(rpc.rerunFailed, ({ key, target, failing }) => act(key, target, "rerunFailed", (at) => at.rerunFailed(target, failing), chip("rerunning")));
-  server.handle(rpc.itemDetails, ({ subject, target, checks }) => ready(async () => {
-    const at = attention.source(subject.repo);
-    // One request asks for both.
-    if (target && attention.source(target.repo) !== at) throw new Error(`${subject.repo} and ${target.repo} aren't on the same host.`);
-    return at.itemDetails(subject, target, checks);
-  }));
+  server.handle(rpc.itemDetails, ({ subject, target, checks }) =>
+    ready(async () => {
+      const at = attention.source(subject.repo);
+      // One request asks for both.
+      if (target && attention.source(target.repo) !== at) throw new Error(`${subject.repo} and ${target.repo} aren't on the same host.`);
+      return at.itemDetails(subject, target, checks);
+    }),
+  );
   server.handle(rpc.defaultBranch, ({ repo }) => ready(async () => ({ name: await attention.source(repo).defaultBranch(repo) })));
   server.handle(rpc.feedbackInfo, () => feedbackInfo());
   // [UPD-01]
-  server.handle(rpc.checkUpdate, () => ready(async () => {
-    const notice = await updates.get();
-    return notice && notice.latest !== attention.skippedUpdate ? notice : null;
-  }));
+  server.handle(rpc.checkUpdate, () =>
+    ready(async () => {
+      const notice = await updates.get();
+      return notice && notice.latest !== attention.skippedUpdate ? notice : null;
+    }),
+  );
   server.handle(rpc.applyUpdate, ({ latest }) => updates.apply(latest).then(() => ({ ok: true as const })));
   server.handle(rpc.skipUpdate, ({ latest }) => ready(() => attention.skipUpdate(latest)).then(() => ({ ok: true as const })));
   // The server's Paseo connection expands the snapshot; the app's may not (getpaseo compact snapshots) [SES-06].

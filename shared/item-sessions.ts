@@ -43,11 +43,7 @@ function sessionWorkspace(workspace: SessionWorkspaceEntry): SessionWorkspace {
 // Agents started from Attention Span (labelled by SESSION_LABELS), each with the item it was started on, and the agents
 // started outside it in a workspace that belongs to an item, all from one list of Paseo's agents. Each with its workspace,
 // and the sub-agents that go with it: one still busy keeps its Wrap up row out [SES-08, ATT-22]. `branches` are closedBranches.
-export function sessionsFrom(
-  all: PaseoAgentEntry[],
-  workspaces: SessionWorkspaceEntry[],
-  branches = new Map<string, string>(),
-): AgentSummary[] {
+export function sessionsFrom(all: PaseoAgentEntry[], workspaces: SessionWorkspaceEntry[], branches = new Map<string, string>()): AgentSummary[] {
   const labelled = (agent: PaseoAgentEntry) => SESSION_LABELS.some((label) => agent.labels?.[label]);
   const byId = new Map<string, AgentSummary>();
   for (const agent of all.filter(labelled)) {

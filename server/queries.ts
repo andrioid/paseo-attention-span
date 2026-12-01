@@ -53,14 +53,16 @@ const SEARCHES = {
   // Who merged it, when it wasn't me [HIS-05]; its branch, so a session left on it finds its way to Wrap up [ATT-22].
   merged: {
     first: 100,
-    nodes: "... on PullRequest { number title url headRefName body mergedAt mergedBy { login } repository { nameWithOwner } labels(first: 20) { nodes { name } } closingIssuesReferences(first: 3) { nodes { number repository { nameWithOwner } } } }",
+    nodes:
+      "... on PullRequest { number title url headRefName body mergedAt mergedBy { login } repository { nameWithOwner } labels(first: 20) { nodes { name } } closingIssuesReferences(first: 3) { nodes { number repository { nameWithOwner } } } }",
   },
   // Who merged someone else's PR I reviewed, for the week's Changed by others copy and Wrap up [HIS-02, ATT-22].
   reviewed: { first: 100, nodes: "... on PullRequest { number title url mergedAt mergedBy { login } repository { nameWithOwner } author { ...author } labels(first: 20) { nodes { name } } }" },
   // Labels and type say what kind of work each was [HIS-04]; the close event's actor says who closed it [HIS-07].
   closed: {
     first: 100,
-    nodes: "... on Issue { number title url closedAt stateReason repository { nameWithOwner } issueType { name } labels(first: 20) { nodes { name } } timelineItems(itemTypes: [CLOSED_EVENT], last: 1) { nodes { ... on ClosedEvent { actor { login } } } } }",
+    nodes:
+      "... on Issue { number title url closedAt stateReason repository { nameWithOwner } issueType { name } labels(first: 20) { nodes { name } } timelineItems(itemTypes: [CLOSED_EVENT], last: 1) { nodes { ... on ClosedEvent { actor { login } } } } }",
   },
 };
 export type SearchName = keyof typeof SEARCHES;
@@ -301,9 +303,7 @@ export type OrgFields = { issueFields?: { nodes: { name?: string; options?: { na
 // The Status options of the boards Next up's issues are on, in each board's order, once per board [NXT-03, GH-01].
 // Asked apart from the details request, so a board that can't be read costs only the filter's statuses.
 export function projectStatusesQuery(ids: string[]): string {
-  const fields = ids.map(
-    (id, index) => `b${index}: node(id: ${JSON.stringify(id)}) { ... on ProjectV2 { field(name: "Status") { ... on ProjectV2SingleSelectField { options { name color } } } } }`,
-  );
+  const fields = ids.map((id, index) => `b${index}: node(id: ${JSON.stringify(id)}) { ... on ProjectV2 { field(name: "Status") { ... on ProjectV2SingleSelectField { options { name color } } } } }`);
   return `query ProjectStatuses {\nviewer { login }\n${fields.join("\n")}\n}`;
 }
 export type ProjectStatusesResult = Record<string, { field?: { options?: { name: string; color: GithubColor }[] } | null } | null>;

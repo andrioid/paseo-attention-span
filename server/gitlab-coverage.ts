@@ -34,7 +34,8 @@ export const gitLabCoverage = (run: RunGlab, host: string): Coverage => ({
     const onHost = given.toLowerCase().startsWith(`${host}/`) ? given.slice(host.length + 1).replace(/^groups\//, "") : given;
     const name = onHost.replace(/\/-\/.*$/, "").replace(/\/+$/, "");
     const group = kind === "org";
-    if (!(group ? /^[\w.-]+(\/[\w.-]+)*$/ : /^[\w.-]+(\/[\w.-]+)+$/).test(name)) return { name: null, error: group ? "Use the group's path, like acme or acme/platform" : "Use the project's path, like acme/shop" };
+    if (!(group ? /^[\w.-]+(\/[\w.-]+)*$/ : /^[\w.-]+(\/[\w.-]+)+$/).test(name))
+      return { name: null, error: group ? "Use the group's path, like acme or acme/platform" : "Use the project's path, like acme/shop" };
     const found = await read<{ full_path?: string; path_with_namespace?: string }>(run, host, `${group ? "groups" : "projects"}/${encodeURIComponent(name)}${group ? "?with_projects=false" : ""}`);
     const exact = found?.full_path ?? found?.path_with_namespace;
     return exact ? { name: exact, error: null } : { name: null, error: `${name} wasn't found as a ${group ? "group" : "project"} on ${host}, or glab's account can't see it` };

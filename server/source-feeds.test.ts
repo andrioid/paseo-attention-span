@@ -22,7 +22,10 @@ describe("what a source reports of others", () => {
   // with the notes shown.
   async function refreshes() {
     const h = await both({ state: {} });
-    const answers = <T>(known: Record<string, T>) => async (ids: string[]) => new Map(ids.flatMap((id) => (id in known ? [[id, known[id]] as const] : [])));
+    const answers =
+      <T>(known: Record<string, T>) =>
+      async (ids: string[]) =>
+        new Map(ids.flatMap((id) => (id in known ? [[id, known[id]] as const] : [])));
     return {
       ...h,
       async refresh(facts: Partial<LiveFound["data"]>, known: { hands?: Record<string, Hands | null>; reopenings?: Record<string, Reopening | null> } = {}) {
@@ -54,7 +57,10 @@ describe("what a source reports of others", () => {
     const ended = (by: null | undefined) => [endedModel(P, by), endedModel(I, by, { merged: false, mergedAt: null })];
     const issues = (by: null | undefined) => [{ ...endedModel(ours(`${REPO}#79`), null), by }];
     expect(await refresh({ ended: ended(undefined), endedIssues: issues(undefined) })).toEqual([]);
-    expect((await now(service)).ownClosed?.map((item) => [item.key, item.mergedBy])).toEqual([[P, undefined], [I, undefined]]);
+    expect((await now(service)).ownClosed?.map((item) => [item.key, item.mergedBy])).toEqual([
+      [P, undefined],
+      [I, undefined],
+    ]);
     expect(await refresh({ ended: ended(null), endedIssues: issues(null) })).toHaveLength(3);
     expect((await now(service)).ownClosed?.map((item) => item.key)).toEqual([P]);
   });

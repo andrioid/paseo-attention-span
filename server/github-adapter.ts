@@ -43,8 +43,7 @@ const ref = (node: Node): ItemRef => ({ key: prKey(node), repo: node.repository.
 const KINDS: Record<string, Person["kind"]> = { Bot: "bot", Team: "team" };
 const kindOf = (typename: string | undefined): Person["kind"] => (typename ? (KINDS[typename] ?? "person") : undefined);
 
-const person = (actor: Actor | null | undefined): Person | null =>
-  actor ? { host: GITHUB_HOST, login: actor.login, kind: kindOf(actor.__typename), avatarUrl: actor.avatarUrl } : null;
+const person = (actor: Actor | null | undefined): Person | null => (actor ? { host: GITHUB_HOST, login: actor.login, kind: kindOf(actor.__typename), avatarUrl: actor.avatarUrl } : null);
 
 const people = ({ nodes }: { nodes: Actor[] }): Person[] => nodes.map((node) => person(node)!);
 
@@ -193,7 +192,7 @@ function issue(node: PickableNode, details: Details): Issue {
   // What the issue's own org set a field up with. Two orgs may both have a Priority field, ordered and colored differently
   // [NXT-02, NXT-10].
   const org = node.repository.nameWithOwner.split("/")[0].toLowerCase();
-  const ofOrg = <T,>(byOrg: Record<string, Record<string, T>> | undefined, field: string) => Object.entries(byOrg?.[org] ?? {}).find(([name]) => sameName(name, field))?.[1];
+  const ofOrg = <T>(byOrg: Record<string, Record<string, T>> | undefined, field: string) => Object.entries(byOrg?.[org] ?? {}).find(([name]) => sameName(name, field))?.[1];
   return {
     ...ref(node),
     id: node.id,
@@ -209,7 +208,9 @@ function issue(node: PickableNode, details: Details): Issue {
     }),
     defaultBranch: node.repository.defaultBranchRef?.name,
     sources: node.sources ?? [],
-    openChanges: extras(node.closedByPullRequestsReferences).filter((pr) => pr.state === "OPEN").map((pr) => ({ number: pr.number, url: pr.url, author: person(pr.author) })),
+    openChanges: extras(node.closedByPullRequestsReferences)
+      .filter((pr) => pr.state === "OPEN")
+      .map((pr) => ({ number: pr.number, url: pr.url, author: person(pr.author) })),
     boards: boards(node),
   };
 }
@@ -333,9 +334,6 @@ export function historyData(data: HistoryResult): HistoryData {
 // The issues my merged PRs refer to, by key.
 export function referencedIssues(found: Record<string, GitHubIssue>): Record<string, ReferencedIssue> {
   return Object.fromEntries(
-    Object.entries(found).map(([key, node]) => [
-      key,
-      { ...ref(node), open: node.state === "OPEN", openChange: (node.closedByPullRequestsReferences?.nodes ?? []).some((pr) => pr.state === "OPEN") },
-    ]),
+    Object.entries(found).map(([key, node]) => [key, { ...ref(node), open: node.state === "OPEN", openChange: (node.closedByPullRequestsReferences?.nodes ?? []).some((pr) => pr.state === "OPEN") }]),
   );
 }

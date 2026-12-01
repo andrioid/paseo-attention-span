@@ -12,7 +12,26 @@ type List = keyof typeof LISTS;
 export const isHidden = ({ message }: GitLabError) => /does not exist or you don't have permission/.test(message);
 
 // Facts wherever they're null: never so in a whole answer.
-const FACTS = new Set<string | number>(["id", "iid", "webUrl", "createdAt", "reference", "project", "fullPath", "notes", "nodes", "reviewers", "assignees", "workItems", "mine", "reviews", "merged", "closed", "todos", "mrs"]);
+const FACTS = new Set<string | number>([
+  "id",
+  "iid",
+  "webUrl",
+  "createdAt",
+  "reference",
+  "project",
+  "fullPath",
+  "notes",
+  "nodes",
+  "reviewers",
+  "assignees",
+  "workItems",
+  "mine",
+  "reviews",
+  "merged",
+  "closed",
+  "todos",
+  "mrs",
+]);
 // What decides nothing: without it a card shows less, or more than it should, but nothing that's on me goes and nothing is
 // offered.
 const EXTRAS = new Set<string | number>(["author", "labels", "type", "awardEmoji", "approvedBy", "approvedAt", "activity", "mergeError", "path", "repository", "title", "avatarUrl", "bot"]);
@@ -21,7 +40,21 @@ const THREAD = ["state", "updatedAt", "bodyHtml", "descriptionHtml", "discussion
 const CHANGE = [...THREAD, "draft", "sourceBranch", "targetBranch", "sourceProjectId", "targetProjectId"];
 const CLOSED = ["closedAt", "closedBy", "movedToWorkItemUrl"];
 const AT: Record<List, string[]> = {
-  mine: [...CHANGE, "diffHeadSha", "headPipeline", "status", "conflicts", "detailedMergeStatus", "rebaseInProgress", "autoMergeEnabled", "approved", "mergeTrainsCount", "ciCdSettings", "mergeTrainsEnabled", "workItemRelations"],
+  mine: [
+    ...CHANGE,
+    "diffHeadSha",
+    "headPipeline",
+    "status",
+    "conflicts",
+    "detailedMergeStatus",
+    "rebaseInProgress",
+    "autoMergeEnabled",
+    "approved",
+    "mergeTrainsCount",
+    "ciCdSettings",
+    "mergeTrainsEnabled",
+    "workItemRelations",
+  ],
   reviews: CHANGE,
   todos: [...THREAD, "target", "body", "description"],
   ended: ["mergedAt", "closedAt", "mergeUser"],

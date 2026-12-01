@@ -314,9 +314,13 @@ export class SourceFeeds {
     const { heads = {} } = this.state;
     const at = now.toISOString();
     const since = new Date(now.getTime() - this.keepDays * 86_400_000).toISOString();
-    const seen: typeof heads = Object.fromEntries(Object.entries(heads).map(([key, head]) => [key, { at, ...head }] as const).filter(([, head]) => head.at >= since));
+    const seen: typeof heads = Object.fromEntries(
+      Object.entries(heads)
+        .map(([key, head]) => [key, { at, ...head }] as const)
+        .filter(([, head]) => head.at >= since),
+    );
     const withPush = (change: ChangeFacts): ChangeFacts => {
-      if (change.pushedAt) return delete seen[change.key], change;
+      if (change.pushedAt) return (delete seen[change.key], change);
       const { key, headCommit: head, lastCommitAt = "", mergeError, ...rest } = change;
       const before = heads[key];
       const moved = !!before && before.head !== head;
@@ -415,11 +419,16 @@ export class SourceFeeds {
   private async askOff(partly: Partly): Promise<string[]> {
     const { asks } = this;
     if (asks.length === 0) return [];
-    const found = await this.source.issues(asks.map((ask) => ({ repo: ask.repo, number: ask.number })), partly).catch((error) => {
-      if (error instanceof OtherAccount || error instanceof Waiting) throw error;
-      partly("Couldn't check the issues Wrap up asks to close.");
-      return {};
-    });
+    const found = await this.source
+      .issues(
+        asks.map((ask) => ({ repo: ask.repo, number: ask.number })),
+        partly,
+      )
+      .catch((error) => {
+        if (error instanceof OtherAccount || error instanceof Waiting) throw error;
+        partly("Couldn't check the issues Wrap up asks to close.");
+        return {};
+      });
     return asks
       .filter((ask) => {
         const issue = Object.entries(found).find(([key]) => key.toLowerCase() === ask.key.toLowerCase())?.[1];
@@ -551,7 +560,12 @@ export class SourceFeeds {
     const problems = [...(error ? [error] : []), ...lacked];
     const waiting = !!wait;
     const settled = !error && partly.every((problem) => "settled" in problem && problem.settled);
-    return { fetchedAt: this.state[id]?.fetchedAt ?? null, refreshing: this.feeds[id].inFlight !== null, error, ...(problems.length ? { problems, ...(error && lacked.length ? { lacked } : {}), ...(waiting ? { waiting } : {}), ...(settled ? { settled } : {}) } : {}) };
+    return {
+      fetchedAt: this.state[id]?.fetchedAt ?? null,
+      refreshing: this.feeds[id].inFlight !== null,
+      error,
+      ...(problems.length ? { problems, ...(error && lacked.length ? { lacked } : {}), ...(waiting ? { waiting } : {}), ...(settled ? { settled } : {}) } : {}),
+    };
   }
 
   // When its next refresh beside the schedule is due.

@@ -107,7 +107,11 @@ export const setAutoMerge = defineRpc({ name: "pr.auto-merge", input: z.object({
 // Ask people or teams ("org/slug") to review; `on: false` withdraws them for Undo [PRS-12].
 export const requestReviewers = defineRpc({ name: "pr.request-reviewers", input: z.object({ key: z.string(), target, reviewers: z.array(z.string()), on: z.boolean() }), output: view });
 // `target` is what the comments are on: the ids alone don't say whose they are.
-export const react = defineRpc({ name: "comment.react", input: z.object({ key: z.string(), target: z.object({ key: z.string(), repo: z.string() }), subjectIds: z.array(z.string()), on: z.boolean() }), output: view });
+export const react = defineRpc({
+  name: "comment.react",
+  input: z.object({ key: z.string(), target: z.object({ key: z.string(), repo: z.string() }), subjectIds: z.array(z.string()), on: z.boolean() }),
+  output: view,
+});
 // With the failing checks the sheet knows, its stack's too.
 export const rerunFailed = defineRpc({ name: "checks.rerun", input: z.object({ key: z.string(), target, failing: z.array(z.custom<FailingChecks>()) }), output: view });
 
