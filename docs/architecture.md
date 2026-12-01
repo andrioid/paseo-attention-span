@@ -252,7 +252,7 @@ The view is one list. Each tab keeps its order across sources: Doing and History
 - **Which.** `glab auth status --all --output json`, 10 s at most. A host glab has in its config but was never signed in to here isn't listed; one that was stays, with its last lists and the reason, until it's switched off. With no glab and no such host, GitLab isn't mentioned. A host whose name in glab has a port isn't listed, as `glab api` takes none. glab asks one host after another, so one that hangs fails the check for all: what's listed or saved stays, and a host signed in to meanwhile waits.
 - **Account.** `glab auth status --hostname <host>`, which no other host holds up, when Settings or the checklist opens. glab keeps tokens in the system's keyring where there is one; a daemon that can't open it sees no token, so the row says signed out and that a keyring may be why [SET-01].
 - **Read only.** GitLab tells a token its own scopes, at `personal_access_tokens/self` for an access token and `oauth/token/info` for a browser sign-in; neither answers with the token. `read_api` without `api` is said beside the account. A fine-grained token's scopes don't say, so nothing is.
-- **Not there yet**, and left unknown rather than guessed: History, Changed by others' lookups of handovers and reopens, issues closed by others, Wrap up's questions, a sheet's details, a session's context, every action (`supports` is empty), coverage, Next up's fields and unclaimed issues.
+- **Not there yet**, and left unknown rather than guessed: History, Wrap up's questions, a sheet's details, a session's context, every action (`supports` is empty; Wrap up asks about closing issues only once they can be closed), coverage, Next up's fields and unclaimed issues.
 
 ### Live
 
@@ -301,7 +301,7 @@ A live refresh is 10 requests and about 87 points, of the 5,000 GitHub allows pe
 
 ### GitLab's live lists
 
-One GraphQL request per list, in parallel (`server/gitlab-queries.ts`), made into models by `server/gitlab-adapter.ts`: my open merge requests (50), open ones I'm a reviewer on (30), mine merged and closed within `mentionDays` (50 each), my latest mentions among to-dos (30, pending and done), and open issues assigned to me (50). A refresh is 5 requests, however much is on them, and one REST call (at most 10 a refresh) per newly closed merge request for who closed it, which GraphQL doesn't say; that's kept in memory, so a restart asks once more. GitLab scores a query by what it could return, 250 at most: my merge requests are about 200, review requests 173, the ended 105, to-dos 96, issues 24. A GitLab without one of the fields in `OPTIONAL` is asked again without it, once.
+One GraphQL request per list, in parallel (`server/gitlab-queries.ts`), made into models by `server/gitlab-adapter.ts`: my open merge requests (50), open ones I'm a reviewer on (30), mine merged and closed within `mentionDays` (50 each), my latest mentions among to-dos (30, pending and done), and open issues assigned to me (50), with those closed within `mentionDays` (50). A refresh is 5 requests, however much is on them, and one REST call (at most 10 a refresh) per newly closed merge request for who closed it, which GraphQL doesn't say; that's kept in memory, so a restart asks once more. And the lookups below when something changed hands. GitLab scores a query by what it could return, 250 at most: my merge requests and review requests are under 200 each, the ended 105, to-dos 96, issues 47. A GitLab without one of the fields in `OPTIONAL` is asked again without it, once.
 
 - **Verdict** [PRS-04]: `detailedMergeStatus` as it is. `MERGEABLE` merges, behind its target or not. `NEED_REBASE`, or a rebase the project needs while something else is named first (`shouldBeRebased`), is updated first. `UNCHECKED`, `CHECKING`, `PREPARING`, `APPROVALS_SYNCING` and a rebase under way are checking. Anything else, new values included, blocks, and so do not being allowed to merge and a merge train (`mergeTrainsCount` isn't null, or the project's setting where I can see it). `mergeError` is kept on the change; nothing shows it yet.
 - **Behind** is yes, no or unknown, never a count.
@@ -311,6 +311,14 @@ One GraphQL request per list, in parallel (`server/gitlab-queries.ts`), made int
 - **Mentions** [MEN-01]: a to-do only says where to look; the discussions there, and on my own and my review requests, say whether I'm waited for. Nothing marks one done [SAFE-01]. A mention is a link to a user, so neither a group's nor @all [MEN-04]. GraphQL doesn't give reactions to an issue's description, so reacting there doesn't clear it. Threads I only commented on aren't reachable without reading each, so Follow threads finds none [ATT-17], and nor are questions on issues I opened [WAI-01].
 - **Pushes**: `pushedAt` is left out. `mergeRequestDiffs(first: 1)` is the newest version, but a new one also comes of the target changing with the same head (seen on a public merge request), which would count as a push. The last commit's date and the head last seen decide, as above.
 - **Pipelines**: the head pipeline. `SKIPPED`, `MANUAL` and no pipeline are no checks, `CANCELED` is failing, an unknown status is unknown.
+
+### GitLab's lookups
+
+`server/gitlab-lookups.ts`, by GitLab's global ids (`gid://gitlab/MergeRequest/7`, `Issue/7`), asked by alias, at most 5 requests one after another each time; what's past that, fails, or is answered to another account or none is left out and asked again.
+
+- **Handovers** [HIS-07], 5 to a request: assignees now and GitLab's last 100 notes, of which those on assignees say who assigned whom ("assigned to @a and unassigned @b"). With one that isn't in those words, or whose author I can't see, none count, as the others could name the wrong person. An assignment more than 100 notes back says nothing.
+- **Reopens** [HIS-07], 20 to a request for their state, and for each that's open, at most 10 at a time, its REST `resource_state_events`.
+- **Issues closed by others** [HIS-07]: `WorkItem.closedBy`, as an issue doesn't say; a work item has its issue's number and id. One moved elsewhere isn't closed. GitLab has no reason for a close.
 
 ### History
 

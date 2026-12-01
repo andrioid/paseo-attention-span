@@ -1,9 +1,10 @@
 import { GITHUB_HOST, repoPlace } from "../shared/identity";
 import { sameName } from "../shared/names";
 import type { CliStatus, HostCli } from "../shared/setup";
-import { type AssignedIssue, asksMe, assigned, change, type Context, conversation, ended, type EndedMergeRequest, involved, type IssueThread, listed, type MergeRequest, type MergeRequestThread, type Nodes, person, type User } from "./gitlab-adapter";
-import { LISTS, OPTIONAL } from "./gitlab-queries";
-import { gitLabQuery, glabError, NoGlab, parsed, type RunGlab } from "./glab";
+import { type AssignedIssue, asksMe, assigned, change, type ClosedWorkItem, type Context, conversation, ended, endedIssue, type EndedMergeRequest, involved, type IssueThread, listed, type MergeRequest, type MergeRequestThread, type Nodes, person, type User } from "./gitlab-adapter";
+import { type Ask, contextOf, gitLabAsk, signIn } from "./gitlab-ask";
+import { closers as closersOf, lookUpHands, lookUpReopenings, present } from "./gitlab-lookups";
+import { glabError, NoGlab, parsed, type RunGlab } from "./glab";
 import type { EndedChange, Person } from "./model";
 import type { LiveAsk, LiveFound, SavedHost, Source } from "./source";
 
@@ -11,14 +12,11 @@ import type { LiveAsk, LiveFound, SavedHost, Source } from "./source";
 
 // Settings, the checklist and the list of hosts wait on it, and a host that hangs would hold it up for good.
 const STATUS_TIMEOUT_MS = 10_000;
-// A list of fifty busy merge requests took 18 s.
-const QUERY_TIMEOUT_MS = 60_000;
 // Who closed a merge request is asked of at most this many a refresh, and of each once.
 const CLOSERS = 10;
 // GitLab's lists come from its database, unlike GitHub's search.
 const SETTLE_MS = 5_000;
 
-const signIn = (host: string) => `glab auth login --hostname ${host}`;
 const cli = (host: string): HostCli => ({ name: "glab", title: "GitLab CLI", site: host === "gitlab.com" ? "GitLab" : host, signIn: signIn(host), install: "https://gitlab.com/gitlab-org/cli" });
 
 // A host in `glab auth status`, checked by glab with a request to it.
@@ -72,36 +70,21 @@ async function readsOnly(run: RunGlab, host: string, { api_endpoint = `https://$
 }
 
 const DAY_MS = 86_400_000;
-const present = <T>(found: (T | null)[]): T[] => found.filter((one) => one !== null);
 
 // One refresh: a request per list, in parallel, however much is on them. `login` is who I was when last asked, for my assigned
 // issues, which GitLab wants by name.
-function gitLabLive(run: RunGlab, host: string, login: () => string | null): Source["live"] {
-  const missing = new Set<string>();
+function gitLabLive(ask: Ask, login: () => string | null): Source["live"] {
+  const { host, list } = ask;
   // Merge request id and when it closed -> who closed it; undefined where GitLab doesn't know.
   const closers = new Map<string, Person | undefined>();
 
-  // One list and whose answer it is.
-  async function list<T>(name: keyof typeof LISTS, variables: Record<string, unknown> = {}): Promise<{ me: { username: string; webUrl: string }; list: T }> {
-    const asked = gitLabQuery<{ currentUser: { username: string; webUrl: string } | null; list: T | null }>(run, host, LISTS[name], variables, { optional: OPTIONAL, missing, timeoutMs: QUERY_TIMEOUT_MS });
-    const signedOut = () => new Error(`Signed out of ${host}. Run ${signIn(host)} on the machine that runs Paseo.`);
-    const { currentUser: me, list } = await asked.catch((error: Error) => {
-      throw /\b401\b|invalid token/i.test(error.message) ? signedOut() : error;
-    });
-    // Without a token GitLab answers as to anyone.
-    if (!me) throw signedOut();
-    if (!list) throw new Error(`${host} left out a list.`);
-    return { me, list };
-  }
-
   const closing = ({ id, closedAt }: EndedChange) => `${id} ${closedAt}`;
-  async function withCloser(mr: EndedChange, ask: boolean, at: Context): Promise<EndedChange> {
+  async function withCloser(mr: EndedChange, now: boolean, at: Context): Promise<EndedChange> {
     const id = closing(mr);
     if (!closers.has(id)) {
-      if (!ask) return mr;
+      if (!now) return mr;
       const project = encodeURIComponent(repoPlace(mr.repo).path);
-      const answer = await run(["api", "--hostname", host, `projects/${project}/merge_requests/${mr.number}`], { timeoutMs: QUERY_TIMEOUT_MS }).catch(() => null);
-      const found = answer?.code === 0 ? parsed<{ closed_by?: { username: string; avatar_url?: string } | null }>(answer.stdout) : null;
+      const found = await ask.rest<{ closed_by?: { username: string; avatar_url?: string } | null }>(`projects/${project}/merge_requests/${mr.number}`);
       if (!found) return mr; // asked again next time
       closers.set(id, person(found.closed_by && { username: found.closed_by.username, avatarUrl: found.closed_by.avatar_url }, at) ?? undefined);
     }
@@ -112,7 +95,7 @@ function gitLabLive(run: RunGlab, host: string, login: () => string | null): Sou
   return async ({ now, config, login: last }: LiveAsk): Promise<LiveFound> => {
     const since = new Date(now.getTime() - config.mentionDays * DAY_MS).toISOString();
     const known = last ?? login();
-    const issues = (me: string) => list<Nodes<AssignedIssue>>("assigned", { logins: [me] });
+    const issues = (me: string) => list<Nodes<AssignedIssue>, { closedIssues?: { workItems: Nodes<ClosedWorkItem> | null } | null }>("assigned", { logins: [me], since });
     const [mine, reviews, over, todos, first] = await Promise.all([
       list<{ mine: Nodes<MergeRequest> | null }>("mine"),
       list<{ reviews: Nodes<MergeRequest> | null }>("reviews"),
@@ -127,7 +110,8 @@ function gitLabLive(run: RunGlab, host: string, login: () => string | null): Sou
     const lists = [mine.list.mine, reviews.list.reviews, over.list.merged, over.list.closed, todos.list.todos];
     if (lists.some((found) => !found)) throw new Error(`${host} left out a list.`);
 
-    const at: Context = { host, me: me.username, origin: new URL(me.webUrl).origin };
+    ask.account = me.username;
+    const at = contextOf(host, me);
     const merged = present(listed(over.list.merged).map((mr) => ended(mr, true, at))).filter(({ closedAt }) => closedAt >= since);
     const closed = present(listed(over.list.closed).map((mr) => ended(mr, false, at))).filter(({ closedAt }) => closedAt >= since);
     const asking = closed.filter((mr) => !closers.has(closing(mr))).slice(0, CLOSERS);
@@ -139,17 +123,17 @@ function gitLabLive(run: RunGlab, host: string, login: () => string | null): Sou
     // have is looked at anyway.
     const candidates = listed(todos.list.todos).flatMap(({ createdAt, target }) => (createdAt >= since && target && "id" in target && target.state === "opened" ? [target] : []));
     const looked = new Map([...candidates, ...ofMine, ...asksForMe].filter(({ updatedAt }) => updatedAt >= since).map((node) => [node.id, node]));
+    const changes = { mine: present(ofMine.map((mr) => change(mr, at))), reviews: present(asksForMe.map((mr) => change(mr, at))) };
     return {
       data: {
         viewer: person(me as User, at)!,
-        mine: present(ofMine.map((mr) => change(mr, at))),
-        reviews: present(asksForMe.map((mr) => change(mr, at))),
+        ...changes,
         mentions: present([...looked.values()].map((node) => conversation(node, at))),
         involved: present(ofMine.map((mr) => conversation(mr, at))).map(involved),
         assigned: listed(own.list).map((issue) => assigned(issue, at)),
         unclaimed: [],
         ended: [...merged, ...closedBy],
-        endedIssues: [],
+        endedIssues: present(closersOf(own.closedIssues).map((item) => endedIssue(item, at))),
         issues: {},
         boardStatuses: {},
       },
@@ -164,16 +148,16 @@ const refused = (host: string) => async (): Promise<never> => {
 // `login` is the account glab said it's signed in with when last asked.
 function gitLabSource(run: RunGlab, host: string, login: () => string | null): Source {
   const no = refused(host);
+  const ask = gitLabAsk(run, host);
   return {
     host,
     provider: "gitlab",
     supports: [],
     cli: cli(host),
     settleMs: SETTLE_MS,
-    live: gitLabLive(run, host, login),
-    // Nothing is known of these yet.
-    hands: async () => new Map(),
-    reopenings: async () => new Map(),
+    live: gitLabLive(ask, login),
+    hands: (ids) => lookUpHands(ask, ids),
+    reopenings: (ids) => lookUpReopenings(ask, ids),
     history: async () => ({ merged: [], reviewed: [], closed: [], referenced: {} }),
     issues: async () => ({}),
     itemDetails: async () => ({ linked: [], failing: [] }),

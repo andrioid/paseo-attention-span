@@ -1,5 +1,5 @@
-// What a live refresh asks GitLab, a query per list [GH-01]. GitLab counts what a query could return against a limit of 250;
-// the dearest of these is about 200.
+// What GitLab is asked: a query per list for a live refresh and lookups by alias [GH-01]. GitLab counts what
+// a query could return against a limit of 250; the dearest of these is about 200.
 
 // Fields a GitLab that's older, or without a paid plan's code, may not have: it answers without them. Who hasn't reviewed, the
 // verdict and the rest are asked of any.
@@ -14,22 +14,38 @@ export const OPTIONAL = [
   "UserMergeRequestInteraction.updatedAt",
   "MergeRequest.awardEmoji",
   "Note.awardEmoji",
+  "CurrentUser.workItems",
+  "WorkItem.closedBy",
+  "WorkItem.movedToWorkItemUrl",
 ] as const;
 type Optional = (typeof OPTIONAL)[number];
 
-const ME = "currentUser { username webUrl }";
+export const ME = "currentUser { username webUrl }";
+
+const WHO = "username avatarUrl bot";
+// GitLab's own notes on who did what, each with which kind it is, the last of them.
+const ACTIVITY = `notes(filter: ONLY_ACTIVITY, last: 100) { nodes { body createdAt author { ${WHO} } systemNoteMetadata { action } } }`;
+
+const saysCloser = (missing: ReadonlySet<string>) => !missing.has("CurrentUser.workItems") && !missing.has("WorkItem.closedBy");
+
+// My closed issues and who closed each, which issues don't say and work items, the same ones, do.
+function closedBy(missing: ReadonlySet<string>, first: number): string {
+  if (!saysCloser(missing)) return "";
+  return `closedIssues: currentUser { workItems(assigneeWildcardId: ME, state: closed, closedAfter: $since, first: ${first}, sort: CLOSED_AT_DESC) { nodes {
+    id iid title webUrl closedAt closedBy { ${WHO} } ${missing.has("WorkItem.movedToWorkItemUrl") ? "" : "movedToWorkItemUrl"} project { fullPath }
+  } } }`;
+}
 
 function fragments(missing: ReadonlySet<string>) {
   const has = (field: Optional, text: string) => (missing.has(field) ? "" : text);
   const trains = missing.has("ProjectCiCdSetting.mergeTrainsEnabled") ? "" : has("Project.ciCdSettings", "ciCdSettings { mergeTrainsEnabled }");
   const reactions = "awardEmoji(first: 20) { nodes { user { username } } }";
-  const who = "username avatarUrl bot";
   // Comments only: most notes are GitLab's own, on what happened. Flat, as each says which discussion it's in.
   const notes = (last: number) => `notes(filter: ONLY_COMMENTS, last: ${last}) { nodes {
-    id url createdAt system body bodyHtml author { ${who} } discussion { id resolvable resolved } ${has("Note.awardEmoji", reactions)}
+    id url createdAt system body bodyHtml author { ${WHO} } discussion { id resolvable resolved } ${has("Note.awardEmoji", reactions)}
   } }`;
-  const opening = `id iid title webUrl createdAt state description descriptionHtml author { ${who} }`;
-  const reviewed = `reviewers(first: 20) { nodes { ${who} mergeRequestInteraction {
+  const opening = `id iid title webUrl createdAt state description descriptionHtml author { ${WHO} }`;
+  const reviewed = `reviewers(first: 20) { nodes { ${WHO} mergeRequestInteraction {
     reviewState ${has("UserMergeRequestInteraction.approvedAt", "approvedAt")} ${has("UserMergeRequestInteraction.updatedAt", "updatedAt")}
   } } }`;
   const thread = `${opening} updatedAt project { fullPath } ${notes(30)} ${reviewed} ${has("MergeRequest.awardEmoji", reactions)}`;
@@ -39,15 +55,15 @@ function fragments(missing: ReadonlySet<string>) {
     change: `${thread}
       draft sourceBranch targetBranch diffHeadSha sourceProjectId targetProjectId
       project { repository { rootRef } ${trains} }
-      assignees(first: 10) { nodes { ${who} } }
+      assignees(first: 10) { nodes { ${WHO} } }
       commits(first: 1) { nodes { committedDate } }
       headPipeline { status }
       conflicts detailedMergeStatus divergedFromTargetBranch shouldBeRebased rebaseInProgress mergeError autoMergeEnabled
       ${has("MergeRequest.availableAutoMergeStrategies", "availableAutoMergeStrategies")} ${has("MergeRequest.mergeTrainsCount", "mergeTrainsCount")}
-      approved ${has("MergeRequest.approvalsLeft", "approvalsLeft")} approvedBy(first: 20) { nodes { ${who} } }
+      approved ${has("MergeRequest.approvalsLeft", "approvalsLeft")} approvedBy(first: 20) { nodes { ${WHO} } }
       userPermissions { canMerge }
       ${has("MergeRequest.workItemRelations", "workItemRelations(types: [CLOSES], first: 5) { nodes { workItem { iid title webUrl state project { fullPath } } } }")}`,
-    ended: `id iid title webUrl sourceBranch mergedAt closedAt project { fullPath } mergeUser { ${who} } assignees(first: 10) { nodes { ${who} } }`,
+    ended: `id iid title webUrl sourceBranch mergedAt closedAt project { fullPath } mergeUser { ${WHO} } assignees(first: 10) { nodes { ${WHO} } }`,
   };
 }
 
@@ -65,5 +81,16 @@ export const LISTS = {
   todos: (missing: ReadonlySet<string>) => `query { ${ME} list: currentUser { todos(action: [mentioned, directly_addressed], state: [pending, done], type: [MERGEREQUEST, ISSUE], sort: CREATED_DESC, first: 30) { nodes {
     createdAt target { __typename ... on MergeRequest { ${fragments(missing).thread} } ... on Issue { ${fragments(missing).issueThread} } }
   } } } }`,
-  assigned: () => `query($logins: [String!]) { ${ME} list: issues(assigneeUsernames: $logins, state: opened, first: 50, sort: UPDATED_DESC) { nodes { id iid title webUrl createdAt reference(full: true) labels(first: 20) { nodes { title } } } } }`,
+  assigned: (missing: ReadonlySet<string>) => `query($logins: [String!]${saysCloser(missing) ? ", $since: Time!" : ""}) { ${ME} list: issues(assigneeUsernames: $logins, state: opened, first: 50, sort: UPDATED_DESC) { nodes { id iid title webUrl createdAt reference(full: true) labels(first: 20) { nodes { title } } } }
+    ${closedBy(missing, 50)} }`,
 };
+
+const HELD = `assignees(first: 10) { nodes { ${WHO} } } ${ACTIVITY}`;
+const gid = (id: string) => `id: ${JSON.stringify(id)}`;
+
+// What's looked up by GitLab's own ids, or by project and number, with how many fit in a request.
+export const HANDS = {
+  size: 5,
+  query: (id: string) => (/\/Issue\//.test(id) ? `issue(${gid(id)}) { id iid title webUrl state reference(full: true) ${HELD} }` : `mergeRequest(${gid(id)}) { id iid title webUrl state project { fullPath } ${HELD} }`),
+};
+export const STATE = { size: 20, query: (id: string) => `mergeRequest(${gid(id)}) { id iid title state project { id } }` };

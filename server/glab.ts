@@ -56,6 +56,12 @@ export function parsed<T>(text: string): T | null {
   }
 }
 
+// A query's partial errors, each with the path of what it left null.
+export interface GitLabAnswer<T> {
+  data: T;
+  errors: { message: string; path?: (string | number)[] }[];
+}
+
 // GitLab's answer to one query, on the host named and no other. Partial errors still return the data that resolved.
 // `missing` collects the optional fields (`optional`, as "Type.field") an older GitLab doesn't have; the query is sent again
 // without them, so it answers with less rather than not at all.
@@ -65,12 +71,12 @@ export async function gitLabQuery<T>(
   build: (missing: ReadonlySet<string>) => string,
   variables: Record<string, unknown>,
   { optional, missing, timeoutMs }: { optional: readonly string[]; missing: Set<string>; timeoutMs: number },
-): Promise<T> {
+): Promise<GitLabAnswer<T>> {
   for (;;) {
     const sent = new Set(missing);
     const answer = await run(["api", "graphql", "--hostname", host, "--input", "-"], { input: JSON.stringify({ query: build(sent), variables }), timeoutMs });
-    const body = parsed<{ data?: T | null; errors?: { message: string }[]; message?: string }>(answer.stdout);
-    if (body?.data) return body.data;
+    const body = parsed<{ data?: T | null; errors?: GitLabAnswer<T>["errors"]; message?: string }>(answer.stdout);
+    if (body?.data) return { data: body.data, errors: body.errors ?? [] };
     const errors = (body?.errors ?? []).map(({ message }) => message);
     const unknown = errors.flatMap((message) => /^Field '(\w+)' doesn't exist on type '(\w+)'/.exec(message)?.slice(1) ?? []);
     const fields = unknown.flatMap((field, at) => (at % 2 ? [] : [`${unknown[at + 1]}.${field}`]));

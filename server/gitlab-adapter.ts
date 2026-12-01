@@ -1,7 +1,7 @@
 import { itemKey, repoOf } from "../shared/identity";
 import { sameName } from "../shared/names";
 import { asksQuestion, gitLabTags, plainText } from "./markdown";
-import type { Change, Conversation, EndedChange, Issue, ItemRef, Message, Person, Review, Thread } from "./model";
+import type { Change, Conversation, EndedChange, EndedIssue, Hands, Issue, ItemRef, Message, Person, Review, Thread } from "./model";
 
 // GitLab's payloads as Attention Span's models. Where GitLab says nothing, the fact is left out. Pure, like the classifier it feeds.
 
@@ -19,6 +19,12 @@ export interface User {
   avatarUrl?: string | null;
   bot?: boolean | null;
 }
+interface Brief {
+  id: string;
+  iid: string;
+  title: string;
+  webUrl: string;
+}
 interface Reactions {
   awardEmoji?: Nodes<{ user: { username: string } | null }> | null;
 }
@@ -32,11 +38,7 @@ interface Note extends Reactions {
   author: User | null;
   discussion: { id: string; resolvable: boolean; resolved: boolean } | null;
 }
-interface Opening {
-  id: string;
-  iid: string;
-  title: string;
-  webUrl: string;
+interface Opening extends Brief {
   createdAt: string;
   updatedAt: string;
   state: string;
@@ -52,6 +54,13 @@ export interface MergeRequestThread extends Opening, Reactions {
   __typename?: "MergeRequest";
   project: { fullPath: string } | null;
   reviewers: Nodes<Reviewer> | null;
+}
+// One of GitLab's own notes on what happened.
+export interface Activity {
+  body: string;
+  createdAt: string;
+  author: User | null;
+  systemNoteMetadata: { action: string | null } | null;
 }
 export interface IssueThread extends Opening {
   __typename: "Issue";
@@ -84,11 +93,7 @@ export interface MergeRequest extends MergeRequestThread {
   userPermissions: { canMerge: boolean } | null;
   workItemRelations?: Nodes<{ workItem: { iid: string; title: string; webUrl: string; state: string; project: { fullPath: string } | null } | null }> | null;
 }
-export interface EndedMergeRequest {
-  id: string;
-  iid: string;
-  title: string;
-  webUrl: string;
+export interface EndedMergeRequest extends Brief {
   sourceBranch: string | null;
   mergedAt: string | null;
   closedAt: string | null;
@@ -96,16 +101,26 @@ export interface EndedMergeRequest {
   mergeUser: User | null;
   assignees: Nodes<User> | null;
 }
-export interface AssignedIssue {
-  id: string;
-  iid: string;
-  title: string;
-  webUrl: string;
+export interface AssignedIssue extends Brief {
   createdAt: string;
   reference: string;
   labels: Nodes<{ title: string }> | null;
 }
 
+export interface ClosedWorkItem extends Brief {
+  closedAt: string | null;
+  closedBy: User | null;
+  movedToWorkItemUrl?: string | null;
+  project: { fullPath: string } | null;
+}
+export interface Held extends Brief {
+  state: string;
+  project?: { fullPath: string } | null;
+  // An issue's.
+  reference?: string;
+  assignees: Nodes<User> | null;
+  notes: Nodes<Activity> | null;
+}
 // GitLab answers null for what I can't see.
 export const listed = <T>(of: Nodes<T> | null | undefined): T[] => (of?.nodes ?? []).filter((node) => node !== null) as T[];
 
@@ -118,7 +133,7 @@ export function person(user: User | null | undefined, { host, origin }: Context)
 const people = (of: Nodes<User> | null, at: Context) => listed(of).map((user) => person(user, at)!);
 
 // Merge requests (!) and issues (#) are numbered apart, in each project.
-function ref({ iid, title, webUrl }: { iid: string; title: string; webUrl: string }, path: string, sigil: "!" | "#", { host }: Context): ItemRef {
+function ref({ iid, title, webUrl }: Omit<Brief, "id">, path: string, sigil: "!" | "#", { host }: Context): ItemRef {
   const repo = repoOf({ host, path });
   return { key: itemKey(repo, Number(iid), sigil), repo, number: Number(iid), title, url: webUrl };
 }
@@ -279,12 +294,47 @@ export function ended(mr: EndedMergeRequest, merged: boolean, at: Context): Ende
   };
 }
 
-// Without its id, as whether it left my hands isn't looked up yet.
 export const assigned = (issue: AssignedIssue, at: Context): Issue => ({
   ...ref(issue, pathOf(issue.reference), "#", at),
+  id: issue.id,
   createdAt: issue.createdAt,
-  labels: listed(issue.labels).map(({ title }) => title),
+  labels: titles(issue.labels),
   fields: [],
   sources: [],
   openChanges: [],
 });
+
+const titles = (labels: Nodes<{ title: string }> | null) => listed(labels).map(({ title }) => title);
+
+// ---- Changed by others ----
+
+// Of a work item, under the id its issue has. One moved elsewhere isn't done: it's open there.
+export function endedIssue(item: ClosedWorkItem, at: Context): EndedIssue | null {
+  if (!item.project || !item.closedAt || item.movedToWorkItemUrl) return null;
+  const by = person(item.closedBy, at);
+  return { ...ref(item, item.project.fullPath, "#", at), id: item.id.replace("/WorkItem/", "/Issue/"), closedAt: item.closedAt, ...(by ? { by } : {}) };
+}
+
+const STATES: Record<string, Hands["state"]> = { opened: "open", locked: "open", closed: "closed", merged: "merged" };
+export const stateOf = (state: string): Hands["state"] | undefined => STATES[state];
+
+// What a note on assignees says, "assigned to @a and @b and unassigned @c"; null when it isn't in those words.
+function assignments({ body, createdAt, author }: Activity, at: Context): Hands["events"] | null {
+  const parts = [...body.matchAll(/\b(assigned to|unassigned)\b((?:(?!\b(?:assigned to|unassigned)\b)[^])*)/g)];
+  const events = parts.flatMap(([, said, rest]) =>
+    [...rest.matchAll(/@([\w.-]*\w)/g)].map(([, login]): Hands["events"][number] => ({ kind: said === "unassigned" ? "unassigned" : "assigned", at: createdAt, by: person(author, at), who: { host: at.host, login, kind: "person" } })),
+  );
+  // Someone unknown is nobody to name.
+  return events.length && author ? events : null;
+}
+
+// Null where GitLab's answer isn't one this knows. Who assigned whom is in its notes; with one that can't be read, what the
+// others say could name the wrong person, so none count.
+export function hands(node: Held, at: Context): Hands | null {
+  const issue = node.reference !== undefined;
+  const path = issue ? pathOf(node.reference!) : node.project?.fullPath;
+  const state = stateOf(node.state);
+  if (!path || !state) return null;
+  const events = listed(node.notes).filter((note) => note.systemNoteMetadata?.action === "assignee").map((note) => assignments(note, at));
+  return { ...ref(node, path, issue ? "#" : "!", at), id: node.id, kind: issue ? "issue" : "pr", state, assignees: people(node.assignees, at), events: events.includes(null) ? [] : events.flatMap((of) => of ?? []) };
+}
