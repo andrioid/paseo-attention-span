@@ -575,6 +575,16 @@ describe("Merge", () => {
     expect([1, 2, 3].map((iid) => !!card(after, iid))).toEqual([false, false, true]);
   });
 
+  it("PRIV-01: one another account merged says so on its card, where that account's lists can't be read", async () => {
+    site.mine = [mr(1)];
+    const { ask, get } = await plugin();
+    const { target } = card(await get())!;
+    site.write = () => (Object.assign(site, { me: "" }), { body: { state: "merged", merge_user: { username: "other" } } });
+    const after = await ask("pr.merge", { key: key(1), target });
+    expect(site.sent).toHaveLength(1);
+    expect(card(after)!.chips.map(({ text }) => text)).toContain("done as another account");
+  });
+
   it.each<[object, string]>([
     [{ squashOnMerge: true }, "the project's method, commits squashed"],
     [{ squashOnMerge: false }, "the project's method, no squash"],

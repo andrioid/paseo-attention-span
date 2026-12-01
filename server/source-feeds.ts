@@ -481,6 +481,11 @@ export class SourceFeeds {
     if (done || this.stopped || accounts !== this.accounts) {
       this.followUp("live");
       this.followUp("history");
+      // These cards are still here, so nothing else shows that it was.
+      if (done && !this.stopped && accounts === this.accounts) {
+        this.state.pending[key] = { at: new Date(this.now()).toISOString(), card, effect: { kind: "chip", chip: { text: "done as another account", tone: "warn" } } };
+        await this.service.save();
+      }
       return;
     }
     const before = this.state.pending[key];
