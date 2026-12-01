@@ -52,8 +52,15 @@ export interface HostStatus {
   covers: boolean;
 }
 
+// A provider whose hosts couldn't be told, and none is known from before.
+export interface Unchecked {
+  provider: ProviderId;
+  error: string;
+}
+
 export interface SetupStatus {
   hosts: HostStatus[];
+  unchecked?: Unchecked[];
   config: ConfigStatus;
 }
 

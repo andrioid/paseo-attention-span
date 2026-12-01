@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AttentionView, GithubColor, ItemDetails, Reviewer, ReviewerChoices, Target } from "../shared/attention";
 import type { ArchiveResult, KeptRow } from "../shared/archive";
@@ -437,11 +437,21 @@ export function fixturePort(store: Store, dir: string): Port {
   const quiet = () => existsSync(join(dir, "fixture-quiet"));
   // Signed out of GitHub while this exists [SRC-07].
   const signedOut = () => existsSync(join(dir, "fixture-signed-out"));
-  // Signed in to GitLab too while this exists: only its own shots show it.
-  const withGitLab = () => existsSync(join(dir, "fixture-gitlab"));
+  // Signed in to GitLab too while this exists, or with "down" in it, GitLab doesn't answer: only its own shots show it.
+  const glab = join(dir, "fixture-gitlab");
   const gitLab = fixtureGitLab(fixtureActions);
   return {
-    adapters: [async () => (withGitLab() ? gitLab : [])],
+    adapters: [
+      {
+        provider: "gitlab",
+        source: () => gitLab,
+        hosts: async () => {
+          if (!existsSync(glab)) return [];
+          if (readFileSync(glab, "utf8") === "down") throw new Error("GitLab didn't answer within 10 s");
+          return [gitLab.host];
+        },
+      },
+    ],
     sources: [
       gitHubSource(
         {

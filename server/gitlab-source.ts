@@ -7,11 +7,11 @@ import { gitLabContext, gitLabDefaultBranch, gitLabDetails } from "./gitlab-cont
 import { closers as closersOf, gitLabHistory, lookUpHands, lookUpIssues, lookUpReopenings, present, refsOf } from "./gitlab-lookups";
 import { glabError, NoGlab, parsed, type RunGlab } from "./glab";
 import type { EndedChange, Person } from "./model";
-import type { LiveAsk, LiveFound, SavedHost, Source } from "./source";
+import type { Adapter, LiveAsk, LiveFound, Source } from "./source";
 
-// GitLab's hosts, as glab is signed in to them, each a source: its requests (gitlab-queries.ts) made into models (gitlab-adapter.ts).
+// GitLab on the host glab is for, gitlab.com or a self-managed one: its requests (gitlab-queries.ts) made into models (gitlab-adapter.ts).
 
-// Settings, the checklist and the list of hosts wait on it, and a host that hangs would hold it up for good.
+// Settings and the checklist wait on it, and a host that hangs would hold it up for good.
 const STATUS_TIMEOUT_MS = 10_000;
 // Who closed a merge request is asked of at most this many a refresh, and of each once. One that couldn't be read is asked
 // again after half an hour, then twice as long each time, up to a day.
@@ -34,14 +34,14 @@ interface AuthStatus {
   api_endpoint?: string;
 }
 
-// Fails when glab can't tell; signed in to none is an answer.
-async function authStatus(run: RunGlab, which: string[]): Promise<AuthStatus[]> {
-  const answer = await run(["auth", "status", ...which, "--output", "json"], { timeoutMs: STATUS_TIMEOUT_MS });
+// Asks of that host only. Fails when glab can't tell; never having signed in there is an answer.
+async function authStatus(run: RunGlab, host: string): Promise<AuthStatus | undefined> {
+  const answer = await run(["auth", "status", "--hostname", host, "--output", "json"], { timeoutMs: STATUS_TIMEOUT_MS });
   const body = parsed<{ hosts?: AuthStatus[]; error?: { message?: string } }>(answer.stdout);
-  if (Array.isArray(body?.hosts)) return body.hosts;
+  if (Array.isArray(body?.hosts)) return body.hosts[0];
   const message = body?.error?.message;
-  if (message && /authenticated/.test(message)) return [];
-  throw new Error(message ?? glabError(answer));
+  if (message && /authenticated/.test(message)) return undefined;
+  throw new Error(message ?? (answer.code ? glabError(answer) : "glab auth status didn't answer in JSON"));
 }
 
 // glab keeps tokens in the system's keyring where there is one, which a daemon started without my session can't open.
@@ -49,7 +49,7 @@ const KEYRING_HINT = "If glab works in your terminal, its token seems to be in a
 
 export async function cliStatus(run: RunGlab, host: string): Promise<CliStatus> {
   try {
-    const [status] = await authStatus(run, ["--hostname", host]);
+    const status = await authStatus(run, host);
     if (status?.state === "success" && status.user) return { found: true, login: status.user, error: null, ...((await readsOnly(run, host, status)) ? { warning: "Its token can read but not write." } : {}) };
     const error = status?.error ?? `it isn't signed in to ${host}`;
     return { found: true, login: null, error: !status || status.token_source === "none" ? `${error}. ${KEYRING_HINT}` : error };
@@ -200,26 +200,37 @@ function gitLabSource(run: RunGlab, host: string, login: () => string | null): S
   };
 }
 
-// The hosts glab is signed in to, and those it was, `saved`, which stay listed to say they're signed out. `glab auth status`
-// asks one host after another, so one that hangs fails the whole check, and those listed or saved stay.
-export function gitLabHosts(run: RunGlab): (saved: SavedHost[]) => Promise<Source[]> {
+// glab's own host, like gh's one login: its default, or GITLAB_HOST. It's printed as it was set, which may be as an address. Null
+// where it can't be asked: `glab api` takes no port with a host's name, and github.com is never GitLab's.
+async function glabHost(run: RunGlab): Promise<string | null> {
+  const answer = await run(["config", "get", "host"], { timeoutMs: STATUS_TIMEOUT_MS });
+  if (answer.code !== 0) throw new Error(glabError(answer));
+  const host = answer.stdout.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+  return /^[\w.-]+$/.test(host) && host !== GITHUB_HOST ? host : null;
+}
+
+// The one GitLab there is: glab's host, while it's signed in there, and once it was, to say it's signed out.
+export function gitLabHost(run: RunGlab): Adapter {
   const sources = new Map<string, Source>();
   const logins = new Map<string, string>();
-  let hosts: string[] = [];
-  const source = (host: string) => sources.get(host) ?? sources.set(host, gitLabSource(run, host, () => logins.get(host) ?? null)).get(host)!;
-  return async (saved) => {
-    const known = saved.flatMap(({ host, provider }) => (provider === "gitlab" ? [host] : []));
-    let found: string[];
-    try {
-      // `glab api` takes no port with a host's name, and github.com is never GitLab's.
-      const signedIn = (await authStatus(run, ["--all"])).filter(({ host, state }) => state === "success" && /^[\w.-]+$/.test(host) && host.toLowerCase() !== GITHUB_HOST);
-      for (const { host, user } of signedIn) if (user) logins.set(host.toLowerCase(), user);
-      found = signedIn.map(({ host }) => host.toLowerCase());
-    } catch (error) {
-      if (!(error instanceof NoGlab) && known.every((host) => hosts.includes(host))) throw error;
-      found = hosts;
-    }
-    hosts = [...new Set([...found, ...known])];
-    return hosts.map(source);
+  return {
+    provider: "gitlab",
+    source: (host) => sources.get(host) ?? sources.set(host, gitLabSource(run, host, () => logins.get(host) ?? null)).get(host)!,
+    async hosts(listed) {
+      try {
+        const host = await glabHost(run);
+        if (!host) return [];
+        const known = listed.includes(host);
+        const status = await authStatus(run, host).catch((error: Error) => {
+          if (known) return undefined;
+          throw error;
+        });
+        if (status?.user) logins.set(host, status.user);
+        return known || status?.state === "success" ? [host] : [];
+      } catch (error) {
+        if (error instanceof NoGlab) return null;
+        throw error;
+      }
+    },
   };
 }

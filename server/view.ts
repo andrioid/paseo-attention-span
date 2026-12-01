@@ -25,7 +25,7 @@ export interface ViewMeta {
   logins?: Record<string, string>;
   hosts?: Hosts;
   everyHostOff?: boolean;
-  newHosts?: NewHost[];
+  newHost?: NewHost;
   revision: number;
 }
 

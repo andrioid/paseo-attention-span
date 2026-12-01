@@ -569,19 +569,27 @@ describe("hosts while running", () => {
     expect(isShown(await now(service))).toBe(false);
   });
 
-  it("SRC-01: an adapter that's late holds up neither the first list nor GitHub, and one that can't tell changes nothing", async () => {
+  it("SRC-01: an adapter that's late holds up neither the start nor GitHub, its host comes with a newer view, and one that can't tell changes nothing", async () => {
     const { service, source, look, advance, publish, news } = await signing(true, { start: false });
     const late = deferred<Source[]>();
     look.mockImplementation(() => late.promise);
-    const started = service.start();
+    await service.start();
     await settle();
     expect(doing(await now(service))).toContain(KEY);
-    await advance(10_000);
-    await started;
     publish();
     await advance(60 * MINUTE);
     expect(await news()).toEqual(["github"]);
+    const held = deferred();
+    const answer = source.live.getMockImplementation()!;
+    source.live.mockImplementationOnce((ask) => held.promise.then(() => answer(ask)));
+    const before = await now(service);
+    expect(isShown(before)).toBe(false);
     late.resolve([source]);
+    await settle();
+    const listed = await now(service);
+    expect(Object.keys(listed.hosts!)).toContain(HOST);
+    expect(listed.revision).toBeGreaterThan(before.revision);
+    held.resolve();
     await settle();
     expect(await news()).toEqual(["github", "other"]);
     look.mockRejectedValue(new Error("down"));

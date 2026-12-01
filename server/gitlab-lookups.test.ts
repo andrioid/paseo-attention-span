@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type AttentionView, EVERY_ACTION, type Target } from "../shared/attention";
+import type { AttentionView, Target } from "../shared/attention";
 import { AttentionConfig, type SessionKind } from "../shared/config";
 import { renderPrompt } from "../shared/prompts";
-import { gitLabHosts } from "./gitlab-source";
+import { gitLabHost } from "./gitlab-source";
 import type { RunGlab } from "./glab";
-import { at, harness, MINUTE, notes, now, settle } from "./test-harness";
+import { allowing, at, harness, MINUTE, notes, now, settle } from "./test-harness";
 
 // What GitLab is asked beside the live lists, from its answers to what History, Wrap up, a sheet and a prompt show.
 
@@ -48,6 +48,7 @@ function gitLab() {
   };
   const run: RunGlab = async (args, { input, timeoutMs }) => {
     const answer = (body: unknown, code = 0) => ({ code, stdout: typeof body === "string" ? body : JSON.stringify(body), stderr: "" });
+    if (args[0] === "config") return answer(`${HOST}\n`);
     if (args[0] === "auth") return answer({ hosts: [{ host: HOST, state: "success", user: "me" }] });
     if (args[args.indexOf("--hostname") + 1] !== HOST || /-X|--method|-[fF]\b|--(raw-)?field/.test(args.join(" "))) throw new Error(`Not a read of ${HOST}: ${args.join(" ")}`);
     if (site.takesMs) await new Promise<void>((resolve, reject) => void setTimeout(site.takesMs > timeoutMs ? () => reject(new Error("GitLab didn't answer")) : resolve, Math.min(site.takesMs, timeoutMs)));
@@ -96,8 +97,7 @@ function gitLab() {
 type Site = ReturnType<typeof gitLab>;
 
 async function shown(site: Site) {
-  const hosts = gitLabHosts(site.run);
-  const h = harness({ refreshMinutes: 600 }, undefined, { adapters: [async (saved) => (await hosts(saved)).map((source) => ({ ...source, supports: EVERY_ACTION }))] });
+  const h = harness({ refreshMinutes: 600 }, undefined, { adapters: [allowing(gitLabHost(site.run))] });
   await h.start();
   const refresh = (feed: "live" | "history" = "live") => (h.jump(MINUTE), h.service.get(feed));
   return { ...h, refresh, view: await now(h.service), source: h.service.source(REPO) };
@@ -349,7 +349,7 @@ describe("a GitLab that's slow to answer", () => {
     const site = gitLab();
     site.mine = [mr(1)];
     const config: { hostsOff: string[] } = { hostsOff: [HOST] };
-    const h = harness(config, undefined, { adapters: [gitLabHosts(site.run)] });
+    const h = harness(config, undefined, { adapters: [gitLabHost(site.run)] });
     h.store.saveHost = async (_host, on) => AttentionConfig.parse(Object.assign(config, { hostsOff: on ? [] : [HOST] }));
     await h.start();
     site.takesMs = 30_000;

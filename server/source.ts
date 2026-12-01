@@ -6,8 +6,8 @@ import type { Subject } from "./details";
 import type { Hands, HistoryData, LiveData, ReferencedIssue, Reopening } from "./model";
 import type { IssueRef } from "./references";
 
-// The adapter for one host Attention Span works with: what it reads there, answered in its own models (model.ts), and what it
-// does there. GitHub's is github-source.ts; the port lists them, and the service finds one by host. Each has its own feeds,
+// A source is one host Attention Span works with: what it reads there, answered in its own models (model.ts), and what it
+// does there. GitHub's is github-source.ts; the port lists them or the adapters that do, and the service finds one by host. Each has its own feeds,
 // pending changes, notes and schedule (source-feeds.ts), so one that fails or answers late affects no other.
 
 // Answered for someone else than the rest of its refresh: the refresh fails [PRIV-01].
@@ -17,10 +17,14 @@ export class OtherAccount extends Error {}
 // `settled` when nothing that could need me, and no Merge, is in doubt, so the lists may still be calm.
 export type Partly = (sentence: string, settled?: boolean) => void;
 
-// A host something is saved of, and the provider it was listed with, so one signed out of since is still known for what it is.
-export interface SavedHost {
-  host: string;
+// A kind of source beside GitHub's, which is there where its CLI is signed in.
+export interface Adapter {
   provider: ProviderId;
+  // The source at a host, always the same one, with nothing asked.
+  source(host: string): Source;
+  // The hosts it lists now, with `listed` the ones it ever did; null without its CLI, and it fails when it can't tell: neither
+  // changes what's listed. It gives up on a CLI that doesn't answer.
+  hosts(listed: string[]): Promise<string[] | null>;
 }
 
 // What a live refresh asks with.

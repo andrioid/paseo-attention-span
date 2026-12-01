@@ -33,7 +33,7 @@ const noStartedPath = `${process.env.HOME}/.config/paseo-attention-span/fixture-
 const signedOutPath = `${process.env.HOME}/.config/paseo-attention-span/fixture-signed-out`;
 // While one exists, the last refresh went without something, or failed.
 const [partlyPath, failingPath] = ["partly", "failing"].map((name) => `${process.env.HOME}/.config/paseo-attention-span/fixture-${name}`);
-// While this exists, glab is signed in to two hosts with work on them.
+// While this exists, glab is signed in to gitlab.com with work there, or with "down" in it, GitLab doesn't answer.
 const gitLabPath = `${process.env.HOME}/.config/paseo-attention-span/fixture-gitlab`;
 const seconds = (since) => `${((Date.now() - since) / 1000).toFixed(1)}s`;
 
@@ -693,7 +693,7 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
         await start();
       }
     },
-    // GitLab's gitlab.com and a self-managed host beside GitHub. Hosts are looked for as Settings opens, so it lists them and,
+    // GitLab beside GitHub, after Settings said it couldn't be checked. Hosts are looked for as Settings opens, so it lists them and,
     // afterwards, leaves them out again.
     gitlab: async () => {
       const look = async (shown) => {
@@ -704,13 +704,18 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
         await settled();
       };
       try {
+        await writeFile(gitLabPath, "down");
+        await look(false);
+        await page.getByText("GitLab couldn't be checked: GitLab didn't answer within 10 s").waitFor({ timeout: 15000 });
+        await top("gitlab-settings-unchecked");
+        await start();
         await writeFile(gitLabPath, "");
         await look(true);
         await top("gitlab-settings");
         await page.goto("http://127.0.0.1:6767/", { waitUntil: "domcontentloaded" });
         await openAttention();
         await tab("Doing");
-        await page.getByText(/^Attention Span now shows your work on gitlab\.com and git\.example\.com too/).waitFor({ timeout: 15000 });
+        await page.getByText(/^Attention Span now shows your work on gitlab\.com too/).waitFor({ timeout: 15000 });
         await page.getByRole("button", { name: "Round invoices per currency, more" }).first().waitFor({ timeout: 15000 });
         await settled();
         await capture("gitlab-notice", { ...fold(), height: 420 });
@@ -724,7 +729,6 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
         await sheet("Waiting", "Pin the runner image", "gitlab-sheet")();
         await tab("Waiting");
         await shot("gitlab-waiting");
-        await bandShot("gitlab-waiting-host", "carol", "Not on a person");
         await tab("History");
         await page.getByRole("button", { name: "Load the tax tables once, more" }).first().waitFor({ timeout: 15000 });
         await shot("gitlab-history");

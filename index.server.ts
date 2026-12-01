@@ -49,7 +49,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(rpc.keepOpen, ({ key, on }) => ready(() => attention.keepOpen(key, on)).then(shown));
   server.handle(rpc.undismissItem, ({ key }) => ready(() => attention.undismiss(key)).then(shown));
   server.handle(rpc.gotIt, ({ ids, on }) => ready(() => attention.gotIt(ids, on)).then(shown));
-  server.handle(rpc.gotItHosts, ({ hosts }) => ready(() => attention.gotItHosts(hosts)).then(shown));
+  server.handle(rpc.gotItHost, ({ host }) => ready(() => attention.gotItHost(host)).then(shown));
   server.handle(rpc.setHistoryFilter, ({ filter }) => ready(() => attention.setHistoryFilter(filter)).then(shown));
   // A session Attention Span started, archived in Paseo itself, even with Attention Span closed [HIS-07, ATT-22]. Each
   // event, and each request for the list, also tries again the ones that failed, as both bring a Paseo connection.
@@ -73,7 +73,7 @@ export default function contribute(server: PluginServerContext) {
   server.on("workspace.archived", ({ workspace }) => void ready(() => attention.forgetKept(workspace.id)));
   server.handle(rpc.restoreDismissed, ({ tab }) => ready(() => attention.restoreDismissed(tab)).then(shown));
   server.handle(rpc.setCodeRepo, ({ issueRepo, codeRepo }) => ready(() => attention.setCodeRepo(issueRepo, codeRepo)).then(shown));
-  server.handle(rpc.setupStatus, () => ready(() => setupStatus(store, async () => (await attention.look(), attention.hosts()))));
+  server.handle(rpc.setupStatus, () => ready(() => setupStatus(store, async () => (await attention.look(), { hosts: await attention.hosts(), unchecked: attention.unchecked }))));
   server.handle(rpc.setHost, ({ host, on }) => ready(() => attention.setHost(host, on)).then((switched) => ({ ...switched, view: shown(switched.view) })));
   server.handle(rpc.getCoverage, () => {
     void ready(() => attention.look()); // behind it: the hosts are asked for apart

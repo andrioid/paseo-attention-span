@@ -625,8 +625,8 @@ export interface AttentionView {
   logins?: Record<string, string>;
   // What's said of a host's items without its source, by the hosts listed.
   hosts?: Hosts;
-  // Hosts to say once that their work shows now too, until Got it.
-  newHosts?: NewHost[];
+  // A host to say once that its work shows now too, until Got it.
+  newHost?: NewHost;
   // Items in Doing that need me; the sidebar shows it, adding Wrap up's rows client-side [ATT-09, ATT-22].
   count: number;
   doing: Section[];

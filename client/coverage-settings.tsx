@@ -6,7 +6,7 @@ import { Text, View } from "react-native";
 import * as rpc from "../shared/rpc";
 import { DEFAULT_FIELD, FIELD_ROLES, type FieldRole } from "../shared/config";
 import type { ConfigStatus, CoverageKind, IssueField } from "../shared/setup";
-import { type HostRow, hostRows, withTaps } from "../shared/hosts";
+import { type HostRow, hostRows, uncheckedLines, withTaps } from "../shared/hosts";
 import { GITHUB_HOST } from "../shared/identity";
 import { useHostSwitch, useSetup, VIEW_QUERY_KEY } from "./data";
 import { Button, StylesProvider, Switch, TablerIcon, useCopy, useHelp, useStyles } from "./ui";
@@ -149,6 +149,8 @@ function Coverage() {
         </View>
       </View>
       <SettingsSection title="Hosts">
+        {/* Above the hosts, as a lone one is long. */}
+        {setup.data ? uncheckedLines(setup.data).map((line) => <Text key={line} style={styles.muted}>{line}</Text>) : null}
         <SettingsCard>
           {setup.data ? (
             hostRows(withTaps(setup.data.hosts, taps), coverage.data, opened).map((row) => (

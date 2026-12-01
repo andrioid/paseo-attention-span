@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { parse } from "node:path";
 import { FIXTURE } from "./gh";
 
 // Everything on GitLab goes through the machine's existing glab login; no token is asked for, read or stored [SEC-01].
@@ -15,11 +16,11 @@ export interface GlabAnswer {
   stderr: string;
 }
 
-// `timeoutMs` stops glab and fails the call when GitLab takes longer: a host that hangs would hold it up for good.
+// Outside any repository, whose remotes and own config glab would go by. `timeoutMs` stops glab and fails the call when GitLab takes longer: a host that hangs would hold it up for good.
 export function runGlab(args: string[], { input, timeoutMs }: { input?: string; timeoutMs: number }): Promise<GlabAnswer> {
   if (FIXTURE) return Promise.reject(new Error("GitLab is off in fixture mode."));
   return new Promise((resolve, reject) => {
-    const child = spawn("glab", args, { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, GLAB_NO_PROMPT: "1" } });
+    const child = spawn("glab", args, { stdio: ["pipe", "pipe", "pipe"], cwd: parse(process.cwd()).root, env: { ...process.env, GIT_DIR: undefined, GLAB_NO_PROMPT: "1" } });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     const timer = setTimeout(() => {

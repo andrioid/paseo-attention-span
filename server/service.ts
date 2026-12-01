@@ -2,16 +2,16 @@ import { type Attention, type AttentionView, type DismissTab, type FeedId, chang
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { AttentionConfig, type FieldRole, offHosts } from "../shared/config";
 import { newIssueRepos } from "../shared/new-issue";
-import type { HostStatus, HostSwitched, IssueField } from "../shared/setup";
+import type { HostStatus, HostSwitched, IssueField, Unchecked } from "../shared/setup";
 import type { ArchiveOutcome, ArchiveTarget, KeptRow, KeptWorktree } from "../shared/archive";
 import { combineParts, combineStatuses, ownIds } from "./combine";
 import type { Port } from "./port";
 import { isTimeZone } from "./queries";
-import type { SavedHost, Source } from "./source";
+import type { Adapter, Source } from "./source";
 import { type Change, SourceFeeds } from "./source-feeds";
 import { type Dismissed, type Memory, SourceState, State, toMemory, toSaved } from "./store";
 import { buildView, dismissedIn, dismissing } from "./view";
-import { GITHUB_HOST, hostOfKey, repoPlace } from "../shared/identity";
+import { GITHUB_HOST, hostOfKey, type ProviderId, repoPlace } from "../shared/identity";
 import { keySet, uniqueKeys } from "../shared/names";
 import { itemOfSession } from "../shared/item-sessions";
 import { closedBranches } from "../shared/linked-sessions";
@@ -27,8 +27,9 @@ export class AttentionService {
   private state!: Memory;
   // One per source listed; a saved source that isn't listed any more stays saved, and isn't shown.
   private sources: SourceFeeds[] = [];
-  // What each other adapter was signed in to when last asked, and the asking under way.
+  // What each other adapter last listed, why it couldn't when last asked, and the asking under way.
   private found: Source[][] = [];
+  private failures: (string | null)[] = [];
   private looks: (Promise<void> | undefined)[] = [];
   // Workspaces Paseo said were archived; an archive that keeps one of them after the fact adds no row for it [ATT-22].
   private archivedWorkspaces = new Set<string>();
@@ -81,28 +82,47 @@ export class AttentionService {
     // One I switched off is no news when it's switched on again.
     this.announce(this.known.map(({ host }) => host).filter((host) => off.has(host)));
     for (const feeds of gone) feeds.stop();
-    for (const feeds of added) {
-      feeds.state = this.state.hosts[feeds.host] ??= SourceState.parse({});
-      if (feeds.host !== GITHUB_HOST) feeds.state.provider = feeds.source.provider;
+    for (const { host, provider } of this.known) {
+      const saved = (this.state.hosts[host] ??= SourceState.parse({}));
+      // Switched off, too: it's to be known once its CLI is signed out.
+      if (host !== GITHUB_HOST) Object.assign(saved, { provider, unlisted: undefined });
     }
-    if (gone.length) this.changed(); // one added is, as it's fetched
+    for (const feeds of added) feeds.state = this.state.hosts[feeds.host];
+    if (gone.length) this.changed(); // one added is, as that's saved and it's fetched
     if (this.timer) for (const feeds of added) feeds.tick();
+  }
+
+  // The hosts ever listed with a provider.
+  private everListed(provider: ProviderId): string[] {
+    return Object.keys(this.state.hosts).filter((host) => this.state.hosts[host].provider === provider);
   }
 
   // Asks the adapters beside GitHub's where they're signed in now: at the start, on the schedule, when Settings opens and
   // after a fetch of theirs failed. Each is asked once at a time, so one that's late holds up no other. GitHub is always
   // listed, so it's never asked for [GH-01].
   async look(): Promise<void> {
-    const saved = Object.entries(this.state.hosts).flatMap(([host, { provider }]): SavedHost[] => (provider ? [{ host, provider }] : []));
-    const ask = async (signedIn: (saved: SavedHost[]) => Promise<Source[]>, at: number) => {
+    const ask = async (adapter: Adapter, at: number) => {
+      const listed = this.everListed(adapter.provider);
       try {
-        this.found[at] = await signedIn(saved);
+        const hosts = await adapter.hosts(listed);
+        this.failures[at] = null;
+        if (!hosts) return;
+        const before = this.found[at] ?? [];
+        this.found[at] = hosts.map((host) => adapter.source(host));
+        for (const host of listed) this.state.hosts[host].unlisted = true; // but those listed
         this.list();
+        if (hosts.some((host, index) => host !== before[index]?.host) || hosts.length < before.length) await this.save();
       } catch (error) {
-        console.error("Couldn't tell which hosts I'm signed in to:", (error as Error).message);
+        this.failures[at] = (error as Error).message;
+        console.error("Couldn't tell which hosts I'm signed in to:", this.failures[at]);
       }
     };
-    await Promise.all((this.port.adapters ?? []).map((signedIn, at) => (this.looks[at] ??= ask(signedIn, at).finally(() => (this.looks[at] = undefined)))));
+    await Promise.all((this.port.adapters ?? []).map((adapter, at) => (this.looks[at] ??= ask(adapter, at).finally(() => (this.looks[at] = undefined)))));
+  }
+
+  // The adapters that list nothing, as they couldn't tell what there is [SET-01].
+  get unchecked(): Unchecked[] {
+    return (this.port.adapters ?? []).flatMap(({ provider }, at) => (this.failures[at] && !this.found[at]?.length ? [{ provider, error: this.failures[at] }] : []));
   }
 
   // Each source listed keeps its own part of the state, the same one that's saved.
@@ -126,12 +146,13 @@ export class AttentionService {
   async start(): Promise<void> {
     await this.port.store.moveOldFiles().catch((error) => console.error("Couldn't move the old settings folder:", error));
     this.load(await this.port.store.loadState());
-    await this.reloadConfig().catch(() => {}); // shown as the screen's error
+    // What was listed shows at once, before it's asked whether it is still.
+    this.found = (this.port.adapters ?? []).map((adapter) => this.everListed(adapter.provider).filter((host) => !this.state.hosts[host].unlisted).map((host) => adapter.source(host)));
+    await this.reloadConfig().catch(() => this.list()); // shown as the screen's error
     this.schedule();
     void this.refreshStale();
     for (const feeds of this.sources) feeds.followChecks();
-    // The first list has every host, unless an adapter is late.
-    await this.together([Promise.resolve(true), this.look().then(() => true)]);
+    void this.look(); // behind the first list
   }
 
   connect(paseo: PluginHandlerContext["paseo"]): void {
@@ -237,13 +258,13 @@ export class AttentionService {
     return this.listed(host).source;
   }
 
-  // The notice of the hosts listed beside GitHub: read for these, for good. Saved here and nothing else.
+  // The notice of a host listed beside GitHub: read for these, for good. Saved here and nothing else.
   private announce(hosts: string[]): void {
     this.state.announced = [...new Set([...this.state.announced, ...hosts.filter((host) => host !== GITHUB_HOST)])];
   }
 
-  async gotItHosts(hosts: string[]): Promise<AttentionView> {
-    this.announce(hosts);
+  async gotItHost(host: string): Promise<AttentionView> {
+    this.announce([host]);
     await this.save();
     return this.view();
   }
@@ -594,6 +615,7 @@ export class AttentionService {
     // When the live feed is next refreshed by itself, so the screen reads the view soon after [FRESH-01, FRESH-04].
     const nextAt = Math.min(this.timer ? this.tickAt : Infinity, ...this.sources.map((feeds) => feeds.extraAt));
     const saved = this.sources.map((feeds) => feeds.state);
+    const news = this.sources.find(({ host }) => host !== GITHUB_HOST && !this.state.announced.includes(host));
     return buildView(
       shown.attention,
       shown.history,
@@ -612,7 +634,7 @@ export class AttentionService {
         kept: this.state.kept.filter((row) => this.at(repoPlace(row.repo).host)),
         closeAsks: shown.closeAsks,
         hosts: Object.fromEntries(this.sources.map(({ host, source }) => [host, { provider: source.provider, supports: source.supports }])),
-        newHosts: this.sources.filter(({ host }) => host !== GITHUB_HOST && !this.state.announced.includes(host)).map(({ host, source }) => ({ host, cli: source.cli.name })),
+        ...(news ? { newHost: { host: news.host, cli: news.source.cli.name } } : {}),
         ...(shown.logins ? { logins: shown.logins } : {}),
         ...(this.sources.length ? {} : { everyHostOff: true }),
         revision: this.revision,

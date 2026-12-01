@@ -8,7 +8,7 @@ import { nextUpSources } from "../shared/config";
 import { ago, linkList } from "../shared/format";
 import { historyClear, isClear, nextUpClear, waitingClear } from "../shared/still";
 import { type FeedbackKind, themeName } from "../shared/feedback";
-import { blocks, hostsNotice } from "../shared/hosts";
+import { blocks, hostNotice } from "../shared/hosts";
 import { cleanSingle, unreadChanges, wrapItems } from "../shared/wrap-up";
 import { nudgeLead, tabCounts } from "../shared/item-view";
 import { waitingName } from "../shared/places";
@@ -196,7 +196,7 @@ function AttentionList({
       </View>
       <FeedLine feed={feed} setup={failing ? setup.data : undefined} />
       <UpdateNotice />
-      <HostsNotice hosts={view.newHosts ?? []} busy={act.busy.has("hosts")} onGotIt={act.gotItHosts} openSettings={openSettings} />
+      <HostNotice of={view.newHost} busy={act.busy.has("host")} onGotIt={act.gotItHost} openSettings={openSettings} />
 
       {act.undoable.map((row) => (
         <View key={row.id} style={[styles.panel, styles.row, { justifyContent: "space-between" }]}>
@@ -309,15 +309,14 @@ function AttentionList({
 }
 
 // Work on a host beside GitHub shows without having been asked for, so it's said once, with the way to switch it off [SRC-07].
-function HostsNotice({ hosts, busy, onGotIt, openSettings }: { hosts: NewHost[]; busy: boolean; onGotIt: (hosts: string[]) => void; openSettings?: () => void }) {
+function HostNotice({ of, busy, onGotIt, openSettings }: { of?: NewHost; busy: boolean; onGotIt: (host: string) => void; openSettings?: () => void }) {
   const styles = useStyles();
-  const text = hostsNotice(hosts);
-  if (!text) return null;
+  if (!of) return null;
   return (
     <View style={[styles.card, styles.wrap, { paddingVertical: 11, paddingHorizontal: 14, gap: 12 }]} accessibilityRole="summary" accessibilityLiveRegion="polite">
-      <Text style={[styles.text, { flexGrow: 1, flexShrink: 1, flexBasis: 220, fontSize: 13 }]}>{text}</Text>
+      <Text style={[styles.text, { flexGrow: 1, flexShrink: 1, flexBasis: 220, fontSize: 13 }]}>{hostNotice(of)}</Text>
       <View style={styles.wrap}>
-        <Button label="Got it" variant="calm" busy={busy} disabled={busy} onPress={() => onGotIt(hosts.map(({ host }) => host))} />
+        <Button label="Got it" variant="calm" busy={busy} disabled={busy} onPress={() => onGotIt(of.host)} />
         {openSettings ? <Button label="Settings" variant="ghost" onPress={openSettings} /> : null}
       </View>
     </View>

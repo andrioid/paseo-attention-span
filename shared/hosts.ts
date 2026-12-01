@@ -1,6 +1,7 @@
 import type { FeedStatus, NewHost } from "./attention";
 import { GITHUB_HOST, type ProviderId, repoPlace } from "./identity";
 import type { ConfigStatus, HostStatus, HostSwitched, SetupStatus } from "./setup";
+import { WORDS } from "./words";
 
 // What settings' hosts and the setup checklist say and offer, decided here and drawn by client/coverage-settings.tsx and
 // client/setup.tsx [SET-01, SRC-07].
@@ -40,9 +41,10 @@ export function blocks(status: SetupStatus): boolean {
 
 // The checklist's lines on hosts. One switched off is said only when none is on: until then nothing is missing.
 export function hostLines(status: SetupStatus): ChecklistLine[] {
+  const unchecked = uncheckedLines(status).map((title): ChecklistLine => ({ key: title, state: "optional", title }));
   if (everyHostOff(status))
-    return status.hosts.map(({ host }) => ({ key: `off:${host}`, state: "optional", title: `${host} is switched off`, detail: "Nothing from it is shown or fetched.", help: { label: "Switch on", switchOn: host } }));
-  return status.hosts.flatMap((of) => {
+    return [...status.hosts.map(({ host }): ChecklistLine => ({ key: `off:${host}`, state: "optional", title: `${host} is switched off`, detail: "Nothing from it is shown or fetched.", help: { label: "Switch on", switchOn: host } })), ...unchecked];
+  const lines = status.hosts.flatMap((of): ChecklistLine[] => {
     const { host, cli, status: is } = of;
     if (!is) return [];
     const missing = need(of);
@@ -50,7 +52,10 @@ export function hostLines(status: SetupStatus): ChecklistLine[] {
     const installed: ChecklistLine[] = is.found ? [{ key: `${host}:cli`, state: "done", title: `${cli.title} installed` }] : [];
     return [...installed, missing ? { key, state: "missing", ...missing } : { key, state: "done", title: `Signed in to ${cli.site} as ${is.login}`, ...(is.warning ? { detail: is.warning } : {}) }];
   });
+  return [...lines, ...unchecked];
 }
+
+export const uncheckedLines = ({ unchecked = [] }: Pick<SetupStatus, "unchecked">): string[] => unchecked.map(({ provider, error }) => `${WORDS[provider].provider} couldn't be checked: ${error}`);
 
 export function checklistIntro(status: SetupStatus): string {
   return everyHostOff(status) && !status.config.error ? "Every host is switched off, so there's nothing to show." : "A few things are needed before it can show what's waiting on you.";
@@ -86,12 +91,8 @@ export function projectsLine({ hosts }: Pick<SetupStatus, "hosts">, repos: strin
 
 const listed = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]);
 
-// The notice of hosts newly listed beside GitHub: all in one line.
-export function hostsNotice(hosts: NewHost[]): string | null {
-  if (!hosts.length) return null;
-  const clis = [...new Set(hosts.map(({ cli }) => cli))];
-  return `Attention Span now shows your work on ${listed(hosts.map(({ host }) => host))} too, with the ${clis.length > 1 ? "sign-ins" : "sign-in"} ${listed(clis)} ${clis.length > 1 ? "have" : "has"}.`;
-}
+// The notice of a host newly listed beside GitHub.
+export const hostNotice = ({ host, cli }: NewHost): string => `Attention Span now shows your work on ${host} too, with the sign-in ${cli} has.`;
 
 export interface HostRow {
   host: string;

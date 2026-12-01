@@ -12,7 +12,7 @@ import { gitHubSource } from "./github-source";
 import type { HistoryData, LiveData } from "./model";
 import type { Port } from "./port";
 import { AttentionService } from "./service";
-import type { LiveFound, Source } from "./source";
+import type { Adapter, LiveFound, Source } from "./source";
 import { State, type Store } from "./store";
 
 export const START = Date.parse("2026-11-14T12:00:00Z");
@@ -68,6 +68,19 @@ export function fixtureSource(host: string, settleMs: number): Source {
 export function issuesSource(host: string, facts: Partial<LiveData>): Source {
   return { ...fixtureSource(host, SETTLES), live: async () => ({ data: liveModel(personAt("me", host), facts) }), history: async () => noHistory };
 }
+
+// An adapter listing what it's signed in to each time it's asked.
+export function adapterOf(signedIn: () => Promise<Source[]>): Adapter {
+  const made = new Map<string, Source>();
+  return {
+    provider: "gitlab",
+    source: (host) => made.get(host) ?? made.set(host, fixtureSource(host, SETTLES)).get(host)!,
+    hosts: async () => (await signedIn()).map((source) => (made.set(source.host, source), source.host)),
+  };
+}
+
+// The same adapter, with sources that can do everything.
+export const allowing = (adapter: Adapter): Adapter => ({ ...adapter, source: (host) => ({ ...adapter.source(host), supports: EVERY_ACTION }) });
 
 // GitHub, refreshed only as a test says with what it found, and any `others`.
 type Found = Parameters<ReturnType<typeof builders>["search"]>[0];
@@ -239,7 +252,7 @@ export type BothOptions = { config?: Record<string, unknown>; state?: unknown; s
 export async function both({ config = {}, state = { hosts: { [HOST]: { changes: onHost(HOST, noted) } } }, start = true, signedIn }: BothOptions = {}) {
   const made = fixtureSource(HOST, SETTLES);
   const source = { ...made, live: vi.fn(made.live), history: vi.fn(made.history) };
-  const h = harness(Object.assign(config, { refreshMinutes: 60 }), undefined, { ...(signedIn ? { adapters: [() => signedIn(source)] } : { others: [source] }), state });
+  const h = harness(Object.assign(config, { refreshMinutes: 60 }), undefined, { ...(signedIn ? { adapters: [adapterOf(() => signedIn(source))] } : { others: [source] }), state });
   const serve = (news?: number) => {
     const facts = (when: Date) => {
       const { data, details } = checksDone(fixture(when));

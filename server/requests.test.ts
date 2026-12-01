@@ -9,7 +9,7 @@ import { historyClear, isClear, nextUpClear, waitingClear } from "../shared/stil
 import type * as Ports from "./port";
 import type { Source } from "./source";
 import type { Store } from "./store";
-import { fixtureSource } from "./test-harness";
+import { adapterOf, fixtureSource } from "./test-harness";
 
 // What the server does with the app's requests, as index.server.ts handles them.
 
@@ -38,7 +38,7 @@ async function plugin(fixture: boolean, config = {}, signedIn: () => Promise<Sou
   else vi.doMock("./gh", () => ({ ...gh, NoGh, FIXTURE: false }));
   vi.doMock("./port", async (original) => {
     const port = await original<typeof Ports>();
-    return { ...port, realPort: (store: Store) => ({ ...port.realPort(store), adapters: [signedIn] }) };
+    return { ...port, realPort: (store: Store) => ({ ...port.realPort(store), adapters: [adapterOf(signedIn)] }) };
   });
   const handlers = new Map<string, Handler>();
   const { default: contribute } = await import("../index.server");
@@ -114,6 +114,11 @@ describe("setup and settings", () => {
       stop();
     }
     expect([...gh.runGh.mock.calls, ...gh.graphql.mock.calls, ...gh.graphqlResult.mock.calls]).toEqual([]);
+  });
+
+  it("SET-01: hosts that couldn't be told are said with the setup", async () => {
+    const ask = await plugin(false, {}, () => Promise.reject(new Error("down")));
+    expect(hostLines((await ask("setup.status", {})) as SetupStatus).map(({ title }) => title)).toContain("GitLab couldn't be checked: down");
   });
 
   it("SRC-01: a host signed in to since the start shows once Settings opens", async () => {

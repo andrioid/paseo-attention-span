@@ -1,14 +1,14 @@
 import { FIELD_ROLES } from "../shared/config";
-import type { CliStatus, ConfigStatus, CoverageCheck, CoverageKind, HostCli, HostStatus, SetupStatus } from "../shared/setup";
+import type { CliStatus, ConfigStatus, CoverageCheck, CoverageKind, HostCli, SetupStatus } from "../shared/setup";
 import { graphql, NoGh, runGh } from "./gh";
 import type { Store } from "./store";
 
 // What the setup checklist and settings ask; GitHub's answers are its adapter's (github-source.ts), made up in previews (fixture.ts).
 
 // What the setup checklist and settings' hosts need [SET-01, SRC-07]. Asked only when Attention Span can't load or Settings opens.
-export async function setupStatus(store: Pick<Store, "loadConfig">, hosts: () => Promise<HostStatus[]>): Promise<SetupStatus> {
+export async function setupStatus(store: Pick<Store, "loadConfig">, hosts: () => Promise<Omit<SetupStatus, "config">>): Promise<SetupStatus> {
   const [found, config] = await Promise.all([hosts(), configStatus(store)]);
-  return { hosts: found, config };
+  return { ...found, config };
 }
 
 export const GH: HostCli = { name: "gh", title: "GitHub CLI", site: "GitHub", signIn: "gh auth login", install: "https://cli.github.com" };

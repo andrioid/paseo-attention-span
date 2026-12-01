@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { ACTION_NEEDS, type AttentionView, EVERY_ACTION } from "../shared/attention";
+import { ACTION_NEEDS, type AttentionView } from "../shared/attention";
 import type { EndedMergeRequest, IssueThread, MergeRequest } from "./gitlab-adapter";
-import { gitLabHosts } from "./gitlab-source";
+import { gitLabHost } from "./gitlab-source";
 import type { GlabAnswer, RunGlab } from "./glab";
-import { at, doing, harness, MINUTE, notes, now } from "./test-harness";
+import { allowing, at, doing, harness, MINUTE, notes, now } from "./test-harness";
 
 // GitLab's live lists, from what GitLab answers to what the screen shows. GitLab and glab are made up, and answer each request.
 
@@ -46,6 +46,7 @@ function gitLab(has: Partial<{ mine: MergeRequest[]; reviews: MergeRequest[]; me
   const run: RunGlab = async (args, { input }) => {
     const host = args[args.indexOf("--hostname") + 1];
     const answer = (body: unknown, code = 0) => ({ code, stdout: JSON.stringify(body), stderr: "" });
+    if (args[0] === "config") return { code: 0, stdout: "gitlab.com\n", stderr: "" };
     if (args[0] === "auth") return answer({ hosts: [{ host: "gitlab.com", state: "success", user: "me" }] });
     if (host !== "gitlab.com") throw new Error(`Asked of ${host}`);
     if (site.broken) return site.broken;
@@ -70,8 +71,8 @@ function gitLab(has: Partial<{ mine: MergeRequest[]; reviews: MergeRequest[]; me
 
 // The service on it, allowing actions GitLab's source will have, so what it would offer shows; or only its own.
 async function shown(site: ReturnType<typeof gitLab>, config: Record<string, unknown> = {}, own = false) {
-  const hosts = gitLabHosts(site.run);
-  const h = harness({ refreshMinutes: 600, ...config }, undefined, { adapters: [own ? hosts : async (saved) => (await hosts(saved)).map((source) => ({ ...source, supports: EVERY_ACTION }))] });
+  const adapter = gitLabHost(site.run);
+  const h = harness({ refreshMinutes: 600, ...config }, undefined, { adapters: [own ? adapter : allowing(adapter)] });
   await h.start();
   const refresh = () => (h.jump(MINUTE), h.service.get("live"));
   return { ...h, refresh, view: await now(h.service) };

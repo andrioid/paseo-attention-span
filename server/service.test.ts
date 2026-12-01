@@ -9,7 +9,7 @@ import { builders, fixture, REPO } from "./fixture";
 import type { Port } from "./port";
 import type { AttentionService } from "./service";
 import { SETTLE_MS } from "./view";
-import { at, checksDone, deferred, finished, fixtureSource, harness, MINUTE, never, notedOn, notes, now, settle, START, stateBefore } from "./test-harness";
+import { adapterOf, at, checksDone, deferred, finished, fixtureSource, harness, MINUTE, never, notedOn, notes, now, settle, START, stateBefore } from "./test-harness";
 
 const KEY = `${REPO}#101`; // a PR of mine in Doing
 
@@ -744,8 +744,8 @@ describe("load on GitHub", () => {
   const other = fixtureSource("git.example.com", 5_000);
   it.each([
     ["always listed", { others: [other] }],
-    ["found by its adapter", { adapters: [async () => [other]] }],
-    ["of an adapter signed in nowhere", { adapters: [async () => []] }],
+    ["found by its adapter", { adapters: [adapterOf(async () => [other])] }],
+    ["of an adapter signed in nowhere", { adapters: [adapterOf(async () => [])] }],
   ])("GH-01: another source, %s, costs GitHub nothing more", async (_how, beside) => {
     expect((await anHour(beside)).requests).toBeLessThanOrEqual((await anHour()).requests);
   });

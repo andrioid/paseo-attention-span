@@ -39,7 +39,7 @@ describe("setup", () => {
 
   it("SET-01: reports a broken config.json with the reason", async () => {
     await writeFile(join(dir, "config.json"), "{ not json");
-    const result = await setupStatus(store, async () => [github(await fixtureAnswers.ghStatus())]);
+    const result = await setupStatus(store, async () => ({ hosts: [github(await fixtureAnswers.ghStatus())] }));
     expect(result.hosts[0].status?.login).toBe("me");
     expect(result.config.error).toMatch(/Can't read .*config\.json/);
   });

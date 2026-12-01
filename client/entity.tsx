@@ -2,7 +2,7 @@ import { Text, View } from "react-native";
 import { type GithubColor, type IssueProject, type NextUpIssue, type Viewer } from "../shared/attention";
 import type { FieldRole } from "../shared/config";
 import { shortValue } from "../shared/format";
-import { hostNamed, placeText } from "../shared/places";
+import { placeText } from "../shared/places";
 import { type Named, numberOf, wordsAt } from "../shared/words";
 import { type IconName, providerIcon } from "./icons";
 import { usePlaces } from "./places";
@@ -25,17 +25,10 @@ function NumberText({ of }: { of: Named }) {
   return <Text style={useStrongText()}>{numberOf(of, hosts)}</Text>;
 }
 
-// A row under a card: its number, with its provider's mark and its host as the card's. `marked` rows show that mark elsewhere.
+// A row under a card: its number, with its provider's mark as the card's. `marked` rows show that mark elsewhere.
 export function RowMeta({ of, marked, ...rest }: { of: Named; marked: boolean } & Omit<Parameters<typeof Meta>[0], "lead" | "mark">) {
-  const places = usePlaces();
-  const host = hostNamed(places, of.repo);
-  const lead = (
-    <>
-      <NumberText of={of} />
-      {host ? ` · ${host}` : null}
-    </>
-  );
-  return <Meta mark={places.several && !marked ? <ProviderMark repo={of.repo} /> : null} lead={lead} {...rest} />;
+  const { several } = usePlaces();
+  return <Meta mark={several && !marked ? <ProviderMark repo={of.repo} /> : null} lead={<NumberText of={of} />} {...rest} />;
 }
 
 // "#160 · acme/shop", to lead a Meta line: the number on its own first, then the repo with its name standing out from its
@@ -56,12 +49,11 @@ export function RepoText({ repo, viewer, bold }: { repo: string; viewer: Viewer 
   const { c } = useStyles();
   const text = useStrongText();
   const strong = bold ? { color: c.foreground, fontWeight: "600" as const } : text;
-  const { owner, name, host } = placeText(usePlaces(), repo, viewer);
+  const { owner, name } = placeText(repo, viewer);
   return (
     <>
       {owner}
       <Text style={strong}>{name}</Text>
-      {host ? ` · ${host}` : null}
     </>
   );
 }
