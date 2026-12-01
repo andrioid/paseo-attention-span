@@ -174,7 +174,7 @@ describe("👍", () => {
 });
 
 // Each change to a merge request, as the app asks for it.
-const changes: [name: string, input: object][] = [["pr.ready", { ready: true }], ["pr.request-reviewers", { reviewers: ["bob"], on: true }], ["pr.close", { comment: "No" }], ["pr.reopen", {}], ["pr.update-branch", {}], ["checks.rerun", { failing: [{ pr: 1, checks: [], runs: [{ id: 70, attempt: 1 }] }] }]];
+const changes: [name: string, input: object][] = [["pr.ready", { ready: true }], ["pr.request-reviewers", { reviewers: ["bob"], on: true }], ["pr.close", { comment: "No" }], ["pr.reopen", {}], ["pr.update-branch", {}], ["pr.auto-merge", { on: true }], ["pr.auto-merge", { on: false }], ["checks.rerun", { failing: [{ pr: 1, checks: [], runs: [{ id: 70, attempt: 1 }] }] }]];
 
 describe("every change to a merge request", () => {
   const elsewhere: [string, Partial<Target>][] = [
@@ -482,5 +482,52 @@ describe("Update branch", () => {
     expect(await problem()).toBe(FAILED);
     site.mine = [behind({ diffHeadSha: sha("b") })];
     expect(await problem()).toBeUndefined();
+  });
+});
+
+describe("Auto-merge", () => {
+  const rest = `projects/${encodeURIComponent(PATH)}/merge_requests/1`;
+  const running = (fields: object = {}) => mr(1, { detailedMergeStatus: "CI_STILL_RUNNING", headPipeline: { status: "RUNNING" }, availableAutoMergeStrategies: ["merge_when_checks_pass"], ...fields });
+
+  it("PRS-10, ATT-14: turns it on once, on the head I saw, and Undo turns it off", async () => {
+    site.mine = [running()];
+    site.write = () => ({ body: { state: "opened", merge_when_pipeline_succeeds: true } });
+    const { ask, view } = await plugin();
+    const { actions, target } = card(await view())!;
+    expect(actions).toEqual(["automerge"]);
+    expect(chips(await ask("pr.auto-merge", { key: key(1), target, on: true }))).toContain("auto-merge on");
+    expect(site.sent).toEqual([{ what: `PUT ${rest}/merge`, with: { sha: sha("a"), auto_merge: true, merge_when_pipeline_succeeds: true } }]);
+    site.sent = [];
+    expect(chips(await ask("pr.auto-merge", { key: key(1), target, on: false }))).not.toContain("auto-merge on");
+    expect(site.sent).toEqual([{ what: `POST ${rest}/cancel_merge_when_pipeline_succeeds`, with: {} }]);
+  });
+
+  it.each<[string, object]>([
+    ["the project doesn't allow it", { availableAutoMergeStrategies: [] }],
+    ["I may not merge it", { userPermissions: { canMerge: false } }],
+    ["a merge train is on", { mergeTrainsCount: 0, availableAutoMergeStrategies: ["merge_when_checks_pass", "add_to_merge_train_when_checks_pass"] }],
+  ])("PRS-10: isn't offered where %s", async (_why, fields) => {
+    site.mine = [running(fields)];
+    const view = await (await plugin()).view();
+    expect(card(view)).toBeDefined();
+    expect(offered(view)).not.toContain("automerge");
+  });
+
+  it.each<[string, Answer, RegExp]>([
+    ["the head moved", refused(409, "SHA does not match HEAD of source branch: abc"), /GitLab says: SHA does not match HEAD/],
+    ["it doesn't turn it on", { body: { state: "opened", merge_when_pipeline_succeeds: false } }, /didn't turn it on/],
+  ])("PRS-10: where GitLab says %s, that's said and it isn't shown as on", async (_how, answer, says) => {
+    site.mine = [running()];
+    site.write = () => answer;
+    const { ask, get } = await plugin();
+    await expect(ask("pr.auto-merge", { key: key(1), target: card(await get())!.target, on: true })).rejects.toThrow(says);
+    expect(chips(await get())).not.toContain("auto-merge on");
+  });
+
+  it.each(["pr.auto-merge", "pr.update-branch"])("PRS-04: %s sends nothing without the head I saw", async (name) => {
+    site.mine = [running()];
+    const { ask, get } = await plugin();
+    for (const headRefOid of [undefined, "", "main", `${sha("a")}\n`]) await expect(ask(name, { key: key(1), target: { ...card(await get())!.target, headRefOid }, on: true })).rejects.toThrow("latest commit");
+    expect(site.sent).toEqual([]);
   });
 });

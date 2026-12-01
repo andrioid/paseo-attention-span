@@ -76,6 +76,12 @@ export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliS
     return `projects/${encodeURIComponent(path)}/merge_requests/${iid}`;
   };
 
+  // The head I saw, which GitLab compares with its own [PRS-04].
+  function seen({ headRefOid: sha }: Target): string {
+    if (!sha || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha)) throw new Error("Attention Span doesn't know its latest commit. Refresh and try again.");
+    return sha;
+  }
+
   async function turn(target: Target, event: "close" | "reopen", state: string): Promise<void> {
     const after = await send<{ state?: string }>("PUT", restOf(target), { state_event: event });
     if (after?.state !== state) throw new Error(`GitLab left it ${after?.state ?? "as it was"}.`);
@@ -106,11 +112,12 @@ export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliS
     // PRS-04]. Done once GitLab says so, and failed with its reason. One that takes longer is left to what lists say of it.
     async updateBranch(target: Target) {
       const path = restOf(target);
+      const sha = seen(target);
       const read = () => ask.rest<{ state: string; sha: string | null; rebase_in_progress?: boolean; merge_error?: string | null; diverged_commits_count?: number }>(`${path}?include_rebase_in_progress=true&include_diverged_commits_count=true`);
       const before = await read();
       if (!before) throw new Error(`${target.key ?? path} couldn't be read on ${host}.`);
       if (before.state !== "opened") throw new Error(`GitLab says it's ${before.state}.`);
-      if (!before.sha || before.sha !== target.headRefOid) throw new Error("It has commits you haven't seen. Refresh and try again.");
+      if (before.sha !== sha) throw new Error("It has commits you haven't seen. Refresh and try again.");
       if (before.rebase_in_progress) throw new Error("GitLab is rebasing it already.");
       await send("PUT", `${path}/rebase`, {});
       let ran = false;
@@ -124,6 +131,15 @@ export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliS
         if (now.merge_error && (now.merge_error !== before.merge_error || (ran && !moved))) throw new Error(`GitLab says: ${now.merge_error}`);
         if (moved) return;
       }
+    },
+
+    // Merges once checks pass, on the head I saw; or not any more. Both names of it, as one that doesn't know either would merge
+    // at once. GitLab merges at once too when they've passed by then [PRS-10].
+    async setAutoMerge(target: Target, on: boolean) {
+      const path = restOf(target);
+      if (!on) return void (await send("POST", `${path}/cancel_merge_when_pipeline_succeeds`, {}));
+      const after = await send<{ state?: string; merge_when_pipeline_succeeds?: boolean; merge_error?: string | null }>("PUT", `${path}/merge`, { sha: seen(target), auto_merge: true, merge_when_pipeline_succeeds: true });
+      if (!after?.merge_when_pipeline_succeeds && after?.state !== "merged") throw new Error(after?.merge_error ? `GitLab says: ${after.merge_error}` : "GitLab didn't turn it on.");
     },
 
     // Close a stale draft; comment only when I wrote one [PRS-07].
