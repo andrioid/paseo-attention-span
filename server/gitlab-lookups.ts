@@ -2,6 +2,7 @@ import { parseKey, repoPlace } from "../shared/identity";
 import { sameName } from "../shared/names";
 import { closedIssue, type ClosedWorkItem, type DoneIssue, type FinishedMergeRequest, hands, type Held, listed, mergedChange, type Nodes, person, type ProjectIssues, projectIssues, reviewedChange, stateOf, type User } from "./gitlab-adapter";
 import { type Ask, contextOf } from "./gitlab-ask";
+import { covering } from "./gitlab-unclaimed";
 import { HANDS, ISSUES, STATE } from "./gitlab-queries";
 import type { Hands, Person, ReferencedIssue, Reopening } from "./model";
 import { historySince } from "./time-zone";
@@ -93,17 +94,18 @@ export function gitLabHistory(ask: Ask, login: () => string | null): Source["his
     if (!mine.list.mrs || !asked.list.mrs) throw new Error(`${ask.host} left out a list.`);
 
     const at = contextOf(ask.host, me);
-    const merged = present(listed(mine.list.mrs).map((mr) => mergedChange(mr, at)));
+    const covered = covering(config);
+    const merged = present(listed(mine.list.mrs).map((mr) => mergedChange(mr, at))).filter(covered);
     // An approval of my own isn't a review.
     const reviews = [...listed(asked.list.mrs), ...listed(approved.list)].filter(({ author }) => !sameName(author?.username, me.username));
     const by = new Map<string, Person | null>(closers(closed.closedIssues).map((item) => [item.id.replace("/WorkItem/", "/Issue/"), person(item.closedBy, at)]));
-    const done = present(listed(closed.list).map((issue) => closedIssue(issue, by, at)));
+    const done = present(listed(closed.list).map((issue) => closedIssue(issue, by, at))).filter(covered);
     const doneKeys = new Set(done.map(({ key }) => key));
     const refs = refsOf(merged.flatMap(({ linked, closing }) => [...linked, ...closing])).filter((ref) => !doneKeys.has(refKey(ref)));
     return {
       viewer: person(me as User, at)!,
       merged,
-      reviewed: present([...new Map(reviews.map((mr) => [mr.id, mr])).values()].map((mr) => reviewedChange(mr, at))),
+      reviewed: present([...new Map(reviews.map((mr) => [mr.id, mr])).values()].map((mr) => reviewedChange(mr, at))).filter(covered),
       closed: done,
       referenced: await lookUpIssues(ask, refs),
     };

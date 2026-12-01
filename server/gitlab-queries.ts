@@ -1,3 +1,5 @@
+import type { Place } from "./gitlab-unclaimed";
+
 // What GitLab is asked: a query per list for a live refresh and for History, and lookups by alias [GH-01]. GitLab counts what
 // a query could return against a limit of 250; the dearest of these is about 200.
 
@@ -18,6 +20,7 @@ export const OPTIONAL = [
   "CurrentUser.workItems",
   "WorkItem.closedBy",
   "WorkItem.movedToWorkItemUrl",
+  "Issue.type",
 ] as const;
 type Optional = (typeof OPTIONAL)[number];
 
@@ -68,6 +71,9 @@ function fragments(missing: ReadonlySet<string>) {
   };
 }
 
+// An issue to pick up.
+const pickable = (missing: ReadonlySet<string>) => `id iid title webUrl createdAt reference(full: true) ${missing.has("Issue.type") ? "" : "type"} labels(first: 20) { nodes { title } }`;
+
 const FINISHED = `id iid title webUrl mergedAt project { fullPath } author { ${WHO} } mergeUser { ${WHO} } labels(first: 20) { nodes { title } }`;
 
 // Each list's query, with what it's asked with.
@@ -84,7 +90,7 @@ export const LISTS = {
   todos: (missing: ReadonlySet<string>) => `query { ${ME} list: currentUser { todos(action: [mentioned, directly_addressed], state: [pending, done], type: [MERGEREQUEST, ISSUE], sort: CREATED_DESC, first: 30) { nodes {
     createdAt target { __typename ... on MergeRequest { ${fragments(missing).thread} } ... on Issue { ${fragments(missing).issueThread} } }
   } } } }`,
-  assigned: (missing: ReadonlySet<string>) => `query($logins: [String!]${saysCloser(missing) ? ", $since: Time!" : ""}) { ${ME} list: issues(assigneeUsernames: $logins, state: opened, first: 50, sort: UPDATED_DESC) { nodes { id iid title webUrl createdAt reference(full: true) labels(first: 20) { nodes { title } } } }
+  assigned: (missing: ReadonlySet<string>) => `query($logins: [String!]${saysCloser(missing) ? ", $since: Time!" : ""}) { ${ME} list: issues(assigneeUsernames: $logins, state: opened, first: 50, sort: UPDATED_DESC) { nodes { ${pickable(missing)} } }
     ${closedBy(missing, 50)} }`,
 
   // History's, each from `since`, which has a time of day.
@@ -95,7 +101,7 @@ export const LISTS = {
   reviewed: () => `query($since: Time!) { ${ME} list: currentUser { mrs: reviewRequestedMergeRequests(state: merged, reviewStates: [APPROVED, REQUESTED_CHANGES], mergedAfter: $since, first: 100, sort: MERGED_AT_DESC) { nodes { ${FINISHED} } } } }`,
   // Where my approval stood, a reviewer or not.
   approved: () => `query($since: Time!, $logins: [String!]) { ${ME} list: mergeRequests(approvedBy: $logins, state: merged, mergedAfter: $since, first: 100, sort: MERGED_AT_DESC) { nodes { ${FINISHED} } } }`,
-  closed: (missing: ReadonlySet<string>) => `query($since: Time!, $logins: [String!]) { ${ME} list: issues(assigneeUsernames: $logins, state: closed, closedAfter: $since, first: 100, sort: CLOSED_AT_DESC) { nodes { id iid title webUrl closedAt moved reference(full: true) labels(first: 20) { nodes { title } } } }
+  closed: (missing: ReadonlySet<string>) => `query($since: Time!, $logins: [String!]) { ${ME} list: issues(assigneeUsernames: $logins, state: closed, closedAfter: $since, first: 100, sort: CLOSED_AT_DESC) { nodes { id iid title webUrl closedAt moved reference(full: true) ${missing.has("Issue.type") ? "" : "type"} labels(first: 20) { nodes { title } } } }
     ${closedBy(missing, 100)} }`,
 };
 
@@ -108,6 +114,12 @@ export const HANDS = {
   query: (id: string) => (/\/Issue\//.test(id) ? `issue(${gid(id)}) { id iid title webUrl state reference(full: true) ${HELD} }` : `mergeRequest(${gid(id)}) { id iid title webUrl state project { fullPath } ${HELD} }`),
 };
 export const STATE = { size: 20, query: (id: string) => `mergeRequest(${gid(id)}) { id iid title state project { id } }` };
+// Open issues nobody is assigned to, the newest, of a group with its subgroups, of a project, or of my own projects.
+export const UNCLAIMED = ({ kind, path }: Place, missing: ReadonlySet<string>) => {
+  const issues = (first: number, more = "") => `issues(state: opened, assigneeWildcardId: NONE, ${more}sort: CREATED_DESC, first: ${first}) { nodes { ${pickable(missing)} } }`;
+  if (kind === "mine") return `currentUser { namespace { projects(first: 20) { nodes { archived ${issues(20)} } } } }`;
+  return kind === "group" ? `group(fullPath: ${JSON.stringify(path)}) { ${issues(50, "includeSubgroups: true, ")} }` : `project(fullPath: ${JSON.stringify(path)}) { archived ${issues(50)} }`;
+};
 // A project's issues, at most 20, with the merge requests that close each.
 export const ISSUES = {
   size: 4,

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { liftActive, type NewHost, type Section, type SectionId, SECTIONS, TAB_FEED, type TabId, type WaitingGroup, waitingKey } from "../shared/attention";
 import { inProgressEntries, type StartedIssue, withInProgress } from "../shared/in-progress";
-import { nextUpSources } from "../shared/config";
+import { nextUpSources, sourceRepo } from "../shared/config";
 import { ago, linkList } from "../shared/format";
 import { historyClear, isClear, nextUpClear, waitingClear } from "../shared/still";
 import { type FeedbackKind, themeName } from "../shared/feedback";
@@ -272,7 +272,7 @@ function AttentionList({
           unclaimed={shown.unclaimed}
           unclaimedFrom={view.unclaimedFrom}
           selected={view.scopes}
-          sources={nextUpSources(view.config)}
+          sources={nextUpSources(view.config, view.hosts)}
           selectedSources={view.sources}
           projects={view.projects}
           selectedProjects={view.projectFilter}
@@ -280,7 +280,7 @@ function AttentionList({
           byRepo={view.unclaimedByRepo ?? false}
           onByRepo={(on) => act.groupNextUp(view, on)}
           // Narrowed to one repository, a new issue starts there [ISS-01].
-          onNewIssue={() => setNewIssue({ nextUp: view.sources.length === 1 && view.sources[0].startsWith("repo:") ? view.sources[0].slice(5) : undefined })}
+          onNewIssue={() => setNewIssue({ nextUp: view.sources.length === 1 ? sourceRepo(view.sources[0]) : undefined })}
           agents={actions.agents}
           viewer={view}
           busy={act.busy}

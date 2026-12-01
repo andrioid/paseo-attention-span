@@ -276,12 +276,12 @@ export function stackMetaChips(item: Item, targetRow: SubRow | undefined): Chip[
 
 // Each tab's count: History's finished work in the weeks it shows [HIS-01], Doing with Wrap up's rows [ATT-09, ATT-22], work
 // waiting on several people once, and every issue in Next up.
-function nextUpUnclaimed(view: Pick<AttentionView, "unclaimed" | "scopes" | "config" | "sources" | "projects" | "projectFilter">) {
-  return nextUpFilter({ unclaimed: view.unclaimed, selected: view.scopes, sources: nextUpSources(view.config), selectedSources: view.sources, projects: view.projects, selectedProjects: view.projectFilter }).shown;
+function nextUpUnclaimed(view: Pick<AttentionView, "unclaimed" | "scopes" | "config" | "sources" | "projects" | "projectFilter" | "hosts">) {
+  return nextUpFilter({ unclaimed: view.unclaimed, selected: view.scopes, sources: nextUpSources(view.config, view.hosts), selectedSources: view.sources, projects: view.projects, selectedProjects: view.projectFilter }).shown;
 }
 
 export function tabCounts(
-  view: Pick<AttentionView, "history" | "count" | "waiting" | "assigned" | "unclaimed" | "scopes" | "config" | "sources" | "projects" | "projectFilter">,
+  view: Pick<AttentionView, "history" | "count" | "waiting" | "assigned" | "unclaimed" | "scopes" | "config" | "sources" | "projects" | "projectFilter" | "hosts">,
   wrap: WrapItem[],
 ): Record<TabId, number> {
   return {

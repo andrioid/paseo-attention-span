@@ -1,17 +1,17 @@
 import { type Attention, type AttentionView, type DismissTab, type FeedId, changesOn, type FeedStatus, type HistoryFilter, type Item, memberKeys, type ProjectsAccess, type Reviewer, SOURCE_ACTIONS, type SourceAction, type Target } from "../shared/attention";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
-import { AttentionConfig, type FieldRole, offHosts } from "../shared/config";
+import { AttentionConfig, coverageOf, type FieldRole, offHosts } from "../shared/config";
 import { newIssueRepos } from "../shared/new-issue";
 import type { HostStatus, HostSwitched, IssueField, Unchecked } from "../shared/setup";
 import type { ArchiveOutcome, ArchiveTarget, KeptRow, KeptWorktree } from "../shared/archive";
-import { combineParts, combineStatuses, ownIds } from "./combine";
+import { combineParts, combineStatuses } from "./combine";
 import type { Port } from "./port";
 import { isTimeZone } from "./time-zone";
 import { type Able, type Adapter, canDo, type Source, supportsOf } from "./source";
 import { type Change, SourceFeeds } from "./source-feeds";
 import { type Dismissed, type Memory, SourceState, State, toMemory, toSaved } from "./store";
 import { buildView, dismissedIn, dismissing } from "./view";
-import { GITHUB_HOST, hostOfKey, type ProviderId, repoPlace } from "../shared/identity";
+import { GITHUB_HOST, hostOfKey, ownIds, type ProviderId, repoPlace } from "../shared/identity";
 import { keySet, uniqueKeys } from "../shared/names";
 import { itemOfSession } from "../shared/item-sessions";
 import { closedBranches } from "../shared/linked-sessions";
@@ -67,10 +67,10 @@ export class AttentionService {
         before.find(({ host }) => host === source.host) ??
         new SourceFeeds(source, {
           port: this.port,
-          config: () => this.config,
+          config: () => ({ ...this.config, ...coverageOf(this.config, source.provider) }),
           timeZone: () => this.timeZone,
           reloadConfig: () => this.reloadConfig(),
-          projectRepos: async (host) => (await this.projectRepos()).filter((repo) => repoPlace(repo).host === host),
+          projectRepos: async (host) => (await this.listProjects(), this.projectsOn(host)),
           changed: () => this.changed(),
           save: () => this.save(),
           grouped: () => this.shown().attention?.items ?? [],
@@ -426,7 +426,7 @@ export class AttentionService {
     const github = this.at(GITHUB_HOST);
     const live = github?.state.live?.attention;
     const shown = [...(live?.unclaimed ?? []), ...(live?.assigned ?? [])].map((issue) => issue.repo);
-    const owners = [...orgs, ...nextUp.orgs, ...[...repos, ...nextUp.repos, ...this.state.projectRepos, ...shown].map((repo) => repo.split("/")[0])];
+    const owners = [...orgs, ...nextUp.orgs, ...[...repos, ...nextUp.repos, ...this.projectsOn(GITHUB_HOST), ...shown].map((repo) => repo.split("/")[0])];
     return github?.source.issueFields?.(uniqueKeys(owners)) ?? [];
   }
 
@@ -532,9 +532,11 @@ export class AttentionService {
     cancel();
   }
 
-  // My Paseo projects' GitHub repos, where Next up looks when no repos are chosen [NXT-08].
+  private projectsOn = (host: string) => this.state.projectRepos.filter((repo) => repoPlace(repo).host === host);
+
+  // My Paseo projects' repositories, where Next up looks when none are chosen [NXT-08].
   // Without a connection yet, or if listing fails, the last list is used.
-  private async projectRepos(): Promise<string[]> {
+  private async listProjects(): Promise<void> {
     if (this.paseo) {
       try {
         this.state.projectRepos = await this.port.paseo.projectRepos(this.paseo);
@@ -542,7 +544,6 @@ export class AttentionService {
         console.error("Couldn't list Paseo projects:", error);
       }
     }
-    return this.state.projectRepos;
   }
 
   // Whether the gh login may read projects, for Settings [NXT-12].
@@ -596,7 +597,7 @@ export class AttentionService {
     if (!this.isListed(GITHUB_HOST)) return [];
     const shown = [...(attention?.items ?? []), ...(this.at(GITHUB_HOST)?.state.history?.items ?? [])].map((item) => item.repo);
     const issues = [...(attention?.unclaimed ?? []), ...(attention?.assigned ?? [])].map((issue) => issue.repo);
-    return newIssueRepos(this.config, this.state.projectRepos, [...shown, ...issues], attention?.login ?? null);
+    return newIssueRepos(this.config, this.projectsOn(GITHUB_HOST), [...shown, ...issues], attention?.login ?? null);
   }
 
   // Every source's lists as one.

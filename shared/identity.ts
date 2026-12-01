@@ -15,6 +15,16 @@ export const GITHUB_HOST = "github.com";
 
 export type Sigil = "#" | "!" | "-";
 
+// A source's own ids, as the view has them: a note's, a Next up source's, a board's. GitHub's are bare, as they were saved
+// and the app has sent them back since before there were others; another's start with its host, so they can't be GitHub's.
+const prefix = (host: string) => (host === GITHUB_HOST ? "" : `${host}/`);
+export const shownId = (host: string, id: string): string => `${prefix(host)}${id}`;
+// The other way: those of `ids` that are this source's, as it knows them. GitHub's ledger doesn't know another's id.
+export const ownIds = (host: string, ids: string[]): string[] => ids.filter((id) => id.startsWith(prefix(host))).map((id) => id.slice(prefix(host).length));
+
+// Whether a path is in a group or any of its subgroups.
+export const within = (path: string, group: string): boolean => path.toLowerCase().startsWith(`${group.toLowerCase()}/`);
+
 export interface RepoPlace {
   host: string;
   path: string;
@@ -81,12 +91,6 @@ export function hostOfKey(key: string): string {
 export function repoOfProject(projectKey: string | null | undefined): string | null {
   const match = /^remote:([^/:]+)(?::\d+)?\/(.+)$/i.exec(projectKey ?? "");
   return match ? repoOf({ host: match[1], path: match[2] }) : null;
-}
-
-// The same for a project on github.com, the only host covered so far.
-export function githubRepoOf(projectKey: string | null | undefined): string | null {
-  const repo = repoOfProject(projectKey);
-  return repo && onGitHub(repo) ? repo : null;
 }
 
 // The repository of a git remote, https or ssh, in either spelling; a port isn't part of the host's name.

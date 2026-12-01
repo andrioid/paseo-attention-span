@@ -1,6 +1,6 @@
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import type { ArchiveResult } from "../shared/archive";
-import { githubRepoOf } from "../shared/identity";
+import { repoOfProject } from "../shared/identity";
 import type { SessionWorkspaceEntry } from "../shared/item-sessions";
 import type { PaseoAgentEntry } from "../shared/linked-sessions";
 import { everyPage } from "../shared/paging";
@@ -22,7 +22,7 @@ export interface Port {
   // Every other kind of source.
   adapters?: Adapter[];
   paseo: {
-    // My Paseo projects' GitHub repos [NXT-08].
+    // My Paseo projects' repositories, on any host [NXT-08].
     projectRepos(paseo: Paseo): Promise<string[]>;
     // Archives sessions, and `worktrees` kept before, tried again on their own [ATT-22].
     archive(paseo: Paseo, agentIds: string[], confirm: boolean, terminals: string[], worktrees: string[]): Promise<ArchiveResult>;
@@ -53,7 +53,7 @@ export function realPort(store: Store): Port {
     paseo: {
       projectRepos: async (paseo) => {
         const { projects } = await paseo.projects.list();
-        return [...new Set(projects.map((project) => githubRepoOf(project.projectKey)).filter((repo): repo is string => !!repo))].sort();
+        return [...new Set(projects.map((project) => repoOfProject(project.projectKey)).filter((repo): repo is string => !!repo))].sort();
       },
       archive: archiveSessions,
       sessions: async (paseo) => {

@@ -6,6 +6,7 @@ import { gitLabActions } from "./gitlab-actions";
 import { type Ask, contextOf, gitLabAsk, signIn } from "./gitlab-ask";
 import { gitLabContext, gitLabDefaultBranch, gitLabDetails } from "./gitlab-context";
 import { closers as closersOf, gitLabHistory, lookUpHands, lookUpIssues, lookUpReopenings, present, refsOf } from "./gitlab-lookups";
+import { covering, unclaimedIssues, unclaimedPlaces } from "./gitlab-unclaimed";
 import { glabError, NoGlab, parsed, type RunGlab } from "./glab";
 import type { EndedChange, Person } from "./model";
 import type { Adapter, LiveAsk, LiveFound, Source } from "./source";
@@ -78,7 +79,7 @@ async function readsOnly(run: RunGlab, host: string, { api_endpoint = `https://$
 
 const DAY_MS = 86_400_000;
 
-// One refresh: a request per list, in parallel, however much is on them. `login` is who I was when last asked, for my assigned
+// One refresh: a request per list and place Next up looks, in parallel, however much is on them. `login` is who I was when last asked, for my assigned
 // issues, which GitLab wants by name.
 function gitLabLive(ask: Ask, login: () => string | null): Source["live"] {
   const { host, list } = ask;
@@ -108,28 +109,31 @@ function gitLabLive(ask: Ask, login: () => string | null): Source["live"] {
     return by ? { ...mr, by } : mr;
   }
 
-  return async ({ now, config, login: last }: LiveAsk): Promise<LiveFound> => {
+  return async ({ now, config, projectRepos, login: last }: LiveAsk): Promise<LiveFound> => {
     const since = new Date(now.getTime() - config.mentionDays * DAY_MS).toISOString();
     const known = last ?? login();
     const issues = (me: string) => list<Nodes<AssignedIssue>, { closedIssues?: { workItems: Nodes<ClosedWorkItem> | null } | null }>("assigned", { logins: [me], since });
-    const [mine, reviews, over, todos, first] = await Promise.all([
+    const { from, places } = unclaimedPlaces(config, projectRepos);
+    const covered = covering(config);
+    const [mine, reviews, over, todos, first, unclaimed] = await Promise.all([
       list<{ mine: Nodes<MergeRequest> | null }>("mine"),
       list<{ reviews: Nodes<MergeRequest> | null }>("reviews"),
       list<{ merged: Nodes<EndedMergeRequest> | null; closed: Nodes<EndedMergeRequest> | null }>("ended", { since }),
       list<{ todos: Nodes<{ createdAt: string; target: MergeRequestThread | IssueThread | { __typename?: undefined } | null }> | null }>("todos"),
       known ? issues(known) : null,
+      unclaimedIssues(ask, places),
     ]);
     const { me } = mine;
     // Signed in as someone else since, or not known before.
     const own = first && sameName(known, me.username) ? first : await issues(me.username);
-    if ([reviews, over, todos, own].some((answer) => !sameName(answer.me.username, me.username))) throw new Error(`Another account signed in to ${host} meanwhile.`);
+    if ([reviews, over, todos, own, unclaimed].some((answer) => answer.me && !sameName(answer.me.username, me.username))) throw new Error(`Another account signed in to ${host} meanwhile.`);
     const lists = [mine.list.mine, reviews.list.reviews, over.list.merged, over.list.closed, todos.list.todos];
     if (lists.some((found) => !found)) throw new Error(`${host} left out a list.`);
 
     ask.account = me.username;
     const at = contextOf(host, me);
-    const merged = present(listed(over.list.merged).map((mr) => ended(mr, true, at))).filter(({ closedAt }) => closedAt >= since);
-    const closed = present(listed(over.list.closed).map((mr) => ended(mr, false, at))).filter(({ closedAt }) => closedAt >= since);
+    const merged = present(listed(over.list.merged).map((mr) => ended(mr, true, at))).filter((mr) => mr.closedAt >= since && covered(mr));
+    const closed = present(listed(over.list.closed).map((mr) => ended(mr, false, at))).filter((mr) => mr.closedAt >= since && covered(mr));
     // Never asked first, then those due longest, so those that can't be read hold up no other.
     const due = (mr: EndedChange) => unread.get(closing(mr))?.dueAt ?? 0;
     const asking = closed.filter((mr) => !closers.has(closing(mr)) && due(mr) <= now.getTime()).sort((a, b) => due(a) - due(b)).slice(0, CLOSERS);
@@ -141,7 +145,8 @@ function gitLabLive(ask: Ask, login: () => string | null): Source["live"] {
     // have is looked at anyway.
     const candidates = listed(todos.list.todos).flatMap(({ createdAt, target }) => (createdAt >= since && target && "id" in target && target.state === "opened" ? [target] : []));
     const looked = new Map([...candidates, ...ofMine, ...asksForMe].filter(({ updatedAt }) => updatedAt >= since).map((node) => [node.id, node]));
-    const changes = { mine: present(ofMine.map((mr) => change(mr, at))), reviews: present(asksForMe.map((mr) => change(mr, at))) };
+    const of = (found: MergeRequest[]) => present(found.map((mr) => change(mr, at))).filter(covered);
+    const changes = { mine: of(ofMine), reviews: of(asksForMe) };
     // What descriptions close that GitLab doesn't link, as in a stack's upper ones: usually none.
     const all = [...changes.mine, ...changes.reviews];
     const linked = new Set(all.flatMap(({ linkedIssues }) => linkedIssues.map(({ key }) => key)));
@@ -150,15 +155,16 @@ function gitLabLive(ask: Ask, login: () => string | null): Source["live"] {
       data: {
         viewer: person(me as User, at)!,
         ...changes,
-        mentions: present([...looked.values()].map((node) => conversation(node, at))),
-        involved: present(ofMine.map((mr) => conversation(mr, at))).map(involved),
-        assigned: listed(own.list).map((issue) => assigned(issue, at)),
-        unclaimed: [],
+        mentions: present([...looked.values()].map((node) => conversation(node, at))).filter(covered),
+        involved: present(ofMine.map((mr) => conversation(mr, at))).filter(covered).map(involved),
+        assigned: listed(own.list).map((issue) => assigned(issue, at)).filter(covered),
+        unclaimed: unclaimed.issues,
         ended: [...merged, ...closedBy],
-        endedIssues: present(closersOf(own.closedIssues).map((item) => endedIssue(item, at))),
+        endedIssues: present(closersOf(own.closedIssues).map((item) => endedIssue(item, at))).filter(covered),
         issues: Object.fromEntries(Object.entries(named).filter(([, { open }]) => open)),
         boardStatuses: {},
       },
+      unclaimedFrom: from,
     };
   };
 }

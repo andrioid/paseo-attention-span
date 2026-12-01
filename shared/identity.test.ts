@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changeKeyOfUrl, githubRepoOf, issueName, issueNames, itemKey, parseKey, repoOf, repoOfProject, repoOfRemote, repoPlace } from "./identity";
+import { changeKeyOfUrl, issueName, issueNames, itemKey, parseKey, repoOf, repoOfProject, repoOfRemote, repoPlace } from "./identity";
 
 describe("identity", () => {
   it.each([
@@ -66,9 +66,6 @@ describe("identity", () => {
     expect(repoOfProject("remote:gitlab.com/group/app")).toBe("gitlab.com/group/app");
     expect(repoOfProject("remote:git.example.com:2222/group/sub/app")).toBe("git.example.com/group/sub/app");
     expect(repoOfProject("path:/home/me/shop")).toBeNull();
-    expect(githubRepoOf("remote:github.com/acme/shop")).toBe("acme/shop");
-    expect(githubRepoOf("remote:gitlab.com/group/app")).toBeNull();
-    expect(githubRepoOf(null)).toBeNull();
   });
 
   it("SES-08: tells a pull request from its URL", () => {

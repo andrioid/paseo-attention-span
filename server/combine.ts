@@ -1,5 +1,5 @@
 import type { Attention, CloseAsk, FeedStatus, Item, NextUpIssue } from "../shared/attention";
-import { GITHUB_HOST } from "../shared/identity";
+import { GITHUB_HOST, shownId } from "../shared/identity";
 import { type ChangeLedger, EMPTY_LEDGER } from "./changes";
 import { compareIssues, compareItems } from "./classify";
 import { groupAcross } from "./group";
@@ -28,13 +28,6 @@ function interleave<T>(lists: T[][], compare: (a: T, b: T) => number): T[] {
     return [...out, ...merged.slice(at)];
   }, lists[0] ?? []);
 }
-
-// A source's own ids, as the view has them: a note's, a Next up source's, a board's. GitHub's are bare, as they were saved
-// and the app has sent them back since before there were others; another's start with its host, so they can't be GitHub's.
-const prefix = (host: string) => (host === GITHUB_HOST ? "" : `${host}/`);
-export const shownId = (host: string, id: string): string => `${prefix(host)}${id}`;
-// The other way: those of `ids` that are this source's, as it knows them. GitHub's ledger doesn't know another's id.
-export const ownIds = (host: string, ids: string[]): string[] => ids.filter((id) => id.startsWith(prefix(host))).map((id) => id.slice(prefix(host).length));
 
 // Its ids qualified; GitHub's as they are.
 function qualified({ host, attention }: Part): Attention | null {

@@ -153,7 +153,7 @@ export const State = z.object({
   kept: z.array(z.custom<KeptRow>((value) => typeof (value as KeptRow)?.workspaceId === "string" && typeof (value as KeptRow)?.itemKey === "string")).default([]).catch([]),
   // The repository and agent profile the New issue sheet last started with [ISS-01].
   newIssue: z.object({ repo: z.string().nullable().default(null), profileId: z.string().nullable().default(null) }).default({ repo: null, profileId: null }).catch({ repo: null, profileId: null }),
-  // My Paseo projects' GitHub repos when last listed, for refreshes before the app has connected [NXT-08].
+  // My Paseo projects' repositories when last listed, for refreshes before the app has connected [NXT-08].
   projectRepos: z.array(z.string()).default([]),
 });
 export type State = z.infer<typeof State>;

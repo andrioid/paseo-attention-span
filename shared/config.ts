@@ -1,4 +1,6 @@
 import { z } from "zod";
+import type { Hosts } from "./attention";
+import { GITHUB_HOST, type ProviderId, shownId } from "./identity";
 import { keySet, sameName } from "./names";
 
 // Session types, each with its own prompt template and profile lookup.
@@ -14,6 +16,14 @@ const RankedField = z.object({
   // Best first. Without it, the field's own option order applies.
   order: z.array(z.string()).optional(),
 });
+
+// Which fields rank and filter Next up [NXT-02, NXT-03]: an org's issue fields, or on GitLab the scope of scoped labels, as
+// "priority" of "priority::1". Left out, the one named after the role is used if there is one; null turns it off.
+const nextUpFields = {
+  priority: RankedField.nullable().optional(),
+  effort: RankedField.nullable().optional(),
+  scope: z.object({ field: z.string() }).nullable().optional(),
+};
 
 // ~/.config/paseo-attention-span/config.json, edited by hand [SRC-01].
 export const AttentionConfig = z.object({
@@ -53,15 +63,29 @@ export const AttentionConfig = z.object({
       mine: z.boolean().default(false),
       orgs: z.array(z.string()).default([]),
       repos: z.array(z.string()).default([]),
-      // Which org issue fields rank and filter the list [NXT-02, NXT-03]. Left out, the field named after the role is used if
-      // the org has one; null turns it off.
-      priority: RankedField.nullable().optional(),
-      effort: RankedField.nullable().optional(),
-      scope: z.object({ field: z.string() }).nullable().optional(),
+      ...nextUpFields,
     })
     .default({ mine: false, orgs: [], repos: [] }),
+  // The same for GitLab, whose groups have their subgroups in them: `orgs`, `repos` and `nextUp` above are github.com's.
+  gitlab: z
+    .object({
+      groups: z.array(z.string()).default([]),
+      projects: z.array(z.string()).default([]),
+      nextUp: z
+        .object({ mine: z.boolean().default(false), groups: z.array(z.string()).default([]), projects: z.array(z.string()).default([]), ...nextUpFields })
+        .default({ mine: false, groups: [], projects: [] }),
+    })
+    .optional(),
 });
 export type AttentionConfig = z.infer<typeof AttentionConfig>;
+
+// What a provider's hosts cover, in one shape: on GitLab an org is a group and a repo a project.
+export type Coverage = Pick<AttentionConfig, "orgs" | "repos" | "nextUp">;
+export function coverageOf(config: Coverage & Pick<AttentionConfig, "gitlab">, provider: ProviderId): Coverage {
+  if (provider === "github") return { orgs: config.orgs, repos: config.repos, nextUp: config.nextUp };
+  const { groups = [], projects = [], nextUp: { groups: from = [], projects: single = [], mine = false, ...fields } = {} } = config.gitlab ?? {};
+  return { orgs: groups, repos: projects, nextUp: { mine, orgs: from, repos: single, ...fields } };
+}
 
 // The hosts switched off, for looking up [SRC-07].
 export const offHosts = ({ hostsOff }: Pick<AttentionConfig, "hostsOff">): Set<string> => keySet((hostsOff ?? []).map((host) => host.trim()));
@@ -72,12 +96,25 @@ export interface NextUpSource {
   label: string;
 }
 
-export function nextUpSources({ nextUp }: Pick<AttentionConfig, "nextUp">): NextUpSource[] {
-  return [
-    ...(nextUp.mine ? [{ id: "mine", label: "My repos" }] : []),
-    ...nextUp.orgs.map((org) => ({ id: `org:${org}`, label: org })),
-    ...nextUp.repos.map((repo) => ({ id: `repo:${repo}`, label: repo })),
-  ];
+// Every host's, each told from another's once several have some.
+export function nextUpSources(config: Parameters<typeof coverageOf>[0], hosts: Hosts = {}): NextUpSource[] {
+  const others = Object.entries(hosts).filter(([host]) => host !== GITHUB_HOST);
+  const each = [[GITHUB_HOST, "github"] as const, ...others.map(([host, { provider }]) => [host, provider] as const)].map(([host, provider]) => {
+    const { nextUp } = coverageOf(config, provider);
+    return [
+      ...(nextUp.mine ? [{ id: "mine", label: provider === "github" ? "My repos" : "My projects" }] : []),
+      ...nextUp.orgs.map((org) => ({ id: `org:${org}`, label: org })),
+      ...nextUp.repos.map((repo) => ({ id: `repo:${repo}`, label: repo })),
+    ].map(({ id, label }) => ({ id: shownId(host, id), label, host }));
+  });
+  const several = each.filter((of) => of.length).length > 1;
+  return each.flat().map(({ id, label, host }) => ({ id, label: several && host !== GITHUB_HOST ? `${label} · ${host}` : label }));
+}
+
+// The repository of a filter's source, where that's a single one.
+export function sourceRepo(id: string): string | undefined {
+  const [, host = "", repo] = /^([^/:]+\/)?repo:(.+)$/.exec(id) ?? [];
+  return repo && `${host}${repo}`;
 }
 
 // What Next up uses org issue fields for, chosen in settings [NXT-04].
@@ -87,7 +124,7 @@ export type FieldRole = (typeof FIELD_ROLES)[number];
 export const DEFAULT_FIELD: Record<FieldRole, string> = { priority: "Priority", effort: "Effort", scope: "Scope" };
 
 // The field a role uses: the chosen one, none if turned off, else the one named after it [NXT-04].
-export function nextUpField({ nextUp }: Pick<AttentionConfig, "nextUp">, role: FieldRole): { field: string; order?: string[] } | undefined {
+export function nextUpField({ nextUp }: Pick<Coverage, "nextUp">, role: FieldRole): { field: string; order?: string[] } | undefined {
   const chosen = nextUp[role];
   return chosen === undefined ? { field: DEFAULT_FIELD[role] } : (chosen ?? undefined);
 }
