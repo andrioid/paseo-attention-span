@@ -389,6 +389,7 @@ describe.each(SITES)("%s", (_name, made, lists) => {
 
     it("FRESH-01: fails the refresh, the last list stays, and the next one is asked", async () => {
       const site = made();
+      const live = lists.find((list) => feedOf(list) === "live")!;
       const h = await shown(site);
       site.hangs = true;
       const refreshed = vi.fn();
@@ -400,9 +401,9 @@ describe.each(SITES)("%s", (_name, made, lists) => {
       expect(refreshed).toHaveBeenCalled();
       const view = await now(h.service);
       expect(view.feeds.live).toMatchObject({ refreshing: false, error: expect.stringContaining("didn't answer") });
-      expect(listed(view).mine).toEqual(site.mine);
-      Object.assign(site, { hangs: false, mine: [3] });
-      expect(listed(await h.refresh()).mine).toEqual([3]);
+      expect(listed(view)[live]).toEqual(site[live]);
+      Object.assign(site, { hangs: false, [live]: [3] });
+      expect(listed(await h.refresh())[live]).toEqual([3]);
     });
   });
 });
