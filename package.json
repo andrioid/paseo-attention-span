@@ -56,7 +56,7 @@
     "lint": "oxlint --type-aware --deny-warnings",
     "lint:fix": "npm run lint -- --fix",
     "deadcode": "knip",
-    "check": "npm run requirements && npm run deadcode && npm run typecheck && npm test",
+    "check": "npm run requirements && npm run lint && npm run deadcode && npm run typecheck && npm test",
     "preview": "sh preview/run.sh",
     "screenshots": "sh preview/screenshots.sh"
   },

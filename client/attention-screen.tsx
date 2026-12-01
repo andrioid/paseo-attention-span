@@ -91,6 +91,7 @@ function AttentionList({
   const newIssueAt = params?.newIssue;
   useEffect(() => {
     const request = takeNewIssueRequest(params);
+    // oxlint-disable-next-line react/set-state-in-effect -- a pick is taken once, across screens: a side effect, not for render
     if (request) setNewIssue(request);
   }, [newIssueAt]);
   const view = attention.data;
