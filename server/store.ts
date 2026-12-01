@@ -61,8 +61,8 @@ function pendingForEarlier(pending: SourceState["pending"], items: Item[]): Sour
   return saved;
 }
 
-// What a cached feed's refresh went without.
-const partly = z.array(z.string()).optional().catch(undefined);
+// What a cached feed's refresh went without, and whether nothing's in doubt by it: one saved as text alone is.
+const partly = z.array(z.object({ text: z.string(), settled: z.boolean().optional() }).or(z.string().transform((text) => ({ text })))).optional().catch(undefined);
 
 // What's kept for one source: what I did to its items, and its cached feeds. What it's keyed by is the source's own.
 const sourceFields = {

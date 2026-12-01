@@ -102,7 +102,7 @@ function found<T extends object>(gh: Gh, names: readonly SearchName[], variables
     logErrors(names.length === 1 ? variables[names[0]] : names.join(", "), failures);
     if (missing.length) throw new Error(missing.join(" "));
     for (const pr of unread) (pr as PullRequestNode).unread = true;
-    beside.forEach(partly);
+    beside.forEach((said) => partly(...said));
   };
   return gh.graphql<T>(searchQuery(names, true), variables, { judge, timeoutMs });
 }
@@ -197,7 +197,7 @@ export async function searchLive(gh: Gh, config: AttentionConfig, now: Date, unc
       const lost = failures.some((failure) => onBoards(failure) && !result[name].nodes[Number(failure.path![2])]);
       aboutBoards = lost && missing.length === 0;
       if (lost || missing.length) return false;
-      beside.forEach(partly);
+      beside.forEach((said) => partly(...said));
       return true;
     };
     // Bounded, so a stuck request falls back rather than hold up the refresh.
@@ -279,15 +279,15 @@ export function readDetails(
   const unread = Object.keys(result).filter((alias) => isRead[alias.replace(/\d+$/, "")]?.(result[alias], alias) === false && failed.some(({ path }) => !path || path[0] === alias));
   // Hidden from me, unless that's only whether a check is required: unknown too, and not said.
   const hidden = Object.keys(result).filter((alias) => isRead[alias.replace(/\d+$/, "")]?.(result[alias], alias) === false && failures.some(({ type, path }) => type === "FORBIDDEN" && path?.[0] === alias && !path.includes("isRequired")));
-  const say = (kind: string, sentence: (names: string) => string, name: (alias: string, index: number) => string) => {
+  const say = (kind: string, sentence: (names: string) => string, name: (alias: string, index: number) => string, settled = false) => {
     const of = unread.filter((alias) => alias[0] === kind);
-    if (of.length) partly(sentence(named(of.map((alias) => name(alias, Number(alias.slice(1)))))));
+    if (of.length) partly(sentence(named(of.map((alias) => name(alias, Number(alias.slice(1)))))), settled);
   };
   say("c", (names) => `Couldn't tell how far it's behind: ${names}.`, (alias) => compares[alias]);
   say("r", (names) => `Couldn't tell which checks are required: ${names}.`, (alias) => compares[alias]);
-  say("i", (names) => `Couldn't look up ${names}.`, (_alias, index) => itemKey(refs[index].repo, refs[index].number));
-  say("o", (names) => `Couldn't read the issue fields of ${names}.`, (_alias, index) => orgs[index]);
-  if (failed.length && unread.length === 0) partly("GitHub reported a problem with your pull requests' details.");
+  say("i", (names) => `Couldn't look up ${names}.`, (_alias, index) => itemKey(refs[index].repo, refs[index].number), true);
+  say("o", (names) => `Couldn't read the issue fields of ${names}.`, (_alias, index) => orgs[index], true);
+  if (failed.length && unread.length === 0) partly("GitHub reported a problem with your pull requests' details.", true);
   const found: Omit<Details, "mergeState" | "projectStatuses"> = { behind: {}, fieldOptions: {}, fieldColors: {}, issues: {}, checks: {} };
   for (const [alias, value] of Object.entries(result)) {
     const org = /^o\d+$/.test(alias) ? orgs[Number(alias.slice(1))].toLowerCase() : null;

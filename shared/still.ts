@@ -13,8 +13,9 @@ export function sceneAt(date: Date): Scene {
   return "night";
 }
 
-// Calm only when it's true: a refresh of the tab's feed worked in full. Loading, a failed or partial refresh or none yet show plainly.
-const refreshed = (feed: FeedStatus, failed: boolean) => !!feed.fetchedAt && !feed.error && !feed.problems?.length && !failed;
+// Calm only when it's true: a refresh of the tab's feed worked, with nothing that could need me in doubt. Loading, a failed refresh, one that left
+// something in doubt or none yet show plainly.
+const refreshed = (feed: FeedStatus, failed: boolean) => !!feed.fetchedAt && !feed.error && (!feed.problems?.length || !!feed.settled) && !failed;
 
 // Doing is empty. Dismissed items don't count; they're not on me until something new happens [ATT-08].
 // Wrap up's rows do: the horizon waits for them [ATT-18, ATT-22].

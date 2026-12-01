@@ -10,7 +10,7 @@ import type { Details, LiveResult } from "./github-types";
 import { probeAnswer, projectsFailure, projectsWarning } from "./projects";
 import { unclaimedSearches, type UnclaimedSearch } from "./queries";
 import { checkCoverage, coverageOnGitHub, GH, ghStatus, myOrgs } from "./setup";
-import { type Actions, type LiveAsk, OtherAccount, type Source } from "./source";
+import { type Actions, type LiveAsk, OtherAccount, type Partly, type Source } from "./source";
 import { SETTLE_MS } from "./view";
 
 // Whether projects can be read is asked again at most this often, unless Settings asks [NXT-12].
@@ -55,14 +55,14 @@ export function gitHubSource(github: GitHub, actions: Actions, now: () => number
   }
 
   // The live searches, reading projects when they can, and what went wrong with them for Settings [NXT-12].
-  async function search({ config, now: at }: LiveAsk, unclaimed: UnclaimedSearch[]): Promise<{ data: LiveResult; details: Details; said: string[] }> {
+  async function search({ config, now: at }: LiveAsk, unclaimed: UnclaimedSearch[]): Promise<{ data: LiveResult; details: Details; said: Parameters<Partly>[] }> {
     const on = (await probe(false)).state === "on";
     // What goes wrong reading projects this refresh.
     const problems: string[] = [];
-    const said: string[] = [];
+    const said: Parameters<Partly>[] = [];
     const failed = (failure: string) => (projects = { access: { ...projectsFailure(failure), token: tokenSource() }, checkedAt: now() });
     try {
-      const found = await github.live(config, at, unclaimed, { on, problems, failed }, (sentence) => said.push(sentence));
+      const found = await github.live(config, at, unclaimed, { on, problems, failed }, (...one) => said.push(one));
       if (on) warning = projectsWarning(problems);
       return { ...found, said };
     } catch (error) {
@@ -87,7 +87,7 @@ export function gitHubSource(github: GitHub, actions: Actions, now: () => number
       const me = data.viewer.login;
       if (login && !sameName(login, me)) ({ data, details, said } = await search(ask, unclaimedSearches(ask.config, ask.projectRepos, me).searches));
       if (login && !sameName(data.viewer.login, me)) throw new OtherAccount("gh changed accounts during the refresh.");
-      said.forEach(ask.partly);
+      for (const one of said) ask.partly(...one);
       return { data: liveData(data, details), unclaimedFrom: unclaimed.from };
     },
     hands: async (ids, missed) => each(await github.hands(ids, missed), hands),

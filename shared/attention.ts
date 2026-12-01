@@ -564,6 +564,8 @@ export interface FeedStatus {
   // What's wrong with what it shows, a short sentence each: why the last refresh failed, what the one that filled the lists
   // went without. Without an error, it's partly updated.
   problems?: string[];
+  // Nothing that could need me, and no Merge, is in doubt by them.
+  settled?: true;
   // When the server next refreshes it by itself, on its schedule or an extra refresh: the screen reads the view again
   // shortly after [FRESH-01, FRESH-04].
   nextAt?: string;

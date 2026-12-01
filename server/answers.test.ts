@@ -319,26 +319,43 @@ describe("a refresh partly updated", () => {
   const handed = { mine: nodes(pr(3, { assignees: nodes({ login: "bob" }) })) };
   const about = (list: string, data: object, request: string): typeof answer => ({ asked }) => (asked === list ? { data: { ...data } } : asked === request ? { errors: [TIMEOUT] } : {});
   const gone = { errors: [{ type: "NOT_FOUND", message: TIMEOUT.message, path: first("mine") }], data: without("mine") };
-  const cases: [string, "live" | "history", typeof answer, string][] = [
-    ["an item that's gone", "live", ({ asked }) => (asked === "mine" ? gone : {}), "your pull requests"],
-    ["an error beside a whole list", "history", ({ asked }) => (asked === "merged" ? { errors: [TIMEOUT] } : {}), "your merged pull requests"],
+  const cases: [string, "live" | "history", typeof answer, string, boolean?][] = [
+    ["an item that's gone", "live", ({ asked }) => (asked === "mine" ? gone : {}), "your pull requests", true],
+    ["an error beside a whole list", "history", ({ asked }) => (asked === "merged" ? { errors: [TIMEOUT] } : {}), "your merged pull requests", true],
     ["a PR's behind count", "live", ({ asked }) => (asked === "Details" ? { data: { c0: { ref: null } }, errors: [TIMEOUT] } : {}), `${REPO}#1`],
+    ["a PR's author", "live", ({ asked }) => (asked === "mine" ? { data: { mine: nodes({ ...pr(1), author: null }) }, errors: [{ ...TIMEOUT, path: [...first("mine"), "author"] }] } : {}), `${REPO}#1`, true],
+    ["a PR's author, and its body", "live", ({ asked }) => (asked === "mine" ? { data: { mine: nodes({ ...pr(1), author: null, body: null }) }, errors: ["body", "author"].map((field) => ({ ...TIMEOUT, path: [...first("mine"), field] })) } : {}), `${REPO}#1`],
+    ["an org's fields", "live", ({ asked }) => (asked === "Details" ? { data: { c0: { ref: { compare: { behindBy: 0 } } }, c1: { ref: { compare: { behindBy: 0 } } }, o0: null }, errors: [{ ...TIMEOUT, path: ["o0"] }] } : {}), "acme", true],
+    ["a merged PR's body", "history", ({ asked }) => (asked === "merged" ? { data: { merged: nodes({ ...merged, body: null }) }, errors: [{ ...TIMEOUT, path: [...first("merged"), "body"] }] } : {}), `${REPO}#31`],
     ["a PR's merge state", "live", about("", {}, "MergeState"), `${REPO}#1`],
     ["a handover's lookup", "live", about("mine", handed, "Assignments"), `${REPO}#3`],
     ["an issue's lookup", "history", about("merged", closing, "Referenced"), `${REPO}#900`],
   ];
 
-  it.each(cases)("FRESH-01, ATT-18: by %s says so, plainly and by name, with no calm, until a full refresh", async (_by, feed, partial, name) => {
-    const h = await onGh();
+  it.each(cases)("FRESH-01, ATT-18: by %s says so, plainly and by name, with calm only where nothing is in doubt, until a full refresh", async (_by, feed, partial, name, settled = false) => {
+    const config = { nextUp: { priority: { field: "Priority" } } };
+    const h = await onGh(config);
     expect(problems(h.view, feed)).toBe("");
     answer = partial;
     const view = await h.refresh(feed);
     expect(view.feeds[feed].error).toBeNull();
     expect(problems(view, feed)).toContain(name);
     expect(problems(view, feed)).not.toContain(TIMEOUT.message);
-    expect(feed === "live" ? isClear({ ...view, doing: [] }) : historyClear({ ...view, history: [] }, 0)).toBe(false);
+    const calm = (of: AttentionView) => (feed === "live" ? isClear({ ...of, doing: [] }) : historyClear({ ...of, history: [] }, 0));
+    expect(calm(view)).toBe(settled);
+    const saved = JSON.parse(JSON.stringify(h.saved.at(-1)));
+    const restarted = async (state: object) => {
+      const silent = harness({ refreshMinutes: 600 }, never, { state });
+      silent.github.live.mockImplementation(never);
+      await silent.start();
+      return now(silent.service);
+    };
+    expect(calm(await restarted(saved))).toBe(settled);
+    // As saved before it was known whether anything is in doubt.
+    const old = await restarted({ ...saved, [feed]: { ...saved[feed], partly: saved[feed].partly.map(({ text }: { text: string }) => text) } });
+    expect([calm(old), problems(old, feed)]).toEqual([false, problems(view, feed)]);
     // Still so after a restart, and beside a later failure, as the list is the same.
-    const again = harness({ refreshMinutes: 600 }, never, { state: JSON.parse(JSON.stringify(h.saved.at(-1))) });
+    const again = harness({ refreshMinutes: 600 }, never, { state: saved });
     again.github.live.mockRejectedValue(new Error("down"));
     again.github.history.mockRejectedValue(new Error("down"));
     await again.start();

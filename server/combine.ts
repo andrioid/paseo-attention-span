@@ -115,6 +115,6 @@ export function combineStatuses(parts: { host: string; status: FeedStatus }[], c
     fetchedAt: times.includes(null) ? null : (times.sort()[0] ?? null),
     refreshing: statuses.some(({ refreshing }) => refreshing),
     error: errors.length ? [...new Set(errors)].join("; ") : null,
-    ...(problems.length ? { problems: [...new Set(problems)] } : {}),
+    ...(problems.length ? { problems: [...new Set(problems)], ...(statuses.every(({ problems, settled }) => !problems || settled) ? { settled: true as const } : {}) } : {}),
   };
 }

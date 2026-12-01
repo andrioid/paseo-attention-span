@@ -27,6 +27,14 @@ const CHECKS_MS = 5 * 60_000;
 // Opening the screen fetches a live feed older than this [FRESH-01].
 const OPENED_MAX_AGE_MS = 5 * 60_000;
 
+// What a refresh goes without, as it's said: in doubt if any of the same words is.
+function hearing() {
+  const heard = new Map<string, boolean>();
+  const partly: Partly = (text, settled = false) => void heard.set(text, settled && heard.get(text) !== false);
+  const went = () => (heard.size ? { partly: [...heard].map(([text, settled]) => ({ text, settled })) } : {});
+  return { partly, went };
+}
+
 // Why an extra live refresh is wanted, and from when on a refresh would do.
 type Want = { why: "turn" | "checks" | "opened"; at: number };
 
@@ -236,8 +244,7 @@ export class SourceFeeds {
 
   private async fetchLive(now: Date): Promise<void> {
     const { accounts } = this;
-    const went = new Set<string>();
-    const partly: Partly = (sentence) => void went.add(sentence);
+    const { partly, went } = hearing();
     const projectRepos = await this.service.projectRepos(this.host);
     const found = await this.source.live({ config: this.service.config(), now, projectRepos, login: this.state.account ?? null, partly });
     const { login } = found.data.viewer;
@@ -254,7 +261,7 @@ export class SourceFeeds {
       ...(finished.length ? { ownClosed: finished } : {}),
       ...(askOff.length ? { askOff } : {}),
     };
-    this.fetched({ live: { fetchedAt: now.toISOString(), attention, ...(went.size ? { partly: [...went] } : {}) } });
+    this.fetched({ live: { fetchedAt: now.toISOString(), attention, ...went() } });
     const { mentionDays, historyWeeks } = this.service.config();
     // With the issues leading them from elsewhere, each member where it's from.
     const across = this.service.grouped().filter((item) => memberKeys(item).some((key) => hostOfKey(key) === this.host) && memberKeys(item).some((key) => hostOfKey(key) !== this.host));
@@ -303,11 +310,11 @@ export class SourceFeeds {
   // History, the issues to ask about closing, and which issues my merged PRs refer to were found open [ATT-24].
   private async fetchHistory(now: Date): Promise<void> {
     const { accounts } = this;
-    const partly: string[] = [];
-    const data = await this.source.history(this.service.config(), now, this.service.timeZone(), (sentence) => partly.push(sentence));
+    const { partly, went } = hearing();
+    const data = await this.source.history(this.service.config(), now, this.service.timeZone(), partly);
     if (!this.from(data.viewer?.login, "history", accounts)) return;
     const items = classifyHistory(data);
-    this.fetched({ history: { fetchedAt: now.toISOString(), items, asks: classifyCloseAsks(data), ...(partly.length ? { partly } : {}) } });
+    this.fetched({ history: { fetchedAt: now.toISOString(), items, asks: classifyCloseAsks(data), ...went() } });
     // Keep open, and an issue closed when asked, last as long as History's weeks: an ask missing from one fetch, while
     // someone's PR is open or a lookup failed, may come back. A closed one History lists itself needs no keeping [ATT-24].
     const since = historySince(now, this.service.config().historyWeeks, this.service.timeZone());
@@ -470,8 +477,10 @@ export class SourceFeeds {
 
   status(id: FeedId, configError: string | null): FeedStatus {
     const error = this.feeds[id].error ?? configError;
-    const problems = [...(error ? [error] : []), ...(this.state[id]?.partly ?? [])];
-    return { fetchedAt: this.state[id]?.fetchedAt ?? null, refreshing: this.feeds[id].inFlight !== null, error, ...(problems.length ? { problems } : {}) };
+    const partly = this.state[id]?.partly ?? [];
+    const problems = [...(error ? [error] : []), ...partly.map(({ text }) => text)];
+    const settled = !error && partly.every((problem) => "settled" in problem && problem.settled);
+    return { fetchedAt: this.state[id]?.fetchedAt ?? null, refreshing: this.feeds[id].inFlight !== null, error, ...(problems.length ? { problems, ...(settled ? { settled } : {}) } : {}) };
   }
 
   // When its next extra refresh is due.

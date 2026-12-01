@@ -40,10 +40,11 @@ describe("calm scenes", () => {
     expect(calm(empty(feed({ refreshing: true })))).toBe(true);
   });
 
-  it.each(Object.entries(scenes))("ATT-18, WAI-04, HIS-08, NXT-13: %s is never calm before the first refresh, after a failed or partial one, or when loading the view failed", (_, calm) => {
+  it.each(Object.entries(scenes))("ATT-18, WAI-04, HIS-08, NXT-13: %s is never calm before the first refresh, after a failed one or one that left something in doubt, or when loading the view failed", (_, calm) => {
     expect(calm(empty(never))).toBe(false);
     expect(calm(empty(feed({ error: "gh: not logged in" })))).toBe(false);
     expect(calm(empty(feed({ problems: ["Couldn't look up acme/shop#1."] })))).toBe(false);
+    expect(calm(empty(feed({ problems: ["Couldn't look up acme/shop#1."], settled: true })))).toBe(true);
     expect(calm(empty(), true)).toBe(false);
   });
 

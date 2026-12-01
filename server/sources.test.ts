@@ -114,6 +114,9 @@ describe("one source failing", () => {
     const { service, source, fail } = await both();
     source.live.mockImplementation(async ({ now: when, partly }) => (partly("Something's missing."), found(when)));
     expect((await service.get("live")).feeds.live).toMatchObject({ error: null, problems: [`${HOST}: Something's missing.`] });
+    expect(isClear({ ...(await now(service)), doing: [] })).toBe(false);
+    source.live.mockImplementation(async ({ now: when, partly }) => (partly("Something's missing.", true), found(when)));
+    expect(isClear({ ...(await service.get("live")), doing: [] })).toBe(true);
     fail("github");
     expect((await service.get("live")).feeds.live).toMatchObject({ error: "github.com: down", problems: ["github.com: down", `${HOST}: Something's missing.`] });
   });

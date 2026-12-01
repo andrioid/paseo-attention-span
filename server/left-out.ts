@@ -63,9 +63,10 @@ function nulls(value: unknown, path: Path, doubtful: boolean): Path[] {
 }
 
 // What's missing, as the refresh fails over it, and what's only worth saying; a sentence each.
-// `unread` are the pull requests whose checks or review decision an error that says no place may have taken, or that are hidden.
-export function weigh(data: object, failures: GraphqlFailure[]): { missing: string[]; beside: string[]; unread: object[] } {
-  const [missing, beside, unread, unseen] = [new Set<string>(), new Set<string>(), new Map<object, string>(), new Set<object>()];
+// `settled`, beside one, is as `Partly` has it. `unread` are the pull requests whose checks or review decision an error that says no place may have taken, or that are hidden.
+export function weigh(data: object, failures: GraphqlFailure[]): { missing: string[]; beside: [string, boolean][]; unread: object[] } {
+  const [missing, beside, unread, unseen] = [new Set<string>(), new Map<string, boolean>(), new Map<object, string>(), new Set<object>()];
+  const say = (sentence: string, settled: boolean) => beside.set(sentence, settled && beside.get(sentence) !== false);
   const hidden = new Set(failures.filter(({ type, path }) => path && (type === "FORBIDDEN" || type === "NOT_FOUND")).map(({ path }) => reach(data, path!).path.join()));
   for (const { type, path = [] } of failures) {
     const at = reach(data, path);
@@ -75,7 +76,7 @@ export function weigh(data: object, failures: GraphqlFailure[]): { missing: stri
       if (pr) unseen.add(pr);
       if (Object.values(data).some((value) => !value)) missing.add(`GitHub won't show ${nameOf(data, path)}.`);
     } else if (at.value === null && type === "NOT_FOUND" && at.path.length === 3) {
-      beside.add(`Something in ${nameOf(data, at.path)} is no longer on GitHub.`);
+      say(`Something in ${nameOf(data, at.path)} is no longer on GitHub.`, true);
     } else {
       // A scope my sign-in lacks takes only the field it guards, which would be null at the path.
       const doubtful = path.length === 0 && type !== "INSUFFICIENT_SCOPES";
@@ -85,9 +86,9 @@ export function weigh(data: object, failures: GraphqlFailure[]): { missing: stri
         if (path.length === 0 && DOUBTFUL.has(one.at(-1)!)) unread.set(reach(data, one.slice(0, 3)).value as object, nameOf(data, one));
         else missing.add(`GitHub left something out of ${nameOf(data, one)}.`);
       }
-      if (taken.length === 0) beside.add(`GitHub reported a problem with ${nameOf(data, path)}.`);
+      if (taken.length === 0) say(`GitHub reported a problem with ${nameOf(data, path)}.`, at.value !== null || at.path.some((step) => EXTRAS.has(step) || step === "title"));
     }
   }
-  if (unread.size) beside.add(`May not have read all of: ${named([...unread.values()])}.`);
+  if (unread.size) say(`May not have read all of: ${named([...unread.values()])}.`, false);
   return { missing: [...missing], beside: [...beside], unread: [...unread.keys(), ...unseen] };
 }

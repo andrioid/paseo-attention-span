@@ -13,7 +13,8 @@ import type { IssueRef } from "./references";
 export class OtherAccount extends Error {}
 
 // Hears what a refresh that worked went without, a short plain sentence each; the raw words go to the log.
-export type Partly = (sentence: string) => void;
+// `settled` when nothing that could need me, and no Merge, is in doubt, so the lists may still be calm.
+export type Partly = (sentence: string, settled?: boolean) => void;
 
 // What a live refresh asks with.
 export interface LiveAsk {
