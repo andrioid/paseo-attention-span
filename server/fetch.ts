@@ -263,8 +263,8 @@ async function mergeStates(gh: Gh, prs: PullRequestNode[]): Promise<Details["mer
 }
 
 // Nodes asked for `size` to a request, `atOnce` requests at a time, each aliased `prefix` and its index in the batch
-// [GH-01]. Answers each item's node, or null when GitHub can't find it, as that one is gone for good. An item whose
-// request, or own field, failed is left out, to be asked again next refresh. `problem` hears what went wrong.
+// [GH-01]. Answers each item's node, or null when GitHub says it can't find it, as that one is gone for good. An item whose
+// request, or own field, failed, or that has no answer, is left out, to be asked again next refresh. `problem` hears what went wrong.
 export async function lookupBatches<T, N>(
   gh: Gh,
   items: T[],
@@ -279,8 +279,11 @@ export async function lookupBatches<T, N>(
       if (errors.length) problem?.(errors.join("; "));
       return batch.flatMap((item, index) => {
         const alias = `${prefix}${index}`;
-        const failed = failures.some((failure) => failure.path?.[0] === alias && failure.type !== "NOT_FOUND");
-        return failed ? [] : [[item, data?.[alias] ?? null]];
+        const node = data?.[alias] ?? null;
+        // An error that doesn't say which failed may be any's.
+        const failed = failures.some(({ path, type }) => !path || (path[0] === alias && type !== "NOT_FOUND"));
+        const gone = failures.some(({ path, type }) => path?.length === 1 && path[0] === alias && type === "NOT_FOUND");
+        return failed || (node === null && !gone) ? [] : [[item, node]];
       });
     } catch (error) {
       if (error instanceof OtherAccount) throw error;

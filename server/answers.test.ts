@@ -4,7 +4,7 @@ import type { AttentionView } from "../shared/attention";
 import { gitHub } from "./fetch";
 import { bob, builders, REPO } from "./fixture";
 import { graphql, graphqlResult } from "./gh";
-import { at, harness, MINUTE, now, settle, START } from "./test-harness";
+import { at, harness, MINUTE, notes, now, settle, START } from "./test-harness";
 
 // What GitHub leaves out of an answer, from what gh prints to what the view then shows.
 
@@ -148,6 +148,60 @@ describe("signed in as someone else halfway through a refresh", () => {
     await h.refresh();
     // 9 searches, the details and my PRs' merge states.
     expect(requests).toBeLessThanOrEqual(11);
+  });
+});
+
+describe("a lookup that fails", () => {
+  const repository = { nameWithOwner: REPO };
+  const subject = (number: number) => ({ id: `PR_${number}`, number, title: `PR ${number}`, url: "u", state: "OPEN", repository });
+  const event = (__typename: string) => nodes({ __typename, createdAt: at(-MINUTE), actor: { login: "bob" }, assignee: { login: "bob" } });
+  const said = (view: AttentionView) => notes(view).map(({ change }) => change!.kind);
+  const failures: [string, Failure[] | undefined][] = [
+    ["without saying which", [TIMEOUT]],
+    ["without an error", undefined],
+    ["as what's in it isn't there", [{ type: "NOT_FOUND", message: "gone", path: ["a0", "timelineItems"] }]],
+  ];
+
+  // A first refresh with `before`, then one with `after` whose lookup, `request`, answers a0 null with `errors`, and one it
+  // answers with `node`: what each of the last two said.
+  async function lookedUp(request: string, errors: Failure[] | undefined, [before, after]: object[], node: object) {
+    let [found, a0]: [object, object | null] = [before, null];
+    answer = ({ asked }) => (asked === request ? { data: { a0 }, errors: a0 ? undefined : errors } : asked in found ? { data: { [asked]: found[asked as keyof typeof found] } } : {});
+    const h = await onGh();
+    found = after;
+    const failed = said(await h.refresh());
+    a0 = node;
+    return [failed, said(await h.refresh())];
+  }
+
+  it.each(failures)("HIS-07: a handover's, %s, is asked again", async (_how, errors) => {
+    const handed = { mine: nodes(pr(3, { assignees: nodes({ login: "bob" }) })) };
+    const node = { ...subject(3), __typename: "PullRequest", assignees: nodes({ login: "bob" }), timelineItems: event("AssignedEvent") };
+    expect(await lookedUp("Assignments", errors, [{}, handed], node)).toEqual([[], ["took_over"]]);
+  });
+
+  it.each(failures)("HIS-07: a reopening's, %s, is asked again", async (_how, errors) => {
+    const closed = { ...pr(4), merged: false, mergedAt: null, closedAt: at(-2 * MINUTE), mergedBy: null, timelineItems: nodes({ createdAt: at(-2 * MINUTE), actor: { login: "me" } }) };
+    expect(await lookedUp("Reopened", errors, [{ ended: nodes(closed) }, {}], { ...subject(4), timelineItems: event("ReopenedEvent") })).toEqual([[], ["reopened"]]);
+  });
+
+  it("HIS-07: only what GitHub can't find is gone, and not said to be anyone's", async () => {
+    const handed = { mine: nodes(pr(3, { assignees: nodes({ login: "bob" }) })) };
+    const node = { ...subject(3), __typename: "PullRequest", assignees: nodes({ login: "bob" }), timelineItems: event("AssignedEvent") };
+    expect(await lookedUp("Assignments", [{ type: "NOT_FOUND", message: "gone", path: ["a0"] }], [{}, handed], node)).toEqual([[], []]);
+  });
+
+  it("ATT-24: an issue whose PRs couldn't be read isn't offered to close, until they are", async () => {
+    let read = false;
+    const issue = () => ({ number: 900, title: "Export", url: "u", state: "OPEN", repository, closedByPullRequestsReferences: read ? nodes() : null });
+    answer = ({ asked }) =>
+      asked === "merged" ? { data: { merged: nodes({ ...merged, body: "Closes #900" }) } } : asked === "Referenced" ? { data: { i0: { issueOrPullRequest: issue() } }, errors: read ? undefined : [TIMEOUT] } : {};
+    const h = await onGh();
+    expect(h.view.closeAsks ?? []).toEqual([]);
+    read = true;
+    expect((await h.refresh("history")).closeAsks?.map(({ number }) => number)).toEqual([900]);
+    read = false;
+    expect((await h.refresh()).closeAsks?.map(({ number }) => number)).toEqual([900]);
   });
 });
 

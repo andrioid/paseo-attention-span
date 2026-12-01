@@ -269,7 +269,7 @@ Then, only for PRs whose assignees changed to someone else and issues that left 
 | Next up's searches with projects | The same, and any error about boards that leaves the issue in. Anything else is asked again without projects, which then decides |
 | Details | `FORBIDDEN` and `NOT_FOUND` (a deleted branch, a repository I can't see, an owner that's a person). Where GitHub won't say whether one of a PR's checks is required, every check counts |
 | Merge states, boards' statuses | Any: what couldn't be read is left to search's answer, or out of the filter |
-| Lookups | Any: what couldn't be read is left out and asked again |
+| Lookups | Any: what couldn't be read is left out and asked again, every one of a request's when the error doesn't say which. Only `NOT_FOUND` of the thing itself means it's gone |
 
 **A `gh` that doesn't answer** within 60 s fails the refresh when it was asked a search or the details, so a later one can start; a lookup is left out. Projects have their own, shorter limits. What no refresh waits on has none.
 
