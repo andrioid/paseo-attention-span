@@ -274,13 +274,13 @@ Then, only for PRs whose assignees changed to someone else and issues that left 
 | An issue a PR's description closes, an org's issue fields | Its PRs aren't grouped under it, Next up's order is the default; partly updated |
 | A branch, repository or org `NOT_FOUND` in the details (deleted, or the owner's a person) | Goes on, silently |
 | A PR's merge state | Search's answer; partly updated |
-| Boards, in Next up's searches or their statuses | Goes on without them, as Settings says. An issue gone with its boards is asked for again without projects |
-| Lookups | Left out and asked again, every one of a request's when the error doesn't say which. Only `NOT_FOUND` of the thing itself means it's gone |
+| Boards, in Next up's searches or their statuses | Goes on without them, as Settings says. An issue gone with its boards, or an error about the issues, is asked for again without projects, for that refresh only where it isn't about projects |
+| Lookups | Left out and asked again, every one of a request's when the error doesn't say which. Only `NOT_FOUND` of the thing itself means it's gone. Who has something, or reopened it, answered with nothing and no error is asked three refreshes in a row, then taken as gone, and isn't a problem; the count is in memory, so a restart starts it over |
 | All of the details, or any answer at all | Fails |
 
 **Partly updated** is kept with the lists it's about (`partly` in `state.json`), a short sentence for each thing, by name where that's known; GitHub's own words go to the plugin's log. So it's said after a restart and beside a later failure too, and goes with the next full refresh. No tab is calm until then [ATT-18]. Of several hosts, each sentence says whose it is.
 
-**A `gh` that doesn't answer** within 60 s fails the refresh when it was asked a search or the details, so a later one can start; a lookup is left out. Projects have their own, shorter limits. What no refresh waits on has none.
+**A `gh` that doesn't answer** within 60 s fails the refresh when it was asked a search or the details, so a later one can start; a lookup is left out. A refresh's lookups have those 60 s together, and so does a search of Next up's with the one it falls back on. Projects have their own, shorter limits. What no refresh waits on has none.
 
 **Whose an answer is.** Every one of these requests also asks `viewer { login }`, which takes no request more. All of a refresh's answers must be one account's, the lookups' too, or it fails, as `gh` can be signed in as someone else halfway through [PRIV-01].
 

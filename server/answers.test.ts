@@ -14,21 +14,25 @@ type Failure = { message: string; type?: string; path?: (string | number)[] };
 type Ask = { asked: string; query: string };
 // What GitHub answers besides `data`'s usual; null when gh never does.
 type Answer = { data?: Record<string, unknown>; errors?: Failure[] } | null;
+// The gh's still there.
+const running = new Set<object>();
 let answer: (ask: Ask, data: Record<string, unknown>) => Answer = () => ({});
 
 vi.mock("node:child_process", async (original) => ({
   ...(await original<object>()),
   spawn: () => {
-    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), kill: () => {}, stdin: { end: (input: string) => void reply(input) } });
+    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), kill: () => void running.delete(child), stdin: { end: (input: string) => void reply(input) } });
     const reply = (input: string) => {
       const { query, variables } = JSON.parse(input) as { query: string; variables: object };
       const asked = Object.keys(variables)[0] ?? query.match(/query (\w+)/)?.[1] ?? "login";
       const found = answer({ asked, query }, usual(query, Object.keys(variables)));
       if (!found) return;
+      running.delete(child);
       const body = { data: { ...usual(query, Object.keys(variables)), ...found.data }, errors: found.errors };
       child.stdout.emit("data", JSON.stringify(body));
       child.emit("close", found.errors ? 1 : 0);
     };
+    running.add(child);
     return child;
   },
 }));
@@ -81,12 +85,12 @@ beforeEach(() => {
 afterEach(() => void vi.restoreAllMocks());
 
 describe("a gh that never answers", () => {
-  beforeEach(() => void vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }));
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }));
   afterEach(() => void vi.useRealTimers());
 
-  it.each([["live", "mine"], ["live", "mentions"], ["live", "Details"], ["history", "merged"]] as const)("FRESH-01: fails the %s refresh when asked for %s, the last list stays, and a later one works", async (feed, request) => {
+  it.each([["live", "mine"], ["live", "mentions"], ["live", "assigned"], ["live", "unclaimed"], ["live", "Details"], ["history", "merged"]] as const)("FRESH-01: fails the %s refresh when asked for %s, the last list stays, and a later one works", async (feed, request) => {
     const list = feed === "live" ? "mine" : "merged";
-    const h = await onGh();
+    const h = await onGh({ repos: [REPO] });
     answer = ({ asked }) => (asked === request ? null : {});
     const refreshed = vi.fn();
     void h.refresh(feed).then(refreshed);
@@ -96,13 +100,46 @@ describe("a gh that never answers", () => {
     const view = await now(h.service);
     expect(view.feeds[feed]).toMatchObject({ refreshing: false, error: expect.stringContaining("didn't answer") });
     expect(listed(view, list)).toEqual(listed(h.view, list));
+    expect(running.size).toBe(0);
     answer = () => ({});
     expect((await h.refresh(feed)).feeds[feed]).toMatchObject({ refreshing: false, error: null });
   });
 
-  it("FRESH-01, PRS-13: a lookup costs only what it asks", async () => {
+  it("FRESH-01, NXT-04: fails one that has to ask who I am", async () => {
+    answer = ({ asked }) => (asked === "login" ? null : {});
+    const h = await onGh({ nextUp: { mine: true } });
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    await settle();
+    expect((await now(h.service)).feeds.live).toMatchObject({ refreshing: false, error: expect.stringContaining("didn't answer") });
+  });
+
+  it("FRESH-01, HIS-07, ATT-24: its lookups have a minute together, before and after the lists", async () => {
+    const handed = pr(3, { assignees: nodes({ login: "bob" }) });
+    const open = { i0: { issueOrPullRequest: { number: 900, title: "t", url: "u", state: "OPEN", repository: { nameWithOwner: REPO }, closedByPullRequestsReferences: nodes() } } };
+    const closing = { merged: nodes({ ...merged, body: "Closes #900" }) };
+    let stuck = false;
+    answer = ({ asked }) =>
+      stuck && ["MergeState", "Assignments", "Referenced"].includes(asked) ? null : asked === "Referenced" ? { data: open } : asked === "mine" ? { data: { mine: nodes(...LISTS.mine, ...(stuck ? [handed] : [])) } } : asked === "merged" ? { data: closing } : {};
     const h = await onGh();
-    answer = ({ asked }) => (asked === "MergeState" ? null : {});
+    stuck = true;
+    const refreshed = vi.fn();
+    void h.refresh().then(refreshed);
+    for (let at = 0; at < MINUTE; at += MINUTE / 4) await vi.advanceTimersByTimeAsync(MINUTE / 4), await settle();
+    expect(refreshed).toHaveBeenCalled();
+    expect((await now(h.service)).feeds.live).toMatchObject({ refreshing: false, error: null });
+  });
+
+  it("FRESH-01, NXT-12: a search has a minute with the one it falls back on", async () => {
+    answer = ({ asked }) => (asked === "ProjectsProbe" ? { data: { viewer: { projectsV2: nodes() } } } : asked === "assigned" ? null : {});
+    const h = await onGh();
+    for (let at = 0; at < MINUTE; at += MINUTE / 4) await vi.advanceTimersByTimeAsync(MINUTE / 4), await settle();
+    expect((await now(h.service)).feeds.live).toMatchObject({ refreshing: false, error: expect.stringContaining("didn't answer") });
+  });
+
+  it.each(["MergeState", "Assignments"])("FRESH-01, PRS-13, HIS-07: a lookup, %s, costs only what it asks", async (request) => {
+    const h = await onGh();
+    const handed = { mine: nodes(pr(3, { assignees: nodes({ login: "bob" }) })) };
+    answer = ({ asked }) => (asked === request ? null : asked === "mine" ? { data: handed } : {});
     const refreshed = vi.fn();
     void h.refresh().then(refreshed);
     await vi.advanceTimersByTimeAsync(MINUTE);
@@ -129,6 +166,28 @@ describe("signed in as someone else halfway through a refresh", () => {
     expect(view.feeds.live.error).toContain("gh changed accounts");
     expect(listed(view, "mine")).toEqual([1, 2]);
     expect(view.login).toBe("me");
+    answer = (ask) => asked(ask.asked);
+    expect((await h.refresh()).feeds.live.error).toBeNull();
+  });
+
+  it("PRIV-01, ATT-24: so does the live refresh's look at the issues Wrap up asks to close", async () => {
+    const issue = { number: 900, title: "t", url: "u", state: "OPEN", repository: { nameWithOwner: REPO }, closedByPullRequestsReferences: nodes() };
+    const usually = ({ asked }: Ask): Answer => (asked === "merged" ? { data: { merged: nodes({ ...merged, body: "Closes #900" }) } } : asked === "Referenced" ? { data: { i0: { issueOrPullRequest: issue } } } : {});
+    answer = usually;
+    const h = await onGh();
+    answer = (ask) => (ask.asked === "Referenced" ? { data: { ...usually(ask)!.data, ...other.data } } : usually(ask));
+    expect((await h.refresh()).feeds.live.error).toContain("gh changed accounts");
+    answer = usually;
+    expect((await h.refresh()).feeds.live.error).toBeNull();
+  });
+
+  it("PRIV-01, NXT-12: so does a search with projects, though one without them is mine again", async () => {
+    const probe = { data: { viewer: { projectsV2: nodes() } } };
+    answer = ({ asked }) => (asked === "ProjectsProbe" ? probe : {});
+    const h = await onGh();
+    answer = ({ query }) => (query.includes("projectItems") ? other : {});
+    expect((await h.refresh()).feeds.live.error).toContain("gh changed accounts");
+    expect(await h.service.projectsAccess()).toMatchObject({ state: "on" });
   });
 
   it("PRIV-01, NXT-04: so does a third account, when My repos are searched again for another", async () => {
@@ -190,6 +249,23 @@ describe("a lookup that fails", () => {
   it.each(failures)("HIS-07: a reopening's, %s, is asked again", async (_how, errors) => {
     const closed = { ...pr(4), merged: false, mergedAt: null, closedAt: at(-2 * MINUTE), mergedBy: null, timelineItems: nodes({ createdAt: at(-2 * MINUTE), actor: { login: "me" } }) };
     expect(await lookedUp("Reopened", errors, [{ ended: nodes(closed) }, {}], { ...subject(4), timelineItems: event("ReopenedEvent") })).toEqual([[], ["reopened"]]);
+  });
+
+  it.each([
+    ["Assignments", { mine: nodes(pr(3, { assignees: nodes({ login: "bob" }) })) }],
+    ["Reopened", { ended: nodes({ ...pr(4), id: "F_4", merged: false, mergedAt: null, closedAt: at(-2 * MINUTE), mergedBy: null, timelineItems: nodes({ createdAt: at(-2 * MINUTE), actor: { login: "me" } }) }) }],
+  ] as [string, Record<string, unknown>][])("HIS-07, GH-01, ATT-18: %s answered with nothing and no error is asked three times at most, and isn't a problem", async (request, before) => {
+    let asks = 0;
+    let found = before;
+    answer = ({ asked }) => ((asks += asked === request ? 1 : 0), asked in found ? { data: { [asked]: found[asked] } } : {});
+    const h = await onGh();
+    if (request === "Reopened") found = {};
+    for (let refresh = 0; refresh < 6; refresh++) {
+      const view = await h.refresh();
+      expect(isClear({ ...view, doing: [] })).toBe(true);
+    }
+    expect(asks).toBeLessThanOrEqual(3);
+    expect(asks).toBeGreaterThan(1);
   });
 
   it("HIS-07: only what GitHub can't find is gone, and not said to be anyone's", async () => {
@@ -378,6 +454,24 @@ describe("an answer with an error", () => {
       const { view } = await onGh();
       expect(view.feeds.live.error).toBeNull();
       expect(listed(view, "assigned")).toEqual([21, 22]);
+    });
+
+    const onBoard = { ...pickable(21, {}), projectItems: { nodes: [{ project: { id: "P", title: "Plan", closed: false }, status: null }], pageInfo: { hasNextPage: false } } };
+    const boardsOf = (view: AttentionView) => view.projects.map(({ title }) => title);
+
+    it.each([
+      ["beside all of them", { ...TIMEOUT, path: [...first("assigned"), "labels"] }, { assigned: nodes(onBoard) }, ["Plan"]],
+      ["that leaves one out", { ...TIMEOUT, path: first("assigned") }, { assigned: nodes(null) }, []],
+      ["that leaves them all out", TIMEOUT, { assigned: null }, []],
+    ])("NXT-12: one about the issues, %s, never turns projects off", async (_how, error, data, read) => {
+      const without: typeof answer = ({ asked }) => (asked === "ProjectsProbe" ? { data: { viewer: { projectsV2: nodes() } } } : {});
+      answer = (ask) => (ask.query.includes("projectItems") && ask.asked === "assigned" ? boards(error, data)(ask, {}) : without(ask, {}));
+      const h = await onGh();
+      expect(boardsOf(h.view)).toEqual(read);
+      expect(await h.service.projectsAccess()).toMatchObject({ state: "on" });
+      // The next refresh reads them.
+      answer = (ask) => (ask.query.includes("projectItems") && ask.asked === "assigned" ? { data: { assigned: nodes(onBoard) } } : without(ask, {}));
+      expect(boardsOf(await h.refresh())).toEqual(["Plan"]);
     });
 
     it("NXT-12, FRESH-01: one about an issue itself is asked again without, and fails the refresh if it's still there", async () => {

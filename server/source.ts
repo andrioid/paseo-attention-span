@@ -9,6 +9,9 @@ import type { IssueRef } from "./references";
 // does there. GitHub's is github-source.ts; the port lists them, and the service finds one by host. Each has its own feeds,
 // pending changes, notes and schedule (source-feeds.ts), so one that fails or answers late affects no other.
 
+// Answered for someone else than the rest of its refresh: the refresh fails [PRIV-01].
+export class OtherAccount extends Error {}
+
 // Hears what a refresh that worked went without, a short plain sentence each; the raw words go to the log.
 export type Partly = (sentence: string) => void;
 

@@ -8,7 +8,7 @@ import { classify, classifyCloseAsks, classifyHistory } from "./classify";
 import type { Change as ChangeFacts, LiveData, ReferencedIssue } from "./model";
 import type { Port } from "./port";
 import { historySince } from "./queries";
-import type { Partly, Source } from "./source";
+import { OtherAccount, type Partly, type Source } from "./source";
 import { SourceState } from "./store";
 import { applyPending, doneItem, type Effect, isPending, onEveryChange, type Pending, takenOff } from "./view";
 
@@ -354,7 +354,11 @@ export class SourceFeeds {
   private async askOff(partly: Partly): Promise<string[]> {
     const asks = this.state.history?.asks ?? [];
     if (asks.length === 0) return [];
-    const found = await this.source.issues(asks.map((ask) => ({ repo: ask.repo, number: ask.number })), partly).catch(() => (partly("Couldn't check the issues Wrap up asks to close."), {} as Record<string, ReferencedIssue>));
+    const found = await this.source.issues(asks.map((ask) => ({ repo: ask.repo, number: ask.number })), partly).catch((error) => {
+      if (error instanceof OtherAccount) throw error;
+      partly("Couldn't check the issues Wrap up asks to close.");
+      return {} as Record<string, ReferencedIssue>;
+    });
     return asks
       .filter((ask) => {
         const issue = Object.entries(found).find(([key]) => key.toLowerCase() === ask.key.toLowerCase())?.[1];

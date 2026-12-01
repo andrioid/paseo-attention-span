@@ -10,7 +10,7 @@ import type { Details, LiveResult } from "./github-types";
 import { probeAnswer, projectsFailure, projectsWarning } from "./projects";
 import { unclaimedSearches, type UnclaimedSearch } from "./queries";
 import { checkCoverage, coverageOnGitHub, GH, ghStatus, myOrgs } from "./setup";
-import type { Actions, LiveAsk, Source } from "./source";
+import { type Actions, type LiveAsk, OtherAccount, type Source } from "./source";
 import { SETTLE_MS } from "./view";
 
 // Whether projects can be read is asked again at most this often, unless Settings asks [NXT-12].
@@ -86,7 +86,7 @@ export function gitHubSource(github: GitHub, actions: Actions, now: () => number
       // Signed in as someone else since: My repos are theirs now.
       const me = data.viewer.login;
       if (login && !sameName(login, me)) ({ data, details, said } = await search(ask, unclaimedSearches(ask.config, ask.projectRepos, me).searches));
-      if (login && !sameName(data.viewer.login, me)) throw new Error("gh changed accounts during the refresh.");
+      if (login && !sameName(data.viewer.login, me)) throw new OtherAccount("gh changed accounts during the refresh.");
       said.forEach(ask.partly);
       return { data: liveData(data, details), unclaimedFrom: unclaimed.from };
     },
