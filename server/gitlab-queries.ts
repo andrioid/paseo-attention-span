@@ -2,7 +2,7 @@ import { OWED, VERDICTS } from "./gitlab-adapter";
 import type { Place } from "./gitlab-unclaimed";
 
 // What GitLab is asked: a query per list for a live refresh and for History, and lookups by alias [GH-01]. GitLab counts what
-// a query could return against a limit of 250; each of these is kept under 200.
+// a query could return against a limit of 250; each of these is kept to about 200.
 
 // Fields a GitLab that's older, or without a paid plan's code, may not have: it answers without them. Who hasn't reviewed, the
 // verdict and the rest are asked of any.
@@ -62,7 +62,8 @@ function closedBy(missing: ReadonlySet<string>, first: number): string {
 function fragments(missing: ReadonlySet<string>) {
   const has = (field: Optional, text: string) => (missing.has(field) ? "" : text);
   const trains = missing.has("ProjectCiCdSetting.mergeTrainsEnabled") ? "" : has("Project.ciCdSettings", "ciCdSettings { mergeTrainsEnabled }");
-  const reactions = "awardEmoji(first: 20) { nodes { user { username } } }";
+  // Mine may be any of them, and GitLab takes no name: as many as it gives at once.
+  const reactions = "awardEmoji(first: 100) { nodes { user { username } } }";
   // Comments only: most notes are GitLab's own, on what happened. Flat, as each says which discussion it's in.
   const notes = (last: number) => `notes(filter: ONLY_COMMENTS, last: ${last}) { nodes {
     id url createdAt system body bodyHtml author { ${WHO} } discussion { id resolvable resolved } ${has("Note.awardEmoji", reactions)}

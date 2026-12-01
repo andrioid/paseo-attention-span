@@ -65,13 +65,15 @@ function gitLab(has: Partial<{ mine: MergeRequest[]; reviews: MergeRequest[]; me
     const owing = ({ reviewers }: MergeRequest) => !states || listed(reviewers).some((of) => of.username.toLowerCase() === "me" && states.includes(of.mergeRequestInteraction?.reviewState ?? ""));
     const lacking = site.lacks.filter(([, field]) => query.includes(field));
     if (lacking.length) return answer({ errors: lacking.map(([type, field]) => ({ message: `Field '${field}' doesn't exist on type '${type}'` })) }, 1);
+    const reactions = Number(/awardEmoji\(first: (\d+)/.exec(query)?.[1]);
     const currentUser = site.me && { username: site.me, webUrl: `${site.origin}/${site.me}` };
     const list = query.includes("mrs:") ? { mrs: nodes() } : query.includes("mergeRequests(approvedBy") ? nodes() : query.includes("issues(") ? nodes(...(variables.logins[0] === site.me ? site.issues : []))
       : query.includes("todos(") ? { todos: nodes(...site.todos) }
       : query.includes("state: merged") ? { merged: nodes(...site.merged), closed: nodes(...site.closed) }
       : query.includes("reviewRequestedMergeRequests") ? { reviews: nodes(...site.reviews.filter(owing).slice(0, Number(/first: (\d+)/.exec(query)![1]))) } : { mine: site.leftOut ? null : nodes(...site.mine) };
     const { asked = null, ...error } = site.partial ?? {};
-    return answer({ data: { currentUser, list: currentUser && list }, ...(asked !== null && query.includes(asked) ? { errors: [error] } : {}) });
+    const read = JSON.parse(JSON.stringify(list), (key, value) => (key === "awardEmoji" && value ? { nodes: value.nodes.slice(0, reactions) } : value));
+    return answer({ data: { currentUser, list: currentUser && read }, ...(asked !== null && query.includes(asked) ? { errors: [error] } : {}) });
   };
   return Object.assign(site, { run });
 }
@@ -264,8 +266,8 @@ describe("reviews", () => {
     expect([1, 2, 3].map((iid) => card(view, iid)!.section)).toEqual(["changes", "ready", "ready"]);
   });
 
-  it("ATT-16: a comment on mine after my own is mine to answer, until I reacted to it", async () => {
-    const { view } = await shown(gitLab({ mine: [1, 2].map((iid) => mr(iid, { notes: nodes(note("me", "Ready", { createdAt: at(-120 * MINUTE) }), note("bob", "Looks slow", { awardEmoji: iid === 2 ? nodes({ user: { username: "me" } }) : nodes() })) })) }));
+  it("ATT-16: a comment on mine after my own is mine to answer, until I reacted to it, however many did before me", async () => {
+    const { view } = await shown(gitLab({ mine: [1, 2].map((iid) => mr(iid, { notes: nodes(note("me", "Ready", { createdAt: at(-120 * MINUTE) }), note("bob", "Looks slow", { awardEmoji: iid === 2 ? nodes(...Array.from({ length: 30 }, (_, n) => ({ user: { username: `fan${n}` } })), { user: { username: "me" } }) : nodes() })) })) }));
     expect([1, 2].map((iid) => card(view, iid)!.section)).toEqual(["answered", "ready"]);
   });
 });
@@ -347,6 +349,9 @@ describe("the rest of a refresh", () => {
     const h = await shown(site);
     const said = (view: AttentionView) => notes(view).flatMap(({ key: of, change }) => (of.includes("gitlab.com") || JSON.stringify(change).includes("gitlab.com") ? [`${change?.kind} ${change?.number} ${change?.actor}`] : [])).sort();
     expect(said(h.view)).toEqual(["closed 3 carol", "merged 1 bob"]);
+    // One that can't be read is named, and can't need me.
+    expect(feedLine(h.view.feeds.live)?.problems.join()).toContain(key(6));
+    expect(isClear({ ...h.view, doing: [] })).toBe(true);
     site.closers[6] = { username: "dave" };
     const lookups = () => site.requests.filter((request) => /merge_requests\/\d+$/.test(request));
     h.jump(60 * MINUTE);

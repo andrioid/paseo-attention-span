@@ -145,7 +145,8 @@ function gitLabLive(login: () => string | null): (ask: Ask, asked: LiveAsk) => P
     const asking = closed.filter((mr) => !closers.has(closing(mr)) && due(mr) <= now.getTime()).sort((a, b) => due(a) - due(b)).slice(0, Math.max(0, Math.min(CLOSERS, ask.spare() - KEPT - 1)));
     const closedBy = await Promise.all(closed.map((mr) => withCloser(ask, mr, asking.includes(mr) ? now : null, at)));
     const unsaid = closed.filter((mr) => unread.get(closing(mr))?.hidden === false).map(({ key }) => key);
-    if (unsaid.length) partly(`Couldn't tell who closed ${named(unsaid)}.`);
+    // A note of it never needs me.
+    if (unsaid.length) partly(`Couldn't tell who closed ${named(unsaid)}.`, true);
 
     const ofMine = listed(mine.list.mine);
     const asksForMe = listed(reviews.list.reviews).filter((mr) => asksMe(mr, at));
