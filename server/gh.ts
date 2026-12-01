@@ -1,9 +1,7 @@
 import { spawn } from "node:child_process";
+import { FIXTURE } from "./fixture-mode";
 
 // Everything goes through the host's existing gh login; no token is stored [SEC-01].
-
-// Previews run on made-up data and never reach GitHub.
-export const FIXTURE = process.env.PASEO_ATTENTION_SPAN_FIXTURE === "1";
 
 export class NoGh extends Error {
   constructor() {

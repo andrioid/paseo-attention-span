@@ -5,7 +5,7 @@ import type { NewIssueInfo } from "../shared/new-issue";
 import { keySet } from "../shared/names";
 import { workChip, workOf } from "../shared/work";
 import { type ChangeLedger, changeItems, EMPTY_LEDGER, handedKeys } from "./changes";
-import { historySince } from "./queries";
+import { historySince } from "./time-zone";
 import type { Dismissal, Dismissed } from "./store";
 
 export interface ViewMeta {

@@ -2,7 +2,6 @@ import { EVERY_ACTION, type FailingChecks, type IssueCloseReason, type ItemDetai
 import type { AttentionConfig, SessionKind } from "../shared/config";
 import type { ProviderId } from "../shared/identity";
 import type { CliStatus, CoverageCheck, CoverageKind, HostCli, IssueField } from "../shared/setup";
-import type { Subject } from "./details";
 import type { Hands, HistoryData, LiveData, ReferencedIssue, Reopening } from "./model";
 import type { IssueRef } from "./references";
 
@@ -76,6 +75,13 @@ export const methodsOf = (action: SourceAction): (keyof Changes)[] => [action, .
 export type Able<A extends SourceAction> = Source & Pick<Changes, Methods<A>>;
 export const canDo = <A extends SourceAction>(source: Source, action: A): source is Able<A> => methodsOf(action).every((method) => source[method]);
 export const supportsOf = (source: Source): SourceAction[] => EVERY_ACTION.filter((action) => canDo(source, action));
+
+// What a sheet is on.
+export interface Subject {
+  kind: "pr" | "issue";
+  repo: string;
+  number: number;
+}
 
 // What's fetched on demand [GH-01].
 export interface Asks {

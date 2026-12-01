@@ -6,10 +6,8 @@ import type { PaseoAgentEntry } from "../shared/linked-sessions";
 import { everyPage } from "../shared/paging";
 import { archiveSessions } from "./archive";
 import type { ChangeLedger } from "./changes";
-import { gitHub } from "./fetch";
-import { graphql, graphqlResult } from "./gh";
 import { gitLabHost } from "./gitlab-source";
-import { gitHubActions, gitHubSource } from "./github-source";
+import { gitHubOnGh } from "./github-source";
 import { runGlab } from "./glab";
 import type { Adapter, Source } from "./source";
 import type { Store } from "./store";
@@ -50,7 +48,7 @@ export function setTimer(run: () => void, ms: number): () => void {
 
 export function realPort(store: Store): Port {
   return {
-    sources: [gitHubSource(gitHub({ graphql, graphqlResult }), gitHubActions, Date.now)],
+    sources: [gitHubOnGh(Date.now)],
     adapters: [gitLabHost(runGlab)],
     paseo: {
       projectRepos: async (paseo) => {

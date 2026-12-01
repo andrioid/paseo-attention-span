@@ -5,7 +5,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { blocks } from "../shared/hosts";
 import type { CliStatus, HostStatus, SetupStatus } from "../shared/setup";
 import { fixtureAnswers } from "./fixture";
-import { checkCoverage, GH, setupStatus } from "./setup";
+import { checkCoverage, GH } from "./setup";
+import { setupStatus } from "./setup-status";
 import { createStore, type Store } from "./store";
 
 // Previews' answers: names are checked against made-up GitHub data, and gh counts as signed in.

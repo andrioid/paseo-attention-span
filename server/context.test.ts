@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Target } from "../shared/attention";
+import { clip } from "./prompt-text";
 
 const gh = vi.hoisted(() => ({ runGh: vi.fn(), graphql: vi.fn() }));
 vi.mock("./gh", () => gh);
 
-const { clip, reviewAgainContext, sessionContext } = await import("./context");
+const { reviewAgainContext, sessionContext } = await import("./context");
 
 const issue: Target = { kind: "issue", repo: "acme/app", number: 35, title: "Bug", url: "https://github.com/acme/app/issues/35" };
 const pr: Target = { ...issue, kind: "pr", number: 7, url: "https://github.com/acme/app/pull/7" };

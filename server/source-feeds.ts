@@ -7,7 +7,7 @@ import { acknowledge, changeCandidates, type ChangeLedger, EMPTY_LEDGER, nextLed
 import { classify, classifyCloseAsks, classifyHistory } from "./classify";
 import type { Change as ChangeFacts, LiveData, ReferencedIssue } from "./model";
 import type { Port } from "./port";
-import { historySince } from "./queries";
+import { historySince } from "./time-zone";
 import { canDo, OtherAccount, type Partly, type Source } from "./source";
 import { SourceState } from "./store";
 import { applyPending, doneItem, type Effect, isPending, onEveryChange, type Pending, takenOff } from "./view";

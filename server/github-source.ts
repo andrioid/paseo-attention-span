@@ -4,7 +4,8 @@ import { sameName } from "../shared/names";
 import * as actions from "./actions";
 import { defaultBranch, sessionContext } from "./context";
 import { itemDetails } from "./details";
-import type { GitHub } from "./fetch";
+import { type GitHub, gitHub } from "./fetch";
+import { graphql, graphqlResult } from "./gh";
 import { hands, historyData, liveData, referencedIssues, reopening } from "./github-adapter";
 import type { Details, LiveResult } from "./github-types";
 import { probeAnswer, projectsFailure, projectsWarning } from "./projects";
@@ -106,3 +107,6 @@ export function gitHubSource(github: GitHub, actions: GitHubActions, now: () => 
     },
   };
 }
+
+// The real one, through gh.
+export const gitHubOnGh = (now: () => number): Source => gitHubSource(gitHub({ graphql, graphqlResult }), gitHubActions, now);

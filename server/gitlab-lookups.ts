@@ -4,7 +4,7 @@ import { closedIssue, type ClosedWorkItem, type DoneIssue, type FinishedMergeReq
 import { type Ask, contextOf } from "./gitlab-ask";
 import { HANDS, ISSUES, STATE } from "./gitlab-queries";
 import type { Hands, Person, ReferencedIssue, Reopening } from "./model";
-import { historySince } from "./queries";
+import { historySince } from "./time-zone";
 import { type IssueRef, refKey } from "./references";
 import type { Source } from "./source";
 

@@ -2,11 +2,11 @@ import { type FailingChecks, type ItemDetails, ownStack, reviewAgain, type Stack
 import type { SessionKind } from "../shared/config";
 import { repoPlace } from "../shared/identity";
 import { sameName } from "../shared/names";
-import { clip, join, notShown, sinceSteps } from "./context";
-import type { Subject } from "./details";
 import { type Activity, DID, type Linked, listed, type Nodes, type ProjectIssues, stateOf } from "./gitlab-adapter";
 import type { Ask } from "./gitlab-ask";
 import { ISSUES, TALK } from "./gitlab-queries";
+import { clip, join, notShown, sinceSteps } from "./prompt-text";
+import type { Subject } from "./source";
 
 // What a sheet shows beyond the card, and the context of a session's prompt, read from GitLab when asked for [ATT-06, SES-04].
 

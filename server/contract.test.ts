@@ -1,10 +1,8 @@
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AttentionView } from "../shared/attention";
-import { gitHub } from "./fetch";
 import { bob, builders, REPO as SHOP } from "./fixture";
-import { graphql, graphqlResult } from "./gh";
-import { gitHubActions, gitHubSource } from "./github-source";
+import { gitHubOnGh } from "./github-source";
 import { runGlab } from "./glab";
 import { gitLabHost } from "./gitlab-source";
 import type { Port } from "./port";
@@ -70,7 +68,7 @@ function listOf<T>(site: Facts, list: List, numbers: number[], item: (number: nu
 const answered = (body: object): Answer => ({ code: "errors" in body ? 1 : 0, stdout: JSON.stringify(body) });
 
 function gitHubSite(): Site {
-  const site: Site = { ...has(), key: (number) => `${SHOP}#${number}`, port: { sources: [gitHubSource(gitHub({ graphql, graphqlResult }), gitHubActions, () => START)] } };
+  const site: Site = { ...has(), key: (number) => `${SHOP}#${number}`, port: { sources: [gitHubOnGh(() => START)] } };
   const { pr, pickable } = builders(new Date(START));
   const repository = { nameWithOwner: SHOP };
   const node = (number: number) => ({ id: `PR_${number}`, number, title: `Change ${number}`, url: `https://github.com/${SHOP}/pull/${number}`, repository });

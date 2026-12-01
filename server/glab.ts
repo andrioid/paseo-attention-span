@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { parse } from "node:path";
-import { FIXTURE } from "./gh";
+import { FIXTURE } from "./fixture-mode";
 
 // Everything on GitLab goes through the machine's existing glab login; no token is asked for, read or stored [SEC-01].
 

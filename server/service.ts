@@ -6,7 +6,7 @@ import type { HostStatus, HostSwitched, IssueField, Unchecked } from "../shared/
 import type { ArchiveOutcome, ArchiveTarget, KeptRow, KeptWorktree } from "../shared/archive";
 import { combineParts, combineStatuses, ownIds } from "./combine";
 import type { Port } from "./port";
-import { isTimeZone } from "./queries";
+import { isTimeZone } from "./time-zone";
 import { type Able, type Adapter, canDo, type Source, supportsOf } from "./source";
 import { type Change, SourceFeeds } from "./source-feeds";
 import { type Dismissed, type Memory, SourceState, State, toMemory, toSaved } from "./store";

@@ -3,6 +3,7 @@ import { itemKey } from "../shared/identity";
 import type { AttentionConfig } from "../shared/config";
 import type { PickableNode, PullRequestNode, RequiredChecks } from "./github-types";
 import type { IssueRef } from "./references";
+import { historySince } from "./time-zone";
 
 // An issue or PR with its last conversation comments [ATT-16], rendered too for who my questions tag [WAI-02].
 const THREAD = `__typename
@@ -143,32 +144,6 @@ function where(orgs: string[], repos: string[]): string {
 }
 
 const isoDate = (date: Date) => date.toISOString().slice(0, 10);
-
-// How far `timeZone`'s clock is ahead of UTC at `at`, in ms.
-function zoneOffset(at: number, timeZone: string): number {
-  const format = new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" });
-  const part = Object.fromEntries(format.formatToParts(at).map(({ type, value }) => [type, Number(value)]));
-  return Date.UTC(part.year, part.month - 1, part.day, part.hour, part.minute, part.second) - Math.floor(at / 1000) * 1000;
-}
-
-// Where History starts: midnight on the oldest week's Monday in the device's time zone, so the server's weeks are the
-// screen's and the oldest isn't cut short [HIS-01]. UTC until a device has sent its zone.
-export function historySince(now: Date, weeks: number, timeZone = "UTC"): string {
-  const local = new Date(now.getTime() + zoneOffset(now.getTime(), timeZone));
-  const monday = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() - ((local.getUTCDay() + 6) % 7) - 7 * (weeks - 1));
-  // The offset at that midnight, which a daylight saving change since may have moved.
-  return new Date(monday - zoneOffset(monday - zoneOffset(monday, timeZone), timeZone)).toISOString();
-}
-
-// A time zone this server's Intl knows [HIS-01].
-export function isTimeZone(name: string): boolean {
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone: name });
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 // Where Next up looks for unclaimed issues [NXT-04, NXT-08]: one search per chosen source, so each issue says which
 // sources found it and no query outgrows GitHub's limit [NXT-09]. Without sources, the configured orgs and repos,
