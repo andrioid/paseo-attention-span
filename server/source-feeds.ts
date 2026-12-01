@@ -54,7 +54,9 @@ interface Feed {
   next: Promise<void> | null;
   lastAttemptAt: number;
   error: string | null;
-  // When it's refreshed again, as the provider wants to be asked nothing before, and how often that's been so in a row.
+  // Why it failed last, as the provider wants to be asked nothing for a while, when it's refreshed again, and how often in a row
+  // it was asked and said so.
+  waiting: Waiting | null;
   wait: { at: number; cancel: () => void } | null;
   waits: number;
 }
@@ -92,8 +94,8 @@ export class SourceFeeds {
   // Merged PRs of mine a History fetch was asked for, once each, so a search slow to show one doesn't fetch on every refresh.
   private historyAskedFor = new Set<string>();
   private feeds: Record<FeedId, Feed> = {
-    live: { inFlight: null, next: null, lastAttemptAt: 0, error: null, wait: null, waits: 0 },
-    history: { inFlight: null, next: null, lastAttemptAt: 0, error: null, wait: null, waits: 0 },
+    live: { inFlight: null, next: null, lastAttemptAt: 0, error: null, waiting: null, wait: null, waits: 0 },
+    history: { inFlight: null, next: null, lastAttemptAt: 0, error: null, waiting: null, wait: null, waits: 0 },
   };
   private followUps: Partial<Record<FeedId, () => void>> = {};
   // Extra live refreshes still wanted, the one waiting for its time, and when the last one began [FRESH-01, FRESH-04].
@@ -225,8 +227,6 @@ export class SourceFeeds {
   private async fetch(id: FeedId): Promise<void> {
     const feed = this.feeds[id];
     feed.lastAttemptAt = this.now();
-    feed.wait?.cancel();
-    feed.wait = null;
     if (id === "history") this.historyTries = this.isOld(id) ? 0 : this.historyTries + 1;
     // Any live refresh begun now meets what was wanted by now, scheduled, ⟳ or extra; the rest wait on.
     if (id === "live" && this.wants.some((want) => want.at <= feed.lastAttemptAt)) {
@@ -239,30 +239,37 @@ export class SourceFeeds {
       const now = new Date(this.now());
       if (id === "live") await this.fetchLive(now);
       else await this.fetchHistory(now);
-      Object.assign(feed, { error: null, waits: 0 });
+      feed.wait?.cancel();
+      Object.assign(feed, { error: null, waiting: null, wait: null, waits: 0 });
       await this.service.save();
     } catch (error) {
       // A CLI may say more than a line; the log has it all.
       const { message } = error as Error;
       const before = feed.error;
+      const stillWaits = !!feed.waiting && error instanceof Waiting;
       feed.error = message.trim().split("\n")[0].slice(0, 200);
-      if (error instanceof Waiting) this.waitFor(feed, id, error.until);
-      else feed.waits = 0;
+      if (error instanceof Waiting) this.waitFor(feed, id, error);
+      else Object.assign(feed, { waiting: null, waits: 0 });
       this.service.changed();
       this.service.failed();
-      if (feed.error !== before) console.error(`Attention Span ${id} refresh of ${this.host} failed:`, message);
+      if (feed.error !== before && !stillWaits) console.error(`Attention Span ${id} refresh of ${this.host} failed:`, message);
       throw error;
     } finally {
       if (id === "live") this.followChecks();
     }
   }
 
-  // Refreshed again once its provider may be asked, a few times in a row; then its schedule does it.
-  private waitFor(feed: Feed, id: FeedId, until: number): void {
-    feed.waits += 1;
+  // Refreshed again once its provider may be asked, a few times in a row; then its schedule does it. Asked sooner, nothing is
+  // sent, which is none of them.
+  private waitFor(feed: Feed, id: FeedId, waiting: Waiting): void {
+    feed.waiting = waiting;
+    if (waiting.sent) feed.waits += 1;
+    feed.wait?.cancel();
+    feed.wait = null;
     if (this.stopped || !this.service.port.backgroundRefreshes || feed.waits > WAITS) return;
-    const at = Math.max(until, this.now());
-    feed.wait = { at, cancel: this.service.port.setTimer(() => void this.refresh(id).catch(() => {}), at - this.now()) };
+    const at = Math.max(waiting.until, this.now());
+    const again = () => ((feed.wait = null), void this.refresh(id).catch(() => {}));
+    feed.wait = { at, cancel: this.service.port.setTimer(again, at - this.now()) };
   }
 
   private async fetchLive(now: Date): Promise<void> {
@@ -532,11 +539,12 @@ export class SourceFeeds {
   }
 
   status(id: FeedId, configError: string | null): FeedStatus {
-    const error = this.feeds[id].error ?? configError;
+    const { waiting: wait } = this.feeds[id];
+    const error = wait?.left(this.now()) ?? this.feeds[id].error ?? configError;
     const partly = this.state[id]?.partly ?? [];
     const lacked = partly.map(({ text }) => text);
     const problems = [...(error ? [error] : []), ...lacked];
-    const waiting = !!this.feeds[id].error && this.feeds[id].waits > 0;
+    const waiting = !!wait;
     const settled = !error && partly.every((problem) => "settled" in problem && problem.settled);
     return { fetchedAt: this.state[id]?.fetchedAt ?? null, refreshing: this.feeds[id].inFlight !== null, error, ...(problems.length ? { problems, ...(error && lacked.length ? { lacked } : {}), ...(waiting ? { waiting } : {}), ...(settled ? { settled } : {}) } : {}) };
   }

@@ -140,7 +140,7 @@ export const fixtureGitLab = (does: Asks & Partial<Changes>, cliStatus: Asks["cl
   settleMs: 5_000,
   live: async ({ now, partly }) => {
     const gone = went?.();
-    if (gone === "waiting") throw new Waiting(`GitLab takes no requests for the next 26 s, as there were too many.`, now.getTime() + 26_000);
+    if (gone === "waiting") throw new Waiting("GitLab", now.getTime() + 26_000, true, now.getTime());
     if (gone === "partly") partly(cantTellBehind([`${HOST}/acme/platform/billing!41`, `${HOST}/acme/platform/billing!43`])), partly("GitLab took too long to list the unclaimed issues of ops.", true);
     return { data: live(now), unclaimedFrom: "config" };
   },

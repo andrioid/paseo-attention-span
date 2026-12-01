@@ -17,30 +17,33 @@ export const runGlab = (args: string[], { input, timeoutMs }: { input?: string; 
 
 export type RunGlab = typeof runGlab;
 
-// GitLab's too many requests, as glab says it. "retry after 26s", or longer ones as Go writes them.
+// GitLab's too many requests, as glab says it: what it starts with, or the status it ends with, as the words between may be anyone's.
+const STATUS = /\(HTTP (\d{3})\)(?=\s*(?:(?:glab: )?rate limited by [^()]*)?$)/;
+const LIMITED = /^\s*(?:ERROR\s+)?(?:glab: )?(?:HTTP 429\b|429 Too Many Requests\b|rate limited by)/i;
+const tooMany = (stderr: string) => (STATUS.exec(stderr) ? STATUS.exec(stderr)![1] === "429" : LIMITED.test(stderr));
+// The same in a check of the sign-in, which says nobody's words.
 const TOO_MANY = /\bHTTP 429\b|\b429 Too Many Requests\b|\b429 \{|rate limited by/i;
-const RETRY_AFTER = /retry[- ]after:? (?:(\d+)h)?(?:(\d+)m(?!s))?(?:(\d+)(?:\.\d+)?s?)?/i;
+// "retry after 26s", or another length as Go writes it.
+const RETRY_AFTER = /retry[- ]after:? (?:(\d+)h)?(?:(\d+)m(?!s))?(?:(\d+(?:\.\d+)?)(ms)?)?/i;
 const WAIT_S = 60;
 
 // glab, that asks nothing of a host with too many requests until it may, for whomever, a tap too [GH-01].
 export function patient(run: RunGlab, now: () => number): RunGlab {
   const until = new Map<string, number>();
-  const wait = (host: string) => {
-    const left = Math.ceil(((until.get(host) ?? 0) - now()) / 1000);
-    if (left > 0) throw new Waiting(`GitLab takes no requests for the next ${left} s, as there were too many.`, until.get(host)!);
+  const wait = (host: string, sent: boolean) => {
+    if ((until.get(host) ?? 0) > now()) throw new Waiting("GitLab", until.get(host)!, sent, now());
   };
   return async (args, options) => {
     const at = args.indexOf("--hostname");
     const host = at < 0 ? null : args[at + 1];
-    if (host) wait(host);
+    if (host) wait(host, false);
     const answer = await run(args, options);
-    // What else it prints may be anyone's words. glab's check of a sign-in has them in its answer.
-    const said = args[0] === "auth" ? `${answer.stderr} ${answer.stdout}` : answer.code === 0 ? "" : answer.stderr;
-    if (host && TOO_MANY.test(said)) {
-      const [, h = 0, m = 0, s = 0] = RETRY_AFTER.exec(said) ?? [];
-      const seconds = Number(h) * 3600 + Number(m) * 60 + Number(s) || WAIT_S;
+    const said = args[0] === "auth" ? `${answer.stderr} ${answer.stdout}` : answer.stderr;
+    if (host && (args[0] === "auth" ? TOO_MANY.test(said) : answer.code !== 0 && tooMany(said))) {
+      const [, h = 0, m = 0, s = 0, ms] = RETRY_AFTER.exec(said) ?? [];
+      const seconds = Number(h) * 3600 + Number(m) * 60 + Number(s) / (ms ? 1000 : 1) || WAIT_S;
       until.set(host, Math.max(until.get(host) ?? 0, now() + seconds * 1000));
-      wait(host);
+      wait(host, true);
     }
     return answer;
   };

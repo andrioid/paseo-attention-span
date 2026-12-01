@@ -21,13 +21,22 @@ export class OtherAccount extends Error {
   }
 }
 
-// The host wants to be asked nothing until `until`. Nothing was sent.
+// The host wants to be asked nothing until `until`: it said so now (`sent`), or before, and nothing was sent.
 export class Waiting extends Error {
   constructor(
-    message: string,
+    readonly site: string,
     readonly until: number,
+    readonly sent: boolean,
+    now: number,
   ) {
-    super(message);
+    super();
+    this.message = this.left(now);
+  }
+
+  // As it's said by then.
+  left(now: number): string {
+    const seconds = Math.ceil((this.until - now) / 1000);
+    return seconds > 0 ? `${this.site} takes no requests for the next ${seconds} s, as there were too many.` : `${this.site} took no requests for a while, as there were too many.`;
   }
 }
 

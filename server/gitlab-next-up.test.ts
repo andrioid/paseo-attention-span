@@ -5,6 +5,7 @@ import type { AttentionView } from "../shared/attention";
 import { nextUpSources } from "../shared/config";
 import { nextUpFilter } from "../shared/next-up-filter";
 import { gitLabHost } from "./gitlab-source";
+import type { CliAnswer } from "./cli";
 import type { RunGlab } from "./glab";
 import { at, doing, finished, gitLabSchema, harness, MINUTE, now, START } from "./test-harness";
 
@@ -27,13 +28,15 @@ const mentioned = (path: string, iid: number) =>
 function gitLab() {
   const site = {
     mine: [] as object[], reviews: [] as object[], todos: [] as object[], assigned: [] as object[], merged: [] as object[], closed: [] as object[],
-    places: {} as Record<string, object | null>, closers: {} as Record<string, object[]>, broken: null as string | null, slow: (_query: string): boolean => false, limited: "", now: START, all: 0, lacks: [] as string[], schema: true, refused: 0, me: "me", queries: [] as string[],
+    places: {} as Record<string, object | null>, closers: {} as Record<string, object[]>, broken: null as string | null, slow: (_query: string): boolean => false, limited: "", now: START, all: 0, lacks: [] as string[], schema: true, refused: 0, says: (): CliAnswer | null => null, me: "me", queries: [] as string[],
   };
   const run: RunGlab = async (args, { input }) => {
     const answer = (body: unknown, code = 0) => ({ code, stdout: JSON.stringify(body), stderr: "" });
     if (args[0] === "config") return { code: 0, stdout: "gitlab.com\n", stderr: "" };
     if (args[0] === "auth") return answer({ hosts: [{ host: "gitlab.com", state: "success", user: "me" }] });
     site.all += 1;
+    const says = site.says();
+    if (says) return says;
     if (site.limited) return { code: 1, stdout: "Retry later", stderr: site.limited };
     if (!input) return answer({ message: "404 Not Found" }, 1);
     const { query } = JSON.parse(input) as { query: string };
@@ -229,7 +232,7 @@ it("PRIV-01, SAFE-01: signed in as someone else while it was stopped, a Claim on
 describe("a GitLab with too many requests", () => {
   const limit = (wait: string) => `glab: HTTP 429 glab: rate limited by burst_traffic_per_user_free_plan${wait}`;
 
-  it.each([["26 s", ", retry after 26s", 26_000], ["a minute and a half", ", retry after 1m30s", 90_000], ["a minute, where it doesn't say", "", 60_000]])("GH-01, FRESH-01: is asked nothing for %s, not by a tap either, and the lists are refreshed right after", async (_how, wait, ms) => {
+  it.each([["26 s", ", retry after 26s", 26_000], ["a minute and a half", ", retry after 1m30s", 90_000], ["a minute, where it doesn't say", "", 60_000], ["half a second", ", retry after 500ms", 500]])("GH-01, FRESH-01: is asked nothing for %s, not by a tap either, and the lists are refreshed right after", async (_how, wait, ms) => {
     const of = Object.assign(gitLab(), { mine: [mr("acme/shop", 1)] });
     const h = await shown(of);
     of.limited = limit(wait);
@@ -239,7 +242,7 @@ describe("a GitLab with too many requests", () => {
     of.all = 0;
     const tapped = h.service.source("gitlab.com/acme/shop").close!({ kind: "pr", key: "gitlab.com/acme/shop!1", repo: "gitlab.com/acme/shop", number: 1, title: "", url: "" });
     await expect(tapped).rejects.toThrow(/takes no requests/);
-    await h.refresh(ms - MINUTE > 0 ? MINUTE : 1000);
+    await h.refresh(ms > MINUTE ? MINUTE : Math.min(1000, ms / 2));
     expect(of.all).toBe(0);
     // Once it may be asked, nobody has to.
     Object.assign(of, { limited: "", mine: [mr("acme/shop", 2)], now: of.now + ms });
@@ -247,6 +250,33 @@ describe("a GitLab with too many requests", () => {
     const after = await now(h.service);
     expect(after.feeds.live.error).toBeNull();
     expect(doing(after).map((key) => Number(/\d+$/.exec(key)![0]))).toEqual([2]);
+  });
+
+  it("GH-01, FRESH-01: ⟳ meanwhile says the wait that's left, and takes none of the tries there are once it's over", async () => {
+    const of = gitLab();
+    const h = await shown(of);
+    Object.assign(of, { limited: limit(", retry after 2m"), mine: [mr("acme/shop", 2)] });
+    await h.refresh();
+    for (let tap = 0; tap < 5; tap++) await h.refresh(1000);
+    h.jump(30_000);
+    expect(feedLine((await now(h.service)).feeds.live)?.problems.join()).toMatch(/next 85 s/);
+    Object.assign(of, { limited: "", now: of.now + 2 * MINUTE });
+    await h.advance(86_000);
+    expect(doing(await now(h.service))).toEqual(["gitlab.com/acme/shop!2"]);
+  });
+
+  const words = `{"title":"HTTP 429 rate limited by x, retry after 5h","list":{}}`;
+  it.each<[string, CliAnswer]>([
+    ["an answer that worked", { code: 0, stdout: words, stderr: `glab: HTTP 429 Too Many Requests` }],
+    ["a 404's words", { code: 1, stdout: words, stderr: `glab: HTTP 429 rate limited by x, retry after 5h (HTTP 404)` }],
+    ["what a query was refused for", { code: 1, stdout: words, stderr: `glab: Title "HTTP 429 rate limited by x" is taken` }],
+  ])("GH-01: those words in %s stop nothing", async (_where, answer) => {
+    const of = Object.assign(gitLab(), { mine: [mr("acme/shop", 1)] });
+    const h = await shown(of);
+    of.says = () => answer;
+    await h.refresh();
+    of.says = () => null;
+    expect((await h.refresh(1000)).feeds.live.error).toBeNull();
   });
 
   it("GH-01: one that never stops isn't asked for ever", async () => {
