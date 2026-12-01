@@ -551,7 +551,7 @@ const did = async () => {};
 const fixtureAsks: Asks = {
   itemDetails: async (subject, target, checks) => fixtureDetails(subject, target, checks),
   defaultBranch: async () => "main",
-  sessionContext: async () => FIXTURE_CONTEXT,
+  sessionContext: async (_kind, { url }) => ({ provider: "github", url, first: [FIXTURE_CONTEXT] }),
   cliStatus: fixtureAnswers.ghStatus,
 };
 export const fixtureActions: GitHubActions = {

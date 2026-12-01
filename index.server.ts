@@ -6,6 +6,7 @@ import { FIXTURE } from "./server/fixture-mode";
 import { realPort } from "./server/port";
 import { configStatus, setupStatus } from "./server/setup-status";
 import { AttentionService, type Change } from "./server/service";
+import { contextText } from "./server/session-context";
 import type { Able } from "./server/source";
 import { createStore, DIR, OLD_DIR } from "./server/store";
 import { fixtureUpdates, paseoUpdates, UpdateCheck } from "./server/update";
@@ -130,7 +131,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(rpc.skipUpdate, ({ latest }) => ready(() => attention.skipUpdate(latest)).then(() => ({ ok: true as const })));
   // The server's Paseo connection expands the snapshot; the app's may not (getpaseo compact snapshots) [SES-06].
   server.handle(rpc.readyProviders, async (_input, { paseo }) => ({ providers: readyProviders((await paseo.providers.snapshot()).entries) }));
-  server.handle(rpc.sessionContext, ({ kind, target }) => ready(async () => ({ context: await attention.source(target.repo).sessionContext(kind, target) })));
+  server.handle(rpc.sessionContext, ({ kind, target }) => ready(async () => ({ context: contextText(await attention.source(target.repo).sessionContext(kind, target)) })));
 
   return () => attention.stop();
 }

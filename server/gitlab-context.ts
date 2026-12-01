@@ -5,7 +5,8 @@ import { sameName } from "../shared/names";
 import { type Activity, DID, type Linked, listed, type Nodes, type ProjectIssues, stateOf } from "./gitlab-adapter";
 import type { Ask } from "./gitlab-ask";
 import { ISSUES, TALK } from "./gitlab-queries";
-import { clip, join, notShown, sinceSteps } from "./prompt-text";
+import { clip, notShown } from "./prompt-text";
+import type { LastReview, Remark, SessionContext, TalkThread } from "./session-context";
 import type { Subject } from "./source";
 
 // What a sheet shows beyond the card, and the context of a session's prompt, read from GitLab when asked for [ATT-06, SES-04].
@@ -94,19 +95,18 @@ const COMMENTS = 5;
 const THREAD_NOTES = 20;
 const DESCRIPTION = 65_536;
 
-const who = (author: Note["author"], me?: string) => (me && sameName(author?.username, me) ? "you" : `@${author?.username ?? "ghost"}`);
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
-export async function gitLabContext(ask: Ask, kind: SessionKind, target: Target): Promise<string> {
+export async function gitLabContext(ask: Ask, kind: SessionKind, target: Target): Promise<SessionContext> {
   const { host, path } = repoPlace(target.repo);
   const web = `https://${host}/${path}`;
   const command = target.kind === "pr" ? "mr" : "issue";
   // Where it is, and what reads it: the host is always named, as glab would otherwise take the checkout's.
   const where = `It's on GitLab at ${host}, in the project ${path}. \`glab\` reads it: \`glab ${command} view ${target.number} -R ${web}\`.`;
   const unread = `GitLab couldn't be read from here while this prompt was made, so it has only what was known before. If \`glab\` doesn't work for you either, say so and ask me for what you need from ${target.url}.`;
-  const branch = (pr: StackPr) => `- !${pr.number}: ${pr.head} (on ${pr.base})`;
+  const context = { provider: "gitlab", url: target.url } as const;
   // Only my branches are rebased and pushed, never others' in the same stack [ATT-04].
-  if (kind === "rebase" || kind === "refresh") return join(where, `Branches, bottom first:\n${ownStack(target).map(branch).join("\n")}`);
+  if (kind === "rebase" || kind === "refresh") return { ...context, first: [where], branches: ownStack(target) };
 
   let failed = false;
   let me = "";
@@ -118,20 +118,21 @@ export async function gitLabContext(ask: Ask, kind: SessionKind, target: Target)
     failed ||= !node;
     return node;
   }
-  const done = (...parts: string[]) => join(where, failed ? unread : "", ...parts);
+  const done = (read: Partial<SessionContext>): SessionContext => ({ ...context, first: failed ? [where, unread] : [where], ...read });
 
   if (kind === "fix") {
     const mr = await read<{ headPipeline: Pipeline | null }>("mergeRequest", target.number, JOBS);
-    return done(mr ? await failingJobs(ask, host, mr.headPipeline) : "");
+    return done(mr ? { checks: await failingJobs(ask, host, mr.headPipeline) } : {});
   }
   if (kind === "address") {
     const mr = await read<MergeRequestTalk>("mergeRequest", target.number, TALK.mergeRequest);
-    return done(mr ? feedback(mr, target.url) : "");
+    return done(mr ? { feedback: feedback(mr, target.url) } : {});
   }
 
   // Each merge request asking for my review again, with what I said and what came since [REV-02].
   const stack = target.stack ?? [];
   const again = kind === "review" ? reviewAgain(target) : [];
+  const page = ({ number }: StackPr) => `${web}/-/merge_requests/${number}`;
   const ofStack = kind === "review" && stack.length > 1;
   const [talk, ...others] = await Promise.all([
     ofStack ? null : target.kind === "pr" ? read<MergeRequestTalk>("mergeRequest", target.number, TALK.mergeRequest) : read<Talk>("issue", target.number, TALK.issue),
@@ -140,77 +141,83 @@ export async function gitLabContext(ask: Ask, kind: SessionKind, target: Target)
         read<MergeRequestTalk>("mergeRequest", pr.number, TALK.mergeRequest),
         ask.rest<{ created_at: string; head_commit_sha: string }[]>(`projects/${encodeURIComponent(path)}/merge_requests/${pr.number}/versions?per_page=100`),
       ]);
-      return mr ? lastReview(mr, pr, Array.isArray(versions) ? versions : [], me, { named: stack.length > 1, url: `${web}/-/merge_requests/${pr.number}` }) : "";
+      return mr ? [lastReview(mr, pr, Array.isArray(versions) ? versions : [], me, { named: stack.length > 1, url: page(pr) })] : [];
     }),
   ]);
-  const lines = stack.map((pr) => `${branch(pr)}${pr.review ? `, review requested: ${web}/-/merge_requests/${pr.number}` : ", mine"}`);
-  return done(ofStack ? `Stack, bottom first:\n${lines.join("\n")}` : "", talk ? conversation(talk, target.url) : "", ...others);
+  return done({
+    ...(ofStack ? { stack: stack.map((pr) => ({ ...pr, ...(pr.review ? { asks: page(pr) } : {}) })) } : {}),
+    ...(talk ? { talk: conversation(talk) } : {}),
+    again: others.flat(),
+  });
 }
 
 const comments = (talk: Talk) => listed(talk.notes).filter(({ system }) => !system);
-const latest = (notes: Note[], me?: string) => notes.slice(-COMMENTS).map((note) => `${who(note.author, me)}: ${clip(note.body, 800)}`);
+const remark = ({ author, body }: Note): Remark => ({ by: author?.username ?? null, body });
+const latest = (notes: Note[]) => notes.slice(-COMMENTS).map(remark);
+const older = (talk: Talk) => !!talk.notes?.pageInfo.hasPreviousPage;
 
-function conversation(talk: Talk, url: string): string {
+function conversation(talk: Talk): SessionContext["talk"] {
   // Not those on its code, as on GitHub.
   const all = comments(talk).filter(({ position }) => !position);
-  const notes = latest(all);
-  const older = talk.notes?.pageInfo.hasPreviousPage || all.length > notes.length ? `Showing the last ${notes.length} comments; the rest are at ${url}` : "";
-  return join(`Description:\n${clip(talk.description, DESCRIPTION) || "(empty)"}`, notes.length ? `Recent comments:\n${[older, ...notes].filter(Boolean).join("\n\n")}` : "");
+  return { description: clip(talk.description, DESCRIPTION), comments: latest(all), more: older(talk) || all.length > COMMENTS };
 }
 
-// The threads that can be resolved among the comments fetched, each as a list entry.
-function threads(talk: Talk, url: string, max: number, me?: string) {
+// The threads that can be resolved among the comments fetched.
+function threads(talk: Talk): TalkThread[] {
   const byId = new Map<string, Note[]>();
   for (const note of comments(talk)) if (note.discussion?.resolvable) byId.set(note.discussion.id, [...(byId.get(note.discussion.id) ?? []), note]);
   return [...byId.values()].map((notes) => {
     const { position, discussion } = notes[0];
     const line = position?.newLine ?? position?.oldLine;
-    const place = position?.filePath ? `${position.filePath}${line ? `:${line}` : ""}` : "On the merge request";
-    const resolved = !!discussion?.resolved;
-    const said = notes.slice(0, THREAD_NOTES).map(({ author, body }) => `  ${who(author, me)}: ${clip(body, max).replace(/\n/g, "\n  ")}`);
-    const more = notShown(notes.length - said.length, "more comments", url);
-    return { resolved, authors: notes.map(({ author }) => author?.username), text: (state: boolean) => [`- ${place}${state ? ` (${resolved ? "resolved" : "unresolved"})` : ""}`, ...said, more && `  ${more}`].filter(Boolean).join("\n") };
+    return {
+      place: position?.filePath ? `${position.filePath}${line ? `:${line}` : ""}` : "On the merge request",
+      resolved: !!discussion?.resolved,
+      remarks: notes.map(remark),
+      more: 0,
+    };
   });
 }
+const inBrief = (thread: TalkThread): TalkThread => ({ ...thread, remarks: thread.remarks.slice(0, THREAD_NOTES), more: Math.max(0, thread.remarks.length - THREAD_NOTES) });
 
 // What's fetched is the last comments, so older ones may be missing.
-const olderNotes = (talk: Talk, url: string) => (talk.notes?.pageInfo.hasPreviousPage ? `Older comments not shown, see ${url}` : "");
+const olderNotes = (talk: Talk, url: string) => (older(talk) ? `Older comments not shown, see ${url}` : "");
 
 const REVIEWED: Record<string, string> = { APPROVED: "approved", REQUESTED_CHANGES: "requested changes", REVIEWED: "commented" };
 
-function feedback(mr: MergeRequestTalk, url: string): string {
-  const reviews = listed(mr.reviewers).flatMap(({ username, mergeRequestInteraction: is }) => (REVIEWED[is?.reviewState ?? ""] ? [`- @${username}: ${REVIEWED[is!.reviewState!]}`] : []));
-  const open = threads(mr, url, 1500).filter(({ resolved }) => !resolved);
-  const unresolved = (mr.resolvableDiscussionsCount ?? open.length) - (mr.resolvedDiscussionsCount ?? 0);
-  // What a reviewer writes of it all is a comment like any other.
-  const plain = latest(comments(mr).filter(({ discussion }) => !discussion?.resolvable));
-  return join(
-    reviews.length ? `Reviews:\n${reviews.join("\n")}` : "",
-    open.length ? `Unresolved threads:\n${open.map(({ text }) => text(false)).join("\n")}` : unresolved > 0 ? "" : "No unresolved threads.",
-    plain.length ? `Latest comments outside threads:\n${plain.join("\n\n")}` : "",
-    notShown(unresolved - open.length, "more unresolved threads", url),
-    olderNotes(mr, url),
-  );
+function feedback(mr: MergeRequestTalk, url: string): SessionContext["feedback"] {
+  const open = threads(mr).filter(({ resolved }) => !resolved);
+  const more = (mr.resolvableDiscussionsCount ?? open.length) - (mr.resolvedDiscussionsCount ?? 0) - open.length;
+  return {
+    reviews: listed(mr.reviewers).flatMap(({ username, mergeRequestInteraction: is }) => (REVIEWED[is?.reviewState ?? ""] ? [{ by: username, state: REVIEWED[is!.reviewState!] }] : [])),
+    threads: open.map(inBrief),
+    moreThreads: more > 0,
+    // What a reviewer writes of it all is a comment like any other.
+    comments: latest(comments(mr).filter(({ discussion }) => !discussion?.resolvable)),
+    unread: [notShown(more, "more unresolved threads", url), olderNotes(mr, url)],
+  };
 }
 
-function lastReview(mr: MergeRequestTalk, stacked: StackPr, versions: { created_at: string; head_commit_sha: string }[], me: string, { named, url }: { named: boolean; url: string }): string {
+function lastReview(mr: MergeRequestTalk, stacked: StackPr, versions: { created_at: string; head_commit_sha: string }[], me: string, { named, url }: { named: boolean; url: string }): LastReview {
   const review = listed(mr.activity).findLast(({ author, systemNoteMetadata: is }) => sameName(author?.username, me) && (is?.action ?? "") in DID);
   const at = review?.createdAt ?? stacked.reviewed?.at;
-  const did = review ? `${(DID[review.systemNoteMetadata!.action!] ?? "").replace("_", " ")} on ${review.createdAt}` : `on ${at ?? "an earlier date"}`;
-  // GitLab says when I reviewed and when each version was pushed, so the one there was then.
-  const commit = versions.filter(({ created_at }) => at && Date.parse(created_at) <= Date.parse(at)).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at)).at(-1)?.head_commit_sha;
-  const plain = latest(comments(mr).filter(({ author, discussion }) => !discussion?.resolvable && sameName(author?.username, me)), me);
-  const mine = threads(mr, url, 800, me).filter(({ authors }) => authors.some((login) => sameName(login, me)));
-  return join(
-    `Your last review${named ? ` of !${stacked.number}` : ""}: ${did}.\n${sinceSteps(commit, mr.diffHeadSha ?? "", mr.targetBranch, { gone: "Which commit you reviewed isn't known", pr: "MR" })}`,
-    plain.length ? `What you wrote outside threads:\n${plain.join("\n\n")}` : "",
-    mine.length ? `Review threads you're in, with the replies:\n${mine.map(({ text }) => text(true)).join("\n")}` : "",
-    olderNotes(mr, url),
-  );
+  return {
+    ...(named ? { number: stacked.number } : {}),
+    url,
+    me,
+    did: review ? `${(DID[review.systemNoteMetadata!.action!] ?? "").replace("_", " ")} on ${review.createdAt}` : `on ${at ?? "an earlier date"}`,
+    // GitLab says when I reviewed and when each version was pushed, so the one there was then.
+    reviewed: versions.filter(({ created_at }) => at && Date.parse(created_at) <= Date.parse(at)).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at)).at(-1)?.head_commit_sha,
+    gone: "Which commit you reviewed isn't known",
+    head: mr.diffHeadSha ?? "",
+    base: mr.targetBranch,
+    reviews: [],
+    comments: latest(comments(mr).filter(({ author, discussion }) => !discussion?.resolvable && sameName(author?.username, me))),
+    threads: threads(mr).filter(({ remarks }) => remarks.some(({ by }) => sameName(by, me))).map(inBrief),
+    unread: [olderNotes(mr, url)],
+  };
 }
 
 const LOGS = 2;
-const LOG_LINES = 120;
 
 // A job's log without its colors, times and section marks, and each line as it last read.
 const plainLog = (trace: string) =>
@@ -222,7 +229,7 @@ const plainLog = (trace: string) =>
     .join("\n")
     .trim();
 
-async function failingJobs(ask: Ask, host: string, pipeline: Pipeline | null): Promise<string> {
+async function failingJobs(ask: Ask, host: string, pipeline: Pipeline | null): Promise<SessionContext["checks"]> {
   if (!pipeline) return "No pipeline was found on the latest commit.";
   const failed = failedJobs(pipeline);
   const page = pipeline.path ? `, https://${host}${pipeline.path}` : "";
@@ -231,8 +238,8 @@ async function failingJobs(ask: Ask, host: string, pipeline: Pipeline | null): P
     failed.slice(0, LOGS).map(async ({ id, name, webPath }) => {
       const path = webPath?.split("/-/")[0].slice(1);
       const log = path && plainLog((await ask.text(`projects/${encodeURIComponent(path)}/jobs/${id.split("/").at(-1)}/trace`)) ?? "");
-      return log ? `Log of job ${oneLine(name)} (last ${LOG_LINES} lines):\n${log.split("\n").slice(-LOG_LINES).join("\n")}` : "";
+      return log ? [{ heading: `Log of job ${oneLine(name)}`, text: log }] : [];
     }),
   );
-  return join(`Failed jobs of the pipeline${page}:\n${failed.map(({ name, webPath }) => `- ${oneLine(name)}${webPath ? ` https://${host}${webPath}` : ""}`).join("\n")}`, ...logs);
+  return { heading: `Failed jobs of the pipeline${page}`, failed: failed.map(({ name, webPath }) => ({ name: oneLine(name), ...(webPath ? { url: `https://${host}${webPath}` } : {}) })), logs: logs.flat() };
 }

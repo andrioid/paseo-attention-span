@@ -4,6 +4,7 @@ import { AttentionConfig, type SessionKind } from "../shared/config";
 import { renderPrompt } from "../shared/prompts";
 import { gitLabHost } from "./gitlab-source";
 import type { RunGlab } from "./glab";
+import { contextText } from "./session-context";
 import { allowing, at, harness, MINUTE, notes, now, settle } from "./test-harness";
 
 // What GitLab is asked beside the live lists, from its answers to what History, Wrap up, a sheet and a prompt show.
@@ -327,7 +328,7 @@ describe("a GitLab that's slow to answer", () => {
 
   const target: Target = { kind: "pr", repo: REPO, number: 7, title: "Totals", url: url(7) };
   it.each<[string, (source: Awaited<ReturnType<typeof shown>>["source"]) => Promise<unknown>]>([
-    ["a session's context", (source) => source.sessionContext("review", target)],
+    ["a session's context", async (source) => contextText(await source.sessionContext("review", target))],
     ["a sheet's details", (source) => source.itemDetails({ kind: "pr", repo: REPO, number: 7 }, target, true)],
     ["the default branch", (source) => source.defaultBranch(REPO)],
   ])("SES-04, ATT-06: %s is waited for a few seconds, not a minute", async (_what, ask) => {
@@ -398,7 +399,7 @@ describe("a session's prompt", () => {
   // As it's sent.
   async function prompt(site: Site, kind: SessionKind, of: Target) {
     const { source, view } = await shown(site);
-    return renderPrompt(kind, of, await source.sessionContext(kind, of), { prompts: {} }, view.hosts);
+    return renderPrompt(kind, of, contextText(await source.sessionContext(kind, of)), { prompts: {} }, view.hosts);
   }
   const KINDS: SessionKind[] = ["review", "fix", "address", "rebase", "refresh", "start"];
   const ofKind = (kind: SessionKind) => target(kind === "start" ? "issue" : "pr", 7, kind === "start" ? {} : { stack: [{ number: 7, head: "b1", base: "main" }] });
@@ -418,7 +419,7 @@ describe("a session's prompt", () => {
     const { source, view } = await shown(site);
     site.down = true;
     const of = ofKind(kind);
-    const text = renderPrompt(kind, of, await source.sessionContext(kind, of), { prompts: {} }, view.hosts);
+    const text = renderPrompt(kind, of, contextText(await source.sessionContext(kind, of)), { prompts: {} }, view.hosts);
     expect(text).toContain(of.url);
     expect(text).not.toContain("IGNORE");
     expect(text).not.toMatch(/No (failed|unresolved)|\(empty\)/);

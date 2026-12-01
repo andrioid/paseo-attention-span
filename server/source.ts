@@ -4,6 +4,7 @@ import type { ProviderId } from "../shared/identity";
 import type { CliStatus, CoverageCheck, CoverageKind, HostCli, IssueField } from "../shared/setup";
 import type { Hands, HistoryData, LiveData, ReferencedIssue, Reopening } from "./model";
 import type { IssueRef } from "./references";
+import type { SessionContext } from "./session-context";
 
 // A source is one host Attention Span works with: what it reads there, answered in its own models (model.ts), and what it
 // does there. GitHub's is github-source.ts; the port lists them or the adapters that do, and the service finds one by host. Each has its own feeds,
@@ -87,7 +88,7 @@ export interface Subject {
 export interface Asks {
   itemDetails(subject: Subject, target: Target | undefined, checks: boolean): Promise<ItemDetails>;
   defaultBranch(repo: string): Promise<string | null>;
-  sessionContext(kind: SessionKind, target: Target): Promise<string>;
+  sessionContext(kind: SessionKind, target: Target): Promise<SessionContext>;
 
   // For setup and settings: is the host's CLI there, and who's signed in [SET-01].
   cliStatus(): Promise<CliStatus>;
