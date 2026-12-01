@@ -9,11 +9,10 @@ import { issueDetailsQueries, useDetails } from "./details";
 import type { Actions } from "./item-actions";
 import { ItemRow } from "./item-row";
 import { IssueRow, type IssueRowProps } from "./next-up";
-import { PlaceText } from "./entity";
+import { PlaceMeta } from "./entity";
 import { usePlaces } from "./places";
 import { sessionEntry } from "./session-menu";
 import { ActionSheet, DetailLines, githubEntry, type SheetEntry, usePrefetchOnRest } from "./sheet";
-import { Meta } from "./ui";
 
 // In progress: my drafts and the issues I started, in one list, whatever waits on me first [PRS-05, SES-11].
 export function InProgress({ entries, actions, issueRow }: { entries: InProgressEntry[]; actions: Actions; issueRow: IssueRowProps }) {
@@ -72,7 +71,7 @@ function PlainIssueSheet({ started, title, fetchDetails, onOpenAgent, onClose }:
     <ActionSheet
       title={title}
       onClose={onClose}
-      top={<Meta lead={<PlaceText place={{ ...place, viewer: null }} />} facts={[]} chips={[]} />}
+      top={<PlaceMeta place={{ ...place, viewer: null }} facts={[]} chips={[]} />}
       entries={entries}
       bottom={<DetailLines details={details.data} loading={details.isLoading} error={details.error} of={place} expected={0} />}
     />

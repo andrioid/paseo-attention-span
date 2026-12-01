@@ -263,20 +263,29 @@ export function useStrongText() {
 
 // The line under a title: what leads it (which item it is, as text), then facts as quiet text joined by "·", then
 // signals [ATT-05].
-export function Meta({ lead, facts, chips }: { lead?: ReactNode; facts: string[]; chips: Chip[] }) {
+export function Meta({ mark, lead, facts, chips }: { mark?: ReactNode; lead?: ReactNode; facts: string[]; chips: Chip[] }) {
   const styles = useStyles();
   const quiet = (chip: Chip) => chip.tone === "neutral" && !chip.icon && !chip.hint;
   const text = [...facts, ...chips.filter(quiet).map((chip) => chip.text)];
   const signals = chips.filter((chip) => !quiet(chip));
+  const line =
+    lead || text.length ? (
+      <Text style={[styles.muted, mark ? { flexShrink: 1, lineHeight: LINE_HEIGHT } : null]}>
+        {lead}
+        {lead && text.length ? " · " : null}
+        {text.join(" · ")}
+      </Text>
+    ) : null;
   return (
     <View style={[styles.wrap, { columnGap: 10, rowGap: 4 }]}>
-      {lead || text.length ? (
-        <Text style={styles.muted}>
-          {lead}
-          {lead && text.length ? " · " : null}
-          {text.join(" · ")}
-        </Text>
-      ) : null}
+      {mark ? (
+        <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 5, flexShrink: 1 }}>
+          {mark}
+          {line}
+        </View>
+      ) : (
+        line
+      )}
       {signals.map((chip) => (
         <Signal key={chip.text} {...chip} />
       ))}

@@ -4,10 +4,10 @@ import { Pressable, Text, View } from "react-native";
 import type { Hosts, SubRow } from "../shared/attention";
 import { type Named, numberOf, rowOf, wordsAt } from "../shared/words";
 import { stackMark } from "./mark";
-import { githubColor, NumberText } from "./entity";
+import { githubColor, RowMeta } from "./entity";
 import { providerIcon } from "./icons";
 import { usePlaces } from "./places";
-import { Meta, TablerIcon, tint, toneColor, useHover, useStyles } from "./ui";
+import { TablerIcon, tint, toneColor, useHover, useStyles } from "./ui";
 
 // Stacked or linked PRs as a connected line; collapsed, only those needing attention [ATT-03, ATT-04].
 // In the sheet each row opens its PR where it is [ATT-12], and the PR an issue's actions apply to is tinted and says so [ATT-06].
@@ -32,7 +32,7 @@ export function StackLine({ rows, links = false, target }: { rows: SubRow[]; lin
                 {row.title}
               </Text>
               <View style={[styles.wrap, { columnGap: 10, rowGap: 2 }]}>
-                <Meta lead={<NumberText of={place} />} facts={merged && row.mergedBy ? [`merged by ${row.mergedBy}`] : []} chips={row.chips} />
+                <RowMeta of={place} marked={links} facts={merged && row.mergedBy ? [`merged by ${row.mergedBy}`] : []} chips={row.chips} />
                 {row.key === target ? <Text style={{ color: styles.action, fontSize: 12, fontWeight: "600" }}>actions apply here</Text> : null}
               </View>
             </View>

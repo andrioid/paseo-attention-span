@@ -9,12 +9,12 @@ import { numberOf, wordsAt } from "../shared/words";
 import { CardList, CardRow } from "./card";
 import { stateMark } from "./mark";
 import { type FetchDetails, itemDetailsQueries, useDetails } from "./details";
-import { PlaceText } from "./entity";
+import { PlaceMeta } from "./entity";
 import { usePlaces } from "./places";
 import { StackLine } from "./stack";
 import { sessionEntry, startAnotherEntry } from "./session-menu";
 import { ActionSheet, DetailLines, Dialog, githubEntry, type SheetEntry, usePrefetchOnRest } from "./sheet";
-import { Button, Meta, SectionHeader, useStyles } from "./ui";
+import { Button, SectionHeader, useStyles } from "./ui";
 
 // Doing's Wrap up: finished or out-of-my-hands work whose sessions are still open, and archiving them [ATT-22]. The screen
 // assembles the rows and runs the archive; these draw them and ask before archiving anything unsaved or closing a terminal,
@@ -281,7 +281,7 @@ function WrapItemSheet({ item, sessions = item.wrap.sessions, fetchDetails, open
       onClose={onClose}
       top={
         <>
-          <Meta lead={<PlaceText place={{ ...item, viewer: null }} />} facts={[item.wrap.finish]} chips={[]} />
+          <PlaceMeta place={{ ...item, viewer: null }} facts={[item.wrap.finish]} chips={[]} />
           {item.children.length > 0 ? <StackLine rows={item.children} links /> : null}
         </>
       }
@@ -390,7 +390,7 @@ function KeptWorktreeRow({
           <ActionSheet
             title={row.title}
             onClose={() => setDetailsOpen(false)}
-            top={<Meta lead={<PlaceText place={{ ...row, viewer: null }} />} facts={[row.name, keptText(row)]} chips={[]} />}
+            top={<PlaceMeta place={{ ...row, viewer: null }} facts={[row.name, keptText(row)]} chips={[]} />}
             entries={[
               { key: "primary", ...primary, detail: row.reason === "session" ? "Opens the session keeping this worktree" : "Checks the worktree before archiving; asks before losing unsaved work or closing terminals", disabled: busy, onPress: () => { setDetailsOpen(false); primary.onPress(); } },
               { key: "dismiss", label: "Dismiss", icon: "close", detail: "Keeps the worktree and removes this reminder", housekeeping: true, disabled: busy, onPress: () => { setDetailsOpen(false); onDismiss(row); } },

@@ -1,4 +1,4 @@
-import { repoOf, repoPlace } from "./identity";
+import { repoPlace } from "./identity";
 import { sameName } from "./names";
 // "5m", "3h", "4d", "2 months": how long ago an ISO timestamp was.
 export function ago(iso: string, now: Date = new Date()): string {
@@ -27,11 +27,11 @@ export function linkList(items: { title: string; url: string; lead?: string; mar
 }
 
 // Where a card's item lives: "app" for my own repos, "acme/app" for anyone else's, so same-named repos don't blur [ATT-05, NXT-10].
-// Another host's repository keeps its host, so it can't be taken for GitHub's of the same name.
+// Its host isn't part of it; that's named beside it where it has to be (shared/places.ts).
 export function repoLabel(repo: string, login: string | null): string {
-  const { host, path } = repoPlace(repo);
+  const { path } = repoPlace(repo);
   const cut = path.lastIndexOf("/");
-  return cut > 0 && sameName(path.slice(0, cut), login) ? repoOf({ host, path: path.slice(cut + 1) }) : repo;
+  return cut > 0 && sameName(path.slice(0, cut), login) ? path.slice(cut + 1) : path;
 }
 
 // An issue field value for a card: "🐟 Tiny (< 4h)" -> "Tiny", "🏕P2 Medium" -> "P2 Medium" [NXT-10]. The sheet keeps the full value.

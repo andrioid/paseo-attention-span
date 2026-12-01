@@ -11,6 +11,7 @@ import { type FeedbackKind, themeName } from "../shared/feedback";
 import { blocks } from "../shared/hosts";
 import { cleanSingle, unreadChanges, wrapItems } from "../shared/wrap-up";
 import { nudgeLead, tabCounts } from "../shared/item-view";
+import { waitingName } from "../shared/places";
 import { useAttention, useScreenOpened, useSetup } from "./data";
 import type { IconName } from "./icons";
 import { type Actions, type Undoable, useItemActions } from "./item-actions";
@@ -369,18 +370,19 @@ function Waiting({ groups, actions }: { groups: WaitingGroup[]; actions: Actions
   return groups.map((group) => {
     const { who, items } = group;
     const links = `${items.length} link${items.length === 1 ? "" : "s"}`;
-    const nudge = (login: string) =>
-      copy(linkList(items.map((item) => ({ ...item, lead: nudgeLead(item) }))), `Copied ${links} for ${login}`);
+    const name = who && waitingName(who, groups);
+    const nudge = (name: string) =>
+      copy(linkList(items.map((item) => ({ ...item, lead: nudgeLead(item) }))), `Copied ${links} for ${name}`);
     return (
       <View key={who ? waitingKey(who) : "nobody"}>
         <SectionHeader
           icon={who ? <Avatar url={who.avatarUrl} team={who.team} bot={who.bot} /> : "clock"}
-          title={who?.login ?? "Not on a person"}
+          title={name ?? "Not on a person"}
           count={items.length}
           action={
-            who && !who.bot ? (
+            name && !who.bot ? (
               <View style={styles.overCard}>
-                <Button icon="copy" variant="ghost" accessibilityLabel={`Copy what waits on ${who.login}`} onPress={() => nudge(who.login)} />
+                <Button icon="copy" variant="ghost" accessibilityLabel={`Copy what waits on ${name}`} onPress={() => nudge(name)} />
               </View>
             ) : null
           }

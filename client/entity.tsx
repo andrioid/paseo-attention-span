@@ -1,11 +1,12 @@
 import { Text, View } from "react-native";
-import { type GithubColor, type IssueProject, loginAt, type NextUpIssue, type Viewer } from "../shared/attention";
+import { type GithubColor, type IssueProject, type NextUpIssue, type Viewer } from "../shared/attention";
 import type { FieldRole } from "../shared/config";
-import { repoLabel, shortValue } from "../shared/format";
-import { type Named, numberOf } from "../shared/words";
-import type { IconName } from "./icons";
+import { shortValue } from "../shared/format";
+import { hostNamed, placeText } from "../shared/places";
+import { type Named, numberOf, wordsAt } from "../shared/words";
+import { type IconName, providerIcon } from "./icons";
 import { usePlaces } from "./places";
-import { Pill, type Styles, useStrongText, useStyles } from "./ui";
+import { LINE_HEIGHT, Meta, Pill, type Styles, TablerIcon, useStrongText, useStyles } from "./ui";
 
 // How an issue or PR is presented wherever it shows, on a card or in its sheet: which one it is, and the facts that help
 // pick it up. Tabs and sheets compose these rather than format their own.
@@ -19,14 +20,27 @@ export interface Place extends Named {
 }
 
 // "#160", standing out a little from the quiet text it leads, like a stack's rows in a sheet.
-export function NumberText({ of }: { of: Named }) {
+function NumberText({ of }: { of: Named }) {
   const { hosts } = usePlaces();
   return <Text style={useStrongText()}>{numberOf(of, hosts)}</Text>;
 }
 
+// A row under a card: its number, with its provider's mark and its host as the card's. `marked` rows show that mark elsewhere.
+export function RowMeta({ of, marked, ...rest }: { of: Named; marked: boolean } & Omit<Parameters<typeof Meta>[0], "lead" | "mark">) {
+  const places = usePlaces();
+  const host = hostNamed(places, of.repo);
+  const lead = (
+    <>
+      <NumberText of={of} />
+      {host ? ` · ${host}` : null}
+    </>
+  );
+  return <Meta mark={places.several && !marked ? <ProviderMark repo={of.repo} /> : null} lead={lead} {...rest} />;
+}
+
 // "#160 · acme/shop", to lead a Meta line: the number on its own first, then the repo with its name standing out from its
 // owner, so cards from several repos scan.
-export function PlaceText({ place }: { place: Place }) {
+function PlaceText({ place }: { place: Place }) {
   return (
     <>
       <NumberText of={place} />
@@ -42,14 +56,30 @@ export function RepoText({ repo, viewer, bold }: { repo: string; viewer: Viewer 
   const { c } = useStyles();
   const text = useStrongText();
   const strong = bold ? { color: c.foreground, fontWeight: "600" as const } : text;
-  const label = repoLabel(repo, viewer && loginAt(viewer, repo));
-  const cut = label.lastIndexOf("/") + 1;
+  const { owner, name, host } = placeText(usePlaces(), repo, viewer);
   return (
     <>
-      {label.slice(0, cut)}
-      <Text style={strong}>{label.slice(cut)}</Text>
+      {owner}
+      <Text style={strong}>{name}</Text>
+      {host ? ` · ${host}` : null}
     </>
   );
+}
+
+// Its provider's mark, to lead its number, once several providers are on.
+function ProviderMark({ repo }: { repo: string }) {
+  const { hosts } = usePlaces();
+  return (
+    <View accessibilityRole="image" accessibilityLabel={wordsAt(repo, hosts).provider} style={{ height: LINE_HEIGHT, justifyContent: "center" }}>
+      <TablerIcon name={providerIcon(repo, hosts)} size={13} />
+    </View>
+  );
+}
+
+// An item's Meta line: its place, then the rest.
+export function PlaceMeta({ place, ...rest }: { place: Place } & Omit<Parameters<typeof Meta>[0], "lead" | "mark">) {
+  const { several } = usePlaces();
+  return <Meta mark={several ? <ProviderMark repo={place.repo} /> : null} lead={<PlaceText place={place} />} {...rest} />;
 }
 
 // ---- GitHub's option colors [NXT-10] ----

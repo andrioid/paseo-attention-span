@@ -23,10 +23,10 @@ import { type FetchDetails, issueDetailsQueries, useDetails } from "./details";
 import { CardList, CardRow, type Tone } from "./card";
 import { sessionEntry, startAnotherEntry } from "./session-menu";
 import { ActionSheet, DetailLines, FilterSheet, githubEntry, type SheetEntry, usePrefetchOnRest } from "./sheet";
-import { IssuePills, PlaceText, RepoText } from "./entity";
+import { IssuePills, PlaceMeta, RepoText } from "./entity";
 import { usePlaces } from "./places";
 import { Still } from "./still";
-import { Button, FilterButton, Meta, SectionHeader, TablerIcon, useStyles } from "./ui";
+import { Button, FilterButton, SectionHeader, TablerIcon, useStyles } from "./ui";
 
 const KIND_ICONS: Record<WorkKind, IconName> = { bug: "bug", feature: "feature", epic: "epic", debt: "debt", task: "task" };
 
@@ -313,7 +313,7 @@ function IssueSheet({
       top={
         <>
           {/* The sheet always names the owner, even of my own repos. */}
-          <Meta lead={<PlaceText place={{ ...place, viewer: null }} />} facts={issueFacts(issue)} chips={prSignal(issue, hosts)} />
+          <PlaceMeta place={{ ...place, viewer: null }} facts={issueFacts(issue)} chips={prSignal(issue, hosts)} />
           <IssuePills issue={issue} full />
         </>
       }

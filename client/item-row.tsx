@@ -11,7 +11,7 @@ import { noteBusy } from "../shared/got-it";
 import { actionLabel, alsoWaitingOn, asksReviewers, byMethod, cardStack, cardWhen, copiesLink, rerunState, sessionSignal, type SheetStep, sheetPlan, soleStep, stackMetaChips, targetUrl, waitChips, waitedSince } from "../shared/item-view";
 import { numberOf, wordsAt } from "../shared/words";
 import { CardList, CardRow } from "./card";
-import { PlaceText } from "./entity";
+import { PlaceMeta } from "./entity";
 import type { IconName } from "./icons";
 import { itemDetailsQueries, useDetails } from "./details";
 import type { Actions } from "./item-actions";
@@ -21,7 +21,7 @@ import { StackLine } from "./stack";
 import { AcknowledgeSheet, ReviewerSheet } from "./pickers";
 import { sessionEntry, startAnotherEntry } from "./session-menu";
 import { ActionSheet, DetailLines, FadeIn, githubEntry, type SheetEntry, useArrived, usePrefetchOnRest } from "./sheet";
-import { Avatar, Hint, LINE_HEIGHT, Meta, mix, TablerIcon, useCopy, useStrongText, useStyles } from "./ui";
+import { Avatar, Hint, LINE_HEIGHT, mix, TablerIcon, useCopy, useStrongText, useStyles } from "./ui";
 
 // The agent icon marks every action that starts an agent session; the rest act on GitHub right away [ATT-13].
 const ACTION_ICONS: Record<ActionId, IconName> = {
@@ -252,7 +252,7 @@ function ItemSheet({ item, waitChips, sessions, actions, ...handlers }: { item: 
       top={
         <>
           {/* Number first, as on the card; the sheet always names the owner, even of my own repos [ATT-20]. */}
-          <Meta lead={<PlaceText place={{ ...item, viewer: null }} />} facts={meta} chips={[...waitChips, ...stackMetaChips(item, targetRow)]} />
+          <PlaceMeta place={{ ...item, viewer: null }} facts={meta} chips={[...waitChips, ...stackMetaChips(item, targetRow)]} />
           {item.person ? <PersonQuote person={item.person} expanded /> : null}
           {item.waitingOn ? <WaitingOnLine people={item.waitingOn} reason={item.wait?.reason} expanded /> : null}
           {item.children.length > 0 ? <StackLine rows={[...item.children, ...(item.related ?? [])]} links target={targetRow?.key} /> : null}
