@@ -43,7 +43,7 @@ type Answer = { body?: unknown; code?: number; stderr?: string };
 const gitLab = () => ({
   mine: [] as object[], todos: [] as object[], assigned: [] as object[], merged: [] as object[],
   // What a write is answered, what a read of one thing is, and the scopes glab's token has.
-  write: (_sent: Sent): Answer => ({}),
+  write: (_sent: Sent, _mutation: string): Answer => ({}),
   rest: {} as Record<string, () => unknown>,
   found: (_query: string): object | null => null,
   scopes: ["api"], signedIn: true, me: "me",
@@ -65,7 +65,7 @@ async function glab(args: string[], { input }: { input?: string }): Promise<CliA
   if (method !== "GET") {
     const sent = { what: `${method} ${path}`, with: JSON.parse(input!) as Sent["with"] };
     site.sent.push(sent);
-    return said(site.write(sent));
+    return said(site.write(sent, ""));
   }
   if (!input) {
     site.reads.push(path);
@@ -78,7 +78,7 @@ async function glab(args: string[], { input }: { input?: string }): Promise<CliA
     const fields = [...query.matchAll(/(\w+): (\w+)\(input/g)];
     const sent = { what: fields.map(([, , name]) => name).join(" "), with: variables };
     site.sent.push(sent);
-    const answer = site.write(sent);
+    const answer = site.write(sent, query);
     return said(answer.body ? answer : { body: { data: Object.fromEntries(fields.map(([, alias]) => [alias, { errors: [] }])) } });
   }
   site.reads.push(query);
@@ -632,6 +632,22 @@ describe("Issues", () => {
     site.write = () => assigned("bob");
     expect(shown(await ask("issue.unclaim", asked))[0]).toEqual([]);
     expect(site.sent.slice(1)).toEqual([{ what: "issueSetAssignees", with: { path: PATH, iid: "5", names: ["me"] } }]);
+  });
+
+  it("NXT-05, NXT-07: whoever else has it keeps it, claimed and given back", async () => {
+    let has = ["bob", "carol"];
+    site.found = () => ({ issue: { assignees: nodes(...has.map(who)) } });
+    site.write = ({ with: { names } }, mutation) => {
+      const mode = /operationMode: (\w+)/.exec(mutation)?.[1];
+      const others = has.filter((name) => !(names as string[]).includes(name));
+      has = mode === "REMOVE" ? others : [...(mode === "APPEND" ? others : []), ...(names as string[])];
+      return assigned(...has);
+    };
+    const { ask } = await plugin();
+    await ask("issue.claim", asked);
+    expect(has).toEqual(["bob", "carol", "me"]);
+    await ask("issue.unclaim", asked);
+    expect(has).toEqual(["bob", "carol"]);
   });
 
   it.each<[string, string[], string, Answer, RegExp]>([
