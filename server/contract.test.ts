@@ -2,6 +2,9 @@ import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AttentionView } from "../shared/attention";
 import { bob, builders, REPO as SHOP } from "./fixture";
+import { bitbucket, made as madeOn, reviewer, user as bitbucketUser } from "./bitbucket/fake";
+import { runBkt } from "./bitbucket/bkt";
+import { bitbucketCloud } from "./bitbucket/source";
 import { gitHubOnGh } from "./github/source";
 import { runGlab } from "./gitlab/glab";
 import { gitLabHost } from "./gitlab/source";
@@ -366,6 +369,53 @@ function jiraSiteMade(): Site {
   return site;
 }
 
+// Bitbucket answers a whole list or none, and leaves out what's hidden without a word. Who's signed in is read first, and
+// every list is then asked by that account; what asks for my review, of each repository.
+function bitbucketSite(): Site {
+  const [host, repo] = ["bitbucket.org", "acme/shop"];
+  const site: Site = { ...has(), key: (number) => `${host}/${repo}#${number}`, port: (clock) => ({ gitHub: false, adapters: [bitbucketCloud(runBkt, clock)] }) };
+  const fake = bitbucket();
+  fake.site.repositories = [repo];
+  // Known by an account id, and named as the facts name them.
+  const person = (login: string) => ({ ...bitbucketUser(login), account_id: login, display_name: login });
+  // Each account's pull requests, as the facts are now; mine of what's hidden from me left out.
+  const prs = (login: string, facts: Facts) => {
+    const who = person(login);
+    const shown = (list: List, numbers: number[]) => (site.left?.list === list && site.left.hidden && facts === site ? numbers.slice(1) : numbers);
+    return [
+      ...shown("mine", facts.mine).map((n) => {
+        const one = madeOn(repo, n, who, { title: `Café ${n}` });
+        one.statuses = [{ key: "build", name: "Build", state: "FAILED" }];
+        return one;
+      }),
+      ...shown("reviews", facts.reviews).map((n) => madeOn(repo, n, person("bob"), { title: `Café ${n}`, reviewers: [who], participants: [reviewer(who)] })),
+      ...shown("merged", facts.merged).map((n) => madeOn(repo, n, who, { state: "MERGED", closed_by: who, closed_on: at(-DAY), updated_on: at(-DAY) })),
+      ...facts.ended.map(({ number, merged, by }) =>
+        madeOn(repo, number, who, {
+          state: merged ? "MERGED" : "DECLINED",
+          closed_on: at(-MINUTE),
+          updated_on: at(-MINUTE),
+          // An account that's gone is answered as nobody.
+          ...(by === undefined ? {} : { closed_by: by === null ? null : person(by) }),
+        }),
+      ),
+    ];
+  };
+  cli = (args) => {
+    if (site.hangs) return null;
+    if (site.limited) return { code: 1, stdout: "", stderr: "Error: 429 Too Many Requests\n" };
+    const [path, q] = [args[1], args.find((arg) => arg.startsWith("q=")) ?? ""];
+    // Mine, open or merged, are asked of a workspace by my account; what asks for my review, of each repository.
+    const list: List | null = /^\/workspaces\/[^/]+\/pullrequests\//.test(path) ? (q.includes('state = "OPEN"') ? "mine" : "merged") : path.endsWith("/pullrequests") ? "reviews" : null;
+    if (site.left && !site.left.hidden && list === site.left.list) return { code: 1, stdout: "", stderr: "Error: 500 Something went wrong\n" };
+    const login = site.me("mine");
+    fake.site.signedIn = person(login);
+    fake.site.prs = [...prs("me", site), ...prs("other", { ...THEIRS, me: site.me })];
+    return fake.answering(args);
+  };
+  return site;
+}
+
 // A mock host told the facts as they are each time it's asked: who's signed in by each answer, what errors leave out or
 // fail, and who took which.
 function mockSite(provider: ProviderId, host: string, path: string): Site {
@@ -477,16 +527,37 @@ const feedOf = (list: List) => (list === "merged" ? "history" : "live");
 beforeEach(() => void vi.spyOn(console, "error").mockImplementation(() => {}));
 afterEach(() => void vi.restoreAllMocks());
 
+// Where a site does otherwise than the cases ask, and why: those cases are left out for it.
+interface Unlike {
+  // Lists, or changes' checks, asked in parts, of which one failing is said rather than failing the refresh.
+  inParts?: { lists: (List | "checks")[]; why: string };
+  // Nothing is looked up of a change.
+  lookups?: string;
+  // Nothing answered after who's signed in is read is another account's.
+  halfway?: string;
+}
+
 // With `cli`, it's asked through its command line.
-const SITES: [name: string, made: () => Site, lists: readonly List[], cli: boolean][] = [
+const SITES: [name: string, made: () => Site, lists: readonly List[], cli: boolean, unlike?: Unlike][] = [
   ["GitHub", gitHubSite, [...CHANGES, ...ISSUES], true],
   ["GitLab", gitLabSite, [...CHANGES, ...ISSUES], true],
   ["Jira", jiraSiteMade, [...ISSUES], true],
+  [
+    "Bitbucket",
+    bitbucketSite,
+    [...CHANGES],
+    true,
+    {
+      inParts: { lists: ["reviews", "checks"], why: "Bitbucket is asked each repository's that ask for my review, and each change's builds" },
+      lookups: "Bitbucket has no assignees, so nobody takes a change over",
+      halfway: "Bitbucket's lists are asked by the account read first, whoever is signed in by then",
+    },
+  ],
   ["the mock as GitLab", () => mockSite("gitlab", "git.example.com", "group/app"), [...CHANGES, ...ISSUES], false],
   ["the mock as Jira", () => mockSite("jira", "jira.example.com", "OPS"), [...ISSUES], false],
 ];
 
-describe.each(SITES)("%s", (title, made, lists, cli) => {
+describe.each(SITES)("%s", (title, made, lists, cli, unlike = {}) => {
   it("SRC-01: what's answered is what's shown", async () => {
     const site = made();
     const { view } = await shown(site);
@@ -494,7 +565,7 @@ describe.each(SITES)("%s", (title, made, lists, cli) => {
     expect([view.feeds.live.error, view.feeds.history.error]).toEqual([null, null]);
   });
 
-  it.each(lists)("FRESH-01: an error that leaves one out of %s fails the refresh, and the last list stays", async (list) => {
+  it.each(lists.filter((list) => !unlike.inParts?.lists.includes(list)))("FRESH-01: an error that leaves one out of %s fails the refresh, and the last list stays", async (list) => {
     const site = made();
     const h = await shown(site);
     const before = listed(h.view)[list];
@@ -562,7 +633,7 @@ describe.each(SITES)("%s", (title, made, lists, cli) => {
   });
 });
 
-describe.each(SITES.filter(([, , lists]) => CHANGES.every((list) => lists.includes(list))))("%s's changes", (name, made) => {
+describe.each(SITES.filter(([, , lists]) => CHANGES.every((list) => lists.includes(list))))("%s's changes", (name, made, lists, _cli, unlike = {}) => {
   it("PRS-01: what's answered of a change is what its card says", async () => {
     const site = made();
     const { view } = await shown(site);
@@ -570,7 +641,7 @@ describe.each(SITES.filter(([, , lists]) => CHANGES.every((list) => lists.includ
     expect(view.doing.flatMap(({ items }) => items).find(({ key }) => key === site.key(1))!.title).toBe("Café 1");
   });
 
-  it("FRESH-01, PRS-04: an error that leaves out a change's checks fails the refresh, and it's still failing", async () => {
+  it.runIf(!unlike.inParts?.lists.includes("checks"))("FRESH-01, PRS-04: an error that leaves out a change's checks fails the refresh, and it's still failing", async () => {
     const site = made();
     const h = await shown(site);
     site.left = { list: "mine", what: "checks" };
@@ -641,13 +712,15 @@ describe.each(SITES.filter(([, , lists]) => CHANGES.every((list) => lists.includ
     await h.refresh();
     await settle();
     const view = await now(h.service);
-    expect([listed(view), said(view), view.feeds.live.error]).toEqual([{ mine: [51], reviews: [61], assigned: [71], merged: [81] }, [], null]);
+    const theirs: Record<List, number[]> = { mine: [51], reviews: [61], assigned: [71], merged: [81] };
+    const of = (all: Record<List, number[]>) => Object.fromEntries(lists.map((list) => [list, all[list]]));
+    expect([of(listed(view)), said(view), view.feeds.live.error]).toEqual([of(theirs), [], null]);
     site.me = () => "me";
     await h.refresh();
     expect(listed(await now(h.service)).mine).toEqual([2]);
   });
 
-  it("PRIV-01: signed in as someone else halfway through a refresh, it fails, the last lists stay, and the next one works", async () => {
+  it.runIf(!unlike.halfway)("PRIV-01: signed in as someone else halfway through a refresh, it fails, the last lists stay, and the next one works", async () => {
     const site = made();
     const h = await shown(site);
     const before = listed(h.view);
@@ -659,7 +732,7 @@ describe.each(SITES.filter(([, , lists]) => CHANGES.every((list) => lists.includ
     expect([(await h.refresh()).feeds.live.error, listed(await now(h.service)).mine]).toEqual([null, [51]]);
   });
 
-  it("HIS-07: signed in as someone else when a lookup is asked, its silence says nothing is gone", async () => {
+  it.runIf(!unlike.lookups)("HIS-07: signed in as someone else when a lookup is asked, its silence says nothing is gone", async () => {
     const site = made();
     const h = await shown(site);
     site.taken[1] = "bob";
@@ -670,7 +743,7 @@ describe.each(SITES.filter(([, , lists]) => CHANGES.every((list) => lists.includ
     expect(said(await h.refresh())).toEqual(["took_over 1 bob"]);
   });
 
-  it("HIS-07: of several lookups, the one that failed is left out and asked again", async () => {
+  it.runIf(!unlike.lookups)("HIS-07: of several lookups, the one that failed is left out and asked again", async () => {
     const site = made();
     const h = await shown(site);
     Object.assign(site, { taken: { 1: "bob", 2: "carol" }, broken: [1] });
@@ -685,7 +758,7 @@ describe.each(SITES.filter(([, , lists]) => CHANGES.every((list) => lists.includ
     expect(said(await h.refresh())).toEqual(["took_over 1 bob", "took_over 2 carol"]);
   });
 
-  it("HIS-07: an error that doesn't say which lookup failed leaves out all of them, to be asked again", async () => {
+  it.runIf(!unlike.lookups)("HIS-07: an error that doesn't say which lookup failed leaves out all of them, to be asked again", async () => {
     const site = made();
     const h = await shown(site);
     Object.assign(site, { taken: { 1: "bob" }, broken: [1], pathless: true });
