@@ -878,13 +878,17 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
       // From a card's title to its bottom.
       const cardShot = (name, title) =>
         capture(name, () =>
-          band(title, async () => {
-            const box = await page
+          band(title, () =>
+            // The widest box around the card's own "more" that holds no other card's.
+            page
               .getByRole("button", { name: `${title}, more` })
               .first()
-              .boundingBox();
-            return Math.ceil(box.y + box.height) + 16;
-          }),
+              .evaluate((more) => {
+                let card = more;
+                while (card.parentElement && card.parentElement.querySelectorAll('[aria-label$=", more"]').length === 1) card = card.parentElement;
+                return Math.ceil(card.getBoundingClientRect().bottom) + 16;
+              }),
+          ),
         );
       try {
         await writeFile(jiraPath, "");
