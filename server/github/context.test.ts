@@ -2,13 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Target } from "../../shared/attention";
 import { clip } from "../prompt-text";
 import { contextText } from "../session-context";
+import type { SessionKind } from "../../shared/config";
+import * as context from "./context";
 
-const gh = vi.hoisted(() => ({ runGh: vi.fn(), graphql: vi.fn() }));
-vi.mock("./gh", () => gh);
+const gh = { runGh: vi.fn(), graphql: vi.fn() };
 
-const context = await import("./context");
 // As it's written into the prompt.
-const sessionContext = async (...args: Parameters<typeof context.sessionContext>) => contextText(await context.sessionContext(...args));
+const sessionContext = async (kind: SessionKind, target: Target) => contextText(await context.sessionContext(gh, kind, target));
 const reviewAgainContext = (target: Target) => (view("Body"), sessionContext("review", target));
 
 const issue: Target = { kind: "issue", repo: "acme/app", number: 35, title: "Bug", url: "https://github.com/acme/app/issues/35" };

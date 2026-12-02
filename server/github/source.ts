@@ -1,11 +1,11 @@
 import type { ProjectsAccess } from "../../shared/attention";
 import { GITHUB_HOST } from "../../shared/identity";
 import { sameName } from "../../shared/names";
-import * as actions from "./actions";
+import { gitHubChanges } from "./actions";
 import { defaultBranch, sessionContext } from "./context";
 import { itemDetails } from "./details";
 import { type GitHub, gitHub } from "./fetch";
-import { graphql, graphqlResult, NoGh } from "./gh";
+import { type GhRequests, graphql, graphqlResult, NoGh, runGh } from "./gh";
 import { hands, historyData, liveData, referencedIssues, reopening } from "./adapter";
 import type { Details, LiveResult } from "./types";
 import { probeAnswer, projectsFailure, projectsWarning } from "./projects";
@@ -23,17 +23,17 @@ const tokenSource = (): ProjectsAccess["token"] => (process.env.GH_TOKEN ? "GH_T
 
 const each = <A, B>(found: Map<string, A | null>, make: (node: A) => B) => new Map([...found].map(([id, node]) => [id, node && make(node)]));
 
-// Everything there is to do, or to ask.
+// Everything there is to do, or to ask, through `gh`'s requests.
 export type GitHubActions = Omit<Changes, "reopen"> & Asks & Coverage;
-export const gitHubActions: GitHubActions = {
-  ...actions,
-  itemDetails,
-  defaultBranch,
-  sessionContext,
-  cliStatus: ghStatus,
-  myOrgs,
-  checkCoverage: (kind, input) => checkCoverage(kind, input, coverageOnGitHub),
-};
+export const gitHubActions = (gh: GhRequests): GitHubActions => ({
+  ...gitHubChanges(gh),
+  itemDetails: (...ask) => itemDetails(gh, ...ask),
+  defaultBranch: (repo) => defaultBranch(gh, repo),
+  sessionContext: (kind, target) => sessionContext(gh, kind, target),
+  cliStatus: () => ghStatus(gh),
+  myOrgs: () => myOrgs(gh),
+  checkCoverage: (kind, input) => checkCoverage(kind, input, (kind, name) => coverageOnGitHub(gh, kind, name)),
+});
 
 // GitHub as a source: its requests (fetch.ts) made into models (adapter.ts). Projects and the unclaimed searches are
 // GitHub's alone, so they're here.
@@ -120,9 +120,10 @@ export function gitHubSource(github: GitHub, actions: GitHubActions, now: () => 
   };
 }
 
-// The real one, through gh, which asks GitHub nothing while it asked to wait, for whomever, a tap too [GH-01].
+// The real one, through gh, which asks GitHub nothing while it asked to wait, for whomever: no request of a refresh's, or
+// of a tap's, even one already under way [GH-01].
 export function gitHubOnGh(now: () => number): Source {
   const { patient } = backOff("GitHub", now);
-  const actions = Object.fromEntries(Object.entries(gitHubActions).map(([name, ask]) => [name, patient(ask)])) as GitHubActions;
-  return gitHubSource(gitHub({ graphql: patient(graphql), graphqlResult: patient(graphqlResult) }), actions, now);
+  const gh: GhRequests = { runGh: patient(runGh), graphql: patient(graphql), graphqlResult: patient(graphqlResult) };
+  return gitHubSource(gitHub(gh), gitHubActions(gh), now);
 }

@@ -15,8 +15,8 @@ import { at, harness, MINUTE, notes, now, settle, START } from "./test-harness";
 // What every source keeps to, GitHub's and GitLab's alike, and one with only changes or only issues in its part, from what their CLIs answer to what the view then shows.
 
 type Answer = { code: number; stdout: string; stderr?: string };
-// What gh and glab answer; one that never does answers null. `sent` has every command that ran.
-let cli: (args: string[], input: string) => Answer | null = () => null;
+// What gh and glab answer; one that never does answers null, and one that's held answers later. `sent` has every command that ran.
+let cli: (args: string[], input: string) => Answer | Promise<Answer> | null = () => null;
 const sent: string[][] = [];
 // What was asked of a site since `from`; glab reading its own config asks nothing of GitLab.
 const askedSince = (from: number) => sent.slice(from).filter(([command]) => command !== "config");
@@ -32,7 +32,10 @@ vi.mock("node:child_process", async (original) => ({
     });
     const ask = (input: string) => {
       const answer = cli(args, input);
-      if (!answer) return;
+      if (answer instanceof Promise) void answer.then(say);
+      else if (answer) say(answer);
+    };
+    const say = (answer: Answer) => {
       // In pieces, which may end halfway through a character.
       for (const byte of Buffer.from(answer.stdout)) child.stdout.emit("data", Buffer.of(byte));
       if (answer.stderr) child.stderr.emit("data", Buffer.from(answer.stderr));
@@ -627,4 +630,26 @@ it("GH-01: GitHub's secondary limit, a 403, is waited out too, after a tap as af
   const view = await h.refresh("live", 1000);
   expect(feedLine(view.feeds.live)?.text).toMatch(/waiting/i);
   expect(askedSince(before)).toEqual([]);
+});
+
+it("GH-01: a tap's next request waits too, when GitHub asked to wait while its first was under way", async () => {
+  const site = gitHubSite();
+  const h = await shown(site);
+  const { target } = cardOf(h.view, site.key(1));
+  const answers = cli;
+  const asked: string[] = [];
+  let release = () => {};
+  cli = (args, input) => {
+    asked.push(input);
+    if (!input.includes("addComment")) return answers(args, input);
+    return new Promise((resolve) => (release = () => resolve(answered({ data: { addComment: { clientMutationId: null } } }))));
+  };
+  const closing = h.service.source(target.repo, "close").close(target, "Stale");
+  await settle();
+  site.limited = true;
+  await h.refresh();
+  site.limited = false;
+  release();
+  await expect(closing).rejects.toThrow(/takes no requests/);
+  expect([asked.some((input) => input.includes("addComment")), asked.some((input) => input.includes("closePullRequest"))]).toEqual([true, false]);
 });

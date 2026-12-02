@@ -1,5 +1,5 @@
 import { type FailingChecks, type ItemDetails, ownStack, type Target } from "../../shared/attention";
-import { graphql, runGh } from "./gh";
+import type { GhRequests } from "./gh";
 import type { Subject } from "../source";
 
 // What an item's sheet shows beyond the card, fetched when it opens [ATT-06, GH-01].
@@ -25,7 +25,7 @@ const repository = (repo: string) => {
 };
 
 // One GraphQL request, plus one REST call per failing workflow run for its attempt number.
-export async function itemDetails(subject: Subject, target: Target | undefined, checks: boolean): Promise<ItemDetails> {
+export async function itemDetails({ graphql, runGh }: Pick<GhRequests, "graphql" | "runGh">, subject: Subject, target: Target | undefined, checks: boolean): Promise<ItemDetails> {
   const pr = target?.kind === "pr" ? target : undefined;
   // Rerun covers my PRs in the stack, not others' asking for my review [ATT-04].
   const mine = pr ? ownStack(pr) : [];
@@ -56,7 +56,7 @@ ${numbers.map((number, index) => `  p${index}: ${repository(pr!.repo)} { pullReq
     failing.push({
       pr: p.number,
       checks: failed.map((c) => ({ name: c.name ?? c.context ?? "check", rerunnable: !!c.checkSuite?.workflowRun })),
-      runs: await Promise.all(runIds.map(async (id) => ({ id, attempt: await runAttempt(pr!.repo, id) }))),
+      runs: await Promise.all(runIds.map(async (id) => ({ id, attempt: await runAttempt(runGh, pr!.repo, id) }))),
     });
   }
 
@@ -68,7 +68,7 @@ ${numbers.map((number, index) => `  p${index}: ${repository(pr!.repo)} { pullReq
   };
 }
 
-async function runAttempt(repo: string, id: number): Promise<number> {
+async function runAttempt(runGh: GhRequests["runGh"], repo: string, id: number): Promise<number> {
   const { code, stdout } = await runGh(["api", `repos/${repo}/actions/runs/${id}`, "--jq", ".run_attempt"]);
   return code === 0 ? Number(stdout.trim()) || 1 : 1;
 }

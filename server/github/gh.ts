@@ -57,3 +57,10 @@ export async function graphql<T>(
   judge?.(failures, data as T);
   return data as T;
 }
+
+// What one GitHub asks through gh, each request of it sent only while GitHub may be asked (source.ts) [GH-01].
+export interface GhRequests {
+  runGh: typeof runGh;
+  graphql: typeof graphql;
+  graphqlResult: typeof graphqlResult;
+}

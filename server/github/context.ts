@@ -1,12 +1,14 @@
 import { ownStack, reviewAgain, type StackPr, type Target } from "../../shared/attention";
 import type { SessionKind } from "../../shared/config";
-import { graphql, runGh } from "./gh";
+import type { GhRequests } from "./gh";
 import { notShown } from "../prompt-text";
 import type { LastReview, Remark, SessionContext, TalkThread } from "../session-context";
 
 // Context for a session prompt, fetched deterministically when a session starts [SES-04].
 
-async function ghJson<T>(args: string[]): Promise<T> {
+type Gh = Pick<GhRequests, "graphql" | "runGh">;
+
+async function ghJson<T>({ runGh }: Gh, args: string[]): Promise<T> {
   // `gh pr checks` exits non-zero when checks fail but still prints the JSON.
   const { stdout, stderr } = await runGh(args);
   try {
@@ -16,25 +18,25 @@ async function ghJson<T>(args: string[]): Promise<T> {
   }
 }
 
-export async function sessionContext(kind: SessionKind, target: Target): Promise<SessionContext> {
+export async function sessionContext(gh: Gh, kind: SessionKind, target: Target): Promise<SessionContext> {
   const ref = [String(target.number), "--repo", target.repo];
   const context = { provider: "github", url: target.url } as const;
   // Only my branches are rebased and pushed, never others' in the same stack [ATT-04].
   if (kind === "rebase" || kind === "refresh") return { ...context, branches: ownStack(target) };
-  if (kind === "fix") return { ...context, checks: await failingChecks(ref, target.repo) };
-  if (kind === "address") return { ...context, feedback: await reviewFeedback(target) };
+  if (kind === "fix") return { ...context, checks: await failingChecks(gh, ref, target.repo) };
+  if (kind === "address") return { ...context, feedback: await reviewFeedback(gh, target) };
 
   // Review of a stack: every branch, with a link to each PR asking for my review; the agent reads what it needs [ATT-04].
   // Asked again, what I said last time and what changed since, on each PR I reviewed [REV-02].
   const stack = target.stack ?? [];
-  const again = kind === "review" ? lastReviews(target) : Promise.resolve([]);
+  const again = kind === "review" ? lastReviews(gh, target) : Promise.resolve([]);
   if (kind === "review" && stack.length > 1) {
     const asking = stack.map((pr) => ({ ...pr, ...(pr.review ? { asks: `https://github.com/${target.repo}/pull/${pr.number}` } : {}) }));
     return { ...context, stack: asking, again: await again };
   }
 
   // review, start: the whole description and the latest comments.
-  const [talk, since] = await Promise.all([conversation(ref, target), again]);
+  const [talk, since] = await Promise.all([conversation(gh, ref, target), again]);
   return { ...context, talk, again: since };
 }
 
@@ -44,12 +46,12 @@ const MY_THREADS = 100;
 // For each PR asking for my review again: my last reviews and the threads I'm in, with what came after, and how to find
 // the commits since the one I reviewed, whether the branch moved on, was rebased, or lost it [REV-02]. Empty when none
 // asks again.
-function lastReviews(target: Target): Promise<LastReview[]> {
+function lastReviews(gh: Gh, target: Target): Promise<LastReview[]> {
   const named = (target.stack?.length ?? 0) > 1;
-  return Promise.all(reviewAgain(target).map((pr) => lastReview(target.repo, pr, named)));
+  return Promise.all(reviewAgain(target).map((pr) => lastReview(gh, target.repo, pr, named)));
 }
 
-async function lastReview(repo: string, stacked: StackPr, named: boolean): Promise<LastReview> {
+async function lastReview({ graphql }: Gh, repo: string, stacked: StackPr, named: boolean): Promise<LastReview> {
   type Review = { author: Author; state: string; body: string; submittedAt: string | null; commit: { oid: string } | null };
   const [owner, name] = repo.split("/");
   const { number } = stacked;
@@ -118,26 +120,26 @@ const talkThread = ({ isResolved, path, line, comments }: Thread): TalkThread =>
 
 const RECENT_COMMENTS = 5;
 
-async function conversation(ref: string[], target: Target): Promise<SessionContext["talk"]> {
+async function conversation(gh: Gh, ref: string[], target: Target): Promise<SessionContext["talk"]> {
   type View = { body: string; comments: { author: Author; body: string }[] };
-  const view = await ghJson<View>([target.kind === "pr" ? "pr" : "issue", "view", ...ref, "--json", "body,comments"]);
+  const view = await ghJson<View>(gh, [target.kind === "pr" ? "pr" : "issue", "view", ...ref, "--json", "body,comments"]);
   // The description goes in whole: GitHub caps it at 65,536 characters, and its links are often at the bottom.
   return { description: view.body ?? "", comments: view.comments.slice(-RECENT_COMMENTS).map(remark), more: view.comments.length > RECENT_COMMENTS, total: view.comments.length };
 }
 
-export async function defaultBranch(repo: string): Promise<string | null> {
-  const view = await ghJson<{ defaultBranchRef: { name: string } | null }>(["repo", "view", repo, "--json", "defaultBranchRef"]);
+export async function defaultBranch(gh: Gh, repo: string): Promise<string | null> {
+  const view = await ghJson<{ defaultBranchRef: { name: string } | null }>(gh, ["repo", "view", repo, "--json", "defaultBranchRef"]);
   return view.defaultBranchRef?.name ?? null;
 }
 
-async function failingChecks(ref: string[], repo: string): Promise<SessionContext["checks"]> {
-  const checks = await ghJson<{ name: string; bucket: string; link: string }[]>(["pr", "checks", ...ref, "--json", "name,bucket,link"]);
+async function failingChecks(gh: Gh, ref: string[], repo: string): Promise<SessionContext["checks"]> {
+  const checks = await ghJson<{ name: string; bucket: string; link: string }[]>(gh, ["pr", "checks", ...ref, "--json", "name,bucket,link"]);
   const failed = checks.filter((check) => check.bucket === "fail");
   if (failed.length === 0) return "No failing checks were found on the latest commit.";
   const runs = [...new Set(failed.map((check) => /\/actions\/runs\/(\d+)/.exec(check.link)?.[1]).filter(Boolean))].slice(0, 2);
   const logs: { heading: string; text: string }[] = [];
   for (const run of runs) {
-    const { code, stdout } = await runGh(["run", "view", run!, "--repo", repo, "--log-failed"]);
+    const { code, stdout } = await gh.runGh(["run", "view", run!, "--repo", repo, "--log-failed"]);
     if (code === 0 && stdout.trim()) logs.push({ heading: `Failed log of run ${run}`, text: stdout });
   }
   return { heading: "Failing checks", failed: failed.map(({ name, link }) => ({ name, url: link })), logs };
@@ -148,7 +150,7 @@ const THREAD_COMMENTS = 20;
 const REVIEWS = 20;
 
 // gh has no command for unresolved review threads, so this one is GraphQL.
-async function reviewFeedback(target: Target): Promise<SessionContext["feedback"]> {
+async function reviewFeedback({ graphql }: Gh, target: Target): Promise<SessionContext["feedback"]> {
   const [owner, name] = target.repo.split("/");
   const data = await graphql<{
     repository: {
