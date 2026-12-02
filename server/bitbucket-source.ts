@@ -108,7 +108,7 @@ function bitbucketSource(unlimited: AskBkt, now: () => number): Source {
   const ask: AskBkt = <T>(...args: Parameters<AskBkt>) => gate(() => unlimited<T>(...args)) as Promise<T>;
   const kept = new Map<string, Kept>();
   const checksKept = new Map<string, { key: string; at: number; checks: Check[] }>();
-  const recent = new Map<string, { at: number; repositories: string[] }>();
+  const recent = new Map<string, { at: number; repositories: string[]; more?: boolean }>();
   // Each repository's last answer on what asks for my review, until it's asked again: those not asked this time, or that
   // couldn't be, keep theirs, as nothing says it went.
   const lastAsked = new Map<string, { at: number; values: PullRequest[] }>();
@@ -147,12 +147,16 @@ function bitbucketSource(unlimited: AskBkt, now: () => number): Source {
   // asked keeps its last answer.
   async function recentlyActive(workspace: string, since: string, partly: Partly): Promise<string[]> {
     const known = recent.get(workspace);
-    if (known && now() - known.at < RECENT_MS) return known.repositories;
+    const cut = () => partly(`Only ${workspace}'s ${RECENT_PAGES * PAGE} most recently active repositories on Bitbucket are asked what asks for your review.`, true);
+    if (known && now() - known.at < RECENT_MS) {
+      if (known.more) cut();
+      return known.repositories;
+    }
     try {
       const found = await all<{ full_name: string }>(`/repositories/${workspace}`, { q: `updated_on > ${since.slice(0, 10)}`, sort: "-updated_on", fields: "values.full_name,next" }, RECENT_PAGES);
-      if (found.more) partly(`Only ${workspace}'s ${RECENT_PAGES * PAGE} most recently active repositories on Bitbucket are asked what asks for your review.`, true);
+      if (found.more) cut();
       const repositories = found.values.map(({ full_name }) => full_name);
-      recent.set(workspace, { at: now(), repositories });
+      recent.set(workspace, { at: now(), repositories, ...(found.more ? { more: true } : {}) });
       return repositories;
     } catch (error) {
       if (error instanceof Waiting || signedOut(error)) throw error;

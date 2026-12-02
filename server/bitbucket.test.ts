@@ -412,6 +412,14 @@ describe("others' pull requests asking for my review", () => {
     expect(found).toBe(true);
   });
 
+  it("FRESH-01: past the recently active repositories that are listed, that's said on every refresh", async () => {
+    const { site, run } = bitbucket();
+    site.repositories = Array.from({ length: 210 }, (_, n) => `acme/r${n}`);
+    const h = harness({ refreshMinutes: 600 }, undefined, { sources: [], adapters: [bitbucketCloud(run, () => START)] });
+    await h.start();
+    for (let refresh = 0; refresh < 2; refresh++) expect(feedLine((h.jump(MINUTE), await h.service.get("live")).feeds.live)?.problems.join()).toMatch(/Only acme's 200/);
+  });
+
   it("PRIV-01: another account signed in doesn't see what the last one was asked, even where a repository can't be asked", async () => {
     const h = await started([made("acme/shop", 1, me), asking()]);
     expect(card(await now(h.service), key("acme/shop", 7))).toBeDefined();
