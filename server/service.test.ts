@@ -1,15 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 import { type AttentionView, newerView } from "../shared/attention";
 import { historyWeeks } from "../shared/history-report";
-import { type Gh, type GitHub, gitHub } from "./github/fetch";
+import { type Gh, gitHub } from "./github/fetch";
 import type { HistoryResult } from "./github/types";
+import { GITHUB_HOST } from "../shared/identity";
 import { PARENT_AGENT_LABEL } from "../shared/linked-sessions";
 import { paseoAgent, paseoWorkspace, startedAgent } from "../shared/test-builders";
 import { builders, fixture, REPO } from "./fixture";
+import { mockHost } from "./mock/source";
 import type { Port } from "./port";
 import type { AttentionService } from "./service";
 import { SETTLE_MS } from "./view";
-import { adapterOf, at, checksDone, deferred, finished, fixtureSource, harness, MINUTE, never, notedOn, notes, now, settle, START, stateBefore } from "./test-harness";
+import { at, deferred, finished, fixtureHas, fixtureHost, harness, MINUTE, never, notedOn, notes, now, settle, START, stateBefore } from "./test-harness";
 
 const KEY = `${REPO}#101`; // a PR of mine in Doing
 
@@ -19,71 +21,75 @@ const chipsOf = (view: AttentionView, key: string) =>
     .find((item) => item.key === key)
     ?.chips.map((chip) => chip.text);
 
+// The service on a mock GitHub with the whole fixture, every check on my PRs reported with `done`, its refreshes watched.
+function onMockGitHub(config: Record<string, unknown> = {}, { done = false } = {}) {
+  const h = harness(config, undefined, { gitHub: false, mocks: (clock) => [fixtureHost(GITHUB_HOST, clock, { provider: "github", done })] });
+  const [mock] = h.mocks;
+  return { ...h, mock, live: vi.spyOn(mock.source, "live"), history: vi.spyOn(mock.source, "history") };
+}
+
 describe("refreshes", () => {
   it("FRESH-01, GH-01: callers asking at once share one refresh per feed", async () => {
-    const { service, github, start } = harness();
+    const { service, mock, live, history, start } = onMockGitHub();
     await start();
-    expect([github.live.mock.calls.length, github.history.mock.calls.length]).toEqual([1, 1]);
-    const held = deferred<Awaited<ReturnType<GitHub["live"]>>>();
-    github.live.mockImplementationOnce(() => held.promise);
+    expect([live.mock.calls.length, history.mock.calls.length]).toEqual([1, 1]);
+    const held = mock.hold();
     const views = Promise.all([service.get("live"), service.get("live"), service.refresh("live")]);
     await settle();
-    held.resolve(fixture(new Date(START)));
+    held.release();
     await views;
-    expect(github.live).toHaveBeenCalledTimes(2);
+    expect(live).toHaveBeenCalledTimes(2);
   });
 
   it("FRESH-02: a fresh refresh waits for the one under way and starts after it, once for every caller", async () => {
-    const { service, github, start, jump } = harness();
+    const { service, mock, live, start, jump } = onMockGitHub();
     await start();
-    const held = deferred<Awaited<ReturnType<GitHub["live"]>>>();
-    github.live.mockImplementationOnce(() => held.promise);
+    const held = mock.hold();
     const running = service.refresh("live");
     await settle();
     jump(MINUTE);
     const fresh = Promise.all([service.refresh("live", true), service.refresh("live", true)]);
     await settle();
-    expect(github.live).toHaveBeenCalledTimes(2);
-    held.resolve(fixture(new Date(START)));
+    expect(live).toHaveBeenCalledTimes(2);
+    held.release();
     await Promise.all([running, fresh]);
-    expect(github.live).toHaveBeenCalledTimes(3);
-    expect(github.live.mock.calls[2][1].getTime()).toBe(START + MINUTE);
+    expect(live).toHaveBeenCalledTimes(3);
+    expect(live.mock.calls[2][0].now.getTime()).toBe(START + MINUTE);
   });
 
   it("FRESH-01: the live feed refreshes every refreshMinutes, and asking in between answers from the cache", async () => {
-    const { service, github, start, advance } = harness({ refreshMinutes: 10 });
-    github.live.mockImplementation(async (_config, at) => checksDone(fixture(at)));
+    const { service, live, history, start, advance } = onMockGitHub({ refreshMinutes: 10 }, { done: true });
     await start();
     await advance(9 * MINUTE);
     await service.get();
-    expect(github.live).toHaveBeenCalledTimes(1);
+    expect(live).toHaveBeenCalledTimes(1);
     await advance(MINUTE);
-    expect(github.live).toHaveBeenCalledTimes(2);
+    expect(live).toHaveBeenCalledTimes(2);
     await service.get();
-    expect(github.live).toHaveBeenCalledTimes(2);
+    expect(live).toHaveBeenCalledTimes(2);
     await advance(10 * MINUTE);
-    expect(github.live).toHaveBeenCalledTimes(3);
+    expect(live).toHaveBeenCalledTimes(3);
     // History is fetched daily, not with every live refresh.
-    expect(github.history).toHaveBeenCalledTimes(1);
+    expect(history).toHaveBeenCalledTimes(1);
   });
 
   it("FRESH-01, GH-01: a failed refresh is retried at most every 5 minutes, except on ⟳", async () => {
-    const { service, github, start, jump } = harness();
-    github.live.mockRejectedValueOnce(new Error("GitHub is down"));
+    const { service, mock, live, start, jump } = onMockGitHub();
+    mock.fail("GitHub is down");
     await start();
     expect((await service.get()).feeds.live.error).toBe("GitHub is down");
     jump(4 * MINUTE);
     await service.get();
-    expect(github.live).toHaveBeenCalledTimes(1);
+    expect(live).toHaveBeenCalledTimes(1);
     jump(MINUTE);
     const view = await service.get();
-    expect(github.live).toHaveBeenCalledTimes(2);
+    expect(live).toHaveBeenCalledTimes(2);
     expect(view.feeds.live).toMatchObject({ error: null, fetchedAt: new Date(START + 5 * MINUTE).toISOString() });
-    github.live.mockRejectedValueOnce(new Error("again"));
+    mock.fail("again");
     jump(15 * MINUTE);
     await service.get();
     await service.get("live");
-    expect(github.live).toHaveBeenCalledTimes(4);
+    expect(live).toHaveBeenCalledTimes(4);
   });
 });
 
@@ -92,23 +98,22 @@ describe("extra live refreshes", () => {
   const turn = (id: string, parentAgentId: string | null = null) => ({ id, parentAgentId });
   // The service with no checks running, on an hourly schedule, so only what a test does refreshes it.
   async function quiet(agents = [startedAgent("a1", KEY), paseoAgent("other")], workspaces: ReturnType<typeof paseoWorkspace>[] = []) {
-    const h = harness({ refreshMinutes: 60 });
-    h.github.live.mockImplementation(async (_config, at) => checksDone(fixture(at)));
+    const h = onMockGitHub({ refreshMinutes: 60 }, { done: true });
     vi.mocked(h.paseo.sessions).mockResolvedValue({ agents, workspaces });
     await h.start();
     return h;
   }
 
   it("FRESH-04: a turn in a session started on an item refreshes live once GitHub's search caught up; others' turns don't", async () => {
-    const { service, github, advance } = await quiet();
+    const { service, live, advance } = await quiet();
     await service.turnEnded(paseo, turn("other"));
     await advance(MINUTE);
-    expect(github.live).toHaveBeenCalledTimes(1);
+    expect(live).toHaveBeenCalledTimes(1);
     await service.turnEnded(paseo, turn("a1"));
     await advance(SETTLE_MS - 1);
-    expect(github.live).toHaveBeenCalledTimes(1);
+    expect(live).toHaveBeenCalledTimes(1);
     await advance(1);
-    expect(github.live).toHaveBeenCalledTimes(2);
+    expect(live).toHaveBeenCalledTimes(2);
   });
 
   it("FRESH-04, SES-08: a sub-agent's turn counts for its session, and so does a session Paseo links to the item's PR", async () => {
@@ -120,40 +125,40 @@ describe("extra live refreshes", () => {
       paseoAgent("linked", { workspaceId: "W1" }),
     ];
     for (const ended of [turn("subsub", "sub"), turn("linked")]) {
-      const { service, github, advance } = await quiet(agents, [pr]);
+      const { service, live, advance } = await quiet(agents, [pr]);
       await service.turnEnded(paseo, ended);
       await advance(SETTLE_MS);
-      expect(github.live).toHaveBeenCalledTimes(2);
+      expect(live).toHaveBeenCalledTimes(2);
     }
   });
 
   it("FRESH-04: a turn whose session can't be looked up refreshes nothing", async () => {
-    const { service, github, paseo: port, advance } = await quiet();
+    const { service, live, paseo: port, advance } = await quiet();
     vi.mocked(port.sessions).mockRejectedValue(new Error("Paseo is restarting"));
     await service.turnEnded(paseo, turn("a1"));
     await advance(10 * MINUTE);
-    expect(github.live).toHaveBeenCalledTimes(1);
+    expect(live).toHaveBeenCalledTimes(1);
   });
 
   it("FRESH-01, GH-01: extra refreshes come at most once in 5 minutes; one due sooner waits, and the ones waiting go as one", async () => {
-    const { service, github, advance } = await quiet();
+    const { service, live, advance } = await quiet();
     await service.turnEnded(paseo, turn("a1"));
     await advance(SETTLE_MS);
-    expect(github.live).toHaveBeenCalledTimes(2);
+    expect(live).toHaveBeenCalledTimes(2);
     await service.turnEnded(paseo, turn("a1"));
     await advance(MINUTE);
     await service.turnEnded(paseo, turn("a1"));
     // The last began at 0:30; it's 1:30.
     await advance(5 * MINUTE - MINUTE - 1);
-    expect(github.live).toHaveBeenCalledTimes(2);
+    expect(live).toHaveBeenCalledTimes(2);
     await advance(1);
-    expect(github.live).toHaveBeenCalledTimes(3);
+    expect(live).toHaveBeenCalledTimes(3);
     await advance(30 * MINUTE);
-    expect(github.live).toHaveBeenCalledTimes(3);
+    expect(live).toHaveBeenCalledTimes(3);
   });
 
   it("FRESH-04: a turn that an extra refresh already planned meets doesn't ask Paseo whose it was", async () => {
-    const { service, github, paseo: port, advance } = await quiet();
+    const { service, live, paseo: port, advance } = await quiet();
     await service.turnEnded(paseo, turn("a1"));
     await advance(SETTLE_MS);
     await service.turnEnded(paseo, turn("a1"));
@@ -162,42 +167,42 @@ describe("extra live refreshes", () => {
     await service.turnEnded(paseo, turn("a1"));
     expect(port.sessions).toHaveBeenCalledTimes(2);
     await advance(10 * MINUTE);
-    expect(github.live).toHaveBeenCalledTimes(3);
+    expect(live).toHaveBeenCalledTimes(3);
   });
 
   it("FRESH-01, GH-01: ⟳ begun after a turn's refresh was due meets it, and doesn't count against the budget", async () => {
-    const { service, github, advance, jump } = await quiet();
+    const { service, live, advance, jump } = await quiet();
     await service.turnEnded(paseo, turn("a1"));
     jump(SETTLE_MS);
     await service.get("live");
     await advance(10 * MINUTE);
-    expect(github.live).toHaveBeenCalledTimes(2);
+    expect(live).toHaveBeenCalledTimes(2);
     await service.turnEnded(paseo, turn("a1"));
     await advance(SETTLE_MS);
-    expect(github.live).toHaveBeenCalledTimes(3);
+    expect(live).toHaveBeenCalledTimes(3);
   });
 
   it("FRESH-01: while checks run on a PR of mine, the live feed refreshes every 5 minutes, until none do", async () => {
-    const { github, start, advance } = harness({ refreshMinutes: 60 });
+    const { mock, live, start, advance } = onMockGitHub({ refreshMinutes: 60 });
     await start();
     await advance(5 * MINUTE);
-    expect(github.live).toHaveBeenCalledTimes(2);
-    github.live.mockImplementation(async (_config, at) => checksDone(fixture(at)));
+    expect(live).toHaveBeenCalledTimes(2);
+    Object.assign(mock.has, fixtureHas(GITHUB_HOST, new Date(START), { done: true }));
     await advance(5 * MINUTE);
-    expect(github.live).toHaveBeenCalledTimes(3);
+    expect(live).toHaveBeenCalledTimes(3);
     await advance(30 * MINUTE);
-    expect(github.live).toHaveBeenCalledTimes(3);
+    expect(live).toHaveBeenCalledTimes(3);
   });
 
   it("FRESH-01: the screen opening answers from the cache at once, refreshing a live feed 5 minutes old behind it", async () => {
-    const { service, github, jump } = await quiet();
+    const { service, live, jump } = await quiet();
     jump(5 * MINUTE - 1);
     expect((await service.get(undefined, false, undefined, true)).feeds.live.refreshing).toBe(false);
     jump(1);
     const opened = await service.get(undefined, false, undefined, true);
     expect(opened.feeds.live).toMatchObject({ refreshing: true, fetchedAt: new Date(START).toISOString() });
     await settle();
-    expect(github.live).toHaveBeenCalledTimes(2);
+    expect(live).toHaveBeenCalledTimes(2);
   });
 
   it("FRESH-01, FRESH-04: the view says when the live feed next refreshes by itself, on its schedule or an extra refresh", async () => {
@@ -365,7 +370,7 @@ describe("which view is newer", () => {
   const dismissed = (view: AttentionView) => !view.doing.some((section) => section.items.some((item) => item.key === KEY));
 
   it("FRESH-04: a view answered before a change can't undo the change's answer, however late it arrives", async () => {
-    const { service, start } = harness();
+    const { service, start } = onMockGitHub();
     await start();
     const before = await service.get(undefined, true);
     const answer = await service.dismiss(KEY);
@@ -375,29 +380,27 @@ describe("which view is newer", () => {
   });
 
   it("FRESH-04: a refresh under way when a change is made answers with the change", async () => {
-    const { service, github, start, jump } = harness();
+    const { service, mock, start, jump } = onMockGitHub();
     await start();
-    const held = deferred<Awaited<ReturnType<GitHub["live"]>>>();
-    github.live.mockImplementationOnce(() => held.promise);
+    const held = mock.hold();
     const refreshing = service.get("live");
     await settle();
     const answer = await service.dismiss(KEY);
     jump(MINUTE);
-    held.resolve(fixture(new Date(START)));
+    held.release();
     const refreshed = await refreshing;
     expect([dismissed(refreshed), newerView(answer, refreshed)]).toEqual([true, refreshed]);
   });
 
   it("FRESH-04: a view that said a refresh runs is older than one answered once it's done, failed or not", async () => {
-    const { service, github, start } = harness();
+    const { service, mock, start } = onMockGitHub();
     await start();
     for (const failing of [false, true]) {
-      const held = deferred<Awaited<ReturnType<GitHub["live"]>>>();
-      github.live.mockImplementationOnce(() => held.promise);
+      const held = mock.hold();
       const refresh = service.refresh("live").catch(() => {});
       const during = await service.get(undefined, true);
-      if (failing) held.reject(new Error("down"));
-      else held.resolve(fixture(new Date(START)));
+      if (failing) held.fail(new Error("down"));
+      else held.release();
       await refresh;
       const done = await service.get(undefined, true);
       expect([during.feeds.live.refreshing, done.feeds.live.refreshing, newerView(done, during)]).toEqual([true, false, done]);
@@ -405,7 +408,7 @@ describe("which view is newer", () => {
   });
 
   it("FRESH-04: Next up's filter answers with the view after it", async () => {
-    const { service, start } = harness();
+    const { service, start } = onMockGitHub();
     await start();
     const before = await service.get(undefined, true);
     const scoped = await service.setScopes(["backend"]);
@@ -415,7 +418,7 @@ describe("which view is newer", () => {
   });
 
   it("FRESH-04: a restarted server's views are newer than the last one's", async () => {
-    const { service, start, restarted, jump } = harness();
+    const { service, start, restarted, jump } = onMockGitHub();
     await start();
     await service.dismiss(KEY);
     const last = await service.get(undefined, true);
@@ -429,7 +432,7 @@ describe("which view is newer", () => {
 
 describe("saving", () => {
   it("ATT-08: saves go one at a time, so an older snapshot never lands last, even after Undo", async () => {
-    const { service, store, saved, start } = harness();
+    const { service, store, saved, start } = onMockGitHub();
     await start();
     const before = saved.length;
     const held = deferred();
@@ -450,7 +453,7 @@ describe("saving", () => {
   });
 
   it("ATT-08: a failed save doesn't stop the next one", async () => {
-    const { service, store, saved, start } = harness();
+    const { service, store, saved, start } = onMockGitHub();
     await start();
     vi.mocked(store.saveState).mockRejectedValueOnce(new Error("disk full"));
     await expect(service.dismiss(KEY)).rejects.toThrow("disk full");
@@ -507,7 +510,7 @@ describe("kept worktrees", () => {
   const kept = { workspaceId: "w1", name: "Fix VAT", reason: "session" as const, detail: "Fix flaky test", agentId: "a2", sessionIds: ["a1"] };
 
   it("ATT-22: a worktree that stays keeps its row, saying why, until it's archived anywhere", async () => {
-    const h = harness();
+    const h = onMockGitHub();
     h.paseo.archive = async () => ({ ok: true, kept: [kept], archivedAgents: [], archivedWorkspaces: [] });
     await h.start();
     const { view } = await h.service.archive(paseo, [target], false);
@@ -520,7 +523,7 @@ describe("kept worktrees", () => {
   });
 
   it("ATT-22: tried again, a kept row goes once its worktree does, or stays with the new reason; Dismiss leaves the worktree", async () => {
-    const h = harness();
+    const h = onMockGitHub();
     const archive = vi.fn<Port["paseo"]["archive"]>(async () => ({ ok: true, kept: [kept], archivedAgents: [], archivedWorkspaces: [] }));
     h.paseo.archive = archive;
     await h.start();
@@ -536,7 +539,7 @@ describe("kept worktrees", () => {
   });
 
   it("ATT-22: a worktree Paseo archived while an archive still ran gets no kept row afterwards", async () => {
-    const h = harness();
+    const h = onMockGitHub();
     let finish!: () => void;
     h.paseo.archive = () => new Promise((resolve) => (finish = () => resolve({ ok: true, kept: [kept], archivedAgents: [], archivedWorkspaces: [] })));
     await h.start();
@@ -786,11 +789,11 @@ describe("load on GitHub", () => {
     expect(requests).toBeLessThanOrEqual(refreshes * (9 + 9) + 10);
   });
 
-  const other = fixtureSource("git.example.com", 5_000);
+  const OTHER = "git.example.com";
   it.each([
-    ["always listed", { others: [other] }],
-    ["found by its adapter", { adapters: [adapterOf(async () => [other])] }],
-    ["of an adapter signed in nowhere", { adapters: [adapterOf(async () => [])] }],
+    ["always listed", { others: [fixtureHost(OTHER, () => START).source] }],
+    ["found by its adapter", { mocks: (clock: () => number) => [fixtureHost(OTHER, clock)] }],
+    ["of an adapter signed in nowhere", { mocks: (clock: () => number) => [mockHost("gitlab", OTHER, clock, { has: { login: null } })] }],
   ])("GH-01: another source, %s, costs GitHub nothing more", async (_how, beside) => {
     expect((await anHour(beside)).requests).toBeLessThanOrEqual((await anHour()).requests);
   });

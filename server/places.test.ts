@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { alsoWaitingOn } from "../shared/item-view";
 import { placesOf, waitingName } from "../shared/places";
-import { changeModel, liveModel, personAt } from "../shared/test-builders";
-import { fixtureSource, harness, HOST, issuesSource, MINUTE, now, ours, SETTLES } from "./test-harness";
+import { changeModel, personAt } from "../shared/test-builders";
+import { mockHost } from "./mock/source";
+import { fixtureHost, harness, HOST, MINUTE, now, ours } from "./test-harness";
 
 // What the service shows with these hosts beside GitHub, each with the whole fixture.
 async function shown(...hosts: string[]) {
-  const h = harness({ refreshMinutes: 600 }, undefined, { others: hosts.map((host) => fixtureSource(host, SETTLES)) });
+  const h = harness({ refreshMinutes: 600 }, undefined, {
+    gitHub: false,
+    mocks: (clock) => ["github.com", ...hosts].map((host) => fixtureHost(host, clock, { provider: host === "github.com" ? "github" : "gitlab" })),
+  });
   await h.start();
   await h.service.get("live");
   await h.service.get("history");
@@ -32,9 +36,7 @@ describe("telling hosts apart", () => {
     const [me, kim, other] = [personAt("id-me", HOST), { ...personAt("id-1", HOST), name: "Kim Lee" }, { ...personAt("id-2", HOST), name: "Kim Lee" }];
     const asked = (number: number, ...requested: (typeof kim)[]) => changeModel(ours(`acme/shop#${number}`), me, { decision: "undecided", requested });
     const facts = { mine: [asked(1, kim, other), asked(2, kim)] };
-    const h = harness({ refreshMinutes: 600 }, undefined, {
-      others: [{ ...issuesSource(HOST, {}), live: async () => ({ data: liveModel(me, facts) }) }],
-    });
+    const h = harness({ refreshMinutes: 600 }, undefined, { gitHub: false, mocks: (clock) => [mockHost("gitlab", HOST, clock, { has: { login: me.login, live: facts } })] });
     await h.start();
     const groups = async () => {
       const { waiting } = await now(h.service);

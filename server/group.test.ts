@@ -1,14 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 import { type AttentionView, itemSessions } from "../shared/attention";
 import { withInProgress } from "../shared/in-progress";
-import { agent, changeModel, conversationModel, issueModel, liveModel, paseoAgent, personAt, startedAgent } from "../shared/test-builders";
+import { agent, changeModel, conversationModel, issueModel, paseoAgent, personAt, startedAgent } from "../shared/test-builders";
 import { wrapItems } from "../shared/wrap-up";
 import { alice, bob, builders, REPO } from "./fixture";
 import type { LiveData, Message } from "./model";
-import { at, doing, finished, fixtureSource, HOST, issuesSource, MINUTE, never, now, type OnGitHub, onGitHub, only, ours, settle, SETTLES, START } from "./test-harness";
+import { at, doing, finished, HOST, issuesHost, MINUTE, now, type OnGitHub, onGitHub, only, ours, settle, SETTLES, START } from "./test-harness";
 import { SETTLE_MS } from "./view";
 
-// Issues at one source leading changes at another: GitHub's pull requests, and a made-up Jira's issues (#81).
+// Issues at one source leading changes at another: GitHub's pull requests, and a made-up Jira's issues (#81). Where they've
+// conversations that are on me, a made-up GitLab stands in, as no system has both those and issues named like Jira's yet.
 
 const JIRA = "jira.example.com";
 const ops = (number: number) => `${JIRA}/OPS-${number}`;
@@ -27,9 +28,12 @@ const asking: Partial<LiveData> = { involved: [conversationModel(ops(87), me, [s
 
 type Found = Parameters<typeof onGitHub>[0];
 async function grouped(mine: Found["mine"], facts: Partial<LiveData> = assigned(87), options: Parameters<typeof onGitHub>[1] & { found?: Found } = {}) {
-  const jira = issuesSource(JIRA, facts);
-  const live = vi.spyOn(jira, "live");
-  return { ...(await onGitHub({ mine, ...options.found }, { ...options, others: [jira, ...(options.others ?? [])] })), jira, live };
+  const provider = facts.mentions || facts.involved ? "gitlab" : "jira";
+  const h = await onGitHub({ mine, ...options.found }, { ...options, mocks: (clock) => [issuesHost(JIRA, facts, clock, provider), ...(options.mocks?.(clock) ?? [])] });
+  const [jira] = h.mocks;
+  // Its refreshes from now on, to count no more than.
+  const live = vi.spyOn(jira.source, "live");
+  return { ...h, jira, live };
 }
 const cards = (view: AttentionView) => [...view.doing.flatMap(({ items }) => items), ...view.waiting.flatMap(({ items }) => items)];
 const card = (view: AttentionView, of: string) => cards(view).find((item) => item.key === of);
@@ -39,14 +43,21 @@ const shown = async (h: Pick<OnGitHub, "service">) => doing(await now(h.service)
 
 describe("what a card led from elsewhere offers", () => {
   it("SAFE-01, ATT-03: is what can be done where its changes are, and to a mention where that is", async () => {
-    const theirs = { ...issuesSource(HOST, { mine: [changeModel(ours(key(A)), personAt("me", HOST), { head: "OPS-88" })] }), ...only() };
-    const jira = { ...issuesSource(JIRA, assigned(87, 88)), ...only() };
-    const h = await onGitHub({ mine: [pr(A, "OPS-87")] }, { others: [jira, theirs] });
+    const h = await onGitHub(
+      { mine: [pr(A, "OPS-87")] },
+      {
+        mocks: (clock) =>
+          [issuesHost(JIRA, assigned(87, 88), clock, "gitlab"), issuesHost(HOST, { mine: [changeModel(ours(key(A)), personAt("me", HOST), { head: "OPS-88" })] }, clock, "gitlab")].map(
+            (mock) => (Object.assign(mock.source, only()), mock),
+          ),
+      },
+    );
+    const [jira] = h.mocks;
     const offered = (view: AttentionView) => [87, 88].map((number) => card(view, ops(number))?.actions);
     const view = await now(h.service);
     expect(beneath(view, ops(88))).toEqual([ours(key(A))]);
     expect(offered(view)).toEqual([["request_review", "merge"], []]);
-    jira.live = async () => ({ data: liveModel(me, mentioned) });
+    jira.has.live = mentioned;
     h.jump(MINUTE);
     expect(offered(await h.service.get("live"))[0]).toEqual(["reply"]); // a 👍 would be Jira's
   });
@@ -110,18 +121,14 @@ describe("who leads", () => {
 
   it("ATT-03: an issue its source only looked up leads; one another source called the same makes neither lead", async () => {
     expect(await shown(await grouped([pr(A, "OPS-87")], { issues: { x: issueModel(ops(87)) } }))).toEqual([ops(87)]);
-    const other = issuesSource("jira.example.org", { unclaimed: [issueModel("jira.example.org/OPS-87")] });
-    const h = await grouped([pr(A, "OPS-87")], assigned(87), { others: [other] });
+    const h = await grouped([pr(A, "OPS-87")], assigned(87), { mocks: (clock) => [issuesHost("jira.example.org", { unclaimed: [issueModel("jira.example.org/OPS-87")] }, clock)] });
     expect(await shown(h)).toEqual([key(A)]);
     expect(nextUp(await now(h.service))).toEqual([ops(87), "jira.example.org/OPS-87"]);
   });
 
   it("ATT-03: changes of several sources naming one issue are one card, most urgent first, with its actions and chips", async () => {
-    const gitlab = {
-      ...fixtureSource(HOST, SETTLES),
-      live: async () => ({ data: liveModel(personAt("me", HOST), { mine: [changeModel(ours(`${REPO}#7`), personAt("me", HOST), { head: "OPS-87" })] }) }),
-    };
-    const view = await now((await grouped([pr(A, "OPS-87"), failing(B, "OPS-87")], assigned(87), { others: [gitlab] })).service);
+    const gitlab = (clock: () => number) => [issuesHost(HOST, { mine: [changeModel(ours(`${REPO}#7`), personAt("me", HOST), { head: "OPS-87" })] }, clock, "gitlab")];
+    const view = await now((await grouped([pr(A, "OPS-87"), failing(B, "OPS-87")], assigned(87), { mocks: gitlab })).service);
     expect(doing(view)).toEqual([ops(87)]);
     expect(card(view, ops(87))).toMatchObject({ section: "ci", actions: ["fix", "rerun"], kind: "issue", target: { repo: REPO, number: B } });
     expect(card(view, ops(87))!.chips.map((chip) => chip.text)).toEqual(expect.arrayContaining([`PR #${B}`, "CI failing"]));
@@ -177,7 +184,8 @@ describe("an issue with something of its own on me", () => {
 describe("a source failing, starting or off", () => {
   it.each(["GitHub", "the issues'"])("FRESH-01: %s failing keeps the grouping, also after a restart, before any fetch", async (which) => {
     const h = await grouped([pr(A, "OPS-87")]);
-    (which === "GitHub" ? h.github.live : h.live).mockRejectedValue(new Error("down"));
+    if (which === "GitHub") h.github.live.mockRejectedValue(new Error("down"));
+    else h.jira.has.down.live = "down";
     expect(doing(await h.service.get("live"))).toEqual([ops(87)]);
     const again = await h.again();
     expect([doing(again), nextUp(again)]).toEqual([[ops(87)], []]);
@@ -192,7 +200,12 @@ describe("a source failing, starting or off", () => {
     facts.assigned = [];
     next.jump(MINUTE);
     expect(doing(await next.service.get("live"))).toEqual([key(A)]);
-    const silent = await onGitHub({ mine: [pr(A, "OPS-87")] }, { state, others: [{ ...issuesSource(JIRA, assigned(87)), live: never }] });
+    const quiet = (clock: () => number) => {
+      const jira = issuesHost(JIRA, assigned(87), clock);
+      jira.hold();
+      return [jira];
+    };
+    const silent = await onGitHub({ mine: [pr(A, "OPS-87")] }, { state, mocks: quiet });
     expect(await shown(silent)).toEqual([key(A)]);
   });
 

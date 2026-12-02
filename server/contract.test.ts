@@ -8,10 +8,16 @@ import { gitLabHost } from "./gitlab/source";
 import { jiraSite } from "./jira/source";
 import { runTwg } from "./jira/twg";
 import { feedLine, waitHint } from "../shared/hosts";
+import type { ProviderId } from "../shared/identity";
+import { changeModel, endedModel, issueModel, liveModel, personAt } from "../shared/test-builders";
+import type { Hands, MergedChange } from "./model";
+import { mockAdapter, mockHost, type MockHas, type MockHost } from "./mock/source";
 import { isClear } from "../shared/still";
+import { SYSTEMS } from "../shared/systems";
 import { at, harness, type HarnessOptions, MINUTE, notes, now, settle, START } from "./test-harness";
 
 // What every source keeps to, GitHub's and GitLab's alike, and one with only changes or only issues in its part, from what their CLIs answer to what the view then shows.
+// The mock keeps to it too, told the same facts directly, dressed as a system with changes and issues, and as one with only issues.
 
 type Answer = { code: number; stdout: string; stderr?: string };
 // What gh and glab answer; one that never does answers null, and one that's held answers later. `sent` has every command that ran.
@@ -76,6 +82,8 @@ type Facts = ReturnType<typeof has>;
 const THEIRS = { ...has(), mine: [51], reviews: [61], assigned: [71], merged: [81] };
 
 interface Site extends Facts {
+  // What it calls itself where that isn't the name it's tested under.
+  name?: string;
   key(number: number, kind?: "pr" | "issue"): string;
   // Its sources on the port's clock.
   port(now: () => number): HarnessOptions;
@@ -351,13 +359,89 @@ function jiraSiteMade(): Site {
     if (!jql.startsWith("assignee = currentUser() AND statusCategory != Done")) return ok({ issues: [] });
     const { left } = site;
     if (left && !left.hidden) return answered({ ok: false, error: { message: "Something went wrong.", statusCode: 500 }, errors: [] });
-    const numbers = left ? site.assigned.slice(1) : site.assigned;
+    const { assigned } = site.me("assigned") === "me" ? site : THEIRS;
+    const numbers = left ? assigned.slice(1) : assigned;
     return ok({ issues: numbers.map((n) => ({ key: `OPS-${n}`, summary: `Issue ${n}`, created: at(-DAY), status: { name: "To Do", statusCategory: { key: "new" } } })) });
   };
   return site;
 }
 
-async function shown(site: Site, config: object = {}) {
+// A mock host told the facts as they are each time it's asked: who's signed in by each answer, what errors leave out or
+// fail, and who took which.
+function mockSite(provider: ProviderId, host: string, path: string): Site {
+  const sigil = { pr: provider === "gitlab" ? "!" : "#", issue: provider === "jira" ? "-" : "#" };
+  const key = (number: number, kind: "pr" | "issue" = "pr") => (sigil[kind] === "-" ? `${host}/${path}-${number}` : `${host}/${path}${sigil[kind]}${number}`);
+  const bob = personAt("bob", host);
+  const of = (site: Facts): MockHas => {
+    const login = site.me("mine");
+    const switching = ["reviews", "assigned", "merged", "ended", "lookup"].map(site.me).find((other) => other !== login) ?? null;
+    const facts = login === "me" ? site : { ...THEIRS, me: site.me };
+    const me = personAt(login, host);
+    const shown = <T>(list: List, found: T[]) => (site.left?.list === list && site.left.hidden ? found.slice(1) : found);
+    const failing = site.left && !site.left.hidden ? feedOf(site.left.list) : null;
+    const who = (by: string | null | undefined) => (by === undefined ? undefined : by === null ? null : personAt(by, host));
+    const merged = (n: number): MergedChange => ({
+      key: key(n),
+      repo: `${host}/${path}`,
+      number: n,
+      title: `Change ${n}`,
+      url: "u",
+      mergedAt: at(-DAY),
+      mergedBy: me,
+      labels: [],
+      linked: [],
+      closing: [],
+    });
+    const taken = Object.entries(facts.taken).map(([n, by]): Hands => {
+      const { repo, number, title, url } = changeModel(key(Number(n)), me);
+      return {
+        id: `C_${n}`,
+        key: key(Number(n)),
+        repo,
+        number,
+        title,
+        url,
+        kind: "pr",
+        state: "open",
+        assignees: [personAt(by, host)],
+        events: [{ kind: "assigned", at: at(-MINUTE), by: personAt(by, host), who: personAt(by, host) }],
+      };
+    });
+    const { viewer: _, ...live } = liveModel(me, {
+      mine: shown("mine", facts.mine).map((n) => changeModel(key(n), me, { id: `C_${n}`, title: `Café ${n}`, checks: "failing", assignees: facts.taken[n] ? [personAt(facts.taken[n], host)] : [] })),
+      reviews: shown("reviews", facts.reviews).map((n) => changeModel(key(n), bob, { id: `C_${n}`, title: `Café ${n}`, decision: "undecided", requested: [me] })),
+      assigned: shown("assigned", facts.assigned).map((n) => issueModel(key(n, "issue"), { id: `I_${n}` })),
+      ended: facts.ended.map(({ number, merged, by }) => endedModel(key(number), who(by), { id: `C_${number}`, merged, mergedAt: merged ? at(-MINUTE) : null, closedAt: at(-MINUTE) })),
+    });
+    return {
+      login,
+      live,
+      history: { merged: shown("merged", facts.merged).map(merged), reviewed: [], closed: [], referenced: {} },
+      hands: Object.fromEntries(taken.map((hands) => [hands.id, hands])),
+      reopenings: {},
+      referenced: {},
+      // An error that doesn't say which failed leaves out every one.
+      unreadable: (site.pathless && site.broken.length ? Object.keys(facts.taken).map(Number) : site.broken).map((n) => `C_${n}`),
+      fields: [],
+      down: failing ? { [failing]: "Something went wrong." } : {},
+      limited: site.limited ? MINUTE : null,
+      switching,
+    };
+  };
+  const site: Site = {
+    ...has(),
+    name: SYSTEMS[provider].provider,
+    key,
+    port(clock) {
+      const mock = mockHost(provider, host, clock);
+      Object.defineProperty(mock, "has", { get: () => of(site) });
+      return { gitHub: false, adapters: [mockAdapter(provider, clock, { hosts: [mock] })] };
+    },
+  };
+  return site;
+}
+
+async function shown(site: Pick<Site, "port">, config: object = {}) {
   const h = harness(
     { refreshMinutes: 600, nextUp: { repos: [] }, ...config },
     undefined,
@@ -393,13 +477,16 @@ const feedOf = (list: List) => (list === "merged" ? "history" : "live");
 beforeEach(() => void vi.spyOn(console, "error").mockImplementation(() => {}));
 afterEach(() => void vi.restoreAllMocks());
 
-const SITES: [name: string, made: () => Site, lists: readonly List[]][] = [
-  ["GitHub", gitHubSite, [...CHANGES, ...ISSUES]],
-  ["GitLab", gitLabSite, [...CHANGES, ...ISSUES]],
-  ["Jira", jiraSiteMade, [...ISSUES]],
+// With `cli`, it's asked through its command line.
+const SITES: [name: string, made: () => Site, lists: readonly List[], cli: boolean][] = [
+  ["GitHub", gitHubSite, [...CHANGES, ...ISSUES], true],
+  ["GitLab", gitLabSite, [...CHANGES, ...ISSUES], true],
+  ["Jira", jiraSiteMade, [...ISSUES], true],
+  ["the mock as GitLab", () => mockSite("gitlab", "git.example.com", "group/app"), [...CHANGES, ...ISSUES], false],
+  ["the mock as Jira", () => mockSite("jira", "jira.example.com", "OPS"), [...ISSUES], false],
 ];
 
-describe.each(SITES)("%s", (name, made, lists) => {
+describe.each(SITES)("%s", (title, made, lists, cli) => {
   it("SRC-01: what's answered is what's shown", async () => {
     const site = made();
     const { view } = await shown(site);
@@ -427,6 +514,7 @@ describe.each(SITES)("%s", (name, made, lists) => {
 
   it("GH-01, FRESH-01: after too many requests nothing is asked for a minute, that's said, and the lists are refreshed right after", async () => {
     const site = made();
+    const name = site.name ?? title;
     const live = lists.find((list) => feedOf(list) === "live")!;
     const h = await shown(site);
     site.limited = true;
@@ -448,7 +536,8 @@ describe.each(SITES)("%s", (name, made, lists) => {
     expect([listed(after)[live], after.feeds.live.error, waitHint(after.feeds.live)]).toEqual([[3], null, null]);
   });
 
-  describe("a CLI that never answers", () => {
+  // A mock has no command line to wait for.
+  describe.runIf(cli)("a CLI that never answers", () => {
     beforeEach(() => void vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }));
     afterEach(() => void vi.useRealTimers());
 
@@ -535,7 +624,7 @@ describe.each(SITES.filter(([, , lists]) => CHANGES.every((list) => lists.includ
       { number: 42, merged: false },
     ];
     const view = await h.refresh();
-    expect([said(view), view.feeds.live.error === null]).toEqual([[], name === "GitLab"]);
+    expect([said(view), view.feeds.live.error === null]).toEqual([[], name !== "GitHub"]);
   });
 
   const PLACE = { gitlab: { nextUp: { projects: ["group/app"] } }, nextUp: { repos: [SHOP] } };
@@ -668,4 +757,44 @@ it("GH-01, SET-01: who gh said it's signed in as stays signed in while GitHub as
   site.limited = true;
   expect((await h.refresh()).feeds.live.error).toMatch(/takes no requests/);
   expect(await signedIn()).toEqual([["me", null]]);
+});
+
+// On a site with issues assigned to me. gh takes no account and says none back, so GitHub's taps are made as whoever's
+// signed in by then.
+describe.each(SITES.filter(([name, , lists]) => name !== "GitHub" && lists.includes("assigned")))("%s, signed in as someone else since its cards", (_name, made) => {
+  it("PRIV-01, SAFE-01: Unclaim on one of them is refused as another account's, and their lists take the place of mine", async () => {
+    const site = made();
+    const h = await shown(site);
+    const { key, repo, number, title, url } = h.view.assigned.find((issue) => issue.key === site.key(site.assigned[0], "issue"))!;
+    const target = { kind: "issue" as const, key, repo, number, title, url };
+    site.me = () => "other";
+    const unclaim = () => h.service.source(repo, "claim").unclaim(target);
+    await expect(h.service.act(key, unclaim, { kind: "unclaimed" }, target)).rejects.toThrow(/another account/i);
+    expect(listed(await now(h.service)).assigned).toEqual(THEIRS.assigned);
+  });
+});
+
+// A mock makes a tap as whoever's signed in by then; it refuses one as another account than its cards' only where the system
+// it's dressed as does, which gh, taking no account, doesn't.
+it.each([
+  ["github", "goes through, as theirs", "github.com/acme/shop#5"],
+  ["gitlab", "is refused", "git.example.com/group/app#5"],
+  ["jira", "is refused", "jira.example.com/OPS-5"],
+] as const)("PRIV-01, SAFE-01: on the mock as %s, Unclaim after another account signed in %s", async (provider, outcome, key) => {
+  const host = key.split("/")[0];
+  let mock!: MockHost;
+  const h = await shown({
+    port(clock) {
+      mock = mockHost(provider, host, clock, { has: { live: { assigned: [issueModel(key)] } } });
+      return { gitHub: false, adapters: [mockAdapter(provider, clock, { hosts: [mock] })] };
+    },
+  });
+  expect(h.view.assigned.map((issue) => issue.key)).toEqual([key]);
+  const { repo, number, title, url } = h.view.assigned[0];
+  const target = { kind: "issue" as const, key, repo, number, title, url };
+  mock.has.login = "other";
+  const unclaim = () => h.service.source(repo, "claim").unclaim(target);
+  const tapped = h.service.act(key, unclaim, { kind: "unclaimed" }, target);
+  if (outcome !== "is refused") expect((await tapped).assigned).toEqual([]);
+  else await expect(tapped).rejects.toThrow(/another account/i);
 });

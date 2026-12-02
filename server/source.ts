@@ -158,6 +158,9 @@ export interface Source extends Partial<Changes>, Partial<Coverage>, Asks {
   readonly followsUpdates?: boolean;
   // Hears whose cards show, which what a tap is answered has to be for.
   cardsOf?(login: string): void;
+  // Its taps are made as whoever's signed in by then, as its CLI takes no account to make them as: one made after another
+  // account signed in is theirs, unrefused.
+  readonly tapsAsWhoever?: boolean;
   // How long a change takes to show: a fetch begun this long after one shows it [FRESH-02].
   readonly settleMs: number;
   live(ask: LiveAsk): Promise<LiveFound>;
