@@ -570,6 +570,15 @@ describe("asking to close an issue", () => {
     expect(asked(await service.get("live"))).toEqual([]);
   });
 
+  it("ATT-24: an issue the live refresh found closed asks again as soon as History finds it open again", async () => {
+    const { service, mock, start } = onIssue([merged(901, "2026-11-12T10:00:00Z")]);
+    await start();
+    mock.has.referenced = { [ISSUE]: { ...open(), open: false } };
+    expect(asked(await service.get("live"))).toEqual([]);
+    // Reopened: History hears of it before the next live refresh does.
+    expect(asked(await service.get("history"))).toEqual([[ISSUE, [901]]]);
+  });
+
   it("ATT-24: closing an issue assigned to me keeps my merged PRs under it", async () => {
     // #152 is assigned to me in the fixture's live feed.
     const assigned = { ...open(), key: `${REPO}#152`, number: 152, title: "Customer statements as PDF" };

@@ -365,7 +365,16 @@ export class SourceFeeds {
     const data = await this.source.history(this.service.config(), now, this.service.timeZone(), partly);
     if (!this.from(data.viewer?.login, "history", accounts)) return;
     const items = classifyHistory(data);
-    this.fetched({ history: { fetchedAt: now.toISOString(), items, asks: classifyCloseAsks(data), ...went() } });
+    const asks = classifyCloseAsks(data);
+    this.fetched({ history: { fetchedAt: now.toISOString(), items, asks, ...went() } });
+    // What it finds open, with no PR open for it, asks again though the live refresh found it closed before [ATT-24].
+    const { live } = this.state;
+    if (live?.attention.askOff && live.fetchedAt <= now.toISOString()) {
+      const asking = new Set(asks.map((ask) => ask.key.toLowerCase()));
+      const askOff = live.attention.askOff.filter((key) => !asking.has(key.toLowerCase()));
+      const { askOff: _, ...attention } = live.attention;
+      this.state.live = { ...live, attention: askOff.length ? { ...attention, askOff } : attention };
+    }
     // Keep open, and an issue closed when asked, last as long as History's weeks: an ask missing from one fetch, while
     // someone's PR is open or a lookup failed, may come back. A closed one History lists itself needs no keeping [ATT-24].
     const since = historySince(now, this.service.config().historyWeeks, this.service.timeZone());
