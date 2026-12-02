@@ -13,9 +13,10 @@ export type HintPlacement =
   // offset: from the content's left edge; negative where it shifts left to make room.
   | { side: "above"; width: number; offset: number };
 
-export function hintPlacement(x: number, width: number, left: number, right: number): HintPlacement {
+// `aside` false keeps it off the side, for what has more beside it, like the header's buttons.
+export function hintPlacement(x: number, width: number, left: number, right: number, aside = true): HintPlacement {
   const beside = right - (x + width) - HINT_GAP;
-  if (beside >= HINT_MIN_WIDTH) return { side: "beside", width: beside };
+  if (aside && beside >= HINT_MIN_WIDTH) return { side: "beside", width: beside };
   // From the content's left edge to the area's right; where that's too narrow, as wide as needed by shifting left, but never
   // wider than the area.
   const span = Math.min(Math.max(HINT_ABOVE_WIDTH, right - x), right - left);

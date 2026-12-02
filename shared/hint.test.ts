@@ -17,4 +17,8 @@ describe("hint placement", () => {
     // An area narrower than a hint: as wide as the area, starting at its left edge.
     expect(hintPlacement(50, 20, 40, 140)).toEqual({ side: "above", width: 100, offset: -10 });
   });
+
+  it("GH-01: kept off the side where more sits beside it, like the header's ⚠ before ⟳", () => {
+    expect(hintPlacement(100, 80, 0, 600, false)).toEqual({ side: "above", width: 500, offset: 0 });
+  });
 });

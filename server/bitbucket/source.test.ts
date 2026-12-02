@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AttentionView, Item } from "../../shared/attention";
-import { feedLine } from "../../shared/hosts";
+import { feedLine, waitHint } from "../../shared/hosts";
 import { changeKeyOfUrl } from "../../shared/identity";
 import { AttentionConfig } from "../../shared/config";
 import { renderPrompt } from "../../shared/prompts";
@@ -525,6 +525,25 @@ describe("Bitbucket's sign-in and settings", () => {
     const sent = h.site.asked.length;
     await h.refresh();
     expect(h.site.asked.length).toBe(sent);
+  });
+
+  it("GH-01: beside GitHub, Bitbucket asking to wait shows with until when in place of the line, and goes once a refresh works", async () => {
+    const { site, run } = bitbucket();
+    site.prs = [made("acme/shop", 1, me)];
+    let clock = () => START;
+    const h = harness({ refreshMinutes: 600 }, undefined, { adapters: [bitbucketCloud(run, () => clock())] });
+    clock = h.clock;
+    await h.start();
+    site.failing.set("acme/shop", 429);
+    h.jump(MINUTE);
+    const view = await h.service.get("live");
+    expect(view.feeds.live.sites).toEqual([{ name: "GitHub" }, { name: "Bitbucket", until: new Date(h.clock() + MINUTE).toISOString() }]);
+    expect(waitHint(view.feeds.live)).toMatch(/^Bitbucket asked for no more requests until .*, so its cards may be behind\. GitHub updates as usual\.$/);
+    expect(feedLine(view.feeds.live)).toBeNull();
+    site.failing.clear();
+    await h.advance(MINUTE);
+    const after = await now(h.service);
+    expect([after.feeds.live.error, waitHint(after.feeds.live), feedLine(after.feeds.live)]).toEqual([null, null, null]);
   });
 
   it("SES-08: a pull request's page on Bitbucket names its card", () => {

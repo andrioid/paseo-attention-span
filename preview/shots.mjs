@@ -49,7 +49,6 @@ export const SCENARIOS = [
       "gitlab-partly",
       "gitlab-partly-details",
       "gitlab-limited",
-      "gitlab-limited-details",
       "gitlab-doing",
       "gitlab-review",
       "gitlab-ci",
