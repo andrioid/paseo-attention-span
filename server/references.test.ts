@@ -41,6 +41,21 @@ describe("references", () => {
     expect(keys(gitLabClosingRefs(body, `${host}/group/sub/app`))).toEqual(closes.map((key) => `${host}/${key}`));
   });
 
+  it.each<[string, string, string[]]>([
+    ["names", "Jira: OPS-87", ["OPS-87"]],
+    ["links to", "See https://acme.atlassian.net/browse/OPS-87 for why.", ["OPS-87"]],
+    ["names past indented code naming another", "Example:\n\n    OPS-88\n\nFor OPS-87", ["OPS-87"]],
+    ["names past a quote naming another", "> OPS-88\nFor OPS-87", ["OPS-87"]],
+    ["names past inline code naming another", "Run ``OPS-88 `x` here`` or `a\nOPS-88` first.\nFor OPS-87", ["OPS-87"]],
+    ["names past fenced code with what looks like a comment", "```html\n<!-- OPS-88\n```OPS-88\n```\nFor OPS-87", ["OPS-87"]],
+    ["names past a comment mark in inline code", "The token `<!--` opens a comment.\n\nFor OPS-87 <!-- OPS-88 -->", ["OPS-87"]],
+    ["names after a quote of a quote", ">>> OPS-88 said\nFor OPS-87", ["OPS-87"]],
+    ["only names in code, quotes or template comments", "`OPS-87`\n\n```\nOPS-87\n```\n> OPS-87\n<!-- OPS-87 -->", []],
+    ["only names cut short where it's long", `${"x ".repeat(32_765)}OPS-871`, []],
+  ])("ATT-03: a description that %s is about the issues kept apart from the code it names there", (_what, body, names) => {
+    expect(describedNames(body)).toEqual(names);
+  });
+
   it("ATT-03: prefers what GitHub links, then a closing keyword anywhere in the stack", () => {
     const open = (key: string) => ["acme/shop#1", "acme/shop#2", "acme/shop#3", "acme/shop#4"].includes(key);
     const pr = (body: string, linked: string[] = []) => ({ linked, closing: closingRefs(body, REPO).map(refKey) });

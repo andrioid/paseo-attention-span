@@ -79,39 +79,6 @@ export const only = (...changes: SourceAction[]): Partial<Source> =>
       .map((method) => [method, undefined]),
   );
 
-// GitHub, refreshed only as a test says with what it found, and any `others`.
-type Found = Parameters<ReturnType<typeof builders>["search"]>[0];
-export async function onGitHub(
-  first: Found,
-  { state = {}, others = [], adapters = [], mocks, config = {} }: Pick<HarnessOptions, "state" | "others" | "adapters" | "mocks"> & { config?: Record<string, unknown> } = {},
-) {
-  const { search } = builders(new Date(START));
-  const { details } = fixture(new Date(START));
-  const h = harness(Object.assign(config, { refreshMinutes: 600 }), async () => search({}), { state, others, adapters, mocks });
-  const serve = (found: Found) => void h.github.live.mockImplementation(async () => ({ data: search(found), details: { ...details, issues: {}, mergeState: {} } }));
-  serve(first);
-  await h.start();
-  return {
-    ...h,
-    serve,
-    async refresh(found: Found) {
-      serve(found);
-      h.jump(1000);
-      return h.service.get("live");
-    },
-    // The server started again from what was saved, while no fetch answers.
-    async again() {
-      const silent = others.map((source) => ({ ...source, live: never, history: never }));
-      const next = harness({}, never, { state: JSON.parse(JSON.stringify(h.saved.at(-1))), others: silent, mocks: quietly(h.mocks) });
-      next.github.live.mockImplementation(never);
-      void next.service.start();
-      await settle();
-      return now(next.service);
-    },
-  };
-}
-export type OnGitHub = Awaited<ReturnType<typeof onGitHub>>;
-
 // The same hosts, with what they have, never answering a refresh.
 const quietly = (mocks: MockHost[]) => (clock: () => number) =>
   mocks.map(({ provider, host, has }) => {

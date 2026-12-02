@@ -5,10 +5,12 @@ import { renderPrompt } from "../../shared/prompts";
 import { isClear } from "../../shared/still";
 import { AttentionConfig } from "../../shared/config";
 import { contextText } from "../session-context";
-import { builders, REPO } from "../fixture";
+import { GITHUB_HOST } from "../../shared/identity";
+import { changeModel, personAt } from "../../shared/test-builders";
+import { mockHost } from "../mock/source";
 import { jiraSite } from "./source";
 import type { Adf } from "./adf";
-import { at, harness, MINUTE, now, onGitHub, START } from "../test-harness";
+import { at, harness, MINUTE, now, START } from "../test-harness";
 import { DAY, DOING, DONE, EMAIL, HOST, type Item, ME, item, jira, jiraTime, key, mine, user } from "./fake";
 
 // Jira, from what it answers to what the screen shows. Jira and twg are made up.
@@ -152,10 +154,12 @@ describe("Jira in Next up", () => {
   it("ATT-03: a pull request whose branch names one of mine goes under it", async () => {
     const { site, run } = jira([mine("OPS-87")]);
     const adapter = jiraSite(run, () => START);
-    const { pr } = builders(new Date(START));
-    const h = await onGitHub({ mine: [pr(101, { headRefName: "OPS-87-fix-login" }, "FAILURE")] }, { others: [adapter.source(HOST)] });
+    const found = changeModel("acme/shop#101", personAt("me"), { head: "OPS-87-fix-login", checks: "failing" });
+    const github = (clock: () => number) => [mockHost("github", GITHUB_HOST, clock, { has: { live: { mine: [found] } } })];
+    const h = harness({ refreshMinutes: 600 }, undefined, { gitHub: false, others: [adapter.source(HOST)], mocks: github });
+    await h.start();
     const card = (await now(h.service)).doing.flatMap(({ items }) => items).find((of) => of.key === key("OPS-87"));
-    expect(card?.children.map((child) => child.key)).toEqual([`${REPO}#101`]);
+    expect(card?.children.map((child) => child.key)).toEqual(["acme/shop#101"]);
     expect(site.ran.length).toBeGreaterThan(0);
   });
 });
