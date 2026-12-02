@@ -658,7 +658,8 @@ export interface NewHost {
 // What the client renders: dismissed items removed, grouped per tab.
 export interface AttentionView {
   feeds: Record<FeedId, FeedStatus>;
-  // GitHub's of `logins`, for an app from before that had every host's; nothing reads it.
+  // GitHub's of `logins`, for an app from before that had every host's. A server from before has it alone, which
+  // `loginAt` reads where `logins` hasn't GitHub's.
   login: string | null;
   // My account by host; one missing is unknown. A server from before had GitHub's in `login` alone.
   logins?: Record<string, string>;
@@ -714,9 +715,12 @@ export interface AttentionView {
   revision: number;
 }
 
-// Who I am, and what can be done, where a repository is.
-export type Viewer = Pick<AttentionView, "logins" | "hosts">;
-export const loginAt = ({ logins }: Viewer, repo: string): string | null => logins?.[repoPlace(repo).host] ?? null;
+// Who I am, and what can be done, where a repository is; GitHub's login alone from a server from before `logins` had it.
+export type Viewer = Pick<AttentionView, "logins" | "hosts"> & Partial<Pick<AttentionView, "login">>;
+export function loginAt({ login, logins }: Viewer, repo: string): string | null {
+  const { host } = repoPlace(repo);
+  return logins?.[host] ?? (host === GITHUB_HOST ? login : null) ?? null;
+}
 
 // The view to keep when one arrives: never one the server answered before the one held [FRESH-04].
 export function newerView(held: AttentionView | undefined, incoming: AttentionView): AttentionView {
