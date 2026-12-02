@@ -359,7 +359,8 @@ function jiraSiteMade(): Site {
     if (!jql.startsWith("assignee = currentUser() AND statusCategory != Done")) return ok({ issues: [] });
     const { left } = site;
     if (left && !left.hidden) return answered({ ok: false, error: { message: "Something went wrong.", statusCode: 500 }, errors: [] });
-    const numbers = left ? site.assigned.slice(1) : site.assigned;
+    const { assigned } = site.me("assigned") === "me" ? site : THEIRS;
+    const numbers = left ? assigned.slice(1) : assigned;
     return ok({ issues: numbers.map((n) => ({ key: `OPS-${n}`, summary: `Issue ${n}`, created: at(-DAY), status: { name: "To Do", statusCategory: { key: "new" } } })) });
   };
   return site;
@@ -756,4 +757,19 @@ it("GH-01, SET-01: who gh said it's signed in as stays signed in while GitHub as
   site.limited = true;
   expect((await h.refresh()).feeds.live.error).toMatch(/takes no requests/);
   expect(await signedIn()).toEqual([["me", null]]);
+});
+
+// On a site with issues assigned to me. gh takes no account and says none back, so GitHub's taps are made as whoever's
+// signed in by then.
+describe.each(SITES.filter(([name, , lists]) => name !== "GitHub" && lists.includes("assigned")))("%s, signed in as someone else since its cards", (_name, made) => {
+  it("PRIV-01, SAFE-01: Unclaim on one of them is refused as another account's, and their lists take the place of mine", async () => {
+    const site = made();
+    const h = await shown(site);
+    const { key, repo, number, title, url } = h.view.assigned.find((issue) => issue.key === site.key(site.assigned[0], "issue"))!;
+    const target = { kind: "issue" as const, key, repo, number, title, url };
+    site.me = () => "other";
+    const unclaim = () => h.service.source(repo, "claim").unclaim(target);
+    await expect(h.service.act(key, unclaim, { kind: "unclaimed" }, target)).rejects.toThrow(/another account/i);
+    expect(listed(await now(h.service)).assigned).toEqual(THEIRS.assigned);
+  });
 });
