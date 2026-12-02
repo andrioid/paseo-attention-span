@@ -29,7 +29,7 @@ beforeEach(() => void vi.spyOn(console, "error").mockImplementation(() => {}));
 afterEach(() => void vi.restoreAllMocks());
 
 describe("my pull requests on Bitbucket", () => {
-  it("SRC-01, PRS-01, PRS-12: failing builds, nobody asked, and asked, each where GitHub's would be", async () => {
+  it("SRC-01, SRC-06, PRS-01, PRS-12: failing builds, nobody asked, and asked, each where GitHub's would be", async () => {
     const failing = made("acme/shop", 1, me);
     failing.statuses = [
       { key: "build", name: "Build", state: "FAILED", url: "https://ci.example/1" },
