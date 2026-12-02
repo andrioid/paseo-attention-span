@@ -488,7 +488,7 @@ describe("another account on a host", () => {
     source.history.mockResolvedValue({ ...noHistory, viewer: personAt(login, HOST), merged: [mergedModel(78)] });
   }
   const isTheirs = (view: AttentionView) => {
-    expect(view.logins).toEqual({ [HOST]: "someone" });
+    expect(view.logins).toEqual({ "github.com": "me", [HOST]: "someone" });
     expect(theirs(doing(view))).toEqual([THEIRS]);
     expect(theirs(finished(view))).toEqual([DONE]);
     expect(theirs(notedOn(view))).toEqual([]);
@@ -622,6 +622,15 @@ describe("hosts while running", () => {
     await service.get("live");
     await settle();
     expect(isShown(await now(service))).toBe(false);
+  });
+
+  it("GH-01: GitHub's fetch failing asks no adapter where I'm signed in, as GitHub is listed all the same", async () => {
+    const { service, look, fail } = await signing(true);
+    const asked = look.mock.calls.length;
+    fail("github");
+    await service.get("live");
+    await settle();
+    expect(look.mock.calls.length).toBeLessThanOrEqual(asked);
   });
 
   it("SRC-01: an adapter that's late holds up neither the start nor GitHub, its host comes with a newer view, and one that can't tell changes nothing", async () => {

@@ -236,7 +236,11 @@ export function toMemory({ hosts, ...state }: State): Memory {
 }
 
 export function toSaved({ hosts, ...own }: Memory): State {
-  const { [GITHUB_HOST]: github, ...others } = hosts;
+  // GitHub's at the top says neither its provider nor whether it's listed, as before there were others: it's always GitHub's.
+  const {
+    [GITHUB_HOST]: { provider, unlisted, ...github },
+    ...others
+  } = hosts;
   return {
     ...own,
     ...github,

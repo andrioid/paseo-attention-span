@@ -12,7 +12,7 @@ import { bitbucketCloud } from "./bitbucket/source";
 import { runBkt } from "./bitbucket/bkt";
 import { runGlab } from "./gitlab/glab";
 import { jiraSite } from "./jira/source";
-import type { Adapter, Source } from "./source";
+import type { Adapter } from "./source";
 import type { Store } from "./store";
 import { runTwg } from "./jira/twg";
 
@@ -21,10 +21,8 @@ type Paseo = PluginHandlerContext["paseo"];
 // Everything the service reaches outside itself: its sources, Paseo, its files and the clock. Real here; made up for previews
 // in fixture.ts, and for tests.
 export interface Port {
-  // The hosts always listed, one source each: GitHub's, signed in or not, so setup can say what's missing.
-  sources: Source[];
-  // Every other kind of source.
-  adapters?: Adapter[];
+  // Every kind of source, GitHub's first.
+  adapters: Adapter[];
   paseo: {
     // My Paseo projects' repositories, on any host [NXT-08].
     projectRepos(paseo: Paseo): Promise<string[]>;
@@ -52,8 +50,7 @@ export function setTimer(run: () => void, ms: number): () => void {
 
 export function realPort(store: Store): Port {
   return {
-    sources: [gitHubOnGh(Date.now)],
-    adapters: [gitLabHost(runGlab), jiraSite(runTwg), bitbucketCloud(runBkt)],
+    adapters: [gitHubOnGh(Date.now), gitLabHost(runGlab), jiraSite(runTwg), bitbucketCloud(runBkt)],
     paseo: {
       projectRepos: async (paseo) => {
         const { projects } = await paseo.projects.list();

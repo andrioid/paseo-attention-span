@@ -16,7 +16,7 @@ import { HOST, HOUR, type Made, bitbucket, comment, key, made, reviewer, user, m
 async function started(prs: Made[], config: Record<string, unknown> = {}) {
   const { site, run } = bitbucket();
   site.prs = prs;
-  const h = harness({ refreshMinutes: 600, ...config }, undefined, { sources: [], adapters: [bitbucketCloud(run, () => START)] });
+  const h = harness({ refreshMinutes: 600, ...config }, undefined, { gitHub: false, adapters: [bitbucketCloud(run, () => START)] });
   await h.start();
   const refresh = async (feed: "live" | "history" = "live") => (h.jump(MINUTE), h.service.get(feed));
   return { ...h, site, refresh };
@@ -158,7 +158,7 @@ describe("others' pull requests asking for my review", () => {
     const { site, run } = bitbucket();
     site.prs = [asking({ destination: { ...asking().pr.destination, repository: { full_name: "acme/far", uuid: "{far}" } } })];
     site.repositories = [...Array.from({ length: 9 }, (_, n) => `acme/r${n}`), "acme/far"];
-    const started = harness({ refreshMinutes: 600 }, undefined, { sources: [], adapters: [bitbucketCloud(run, () => START)] });
+    const started = harness({ refreshMinutes: 600 }, undefined, { gitHub: false, adapters: [bitbucketCloud(run, () => START)] });
     await started.start();
     const h = { site, refresh: async () => (started.jump(MINUTE), started.service.get("live")) };
     const shown = [];
@@ -218,7 +218,7 @@ describe("others' pull requests asking for my review", () => {
     const { site, run } = bitbucket();
     site.repositories = chosen;
     site.prs = [asking({ destination: { ...asking().pr.destination, repository: { full_name: "acme/c30", uuid: "{c30}" } } })];
-    const service = harness({ refreshMinutes: 600, bitbucket: { repositories: chosen } }, undefined, { sources: [], adapters: [bitbucketCloud(run, () => START)] });
+    const service = harness({ refreshMinutes: 600, bitbucket: { repositories: chosen } }, undefined, { gitHub: false, adapters: [bitbucketCloud(run, () => START)] });
     await service.start();
     const shown = [];
     for (let refresh = 0; refresh < 3; refresh++) shown.push(!!card((service.jump(MINUTE), await service.service.get("live")), key("acme/c30", 7)));
@@ -230,7 +230,7 @@ describe("others' pull requests asking for my review", () => {
     site.repositories = ["acme/far"];
     site.prs = [asking({ destination: { ...asking().pr.destination, repository: { full_name: "acme/far", uuid: "{far}" } } })];
     let clock = START;
-    const h = harness({ refreshMinutes: 600 }, undefined, { sources: [], adapters: [bitbucketCloud(run, () => clock)] });
+    const h = harness({ refreshMinutes: 600 }, undefined, { gitHub: false, adapters: [bitbucketCloud(run, () => clock)] });
     await h.start();
     expect(card(await now(h.service), key("acme/far", 7))).toBeDefined();
     site.repositories = Array.from({ length: 40 }, (_, n) => `acme/new${n}`);
@@ -247,7 +247,7 @@ describe("others' pull requests asking for my review", () => {
     const { site, run } = bitbucket();
     site.repositories = Array.from({ length: 60 }, (_, n) => `acme/r${n}`);
     site.prs = [asking({ destination: { ...asking().pr.destination, repository: { full_name: "acme/r55", uuid: "{r55}" } } })];
-    const h = harness({ refreshMinutes: 600 }, undefined, { sources: [], adapters: [bitbucketCloud(run, () => START)] });
+    const h = harness({ refreshMinutes: 600 }, undefined, { gitHub: false, adapters: [bitbucketCloud(run, () => START)] });
     await h.start();
     let found = false;
     for (let refresh = 0; refresh < 16 && !found; refresh++) found = !!card((h.jump(MINUTE), await h.service.get("live")), key("acme/r55", 7));
@@ -257,7 +257,7 @@ describe("others' pull requests asking for my review", () => {
   it("FRESH-01: past the recently active repositories that are listed, that's said on every refresh", async () => {
     const { site, run } = bitbucket();
     site.repositories = Array.from({ length: 210 }, (_, n) => `acme/r${n}`);
-    const h = harness({ refreshMinutes: 600 }, undefined, { sources: [], adapters: [bitbucketCloud(run, () => START)] });
+    const h = harness({ refreshMinutes: 600 }, undefined, { gitHub: false, adapters: [bitbucketCloud(run, () => START)] });
     await h.start();
     for (let refresh = 0; refresh < 2; refresh++) expect(feedLine((h.jump(MINUTE), await h.service.get("live")).feeds.live)?.problems.join()).toMatch(/Only acme's 200/);
   });
@@ -275,7 +275,7 @@ describe("others' pull requests asking for my review", () => {
     const { site, run } = bitbucket();
     site.prs = [asking()];
     let clock = START;
-    const service = harness({ refreshMinutes: 600 }, undefined, { sources: [], adapters: [bitbucketCloud(run, () => clock)] });
+    const service = harness({ refreshMinutes: 600 }, undefined, { gitHub: false, adapters: [bitbucketCloud(run, () => clock)] });
     await service.start();
     expect(card(await now(service.service), key("acme/shop", 7))).toBeDefined();
     const listing = site.repositories;
@@ -336,7 +336,7 @@ describe("what's done on Bitbucket", () => {
       const { site, run } = bitbucket();
       site.prs = [approved()];
       site.blocking = blocking;
-      const h = harness({ refreshMinutes: 600 }, undefined, { sources: [], adapters: [bitbucketCloud(run, () => START)] });
+      const h = harness({ refreshMinutes: 600 }, undefined, { gitHub: false, adapters: [bitbucketCloud(run, () => START)] });
       await h.start();
       expect(card(await now(h.service), key("acme/shop", 1))?.actions).not.toContain("merge");
     }
@@ -484,7 +484,7 @@ describe("Bitbucket's sign-in and settings", () => {
     for (const change of [{ missing: true }, { signedIn: null }]) {
       const { site, run } = bitbucket();
       Object.assign(site, change);
-      const fresh = harness({ refreshMinutes: 600 }, undefined, { sources: [], adapters: [bitbucketCloud(run, () => START)] });
+      const fresh = harness({ refreshMinutes: 600 }, undefined, { gitHub: false, adapters: [bitbucketCloud(run, () => START)] });
       await fresh.start();
       expect([(await fresh.service.setup()).hosts, fresh.service.unchecked]).toEqual([[], []]);
     }

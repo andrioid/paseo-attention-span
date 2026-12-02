@@ -18,7 +18,7 @@ import type { IssueRef } from "./references";
 import type { SessionContext } from "./session-context";
 
 // A source is one host Attention Span works with: what it reads there, answered in its own models (model.ts), and what it
-// does there. GitHub's is github/source.ts; the port lists them or the adapters that do, and the service finds one by host. Each has its own feeds,
+// does there. GitHub's is github/source.ts; the port lists the adapters that make them, and the service finds one by host. Each has its own feeds,
 // pending changes, notes and schedule (source-feeds.ts), so one that fails or answers late affects no other.
 
 // Answered for someone else than the rest of its refresh, or than a tap's cards are: it fails [PRIV-01]. `done` is a change that
@@ -55,15 +55,21 @@ export class Waiting extends Error {
 // `settled` when nothing that could need me, and no Merge, is in doubt, so the lists may still be calm.
 export type Partly = (sentence: string, settled?: boolean) => void;
 
-// A kind of source beside GitHub's, which is there where its CLI is signed in.
+// A kind of source, which is there where its CLI is signed in, or always.
 export interface Adapter {
   provider: ProviderId;
+  // The hosts it lists whatever is signed in, known without asking: listed from the start, never waited for, never news,
+  // and a fetch there failing is no reason to look again. GitHub's, so setup can say what's missing.
+  always?: string[];
   // The source at a host, always the same one, with nothing asked.
   source(host: string): Source;
   // The hosts it lists now, with `listed` the ones it ever did; null without its CLI, and it fails when it can't tell: neither
   // changes what's listed. It gives up on a CLI that doesn't answer.
   hosts(listed: string[]): Promise<string[] | null>;
 }
+
+// An adapter of one source that's always listed.
+export const alwaysListed = (source: Source): Adapter => ({ provider: source.provider, always: [source.host], source: () => source, hosts: async () => [source.host] });
 
 // What a live refresh asks with.
 export interface LiveAsk {

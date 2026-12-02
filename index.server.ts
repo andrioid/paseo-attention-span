@@ -11,7 +11,7 @@ import type { Able, Source } from "./server/source";
 import { createStore, DIR, OLD_DIR } from "./server/store";
 import { fixtureUpdates, paseoUpdates, UpdateCheck } from "./server/update";
 import type { AttentionView, Chip, SourceAction, Target } from "./shared/attention";
-import { itemKey } from "./shared/identity";
+import { GITHUB_HOST, itemKey } from "./shared/identity";
 import { readyProviders } from "./shared/providers";
 import * as rpc from "./shared/rpc";
 
@@ -35,6 +35,8 @@ export default function contribute(server: PluginServerContext) {
     if (!target.headRefOid) throw new Error(`Attention Span doesn't know the latest commit of ${itemKey(target.repo, target.number)}. Refresh and try again.`);
     return target;
   };
+  // A setting's host; an app from before every host had settings leaves GitHub's unnamed.
+  const orGitHub = (host: string | undefined) => host ?? GITHUB_HOST;
   const chip = (text: string, tone: Chip["tone"] = "neutral", icon?: Chip["icon"]): Change => ({ kind: "chip", chip: { text, tone, ...(icon ? { icon } : {}) } });
 
   // The app asks for the list on load and every few minutes; its Paseo connection lets refreshes see my projects [NXT-08],
@@ -79,14 +81,16 @@ export default function contribute(server: PluginServerContext) {
   server.handle(rpc.setupStatus, () => ready(() => setupStatus(store, () => attention.setup())));
   server.handle(rpc.setHost, ({ host, on }) => ready(() => attention.setHost(host, on)).then((switched) => ({ ...switched, view: shown(switched.view) })));
   server.handle(rpc.getCoverage, () => configStatus(store)); // the hosts are asked for apart
-  server.handle(rpc.checkCoverage, ({ host, kind, name }) => ready(async () => (await attention.sourceAt(host).checkCoverage?.(kind, name)) ?? { name: null, error: "It can't be checked there yet" }));
-  server.handle(rpc.setCoverage, ({ host, orgs, repos }) => ready(() => attention.setCoverage(orgs, repos, host)).then(() => ({ ok: true as const })));
-  server.handle(rpc.setNextUpSources, ({ host, ...sources }) => ready(() => attention.setNextUpSources(sources, host)).then(() => ({ ok: true as const })));
-  server.handle(rpc.issueFields, ({ host }) => ready(async () => ({ fields: await attention.issueFields(host) })));
-  server.handle(rpc.setNextUpFields, ({ host, ...fields }) => ready(() => attention.setNextUpFields(fields, host)).then(() => ({ ok: true as const })));
+  server.handle(rpc.checkCoverage, ({ host, kind, name }) =>
+    ready(async () => (await attention.sourceAt(orGitHub(host)).checkCoverage?.(kind, name)) ?? { name: null, error: "It can't be checked there yet" }),
+  );
+  server.handle(rpc.setCoverage, ({ host, orgs, repos }) => ready(() => attention.setCoverage(orgs, repos, orGitHub(host))).then(() => ({ ok: true as const })));
+  server.handle(rpc.setNextUpSources, ({ host, ...sources }) => ready(() => attention.setNextUpSources(sources, orGitHub(host))).then(() => ({ ok: true as const })));
+  server.handle(rpc.issueFields, ({ host }) => ready(async () => ({ fields: await attention.issueFields(orGitHub(host)) })));
+  server.handle(rpc.setNextUpFields, ({ host, ...fields }) => ready(() => attention.setNextUpFields(fields, orGitHub(host))).then(() => ({ ok: true as const })));
   server.handle(rpc.setFollowThreads, ({ on }) => ready(() => attention.setFollowThreads(on)).then(() => ({ ok: true as const })));
   server.handle(rpc.setOnlyQuestionsWait, ({ on }) => ready(() => attention.setOnlyQuestionsWait(on)).then(() => ({ ok: true as const })));
-  server.handle(rpc.myOrgs, ({ host }) => ready(async () => ({ orgs: (await attention.sourceAt(host).myOrgs?.()) ?? [] })));
+  server.handle(rpc.myOrgs, ({ host }) => ready(async () => ({ orgs: (await attention.sourceAt(orGitHub(host)).myOrgs?.()) ?? [] })));
   server.handle(rpc.setScopes, ({ scopes }) => ready(() => attention.setScopes(scopes)).then(shown));
   server.handle(rpc.setSources, ({ sources }) => ready(() => attention.setSources(sources)).then(shown));
   server.handle(rpc.setProjectFilter, ({ projects }) => ready(() => attention.setProjectFilter(projects)).then(shown));

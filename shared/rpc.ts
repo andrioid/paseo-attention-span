@@ -61,7 +61,7 @@ export const setCodeRepo = defineRpc({ name: "config.set-code-repo", input: z.ob
 export const setupStatus = defineRpc({ name: "setup.status", input: z.object({}), output: z.custom<SetupStatus>() });
 // A host on or off, from settings or the checklist [SRC-07].
 export const setHost = defineRpc({ name: "config.set-host", input: z.object({ host: z.string(), on: z.boolean() }), output: z.custom<HostSwitched>() });
-// A host's settings; GitHub's without one.
+// A host's settings; GitHub's without one, from an app before every host had them.
 const at = { host: z.string().optional() };
 // The settings screen: the orgs and repos in config.json, each checked on their host as it's added [SRC-02].
 export const getCoverage = defineRpc({ name: "config.coverage", input: z.object({}), output: z.custom<ConfigStatus>() });

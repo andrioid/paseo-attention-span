@@ -22,6 +22,7 @@ import {
   type WaitingGroup,
   waitingKey,
 } from "../shared/attention";
+import { GITHUB_HOST } from "../shared/identity";
 import type { AttentionConfig } from "../shared/config";
 import type { KeptRow } from "../shared/archive";
 import type { NewIssueInfo } from "../shared/new-issue";
@@ -251,7 +252,8 @@ export function buildView(attention: Attention | null, fetched: Item[], dismisse
   const marked = (issues: NextUpIssue[]) => issues.map((issue) => (asked.has(issue.key.toLowerCase()) ? { ...issue, prsMerged: true as const } : issue));
   return {
     ...meta,
-    login: attention?.login || null,
+    // GitHub's, for an app from before `logins` had every host's, as one may still ask for moments around an update. Nothing reads it now.
+    login: meta.logins?.[GITHUB_HOST] ?? null,
     // What needs me; Wrap up's cleanup rows are added client-side, where the sessions are [ATT-09, ATT-22].
     count: doing.reduce((sum, section) => sum + section.items.length, 0),
     doing,

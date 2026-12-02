@@ -12,7 +12,7 @@ import { probeAnswer, projectsFailure, projectsWarning } from "./projects";
 import { unclaimedSearches, type UnclaimedSearch } from "./queries";
 import { checkCoverage, coverageOnGitHub, GH, ghStatus, myOrgs } from "./setup";
 import { backOff, failedStatus } from "../cli";
-import { type Asks, type Changes, type Coverage, type LiveAsk, OtherAccount, type Partly, type Source, Waiting } from "../source";
+import { type Adapter, alwaysListed, type Asks, type Changes, type Coverage, type LiveAsk, OtherAccount, type Partly, type Source, Waiting } from "../source";
 import { SETTLE_MS } from "../view";
 
 // Whether projects can be read is asked again at most this often, unless Settings asks [NXT-12].
@@ -126,9 +126,10 @@ export function gitHubSource(github: GitHub, actions: GitHubActions, now: () => 
 }
 
 // The real one, through gh, which asks GitHub nothing while it asked to wait, for whomever: no request of a refresh's, or
-// of a tap's, even one already under way [GH-01].
-export function gitHubOnGh(now: () => number): Source {
+// of a tap's, even one already under way [GH-01]. Always listed, signed in or not, so setup can say what's missing; listing it
+// asks gh nothing.
+export function gitHubOnGh(now: () => number): Adapter {
   const { patient } = backOff("GitHub", now);
   const gh: GhRequests = { runGh: patient(runGh), graphql: patient(graphql), graphqlResult: patient(graphqlResult) };
-  return gitHubSource(gitHub(gh), gitHubActions(gh), now);
+  return alwaysListed(gitHubSource(gitHub(gh), gitHubActions(gh), now));
 }

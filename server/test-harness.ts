@@ -12,7 +12,7 @@ import { gitHubSource } from "./github/source";
 import type { HistoryData, LiveData } from "./model";
 import type { Port } from "./port";
 import { AttentionService } from "./service";
-import { type Adapter, type LiveFound, methodsOf, type Source } from "./source";
+import { type Adapter, alwaysListed, type LiveFound, methodsOf, type Source } from "./source";
 import { State, type Store } from "./store";
 
 export const START = Date.parse("2026-11-14T12:00:00Z");
@@ -92,7 +92,7 @@ export const only = (...changes: SourceAction[]): Partial<Source> =>
 type Found = Parameters<ReturnType<typeof builders>["search"]>[0];
 export async function onGitHub(
   first: Found,
-  { state = {}, others = [], adapters = [], config = {} }: { state?: unknown; others?: Source[]; adapters?: Port["adapters"]; config?: Record<string, unknown> } = {},
+  { state = {}, others = [], adapters = [], config = {} }: { state?: unknown; others?: Source[]; adapters?: Adapter[]; config?: Record<string, unknown> } = {},
 ) {
   const { search } = builders(new Date(START));
   const { details } = fixture(new Date(START));
@@ -124,13 +124,10 @@ export type OnGitHub = Awaited<ReturnType<typeof onGitHub>>;
 // What others did, as an earlier refresh saved it [HIS-07].
 export const noted: ChangeLedger = { ...EMPTY_LEDGER, events: fixtureChanges(new Date(START)) };
 
-// The service on a made-up GitHub (server/fixture.ts) and the `others`, or on `sources` alone, from a saved `state`, with a clock that
-// moves only when told and saves kept in order.
-export function harness(
-  config: Record<string, unknown> = {},
-  history?: GitHub["history"],
-  { others = [], adapters = [], state = {}, sources }: { others?: Source[]; adapters?: Port["adapters"]; state?: unknown; sources?: Source[] } = {},
-) {
+// The service on a made-up GitHub (server/fixture.ts), or none with `gitHub: false`, the `others`, always listed, and the
+// `adapters`, from a saved `state`, with a clock that moves only when told and saves kept in order.
+export type HarnessOptions = { others?: Source[]; adapters?: Adapter[]; state?: unknown; gitHub?: boolean };
+export function harness(config: Record<string, unknown> = {}, history?: GitHub["history"], { others = [], adapters = [], state = {}, gitHub = true }: HarnessOptions = {}) {
   let now = START;
   let timers: { at: number; run: () => void }[] = [];
   const saved: State[] = [];
@@ -152,8 +149,7 @@ export function harness(
     saveState: vi.fn(async (state: State) => void saved.push(structuredClone(state))),
   } as Partial<Store> as Store;
   const port: Port = {
-    adapters,
-    sources: sources ?? [gitHubSource(github, fixtureActions, () => now), ...others],
+    adapters: [...(gitHub ? [gitHubSource(github, fixtureActions, () => now)] : []), ...others].map(alwaysListed).concat(adapters),
     paseo: {
       projectRepos: async () => [],
       archive: async () => ({ ok: true, kept: [], archivedAgents: [], archivedWorkspaces: [] }),
