@@ -8,6 +8,8 @@ paseo() { /opt/paseo/resources/bin/paseo --home "$HOME_DIR" "$@"; }
 
 mkdir -p "$HOME/.config/paseo-attention-span"
 cp /preview/plugin-config.json "$HOME/.config/paseo-attention-span/config.json"
+# GitLab, Bitbucket and Jira signed in beside GitHub from the start, so every tab shows all four (server/mock/preview.ts).
+for name in gitlab bitbucket jira; do : >"$HOME/.config/paseo-attention-span/fixture-$name"; done
 
 export PASEO_ATTENTION_SPAN_FIXTURE=1
 # The daemon serves the web app itself; no relay, dictation or voice.

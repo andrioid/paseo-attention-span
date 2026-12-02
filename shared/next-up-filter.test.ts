@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { NextUpIssue, ProjectInfo } from "./attention";
-import { type FilterChange, type FilterKind, type NextUpFilterInput, nextUpFilter, repoGroups } from "./next-up-filter";
+import { CLEAR_FILTER, type FilterChange, type FilterKind, type NextUpFilterInput, nextUpFilter, repoGroups } from "./next-up-filter";
 import { issue } from "./test-builders";
 
 const board: ProjectInfo = {
@@ -24,17 +24,17 @@ const input = (unclaimed: NextUpIssue[], fields: Partial<NextUpFilterInput> = {}
   ...fields,
 });
 
-// Ticks in the sheet, saved the way the screen saves them.
+// A change from the sheet, saved the way the screen saves it.
+const saved = (state: NextUpFilterInput, change: FilterChange): NextUpFilterInput => ({
+  ...state,
+  selected: change.scopes ?? state.selected,
+  selectedSources: change.sources ?? state.selectedSources,
+  selectedProjects: change.projectFilter ?? state.selectedProjects,
+});
+
+// Ticks in the sheet.
 function tick(from: NextUpFilterInput, ...taps: [FilterKind, string][]): NextUpFilterInput {
-  return taps.reduce((state, [kind, id]) => {
-    const change: FilterChange = nextUpFilter(state).toggle(kind, id);
-    return {
-      ...state,
-      selected: change.scopes ?? state.selected,
-      selectedSources: change.sources ?? state.selectedSources,
-      selectedProjects: change.projectFilter ?? state.selectedProjects,
-    };
-  }, from);
+  return taps.reduce((state, [kind, id]) => saved(state, nextUpFilter(state).toggle(kind, id)), from);
 }
 
 const shownNumbers = (state: NextUpFilterInput) => nextUpFilter(state).shown.map((one) => one.number);
@@ -110,6 +110,18 @@ describe("Next up filter", () => {
   it("NXT-12: an issue whose boards are unknown is hidden by a project filter rather than called on no project", () => {
     const state = input([issue("o/r#1", { projects: [] }), issue("o/r#2")], { projects: [board], selectedProjects: ["noproject"] });
     expect(shownNumbers(state)).toEqual([1]);
+  });
+
+  it("NXT-03, NXT-09, NXT-12: Clear empties a source, a project and a scope in one go, showing every issue again", () => {
+    const sources = [
+      { id: "mine", label: "My repos" },
+      { id: "org:acme", label: "acme" },
+    ];
+    const unclaimed = [issue("o/r#1", { sources: ["mine"], scope: "ui", projects: onBoard("Todo") }), issue("o/r#2", { sources: ["org:acme"], scope: "api", projects: [] })];
+    const picked = tick(input(unclaimed, { sources, projects: [board] }), ["sources", "mine"], ["scopes", "ui"], ["projects", "P1"]);
+    expect([shownNumbers(picked), nextUpFilter(picked).picked]).toEqual([[1], 3]);
+    const cleared = saved(picked, CLEAR_FILTER);
+    expect([shownNumbers(cleared), nextUpFilter(cleared).picked]).toEqual([[1, 2], 0]);
   });
 
   it("NXT-03, NXT-09: with nothing left, Unclaimed says what narrowed it", () => {

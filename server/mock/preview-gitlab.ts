@@ -76,33 +76,10 @@ function live(now: Date): MockHas["live"] {
     mine: [
       change("acme/shop", 31, "Cache the tax tables", { decision: "changes_requested", reviews: [{ by: person("bob"), state: "changes_requested", at: ago(1) }], behindBy: true }),
       change("acme/platform/billing", 33, "Split the billing worker", { draft: true }),
-      change("acme/platform/billing", 34, "Try the ledger in memory", { draft: true, updatedAt: ago(40) }),
-      // Ready: merged behind its target, updated first, being rebased, failed to, and with CI running.
+      // Ready, merged behind its target.
       change("acme/platform/billing", 41, "Post payouts nightly", { ...ready, behindBy: true, mergesBehind: true, merging: { squash: true, fixed: true } }),
-      change("acme/platform/billing", 43, "Show tax per line", { ...ready, behindBy: true }),
-      change("acme/platform/billing", 45, "Drop the old exporter", { ...ready, behindBy: true, checking: true, rebasing: true, mergeBlocked: undefined }),
-      change("ops/infra/runner", 12, "Cache the toolchain", { ...ready, behindBy: true, mergeError: "Rebase failed: Rebase locally, resolve all conflicts, then push the branch." }),
-      change("ops/infra/runner", 14, "Start runners on demand", { ...ready, checks: "pending", autoMergeAllowed: true }),
-      change("acme/platform/billing", 47, "Name the invoice fields", { behindBy: 0 }),
       change("acme/platform/billing", 35, "Send invoices in batches", { requested: [person("bob")], decision: "undecided" }),
       change("acme/shop", 37, "Move the exporter off cron", { checks: "failing", requested: [person("carol")] }),
-      change("acme/platform/billing", 39, "Charge in the ledger's currency", {
-        checks: "none",
-        decision: "approved",
-        mergeBlocked: true,
-        manualJob: { url: `https://${host}/acme/platform/billing/-/pipelines/8` },
-      }),
-      change("acme/platform/billing", 49, "Round payouts down", {
-        checks: "none",
-        nothingRan: true,
-        mergeBlocked: true,
-        requested: [person("bob")],
-        decision: "approved",
-        pipelineMissing: { url: `https://${host}/acme/platform/billing/-/merge_requests/49/pipelines` },
-      }),
-      // A stack whose upper change fails, so the card shows its rows.
-      change("ops/infra/runner", 9, "Pin the runner image", { requested: [person("carol")] }),
-      change("ops/infra/runner", 10, "Read the image from the registry", { base: "branch-9", checks: "failing", requested: [person("carol")] }),
     ],
     reviews: [change("acme/platform/billing", 12, "Round invoices per currency", { author: person("bob"), requested: [me] })],
     mentions: [talk("acme/shop", 14, "Prices round wrong in yen", "bob", "@me is this the same rounding as the invoices?")],
@@ -111,7 +88,6 @@ function live(now: Date): MockHas["live"] {
       issue("acme/platform/billing", 21, "Payouts stop at month's end", ["priority::1", "effort::2 days", "scope::ledger"], { type: "incident" }),
       issue("acme/platform/billing", 18, "Invoices without a due date", ["priority::2", "effort::1 day", "scope::invoices", "bug"], { openChanges: [closer] }),
       issue("ops/infra/runner", 52, "Keep runner logs for a month", ["priority::3", "feature"]),
-      issue("acme/shop", 60, "Name the tax tables", [], { type: "task" }),
     ],
   };
 }

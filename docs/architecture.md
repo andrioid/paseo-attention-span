@@ -79,15 +79,15 @@ A sheet shows what the card knows on top, in the same pieces as the card, then e
 
 Something whose meaning isn't obvious, like a face on a card or an amber age, explains itself with `Hint` in `client/ui.tsx` [ATT-19, ATT-11]: its text is the screen-reader label, and on desktop it shows after a 300 ms rest of the pointer. It floats over the layout rather than in it, so showing it moves nothing, and it's sized to the room left in the nearest `HintArea` (a card's text column, a sheet's top), beside its content and wrapping upward, or above it where there's too little room beside. A chip takes one through `hint`.
 
-Screenshots, from the preview's made-up data, are in [screenshots/](screenshots/). Refresh them with `npm run screenshots`.
+Screenshots, from the preview's mock hosts dressed as GitHub, GitLab, Bitbucket and Jira, side by side, are in [screenshots/](screenshots/). Refresh them with `npm run screenshots`.
 
 | Doing | History | Next up (phone) |
 |---|---|---|
-| ![Doing](screenshots/desktop-dark-doing.png) | ![History](screenshots/desktop-dark-history.png) | ![Next up](screenshots/phone-light-next-up-filtered.png) |
+| ![Doing](screenshots/desktop-dark-doing.png) | ![History](screenshots/desktop-dark-history.png) | ![Next up](screenshots/phone-light-next-up.png) |
 
-| Doing, Wrap up | History, both lists | History on a phone |
+| A Wrap up row's sheet | History's filter | History on a phone |
 |---|---|---|
-| ![Wrap up](screenshots/desktop-dark-doing-wrap.png) | ![Reviewed and changes](screenshots/desktop-dark-history-groups.png) | ![History](screenshots/phone-dark-history.png) |
+| ![Wrap up sheet](screenshots/desktop-dark-doing-wrap-sheet.png) | ![History filter](screenshots/desktop-dark-history-filter.png) | ![History](screenshots/phone-dark-history.png) |
 
 ### Doing
 

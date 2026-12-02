@@ -4,5 +4,8 @@
     "mine": true,
     "orgs": ["acme"],
     "effort": { "field": "Effort", "order": ["Tiny", "Small", "Medium", "Large"] }
-  }
+  },
+  "gitlab": { "groups": ["acme", "ops"], "nextUp": { "groups": ["acme"] } },
+  "bitbucket": { "repositories": ["acme/payments"] },
+  "jira": { "nextUp": { "projects": ["OPS"] } }
 }
