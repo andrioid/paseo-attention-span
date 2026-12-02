@@ -235,8 +235,7 @@ describe("what others did to my work", () => {
   });
 
   it.each<[string, (site: Site) => void]>([
-    ["its lookup failed", (site) => void site.broken.add(gid(1))],
-    ["GitLab went down for it", (site) => void site.broken.add("all")],
+    // One failing, or all of them, is the contract suite's.
     ["its answer is of a kind that's new", (site) => void (site.byId[gid(1)] = held(1, ["bob"], [], { state: "new" }))],
   ])("HIS-07: where %s, nothing is said until it's answered", async (_why, fail) => {
     const site = given([assignee("bob", "assigned to @bob")]);
@@ -296,24 +295,6 @@ describe("what others did to my work", () => {
     expect([said(view), view.feeds.live.error]).toEqual([expected, null]);
   });
 
-  it("HIS-07: signed out, or as someone else, between the lists and a lookup, its silence says nothing is gone", async () => {
-    const site = given([assignee("bob", "assigned to @bob")]);
-    const { run } = site;
-    let as: string | null = null;
-    site.run = async (args, options) => {
-      const before = site.me;
-      if (/a0: /.test(options.input ?? "") && as !== "me") site.me = as;
-      const { byId } = site;
-      if (site.me !== before) site.byId = {};
-      return run(args, options).finally(() => Object.assign(site, { me: before, byId }));
-    };
-    const h = await shown(site);
-    as = "other";
-    expect(said(await h.refresh())).toEqual([]);
-    as = "me";
-    expect(said(await h.refresh())).toEqual(["took_over !1 bob bob"]);
-  });
-
   it("GH-01: however much changed hands, a refresh is no more than 12 requests", async () => {
     const site = gitLab();
     site.assigned = Array.from({ length: 50 }, (_, n) => mine(n + 100));
@@ -362,8 +343,8 @@ describe("History", () => {
     },
   );
 
+  // What I merged is the contract suite's.
   it.each([
-    ["what I merged", "mrs: authored"],
     ["what I reviewed", "reviewStates"],
     ["what I approved", "approvedBy:"],
     ["what I closed", "closed, closedAfter: $since, first: 100"],

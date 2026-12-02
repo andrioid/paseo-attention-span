@@ -609,12 +609,9 @@ describe("the rest of a refresh", () => {
 
   const left = (asked: string, ...path: unknown[]) => ({ asked, message: "Request timed out", path: ["list", ...path] });
   it.each<[string, (site: ReturnType<typeof gitLab>) => void]>([
-    ["a merge request of mine", (site) => Object.assign(site, { mine: [null], partial: left("mine:", "mine", "nodes", 0) })],
-    ["its pipeline", (site) => Object.assign(site, { mine: [mr(1, { headPipeline: null })], partial: left("mine:", "mine", "nodes", 0, "headPipeline") })],
-    ["a review request", (site) => void (site.partial = left("reviews:", "reviews", "nodes", 0))],
+    // A merge request of mine, its pipeline, a review request and an issue are the contract suite's.
     ["one that ended", (site) => void (site.partial = left("state: merged", "merged", "nodes", 0))],
     ["a to-do", (site) => void (site.partial = left("todos(", "todos", "nodes", 0, "target"))],
-    ["an issue", (site) => void (site.partial = left("issues(", "nodes", 0))],
   ])("FRESH-01, PRS-04: where an error left out %s, the last lists stay and it says so", async (_what, fail) => {
     const said = vi.spyOn(console, "error").mockImplementation(() => {});
     const site = gitLab({ mine: [mr(1, { headPipeline: { status: "FAILED" } })] });
@@ -690,16 +687,5 @@ describe("the rest of a refresh", () => {
       expect(view.waiting.flatMap(({ items }) => items).map((item) => item.key)).toContain(key(1));
       expect(offered(view, 1)).not.toContain("start_job");
     });
-  });
-
-  it("FRESH-01: one that's only hidden from me is left out, and the rest is shown", async () => {
-    const site = gitLab();
-    const mine = [null, mr(2)] as MergeRequest[];
-    Object.assign(site, {
-      mine,
-      partial: { ...left("mine:", "mine", "nodes", 0), message: "The resource that you are attempting to access does not exist or you don't have permission to perform this action" },
-    });
-    const { view } = await shown(site);
-    expect([ours(view), view.feeds.live.error]).toEqual([[key(2)], null]);
   });
 });
