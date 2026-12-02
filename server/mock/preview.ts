@@ -27,30 +27,24 @@ export function fixturePort(store: Store, dir: string): Port {
   const has = (name: string) => existsSync(marker(name));
   // What fixture-<name> says, or null without it.
   const says = (name: string) => (has(name) ? readFileSync(marker(name), "utf8") : null);
-  // A quiet day: GitHub has nothing for me, so the preview can show the empty tabs' scenes [ATT-18, HIS-08, WAI-04, NXT-13].
+  // A quiet day: no host has anything for me, so the preview can show the empty tabs' scenes [ATT-18, HIS-08, WAI-04, NXT-13].
   const quiet = () => has("quiet");
   const [github, bitbucketOrg, atlassian, gitlab] = [gitHub, bitbucket, jira, gitLab].map((dressing) => dressed(dressing));
 
   // Who's signed in where, as of each look, refresh and ask: GitHub unless fixture-signed-out [SRC-07]; the others while their
-  // file exists. With "down" in GitLab's, it can't tell where it's signed in; with "out", glab says nobody is, while it's
-  // still listed.
+  // file exists.
   signIn();
   function signIn(): void {
     github.mock.has.login = has("signed-out") ? null : gitHub.login;
     bitbucketOrg.mock.has.login = has("bitbucket") ? bitbucket.login : null;
     atlassian.mock.has.login = has("jira") ? jira.login : null;
-    gitlab.mock.has.login = says("gitlab") === null ? null : gitLab.login;
+    gitlab.mock.has.login = has("gitlab") ? gitLab.login : null;
   }
 
-  // Before a live refresh: GitHub's last one failed, or went without something, while fixture-failing or fixture-partly
-  // exists; GitLab's went without something, or asked to wait, with "partly" or "waiting" in its file.
+  // Before a live refresh: GitHub's went without something while fixture-partly exists; GitLab asks to wait with "waiting"
+  // in its file.
   function script(): void {
-    github.mock.has.down.live = has("failing") ? "GitHub didn't answer within 60 s" : undefined;
     if (has("partly")) for (const sentence of [cantTellBehind([`${REPO}#103`]), "Something in your review requests is no longer on GitHub."]) github.mock.partly(sentence);
-    if (says("gitlab") === "partly") {
-      gitlab.mock.partly(cantTellBehind([`gitlab.com/acme/platform/billing!41`, `gitlab.com/acme/platform/billing!43`]));
-      gitlab.mock.partly("GitLab took too long to list the unclaimed issues of ops.", true);
-    }
     // Over as soon as it's said, so the shot's next refresh, once the file says nothing, is answered.
     if (says("gitlab") === "waiting") gitlab.mock.wait(1);
   }
@@ -60,7 +54,6 @@ export function fixturePort(store: Store, dir: string): Port {
   function dressed(dressing: Dressing): { mock: MockHost; adapter: Port["adapters"][number] } {
     const mock = mockHost(dressing.provider, dressing.host, Date.now, { has: { login: null, fields: dressing.fields ?? [] } });
     const asked = mock.source;
-    const empty = () => dressing.provider === "github" && quiet();
     const source: Source = {
       ...asked,
       ...dressing.answers,
@@ -68,18 +61,18 @@ export function fixturePort(store: Store, dir: string): Port {
         signIn();
         script();
         if (dressing.provider === "github") dismissedKept.clear();
-        Object.assign(mock.has, { live: empty() ? {} : dressing.live(ask.now, ask.config), referenced: empty() ? {} : (dressing.referenced ?? {}) });
+        Object.assign(mock.has, { live: quiet() ? {} : dressing.live(ask.now, ask.config), referenced: quiet() ? {} : (dressing.referenced ?? {}) });
         const found = await asked.live(ask);
         return SYSTEMS[dressing.provider].issues ? { ...found, unclaimedFrom: unclaimedFrom(ask) } : found;
       },
       async history(config, now, timeZone, partly) {
         signIn();
-        Object.assign(mock.has, { history: empty() ? {} : dressing.history(now), referenced: empty() ? {} : (dressing.referenced ?? {}) });
+        Object.assign(mock.has, { history: quiet() ? {} : dressing.history(now), referenced: quiet() ? {} : (dressing.referenced ?? {}) });
         return asked.history(config, now, timeZone, partly);
       },
       cliStatus: async () => {
         signIn();
-        return dressing.status(dressing.provider === "gitlab" && says("gitlab") === "out" ? null : mock.has.login);
+        return dressing.status(mock.has.login);
       },
     };
     Object.assign(mock, { source });
@@ -90,7 +83,6 @@ export function fixturePort(store: Store, dir: string): Port {
         ...adapter,
         async hosts(listed) {
           signIn();
-          if (dressing.provider === "gitlab" && says("gitlab") === "down") throw new Error("GitLab didn't answer within 10 s");
           return adapter.hosts(listed);
         },
       },
