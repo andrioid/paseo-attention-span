@@ -1,5 +1,5 @@
 import type { CliStatus, CoverageCheck, CoverageKind, HostCli } from "../../shared/setup";
-import { NoAnswer } from "../cli";
+import { failedStatus } from "../cli";
 import { graphql, NoGh, runGh } from "./gh";
 
 // What the setup checklist and settings ask of GitHub, for its adapter (source.ts); made up in previews (server/fixture.ts).
@@ -16,7 +16,7 @@ export async function ghStatus(): Promise<CliStatus> {
     const login = stdout.trim();
     return code === 0 && login ? { found: true, login, error: null } : { found: true, login: null, error: stderr.trim() || `gh exited with ${code}` };
   } catch (error) {
-    return { found: !(error instanceof NoGh), login: null, error: (error as Error).message, ...(error instanceof NoAnswer ? { unanswered: true } : {}) };
+    return failedStatus(error, NoGh, null);
   }
 }
 

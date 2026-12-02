@@ -27,10 +27,10 @@ import { gitLabContext, gitLabDefaultBranch, gitLabDetails } from "./context";
 import { gitLabCoverage, labelScopes } from "./coverage";
 import { closers as closersOf, gitLabHistory, lookUpHands, lookUpIssues, lookUpReopenings, present, refsOf, stillOpen } from "./lookups";
 import { covering, type LastRead, unclaimedIssues, unclaimedPlaces } from "./unclaimed";
-import { NoAnswer, parsed } from "../cli";
+import { failedStatus, parsed } from "../cli";
 import { glabError, NoGlab, patient, type RunGlab } from "./glab";
 import type { EndedChange, Person } from "../model";
-import { type Adapter, type LiveAsk, type LiveFound, type Source, Waiting } from "../source";
+import type { Adapter, LiveAsk, LiveFound, Source } from "../source";
 
 // GitLab on the host glab is for, gitlab.com or a self-managed one: its requests (queries.ts) made into models (adapter.ts).
 
@@ -87,8 +87,7 @@ async function cliStatus(run: RunGlab, host: string, known: string | null, asked
     if (status && LATE.test(error)) return { found: true, login: null, error, unanswered: true };
     return { found: true, login: null, error: !status || status.token_source === "none" ? `${error}. ${KEYRING_HINT}` : error };
   } catch (error) {
-    if (error instanceof Waiting && known) return { found: true, login: known, error: null };
-    return { found: !(error instanceof NoGlab), login: null, error: (error as Error).message, ...(error instanceof NoAnswer ? { unanswered: true } : {}) };
+    return failedStatus(error, NoGlab, known);
   }
 }
 

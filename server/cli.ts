@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import type { CliStatus } from "../shared/setup";
 import { FIXTURE } from "./fixture-mode";
 import { Waiting } from "./source";
 
@@ -80,3 +81,10 @@ export function backOff(site: string, now: () => number) {
 
 // A CLI's words with no email address in them, as some name the account [PRIV-01].
 export const withoutEmails = (text: string): string => text.replace(/\S+@\S+/g, "…");
+
+// A CLI's status when asking it failed [SET-01]: still signed in as `known` while its host only asks to wait; not there,
+// as `missing` says; or what went wrong, and whether that was no answer at all.
+export function failedStatus(error: unknown, missing: new () => Error, known: string | null): CliStatus {
+  if (error instanceof Waiting && known) return { found: true, login: known, error: null };
+  return { found: !(error instanceof missing), login: null, error: (error as Error).message, ...(error instanceof NoAnswer ? { unanswered: true } : {}) };
+}

@@ -5,7 +5,7 @@ import type { CliStatus, HostCli } from "../../shared/setup";
 import { type Check, change, closedOn, type Comment, conversation, type Details, ended, HOST, isMe, type Me, merged, type PullRequest, type Status, type Task, type User } from "./adapter";
 import { bitbucketActions } from "./actions";
 import { asking, type AskBkt, NoBkt, notFound, type RunBkt, signedOut } from "./bkt";
-import { NoAnswer } from "../cli";
+import { failedStatus } from "../cli";
 import { log } from "../log";
 import type { Change, LiveData } from "../model";
 import { clip } from "../prompt-text";
@@ -463,8 +463,7 @@ function bitbucketSource(unlimited: AskBkt, now: () => number): Source {
         const me = await signedIn();
         return { found: true, login: me.account_id ?? null, ...(me.display_name ? { name: me.display_name } : {}), error: me.account_id ? null : "Bitbucket didn't say who bkt is signed in as." };
       } catch (error) {
-        if (error instanceof Waiting && account) return { found: true, login: account, error: null };
-        return { found: !(error instanceof NoBkt), login: null, error: (error as Error).message, ...(error instanceof NoAnswer ? { unanswered: true } : {}) };
+        return failedStatus(error, NoBkt, account);
       }
     },
   };
