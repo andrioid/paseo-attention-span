@@ -58,6 +58,13 @@ export function rememberGroups(groups: RememberedGroups, items: Pick<Item, "key"
   return next;
 }
 
+// Every source's remembered groups as one, each member's by whichever source saw its group last.
+export function newestGroups(all: RememberedGroups[]): Record<string, string[]> {
+  const newest: RememberedGroups = {};
+  for (const groups of all) for (const [key, group] of Object.entries(groups)) if (!newest[key] || group.at > newest[key].at) newest[key] = group;
+  return Object.fromEntries(Object.entries(newest).map(([key, { keys }]) => [key, keys]));
+}
+
 // The finished work and changes that could appear in Wrap up: my done and reviewed items, my own unmerged closes, work that
 // left my hands, and a change on finished work that History hasn't fetched yet [ATT-22, HIS-01, HIS-07]. A done item beats
 // the note about it. A merged PR from the live feed only stands in until History lists it, alone or under its issue, so

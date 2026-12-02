@@ -295,10 +295,10 @@ export class SourceFeeds {
     // Only where Merge is offered at all.
     if (untold.length && canDo(this.source, "merge")) partly(cantTellMerge(untold));
     this.fetched({ live: { fetchedAt: now.toISOString(), attention, ...went() } });
-    // With the issues leading them from elsewhere, each member where it's from.
+    // With the issues leading them from elsewhere, under every member, wherever it's from: the source that answers last knows
+    // the group, and another's change may merge before that one is asked again.
     const across = this.service.grouped().filter((item) => memberKeys(item).some((key) => hostOfKey(key) === this.host) && memberKeys(item).some((key) => hostOfKey(key) !== this.host));
-    const groups = rememberGroups(this.state.groups, [...attention.items, ...across], now, this.keepDays);
-    this.state.groups = across.length ? Object.fromEntries(Object.entries(groups).filter(([key]) => hostOfKey(key) === this.host)) : groups;
+    this.state.groups = rememberGroups(this.state.groups, [...attention.items, ...across], now, this.keepDays);
     this.followMerges();
   }
 

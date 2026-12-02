@@ -31,6 +31,7 @@ import { hostOfKey, ownIds, type ProviderId, repoPlace } from "../shared/identit
 import { keySet, uniqueKeys } from "../shared/names";
 import { itemOfSession } from "../shared/item-sessions";
 import { closedBranches } from "../shared/linked-sessions";
+import { newestGroups } from "../shared/wrap-up";
 
 export type { Change } from "./source-feeds";
 
@@ -724,7 +725,7 @@ export class AttentionService {
         projectFilter: this.state.projectFilter,
         unclaimedByRepo: this.state.unclaimedByRepo,
         historyFilter: this.state.historyFilter,
-        groups: Object.fromEntries(saved.flatMap(({ groups }) => Object.entries(groups).map(([key, group]) => [key, group.keys]))),
+        groups: newestGroups(saved.map(({ groups }) => groups)),
         config: this.config,
         pending: parts.reduce((sum, { pending }) => sum + pending, 0),
         newIssue: { repos: this.newIssueRepos(parts), ...this.state.newIssue },

@@ -333,12 +333,16 @@ describe("what I do to a card led from elsewhere", () => {
   });
 
   it("ATT-22: a merged change's session stays out of Wrap up while the issue's other change is open, also after a restart", async () => {
-    const h = await grouped([pr(A, "OPS-87"), pr(B, "OPS-87")]);
+    // At the start GitHub answers first, before the issue leads anything, then Jira; the change merges before GitHub's next refresh.
+    let jira!: { release(): void };
+    const h = await onMock({ mine: [pr(A, "OPS-87"), pr(B, "OPS-87")] }, { mocks: (clock) => [issuesHost(JIRA, assigned(87), clock)].map((mock) => ((jira = mock.hold("live")), mock)) });
+    expect(doing(await now(h.service))).toEqual([key(A), key(B)]);
+    jira.release();
+    await settle();
+    expect(doing(await now(h.service))).toEqual([ops(87)]);
     const ended = endedModel(key(A), personAt("me"), { id: `PR_${A}`, title: `PR ${A}`, url: pr(A).url, head: `branch-${A}`, mergedAt: at(0), closedAt: at(0) });
     const found = (mine: Change[]): Found => ({ mine, ended: [ended] });
     const rows = (view: AttentionView) => wrapItems(view, [agent("a", key(A))], new Date(START)).map((item) => item.wrap.itemKey);
-    // GitHub answered first at the start, before the issue led anything; its next refresh, with both open, has them grouped.
-    await h.refresh({ mine: [pr(A, "OPS-87"), pr(B, "OPS-87")] });
     expect(rows(await h.refresh(found([pr(B, "OPS-87")])))).toEqual([]);
     expect(rows(await h.again())).toEqual([]);
     expect(rows(await h.refresh(found([])))).toEqual([key(A)]);
