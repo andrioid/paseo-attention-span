@@ -300,7 +300,8 @@ export function mockHost(provider: ProviderId, host: string, now: () => number, 
     },
     issues: patient(async (refs) => Object.fromEntries(refs.flatMap(({ repo, number }) => Object.entries(mock.has.referenced).filter(([, issue]) => issue.repo === repo && issue.number === number)))),
     itemDetails: patient(async () => ({ linked: [], failing: [] })),
-    defaultBranch: patient(async () => "main"),
+    // Only where it has changes, as a system of issues has no code.
+    defaultBranch: patient(async () => (changes ? "main" : null)),
     sessionContext: patient(async (_kind, { url }) => ({ provider, url, first: [`It's on a made-up ${name} at ${host}.`] })),
     async cliStatus() {
       const login = mock.has.login;

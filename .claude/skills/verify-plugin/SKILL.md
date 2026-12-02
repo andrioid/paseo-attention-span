@@ -117,16 +117,17 @@ Never connect a browser, SDK client or script to the Paseo daemon that runs you 
 | Opens `http://127.0.0.1:6767/` inside the container, clicks the "Attention" sidebar entry, then runs each selected scenario | `preview/shoot.mjs` |
 | Layouts, scenarios and their shots, and how a selection picks them | `preview/shots.mjs` |
 | Plugin config inside the container (Next up sources, and Effort with its own order) | `preview/plugin-config.json` |
-| The fake GitHub data, plus fake sessions (`FIXTURE_AGENTS`), session context and sheet details (`fixtureDetails`) | `server/fixture.ts` |
+| The preview's port: mock hosts, what the `fixture-<name>` files in the plugin's config folder script, made-up notes and kept worktrees | `server/mock/preview.ts` |
+| Each mock host's made-up content and answers (sheet details, reviewer choices, settings checks); sessions are `shared/fixture-sessions.ts` | `server/mock/preview-{github,gitlab,bitbucket,jira}.ts` |
 | A local repo with the `acme/shop` remote registered as a project, with a worktree workspace on `branch-102`, so Options has a project and a workspace to offer. `acme/issues` has no project on purpose | `preview/entrypoint.sh` |
 
 - **Mounts:** Paseo from the host install, read-only (`readlink -f $(command -v paseo)`, three levels up). The repo, read-only. `preview/out`, writable.
 - **Not available inside:** `~/.paseo`, `gh`, the host loopback. Relay is off. The only outside traffic is GitHub avatar images.
-- **Fixture mode:** `PASEO_ATTENTION_SPAN_FIXTURE=1` makes the server use `fixture()` instead of GitHub. `runGh` refuses to run, so Merge/Claim/Fix context fail on purpose. The shooter never presses them.
+- **Fixture mode:** `PASEO_ATTENTION_SPAN_FIXTURE=1` makes the server use mock hosts (`server/mock/preview.ts`) instead of any CLI. Their taps succeed; each refresh makes their content anew.
 
 ## Keeping it useful
 
-- **New screen states:** when you add a section, chip, action or row state, add a case to `fixture()` in `server/fixture.ts` so the preview shows it. Session states come from `FIXTURE_AGENTS`. The test "covers every section with the preview fixture" in `server/classify.test.ts` counts the sections; update its number.
+- **New screen states:** when you add a section, chip, action or row state, add a case to the made-up GitHub in `server/mock/preview-github.ts` so the preview shows it. Session states come from `shared/fixture-sessions.ts`. The test "covers every section with the preview's made-up GitHub" in `server/classify.test.ts` counts the sections; update its number.
 - **New interactions:** to screenshot one (a modal, Options, a confirm bar), add a scenario: its name and shots in `SCENARIOS` in `preview/shots.mjs`, in the order it should run, and what it does under the same name in `run` in `preview/shoot.mjs`. A scenario starts on the plugin's screen with nothing open, goes to its tab with `tab()`, and leaves things as it found them: close what it opened, clear filters it set, restore config.json in a `finally`. Related shots that build on each other share one scenario. Mark one `last` if it changes the daemon for good, and `desktop` if it needs a pointer. Find elements by visible text or accessibility label, and only press things that don't call GitHub. Take every shot through `capture()` (or `shot`, `modalShot`, `bandShot`, `top`), so a selection writes only what it asked for.
 - **No fixed sleeps.** Wait for what the shot shows (`locator.waitFor`), then `settled()`: it returns once nothing in the page has changed for 150 ms, no CSS transition is running and every image has loaded. For state outside the page, such as config.json, poll with `until()`. A `waitForTimeout` costs its full length in every layout and still guesses.
 - **Tabs on phones are icon-only,** so the shooter finds them by `accessibilityLabel` ("Doing, 11"). Keep that label on the `Tab` component.

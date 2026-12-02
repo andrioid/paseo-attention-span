@@ -37,7 +37,7 @@ import {
 import { type IssueRef, mergedToLookUp, toLookUp } from "../references";
 import { OtherAccount, type Partly, Waiting } from "../source";
 
-// What the service asks GitHub, one request shape each [GH-01]. Previews answer from made-up data instead (fixture.ts).
+// What the service asks GitHub, one request shape each [GH-01]. Previews answer from a mock host instead (mock/preview.ts).
 
 export interface Gh {
   graphql: typeof graphql;

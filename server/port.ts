@@ -19,7 +19,7 @@ import { runTwg } from "./jira/twg";
 type Paseo = PluginHandlerContext["paseo"];
 
 // Everything the service reaches outside itself: its sources, Paseo, its files and the clock. Real here; made up for previews
-// in fixture.ts, and for tests.
+// in mock/preview.ts, and for tests.
 export interface Port {
   // Every kind of source, GitHub's first.
   adapters: Adapter[];

@@ -345,10 +345,16 @@ describe("a target's source", () => {
     expect(sent).toEqual(["completed", "not planned"].map((reason) => `issue close 7 --repo acme/shop --reason ${reason}`));
   });
 
-  it("SAFE-01: a preview answers every request and runs no CLI, and refuses other hosts too", async () => {
+  it("SAFE-01: a preview answers every request on what it shows and runs no CLI, and refuses other hosts too", async () => {
     const ask = await plugin(true);
-    expect(await ask("attention.get", { cached: true })).toMatchObject({ fixture: true });
-    for (const [name, input] of requests(pr)) await ask(name, input);
+    expect(await ask("attention.get", { refresh: "live" })).toMatchObject({ fixture: true });
+    // Each change on a card that offers it, in an order its host can follow: a PR of mine merged last, another closed, and an
+    // issue nobody has claimed, given back, closed and reopened.
+    const shown = (number: number, kind: Target["kind"] = "pr"): Target => ({ ...pr, kind, number, id: `PR_${number}`, stack: [{ number, head: `branch-${number}`, base: "main" }] });
+    const on = (number: number, kind?: Target["kind"]) => requests(shown(number, kind)).map(([name, input]): [string, object] => [name, { ...input, key: `acme/shop#${number}` }]);
+    const asked = (list: [string, object][], ...names: string[]) => list.filter(([name]) => names.includes(name));
+    const changes = [...on(103).filter(([name]) => !["pr.merge", "pr.close"].includes(name) && !name.startsWith("issue.")), ...asked(on(103), "pr.merge"), ...asked(on(108), "pr.close")];
+    for (const [name, input] of [...changes, ...asked(on(160, "issue"), "issue.claim", "issue.unclaim", "issue.close", "issue.reopen")]) await ask(name, input);
     expect(await ask("setup.status", {})).toMatchObject({ hosts: [{ host: "github.com", status: { found: true, login: "me" } }] });
     expect(await ask("config.check-coverage", { kind: "repo", name: "github.com/ACME/Shop" })).toEqual({ name: "acme/shop", error: null });
     expect(await ask("config.my-orgs", {})).toEqual({ orgs: ["acme", "globex"] });

@@ -1,7 +1,7 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { ArchivedInPaseo } from "./server/archived";
 import { feedbackInfo } from "./server/feedback";
-import { fixtureDismissKept, fixturePort, fixtureView } from "./server/fixture";
+import { fixtureDismissKept, fixturePort, fixtureView } from "./server/mock/preview";
 import { FIXTURE } from "./server/fixture-mode";
 import { realPort } from "./server/port";
 import { configStatus, setupStatus } from "./server/setup-status";
