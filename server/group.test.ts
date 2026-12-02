@@ -349,6 +349,18 @@ describe("what I do to a card led from elsewhere", () => {
   });
 });
 
+describe("a group seen again by one host", () => {
+  it("ATT-22: is the one Wrap up goes by, though another host listed after it keeps what it saw before", async () => {
+    // Jira saw OPS-87 lead #101 and couldn't be asked again; GitHub, listed first, saw #101 and #102 under #90 since.
+    const h = await grouped([pr(A, "OPS-87")]);
+    h.jira.has.down = { live: "Jira didn't answer." };
+    await h.refresh({ mine: [pr(A, "x", closes), pr(B, "y", closes)] });
+    const ended = endedModel(key(A), personAt("me"), { id: `PR_${A}`, title: `PR ${A}`, url: pr(A).url, head: "x", mergedAt: at(0), closedAt: at(0) });
+    const view = await h.refresh({ mine: [pr(B, "y", closes)], ended: [ended] });
+    expect(wrapItems(view, [agent("a", key(A))], new Date(START)).map((item) => item.wrap.itemKey)).toEqual([]);
+  });
+});
+
 describe("GitHub alone", () => {
   it("ATT-03: is shown as it is, whatever its branches and titles name, and with another source beside it that knows none of them", async () => {
     const found = [pr(A, "OPS-87", { title: "OPS-88", ...closes }), failing(B, "OPS-87", closes)];
