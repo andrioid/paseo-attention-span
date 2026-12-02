@@ -39,7 +39,12 @@ async function plugin(fixture: boolean, config = {}, signedIn: () => Promise<Sou
   else vi.doMock("./github/gh", () => ({ ...gh, NoGh }));
   vi.doMock("./port", async (original) => {
     const port = await original<typeof Ports>();
-    return { ...port, realPort: (store: Store) => ({ ...port.realPort(store), adapters: [adapterOf(signedIn)] }) };
+    // GitHub's own, through the gh made up here, and another for the rest.
+    const realPort = (store: Store) => {
+      const real = port.realPort(store);
+      return { ...real, adapters: [...real.adapters.filter(({ provider }) => provider === "github"), adapterOf(signedIn)] };
+    };
+    return { ...port, realPort };
   });
   const handlers = new Map<string, Handler>();
   const { default: contribute } = await import("../index.server");

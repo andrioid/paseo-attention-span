@@ -96,7 +96,7 @@ async function plugin(config: string = JSON.stringify(before)) {
   vi.doMock("../port", async (original) => {
     const port = await original<typeof Ports>();
     const { gitLabHost } = await import("./source");
-    return { ...port, realPort: (store: Store) => ({ ...port.realPort(store), sources: [], adapters: [gitLabHost(glab)] }) };
+    return { ...port, realPort: (store: Store) => ({ ...port.realPort(store), adapters: [gitLabHost(glab)] }) };
   });
   const handlers = new Map<string, (input: unknown, context: unknown) => Promise<unknown>>();
   const { default: contribute } = await import("../../index.server");

@@ -15,7 +15,7 @@ import { DAY, DOING, DONE, EMAIL, HOST, type Item, ME, item, jira, jiraTime, key
 
 async function started(items: Item[], config: Record<string, unknown> = {}, state?: unknown) {
   const { site, run } = jira(items);
-  const h = harness({ refreshMinutes: 600, ...config }, undefined, { sources: [], adapters: [jiraSite(run, () => START)], state });
+  const h = harness({ refreshMinutes: 600, ...config }, undefined, { gitHub: false, adapters: [jiraSite(run, () => START)], state });
   await h.start();
   const refresh = async (feed: "live" | "history" = "live") => (h.jump(MINUTE), h.service.get(feed));
   return { ...h, site, refresh };
@@ -65,7 +65,7 @@ describe("Jira in Next up", () => {
     errors();
     const { site, run } = jira([item("OPS-3", { priority: { id: "1", name: "Highest" }, created: jiraTime(-DAY) }), item("OPS-4")]);
     site.failing = { when: "priorities", error: { message: "Down", statusCode: 500 } };
-    const h = harness({ refreshMinutes: 600, ...OPS }, undefined, { sources: [], adapters: [jiraSite(run, () => START)] });
+    const h = harness({ refreshMinutes: 600, ...OPS }, undefined, { gitHub: false, adapters: [jiraSite(run, () => START)] });
     await h.start();
     const view = await now(h.service);
     expect(keys(view.unclaimed)).toEqual(["OPS-4", "OPS-3"].map(key));
@@ -195,7 +195,7 @@ describe("Jira's sign-in", () => {
     for (const change of [{ missing: true }, { profiles: [] }, { failing: { when: "space query", error: { message: "No access", statusCode: 403 } } }]) {
       const { site, run } = jira([]);
       Object.assign(site, change);
-      const h = harness({ refreshMinutes: 600 }, undefined, { sources: [], adapters: [jiraSite(run, () => START)] });
+      const h = harness({ refreshMinutes: 600 }, undefined, { gitHub: false, adapters: [jiraSite(run, () => START)] });
       await h.start();
       expect([(await h.service.setup()).hosts, h.service.unchecked]).toEqual([[], []]);
     }

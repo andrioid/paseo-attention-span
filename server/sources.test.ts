@@ -624,6 +624,15 @@ describe("hosts while running", () => {
     expect(isShown(await now(service))).toBe(false);
   });
 
+  it("GH-01: GitHub's fetch failing asks no adapter where I'm signed in, as GitHub is listed all the same", async () => {
+    const { service, look, fail } = await signing(true);
+    const asked = look.mock.calls.length;
+    fail("github");
+    await service.get("live");
+    await settle();
+    expect(look.mock.calls.length).toBeLessThanOrEqual(asked);
+  });
+
   it("SRC-01: an adapter that's late holds up neither the start nor GitHub, its host comes with a newer view, and one that can't tell changes nothing", async () => {
     const { service, source, look, advance, publish, news } = await signing(true, { start: false });
     const late = deferred<Source[]>();

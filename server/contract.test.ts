@@ -7,10 +7,9 @@ import { runGlab } from "./gitlab/glab";
 import { gitLabHost } from "./gitlab/source";
 import { jiraSite } from "./jira/source";
 import { runTwg } from "./jira/twg";
-import type { Port } from "./port";
 import { feedLine, waitHint } from "../shared/hosts";
 import { isClear } from "../shared/still";
-import { at, harness, MINUTE, notes, now, settle, START } from "./test-harness";
+import { at, harness, type HarnessOptions, MINUTE, notes, now, settle, START } from "./test-harness";
 
 // What every source keeps to, GitHub's and GitLab's alike, and one with only changes or only issues in its part, from what their CLIs answer to what the view then shows.
 
@@ -79,7 +78,7 @@ const THEIRS = { ...has(), mine: [51], reviews: [61], assigned: [71], merged: [8
 interface Site extends Facts {
   key(number: number, kind?: "pr" | "issue"): string;
   // Its sources on the port's clock.
-  port(now: () => number): Pick<Port, "sources" | "adapters">;
+  port(now: () => number): HarnessOptions;
 }
 
 // `item` as a site answers it for `list`, or what an error leaves of it, with the error.
@@ -94,7 +93,7 @@ function listOf<T>(site: Facts, list: List, numbers: number[], item: (number: nu
 const answered = (body: object): Answer => ({ code: "errors" in body ? 1 : 0, stdout: JSON.stringify(body) });
 
 function gitHubSite(): Site {
-  const site: Site = { ...has(), key: (number) => `${SHOP}#${number}`, port: (clock) => ({ sources: [gitHubOnGh(clock)] }) };
+  const site: Site = { ...has(), key: (number) => `${SHOP}#${number}`, port: (clock) => ({ gitHub: false, adapters: [gitHubOnGh(clock)] }) };
   const { pr, pickable } = builders(new Date(START));
   const repository = { nameWithOwner: SHOP };
   const node = (number: number) => ({ id: `PR_${number}`, number, title: `Change ${number}`, url: `https://github.com/${SHOP}/pull/${number}`, repository });
@@ -197,7 +196,7 @@ function gitHubSite(): Site {
 
 function gitLabSite(): Site {
   const [host, path] = ["gitlab.com", "group/app"];
-  const site: Site = { ...has(), key: (number, kind = "pr") => `${host}/${path}${kind === "pr" ? "!" : "#"}${number}`, port: (clock) => ({ sources: [], adapters: [gitLabHost(runGlab, clock)] }) };
+  const site: Site = { ...has(), key: (number, kind = "pr") => `${host}/${path}${kind === "pr" ? "!" : "#"}${number}`, port: (clock) => ({ gitHub: false, adapters: [gitLabHost(runGlab, clock)] }) };
   const who = (username: string) => ({ username, avatarUrl: null, bot: false });
   const project = { fullPath: path, repository: { rootRef: "main" } };
   const brief = (iid: number, kind = "MergeRequest") => ({ id: `gid://gitlab/${kind}/${iid}`, iid: String(iid), title: `Café ${iid}`, webUrl: `https://${host}/${path}/-/${iid}`, project });
@@ -340,7 +339,7 @@ function gitLabSite(): Site {
 // Jira answers a whole list or none, and leaves out what's hidden without a word.
 function jiraSiteMade(): Site {
   const host = "acme.atlassian.net";
-  const site: Site = { ...has(), key: (number) => `${host}/OPS-${number}`, port: (clock) => ({ sources: [], adapters: [jiraSite(runTwg, clock)] }) };
+  const site: Site = { ...has(), key: (number) => `${host}/OPS-${number}`, port: (clock) => ({ gitHub: false, adapters: [jiraSite(runTwg, clock)] }) };
   cli = (args) => {
     if (site.hangs) return null;
     if (site.limited) return answered({ ok: false, error: { message: "Too many requests", statusCode: 429 }, errors: [] });

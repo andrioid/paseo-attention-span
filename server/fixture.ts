@@ -16,7 +16,7 @@ import { type GitHubActions, gitHubSource } from "./github/source";
 import type { Port } from "./port";
 import { setTimer } from "./port";
 import { checkCoverage } from "./github/setup";
-import type { Asks } from "./source";
+import { alwaysListed, type Asks } from "./source";
 import { State, type Store } from "./store";
 
 // Made-up GitHub data for tests and for previews without GitHub (PASEO_ATTENTION_SPAN_FIXTURE=1).
@@ -500,6 +500,29 @@ export function fixturePort(store: Store, dir: string): Port {
   const bkt = join(dir, "fixture-bitbucket");
   return {
     adapters: [
+      alwaysListed(
+        gitHubSource(
+          {
+            login: async () => "me",
+            // Previews can always read projects [NXT-12].
+            probeProjects: async () => ({ data: { viewer: { projectsV2: { nodes: [] } } }, errors: [], failures: [] }),
+            live: async (_config, now, _unclaimed, _projects, partly) => {
+              // The last refresh failed, or went without something, while these exist.
+              if (existsSync(join(dir, "fixture-failing"))) throw new Error("GitHub didn't answer within 60 s");
+              if (existsSync(join(dir, "fixture-partly"))) for (const one of [cantTellBehind([`${REPO}#103`]), "Something in your review requests is no longer on GitHub."]) partly?.(one);
+              return (dismissedKept.clear(), fixtureNow(now, quiet()));
+            },
+            hands: async () => new Map(),
+            reopenings: async () => new Map(),
+            history: async (_config, now) => fixtureNow(now, quiet()).data,
+            issueFields: async () => FIXTURE_ISSUE_FIELDS,
+            // Asked issues are as History found them [ATT-24].
+            issues: async () => (quiet() ? {} : (fixture(new Date()).data.referenced ?? {})),
+          },
+          { ...fixtureActions, cliStatus: async () => (signedOut() ? { found: true, login: null, error: "You are not logged into any GitHub hosts." } : fixtureAnswers.ghStatus()) },
+          Date.now,
+        ),
+      ),
       { provider: "bitbucket", source: () => fixtureBitbucket, hosts: async () => (existsSync(bkt) ? [fixtureBitbucket.host] : []) },
       { provider: "jira", source: () => fixtureJira, hosts: async () => (existsSync(twg) ? [fixtureJira.host] : []) },
       {
@@ -511,29 +534,6 @@ export function fixturePort(store: Store, dir: string): Port {
           return [gitLab.host];
         },
       },
-    ],
-    sources: [
-      gitHubSource(
-        {
-          login: async () => "me",
-          // Previews can always read projects [NXT-12].
-          probeProjects: async () => ({ data: { viewer: { projectsV2: { nodes: [] } } }, errors: [], failures: [] }),
-          live: async (_config, now, _unclaimed, _projects, partly) => {
-            // The last refresh failed, or went without something, while these exist.
-            if (existsSync(join(dir, "fixture-failing"))) throw new Error("GitHub didn't answer within 60 s");
-            if (existsSync(join(dir, "fixture-partly"))) for (const one of [cantTellBehind([`${REPO}#103`]), "Something in your review requests is no longer on GitHub."]) partly?.(one);
-            return (dismissedKept.clear(), fixtureNow(now, quiet()));
-          },
-          hands: async () => new Map(),
-          reopenings: async () => new Map(),
-          history: async (_config, now) => fixtureNow(now, quiet()).data,
-          issueFields: async () => FIXTURE_ISSUE_FIELDS,
-          // Asked issues are as History found them [ATT-24].
-          issues: async () => (quiet() ? {} : (fixture(new Date()).data.referenced ?? {})),
-        },
-        { ...fixtureActions, cliStatus: async () => (signedOut() ? { found: true, login: null, error: "You are not logged into any GitHub hosts." } : fixtureAnswers.ghStatus()) },
-        Date.now,
-      ),
     ],
     // Previews have no Paseo agents, but archiving still acknowledges, so their screenshots can show the cleanup; their
     // sessions are the made-up ones the client shows (shared/fixture-sessions.ts).

@@ -18,7 +18,7 @@ const beneath = (view: AttentionView, of: string) => card(view, of)?.children.ma
 async function onJiraAndBitbucket(prs: ReturnType<typeof madeOnBitbucket>[]) {
   const site = { jira: jira([mine("OPS-87"), mine("OPS-88")]), bitbucket: bitbucket() };
   site.bitbucket.site.prs = prs;
-  const h = harness({ refreshMinutes: 600 }, undefined, { sources: [], adapters: [jiraSite(site.jira.run, () => START), bitbucketCloud(site.bitbucket.run, () => START)] });
+  const h = harness({ refreshMinutes: 600 }, undefined, { gitHub: false, adapters: [jiraSite(site.jira.run, () => START), bitbucketCloud(site.bitbucket.run, () => START)] });
   await h.start();
   return { ...h, site };
 }

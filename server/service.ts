@@ -43,7 +43,7 @@ export class AttentionService {
   private state!: Memory;
   // One per source listed; a saved source that isn't listed any more stays saved, and isn't shown.
   private sources: SourceFeeds[] = [];
-  // What each other adapter last listed, why it couldn't when last asked, and the asking under way.
+  // What each adapter last listed, why it couldn't when last asked, and the asking under way.
   private found: Source[][] = [];
   private failures: (string | null)[] = [];
   private looks: (Promise<void> | undefined)[] = [];
@@ -65,12 +65,25 @@ export class AttentionService {
   constructor(private readonly port: Port) {
     this.revision = port.now();
     this.load(State.parse({}));
+    this.listBefore();
     this.list();
   }
 
   // Every host there is, switched off or not.
   private get known(): Source[] {
-    return [...this.port.sources, ...this.found.flat()];
+    return this.found.flat();
+  }
+
+  // Whether a host is listed whatever is signed in (`Adapter.always`).
+  private always(host: string): boolean {
+    return this.port.adapters.some(({ always }) => always?.includes(host));
+  }
+
+  // What each adapter listed when it was last asked, and what it always lists, shown at once, before it's asked whether it still is.
+  private listBefore(): void {
+    this.found = this.port.adapters.map((adapter) =>
+      [...new Set([...(adapter.always ?? []), ...this.everListed(adapter.provider).filter((host) => !this.state.hosts[host].unlisted)])].map((host) => adapter.source(host)),
+    );
   }
 
   // Lists the hosts there are now and not switched off in config.json. One that went has its timers stopped and stays saved;
@@ -92,7 +105,7 @@ export class AttentionService {
             changed: () => this.changed(),
             save: () => this.save(),
             grouped: () => this.shown().attention?.items ?? [],
-            failed: () => void (this.port.sources.includes(source) || this.look()),
+            failed: () => void (this.always(source.host) || this.look()),
           }),
       );
     const added = this.sources.filter((feeds) => !before.includes(feeds));
@@ -103,7 +116,7 @@ export class AttentionService {
     for (const { host, provider } of this.known) {
       const saved = (this.state.hosts[host] ??= SourceState.parse({}));
       // Switched off, too: it's to be known once its CLI is signed out.
-      if (host !== GITHUB_HOST) Object.assign(saved, { provider, unlisted: undefined });
+      Object.assign(saved, { provider, unlisted: undefined });
     }
     for (const feeds of added) feeds.state = this.state.hosts[feeds.host];
     if (gone.length) this.changed(); // one added is, as that's saved and it's fetched
@@ -115,9 +128,8 @@ export class AttentionService {
     return Object.keys(this.state.hosts).filter((host) => this.state.hosts[host].provider === provider);
   }
 
-  // Asks the adapters beside GitHub's where they're signed in now: at the start, on the schedule, when Settings opens and
-  // after a fetch of theirs failed. Each is asked once at a time, so one that's late holds up no other. GitHub is always
-  // listed, so it's never asked for [GH-01].
+  // Asks the adapters where they're signed in now: at the start, on the schedule, when Settings opens and after a fetch of
+  // theirs failed. Each is asked once at a time, so one that's late holds up no other. GitHub's answers without asking gh [GH-01].
   async look(): Promise<void> {
     const ask = async (adapter: Adapter, at: number) => {
       const listed = this.everListed(adapter.provider);
@@ -135,12 +147,12 @@ export class AttentionService {
         console.error("Couldn't tell which hosts I'm signed in to:", this.failures[at]);
       }
     };
-    await Promise.all((this.port.adapters ?? []).map((adapter, at) => (this.looks[at] ??= ask(adapter, at).finally(() => (this.looks[at] = undefined)))));
+    await Promise.all(this.port.adapters.map((adapter, at) => (this.looks[at] ??= ask(adapter, at).finally(() => (this.looks[at] = undefined)))));
   }
 
   // The adapters that list nothing, as they couldn't tell what there is [SET-01].
   get unchecked(): Unchecked[] {
-    return (this.port.adapters ?? []).flatMap(({ provider }, at) => (this.failures[at] && !this.found[at]?.length ? [{ provider, error: this.failures[at] }] : []));
+    return this.port.adapters.flatMap(({ provider }, at) => (this.failures[at] && !this.found[at]?.length ? [{ provider, error: this.failures[at] }] : []));
   }
 
   // Each source listed keeps its own part of the state, the same one that's saved.
@@ -164,12 +176,7 @@ export class AttentionService {
   async start(): Promise<void> {
     await this.port.store.moveOldFiles().catch((error) => console.error("Couldn't move the old settings folder:", error));
     this.load(await this.port.store.loadState());
-    // What was listed shows at once, before it's asked whether it is still.
-    this.found = (this.port.adapters ?? []).map((adapter) =>
-      this.everListed(adapter.provider)
-        .filter((host) => !this.state.hosts[host].unlisted)
-        .map((host) => adapter.source(host)),
-    );
+    this.listBefore();
     await this.reloadConfig().catch(() => this.list()); // shown as the screen's error
     this.schedule();
     void this.refreshStale();
@@ -269,11 +276,12 @@ export class AttentionService {
       const none = late.then(() => ({ ...this.hostWith(source, null), status: this.isListed(source.host) ? { found: true, login: null, error: noAnswer(source.cli.site), unanswered: true } : null }));
       return over ? none : Promise.race([this.hostStatus(source, justLooked), none]);
     };
-    const own = this.port.sources.map((source) => asked(source, false)); // not behind the look
+    const own = this.known.filter(({ host }) => this.always(host)).map((source) => asked(source, false)); // not behind the look
     await Promise.race([this.look(), late]);
-    const hosts = await Promise.all([...own, ...this.found.flat().map((source) => asked(source, true))]);
+    const looked = this.known.filter(({ host }) => !this.always(host)).map((source) => asked(source, true));
+    const hosts = await Promise.all([...own, ...looked]);
     cancel();
-    const silent = (this.port.adapters ?? []).flatMap(({ provider }, at) =>
+    const silent = this.port.adapters.flatMap(({ provider }, at) =>
       over && this.looks[at] && !this.failures[at] && !this.found[at]?.length ? [{ provider, error: noAnswer(WORDS[provider].provider) }] : [],
     );
     return { hosts, unchecked: [...this.unchecked, ...silent] };
@@ -290,7 +298,7 @@ export class AttentionService {
   }
 
   // Switched on or off in settings or the checklist [SRC-07]. Off, it's gone with the answer; on, it's fetched first, and
-  // History catches up behind. A host beside GitHub that doesn't answer is waited for no longer than LATE_MS.
+  // History catches up behind. A host not always listed that doesn't answer is waited for no longer than LATE_MS.
   async setHost(host: string, on: boolean): Promise<HostSwitched> {
     const source = this.known.find((known) => known.host === host);
     if (!source) throw new Error(`Attention Span doesn't work with ${host} yet.`);
@@ -304,9 +312,9 @@ export class AttentionService {
     return this.listed(host).source;
   }
 
-  // The notice of a host listed beside GitHub: read for these, for good. Saved here and nothing else.
+  // The notice of a host listed beside those always listed: read for these, for good. Saved here and nothing else.
   private announce(hosts: string[]): void {
-    this.state.announced = [...new Set([...this.state.announced, ...hosts.filter((host) => host !== GITHUB_HOST)])];
+    this.state.announced = [...new Set([...this.state.announced, ...hosts.filter((host) => !this.always(host))])];
   }
 
   async gotItHost(host: string): Promise<AttentionView> {
@@ -484,13 +492,14 @@ export class AttentionService {
     return source.provider;
   }
 
-  // A host's live feed, fetched from now unless it's under way and that will do; one beside GitHub that doesn't answer is waited for no longer than LATE_MS.
+  // A host's live feed, fetched from now unless it's under way and that will do; one not always listed that doesn't answer is
+  // waited for no longer than LATE_MS.
   private async refreshed(host: string, fresh = true): Promise<void> {
     const fetched = this.at(host)
       ?.refresh("live", fresh)
       .catch(() => {});
     if (!fetched) return;
-    await (this.port.sources.some((source) => source.host === host) ? fetched : this.together([Promise.resolve(true), fetched.then(() => true)]));
+    await (this.always(host) ? fetched : this.together([Promise.resolve(true), fetched.then(() => true)]));
   }
 
   // The fields Next up might use at a host, merged by name, for settings [NXT-04]. On GitHub the single-select fields of every
@@ -701,7 +710,7 @@ export class AttentionService {
     // When the live feed is next refreshed by itself, so the screen reads the view soon after [FRESH-01, FRESH-04].
     const nextAt = Math.min(this.timer ? this.tickAt : Infinity, ...this.sources.map((feeds) => feeds.extraAt));
     const saved = this.sources.map((feeds) => feeds.state);
-    const news = this.sources.find(({ host }) => host !== GITHUB_HOST && !this.state.announced.includes(host));
+    const news = this.sources.find(({ host }) => !this.always(host) && !this.state.announced.includes(host));
     return buildView(
       shown.attention,
       shown.history,
