@@ -1,6 +1,5 @@
 import { parse } from "node:path";
-import { type CliAnswer, parsed, runCli } from "../cli";
-import { Waiting } from "../source";
+import { backOff, type CliAnswer, parsed, runCli, withoutEmails } from "../cli";
 
 // Everything on Jira goes through the machine's existing twg login, Atlassian's CLI; no token is asked for, read or stored [SEC-01].
 
@@ -41,17 +40,15 @@ interface Body<T> {
   error?: { code?: string; message?: string; statusCode?: number };
 }
 
-const WAIT_MS = 60_000;
-
 // One command's answer. After too many requests Jira is asked nothing until it may be, a tap too [GH-01].
 export function asking(run: RunTwg, now: () => number) {
-  let until = 0;
+  const limits = backOff("Jira", now);
   return async <T>(args: string[], timeoutMs: number): Promise<TwgAnswer<T>> => {
-    if (until > now()) throw new Waiting("Jira", until, false, now());
+    limits.check();
     const { code, stdout } = await run([...args, "-o", "json", "--output-summary", "none"], { timeoutMs });
     const body = parsed<Body<T>>(stdout);
-    if (body?.error?.statusCode === 429) throw new Waiting("Jira", (until = now() + WAIT_MS), true, now());
-    if (body?.error) throw new TwgError((body.error.message ?? `twg exited with ${code}`).replace(/\S+@\S+/g, "…"), body.error.code, body.error.statusCode);
+    if (body?.error?.statusCode === 429) throw limits.limited();
+    if (body?.error) throw new TwgError(withoutEmails(body.error.message ?? `twg exited with ${code}`), body.error.code, body.error.statusCode);
     if (code !== 0 || body?.data === undefined || body.data === null) throw new TwgError(code ? `twg exited with ${code}` : "twg didn't answer in JSON");
     const { data, request, pageInfo } = body;
     return { data, site: request?.site?.toLowerCase(), ...(pageInfo?.hasNextPage && pageInfo.nextCursor ? { more: pageInfo.nextCursor } : {}) };

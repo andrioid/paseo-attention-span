@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { FIXTURE } from "./fixture-mode";
+import { Waiting } from "./source";
 
 export interface CliAnswer {
   code: number;
@@ -54,3 +55,28 @@ export function parsed<T>(text: string): T | null {
     return null; // a sign-in or network failure
   }
 }
+
+// How long a host that asked to wait without saying how long is left alone.
+export const WAIT_MS = 60_000;
+
+// After too many requests a host is asked nothing until it may be, for whomever, a tap too [GH-01]: one source's, or one
+// CLI's, by host where it reaches several.
+export function backOff(site: string, now: () => number) {
+  const until = new Map<string, number>();
+  return {
+    // Fails while `host` is to be asked nothing; nothing was sent.
+    check(host = ""): void {
+      const at = until.get(host) ?? 0;
+      if (at > now()) throw new Waiting(site, at, false, now());
+    },
+    // What to fail with now that `host` said too many: nothing is asked of it for `ms`.
+    limited(ms = WAIT_MS, host = ""): Waiting {
+      const at = Math.max(until.get(host) ?? 0, now() + ms);
+      until.set(host, at);
+      return new Waiting(site, at, true, now());
+    },
+  };
+}
+
+// A CLI's words with no email address in them, as some name the account [PRIV-01].
+export const withoutEmails = (text: string): string => text.replace(/\S+@\S+/g, "…");

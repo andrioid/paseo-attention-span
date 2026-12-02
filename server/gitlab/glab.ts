@@ -1,6 +1,5 @@
 import { parse } from "node:path";
-import { type CliAnswer, parsed, runCli } from "../cli";
-import { Waiting } from "../source";
+import { backOff, type CliAnswer, parsed, runCli, WAIT_MS } from "../cli";
 
 // Everything on GitLab goes through the machine's existing glab login; no token is asked for, read or stored [SEC-01].
 
@@ -25,25 +24,20 @@ const tooMany = (stderr: string) => (STATUS.exec(stderr) ? STATUS.exec(stderr)![
 const TOO_MANY = /\bHTTP 429\b|\b429 Too Many Requests\b|\b429 \{|rate limited by/i;
 // "retry after 26s", or another length as Go writes it.
 const RETRY_AFTER = /retry[- ]after:? (?:(\d+)h)?(?:(\d+)m(?!s))?(?:(\d+(?:\.\d+)?)(ms)?)?/i;
-const WAIT_S = 60;
 
 // glab, that asks nothing of a host with too many requests until it may, for whomever, a tap too [GH-01].
 export function patient(run: RunGlab, now: () => number): RunGlab {
-  const until = new Map<string, number>();
-  const wait = (host: string, sent: boolean) => {
-    if ((until.get(host) ?? 0) > now()) throw new Waiting("GitLab", until.get(host)!, sent, now());
-  };
+  const limits = backOff("GitLab", now);
   return async (args, options) => {
     const at = args.indexOf("--hostname");
     const host = at < 0 ? null : args[at + 1];
-    if (host) wait(host, false);
+    if (host) limits.check(host);
     const answer = await run(args, options);
     const said = args[0] === "auth" ? `${answer.stderr} ${answer.stdout}` : answer.stderr;
     if (host && (args[0] === "auth" ? TOO_MANY.test(said) : answer.code !== 0 && tooMany(said))) {
       const [, h = 0, m = 0, s = 0, ms] = RETRY_AFTER.exec(said) ?? [];
-      const seconds = Number(h) * 3600 + Number(m) * 60 + Number(s) / (ms ? 1000 : 1) || WAIT_S;
-      until.set(host, Math.max(until.get(host) ?? 0, now() + seconds * 1000));
-      wait(host, true);
+      const seconds = Number(h) * 3600 + Number(m) * 60 + Number(s) / (ms ? 1000 : 1);
+      throw limits.limited(seconds * 1000 || WAIT_MS, host);
     }
     return answer;
   };
