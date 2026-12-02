@@ -14,7 +14,7 @@ import { type Adapter, type LiveAsk, type Partly, type Source, Waiting } from ".
 import { historySince } from "../time-zone";
 
 // Bitbucket Cloud through bkt: the pull requests that need me, from a few lists and what's read of each that changed
-// (bitbucket-adapter.ts makes them models). It has changes only, as Bitbucket has no issues any more.
+// (adapter.ts makes them models). It has changes only, as Bitbucket has no issues any more.
 
 const DAY_MS = 86_400_000;
 const TAPPED_MS = 10_000;

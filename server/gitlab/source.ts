@@ -32,7 +32,7 @@ import { glabError, NoGlab, patient, type RunGlab } from "./glab";
 import type { EndedChange, Person } from "../model";
 import { type Adapter, type LiveAsk, type LiveFound, type Source, Waiting } from "../source";
 
-// GitLab on the host glab is for, gitlab.com or a self-managed one: its requests (gitlab-queries.ts) made into models (gitlab-adapter.ts).
+// GitLab on the host glab is for, gitlab.com or a self-managed one: its requests (queries.ts) made into models (adapter.ts).
 
 // Settings and the checklist wait on it, and a host that hangs would hold it up for good.
 const STATUS_TIMEOUT_MS = 10_000;

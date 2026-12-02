@@ -34,7 +34,7 @@ export const gitHubActions: GitHubActions = {
   checkCoverage: (kind, input) => checkCoverage(kind, input, coverageOnGitHub),
 };
 
-// GitHub as a source: its requests (fetch.ts) made into models (github-adapter.ts). Projects and the unclaimed searches are
+// GitHub as a source: its requests (fetch.ts) made into models (adapter.ts). Projects and the unclaimed searches are
 // GitHub's alone, so they're here.
 export function gitHubSource(github: GitHub, actions: GitHubActions, now: () => number): Source {
   let projects: { access: ProjectsAccess; checkedAt: number } = { access: { state: "unknown", token: tokenSource() }, checkedAt: 0 };

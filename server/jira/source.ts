@@ -12,7 +12,7 @@ import { historySince } from "../time-zone";
 import { asking, type AskTwg, NoTwg, notFound, type RunTwg, signedOut, type TwgAnswer } from "./twg";
 
 // Jira on the site twg's login is for: its issues to pick up and those I finished, read with a few commands (twg.ts) and made into
-// models (jira-adapter.ts). It has no changes, and nothing of it needs me.
+// models (adapter.ts). It has no changes, and nothing of it needs me.
 
 // A command takes about a second, most of it twg starting.
 const TIMEOUT_MS = 30_000;

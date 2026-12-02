@@ -7,7 +7,7 @@ import { type GitLabError, gitLabQuery, type RunGlab } from "./glab";
 import { log } from "../log";
 import { OtherAccount, type Partly, Waiting } from "../source";
 
-// One host's GitLab, asked as glab's account there. Everything here only reads; what's done there is in gitlab-actions.ts.
+// One host's GitLab, asked as glab's account there. Everything here only reads; what's done there is in actions.ts.
 
 // A list of fifty busy merge requests took 18 s.
 const QUERY_TIMEOUT_MS = 60_000;

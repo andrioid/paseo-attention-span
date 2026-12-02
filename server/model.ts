@@ -2,7 +2,7 @@ import type { GithubColor, IssueProject, Merging, SourceAction } from "../shared
 import type { MergeMethod } from "../shared/config";
 import { sameName } from "../shared/names";
 
-// What the classifier decides from: Attention Span's own words for what a provider knows. An adapter (github-adapter.ts)
+// What the classifier decides from: Attention Span's own words for what a provider knows. An adapter (github/adapter.ts)
 // makes these of a provider's answers; whether someone waits on me is up to the classifier and its rules. An optional fact
 // that's missing is unknown, never no or none;
 // an adapter whose provider's silence means something says so by filling it in.

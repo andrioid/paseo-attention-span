@@ -2,7 +2,7 @@ import type { CliStatus, CoverageCheck, CoverageKind, HostCli } from "../../shar
 import { NoAnswer } from "../cli";
 import { graphql, NoGh, runGh } from "./gh";
 
-// What the setup checklist and settings ask of GitHub, for its adapter (github-source.ts); made up in previews (fixture.ts).
+// What the setup checklist and settings ask of GitHub, for its adapter (source.ts); made up in previews (server/fixture.ts).
 
 export const GH: HostCli = { name: "gh", title: "GitHub CLI", site: "GitHub", signIn: "gh auth login", install: "https://cli.github.com" };
 

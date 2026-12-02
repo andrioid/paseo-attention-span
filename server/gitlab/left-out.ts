@@ -3,7 +3,7 @@ import { cantTellBehind, cantTellMerge, named } from "../../shared/names";
 import type { LISTS } from "./queries";
 import type { GitLabError } from "./glab";
 
-// What the errors beside a list's answer left out of it, by the rule GitHub's go by (left-out.ts). Pure.
+// What the errors beside a list's answer left out of it, by the rule GitHub's go by (github/left-out.ts). Pure.
 
 type Path = (string | number)[];
 type List = keyof typeof LISTS;
