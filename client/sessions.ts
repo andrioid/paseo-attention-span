@@ -293,7 +293,10 @@ function slug(text: string): string {
 function byBranch(target: Target, { kind, hosts }: Pick<StartSession, "kind" | "hosts">) {
   const pr = checkoutPr(kind, target);
   const forge = providerOf(target.repo, hosts);
-  if (forge === "bitbucket" && pr.head) return { refName: pr.head };
+  if (forge === "bitbucket" && pr.head) {
+    if (pr.head.includes(":")) throw new Error(`A session can't check out ${pr.head} yet: it's a branch of a fork.`);
+    return { refName: pr.head };
+  }
   return { checkoutSource: { kind: "change_request" as const, forge, number: pr.number } };
 }
 

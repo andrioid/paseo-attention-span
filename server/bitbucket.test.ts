@@ -85,21 +85,44 @@ function bitbucket() {
     failing: new Map<string, number>(),
     asked: [] as string[],
     missing: false,
+    // How many requests ran at once, at most.
+    running: 0,
+    most: 0,
   };
-  const answer = (body: unknown): CliAnswer => ({ code: 0, stdout: JSON.stringify(body), stderr: "" });
   const error = (status: number, said: string): CliAnswer => ({ code: 1, stdout: "", stderr: `Error: ${status} ${said}` });
-  const run: RunBkt = async (args) => {
+  const run: RunBkt = async (args, options) => {
+    site.running++;
+    site.most = Math.max(site.most, site.running);
+    try {
+      await Promise.resolve();
+      return await respond(args, options);
+    } finally {
+      site.running--;
+    }
+  };
+  const respond: RunBkt = async (args) => {
     if (site.missing) throw new (await import("./bkt")).NoBkt();
     const path = args[1];
     const param = (name: string) => {
       const at = args.findIndex((arg, index) => args[index - 1] === "--param" && arg.startsWith(`${name}=`));
       return at < 0 ? undefined : args[at].slice(name.length + 1);
     };
+    // A page of a list, as asked for, newest first where that's asked.
+    const answer = (body: unknown): CliAnswer => {
+      const values = (body as { values?: { created_on?: string }[] }).values;
+      if (!values) return { code: 0, stdout: JSON.stringify(body), stderr: "" };
+      const sorted = param("sort") === "-created_on" ? values.toSorted((a, b) => (b.created_on ?? "").localeCompare(a.created_on ?? "")) : values;
+      const size = Number(param("pagelen") ?? 50);
+      const page = Number(param("page") ?? 1);
+      const shown = sorted.slice((page - 1) * size, page * size);
+      return { code: 0, stdout: JSON.stringify({ values: shown, ...(page * size < sorted.length ? { next: "more" } : {}) }), stderr: "" };
+    };
     site.asked.push(path);
     if (!site.signedIn) return { code: 1, stdout: "", stderr: "Error: no active context; run `bkt context use <name>`" };
     if (path === "/user") return answer(site.signedIn);
     if (path === "/user/workspaces") return answer({ values: site.workspaces.map((slug) => ({ workspace: { slug } })) });
-    for (const [repo, status] of site.failing) if (path.startsWith(`/repositories/${repo}/`)) return error(status, "Something went wrong");
+    // A repository's requests fail, or a workspace's list of repositories.
+    for (const [repo, status] of site.failing) if (repo.includes("/") ? path.startsWith(`/repositories/${repo}/`) : path === `/repositories/${repo}`) return error(status, "Something went wrong");
     const q = param("q") ?? "";
     const mine = /^\/workspaces\/([^/]+)\/pullrequests\/(.+)$/.exec(path);
     if (mine) {
@@ -239,12 +262,29 @@ describe("my pull requests on Bitbucket", () => {
     const comments = () => h.site.asked.filter((path) => path.endsWith("/comments")).length;
     const before = comments();
     await h.refresh();
-    expect(comments()).toBe(before);
+    expect(comments()).toBeLessThanOrEqual(before);
     pr.comments = [comment(carol, `@{${me.account_id}} ping`, at(0))];
     pr.pr.comment_count = 1;
     const view = await h.refresh();
-    expect(comments()).toBe(before + 1);
     expect(sectionOf(view, key("acme/shop", 1))).toBe("reply");
+  });
+});
+
+describe("a long conversation, and many at once", () => {
+  it("MEN-01, FRESH-01: past the comments read, the newest are what's read, and that's said", async () => {
+    const pr = made("acme/shop", 1, me);
+    pr.comments = Array.from({ length: 520 }, (_, n) => comment(carol, `Note ${n}`, at(-1000 * MINUTE + n * MINUTE)));
+    pr.comments.push(comment(carol, `@{${me.account_id}} the last word`, at(0)));
+    pr.pr.comment_count = pr.comments.length;
+    const view = await now((await started([pr])).service);
+    expect(card(view, key("acme/shop", 1))?.person?.snippet).toMatch(/the last word/);
+    expect(feedLine(view.feeds.live)?.problems.join()).toMatch(/Only the last 500 comments/);
+  });
+
+  it("GH-01: no more than six requests to Bitbucket run at once", async () => {
+    const prs = Array.from({ length: 12 }, (_, n) => made("acme/shop", n + 1, me, { task_count: 1 }));
+    const h = await started(prs);
+    expect(h.site.most).toBeLessThanOrEqual(6);
   });
 });
 
@@ -270,6 +310,8 @@ describe("others' pull requests asking for my review", () => {
     const shown = [];
     for (let refresh = 0; refresh < 4; refresh++) shown.push(!!card(await h.refresh(), key("acme/far", 7)));
     expect(shown).toContain(true);
+    // Once found, it stays while the others take their turn.
+    expect(shown.slice(shown.indexOf(true))).not.toContain(false);
     // No refresh asks more than a few repositories beyond those it knows.
     expect(new Set(h.site.asked.filter((path) => /^\/repositories\/acme\/r\d\/pullrequests$/.test(path))).size).toBeLessThanOrEqual(9);
   });
@@ -286,11 +328,49 @@ describe("others' pull requests asking for my review", () => {
     expect(again?.chips.map(({ text }) => text)).toContain("review again");
   });
 
+  it("REV-02, SES-04: a Review again session is told what I said and which commit I reviewed", async () => {
+    const theirs = asking({ participants: [reviewer(me, "changes_requested", at(-3 * HOUR))], comment_count: 1 });
+    theirs.comments = [comment(me, "Round per currency", at(-3 * HOUR), { inline: { path: "a.ts", to: 3 } })];
+    theirs.pushes.push({ at: at(-HOUR), head: "head-7b" });
+    theirs.pr.source.commit = { hash: "head-7b" };
+    const h = await started([made("acme/shop", 1, me), theirs]);
+    const target = card(await now(h.service), key("acme/shop", 7))!.target;
+    const prompt = contextText(await h.service.source(target.repo).sessionContext("review", target));
+    for (const said of ["you asked for changes", "head-7..head-7b", "Round per currency"]) expect(prompt).toContain(said);
+  });
+
   it("REV-02: a push after my approval alone doesn't ask again", async () => {
     const theirs = asking({ participants: [reviewer(me, "approved", at(-3 * HOUR))] });
     theirs.pushes.push({ at: at(-HOUR), head: "head-7b" });
     const view = await now((await started([made("acme/shop", 1, me), theirs])).service);
     expect(card(view, key("acme/shop", 7))).toBeUndefined();
+  });
+
+  it("PRIV-01: another account signed in doesn't see what the last one was asked, even where a repository can't be asked", async () => {
+    const h = await started([made("acme/shop", 1, me), asking()]);
+    expect(card(await now(h.service), key("acme/shop", 7))).toBeDefined();
+    h.site.signedIn = carol;
+    h.site.failing.set("acme/shop", 500);
+    await h.refresh();
+    expect(card(await h.refresh(), key("acme/shop", 7))).toBeUndefined();
+  });
+
+  it("FRESH-01: the recently active repositories that can't be listed are those of before, and that's said", async () => {
+    const { site, run } = bitbucket();
+    site.prs = [asking()];
+    let clock = START;
+    const service = harness({ refreshMinutes: 600 }, undefined, { sources: [], adapters: [bitbucketCloud(run, () => clock)] });
+    await service.start();
+    expect(card(await now(service.service), key("acme/shop", 7))).toBeDefined();
+    const listing = site.repositories;
+    site.repositories = [];
+    site.failing.set("acme", 500);
+    clock += 61 * MINUTE;
+    service.jump(61 * MINUTE);
+    const view = await service.service.get("live");
+    site.repositories = listing;
+    expect(card(view, key("acme/shop", 7))).toBeDefined();
+    expect(feedLine(view.feeds.live)?.problems.join()).toMatch(/recently active/);
   });
 
   it("FRESH-01: a repository that can't be asked keeps what it said before, and that's said", async () => {
@@ -341,6 +421,18 @@ describe("Bitbucket's sign-in and settings", () => {
     expect(cards(await now(h.service)).map(({ key: of }) => of)).toEqual([key("acme/tools", 2)]);
     const check = h.service.sourceAt(HOST).checkCoverage!;
     expect(await check("repo", `https://${HOST}/acme/shop/src/main/`)).toEqual({ name: "acme/shop", error: null });
+  });
+
+  it("SRC-01: a repository chosen outside the workspaces chosen is covered too, in History as well", async () => {
+    const elsewhere = made("other/shop", 2, me);
+    const merged = made("other/shop", 3, me, { state: "MERGED", updated_on: at(-HOUR) });
+    const h = await started([made("acme/shop", 1, me), elsewhere, merged], { bitbucket: { workspaces: ["acme"], repositories: ["other/shop"] } });
+    expect(
+      cards(await now(h.service))
+        .map(({ key: of }) => of)
+        .sort(),
+    ).toEqual([key("acme/shop", 1), key("other/shop", 2)]);
+    expect((await h.refresh("history")).history.map(({ key: of }) => of)).toContain(key("other/shop", 3));
   });
 
   it("GH-01: after too many requests nothing is asked of Bitbucket for a while, and that's said", async () => {

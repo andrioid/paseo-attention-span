@@ -84,6 +84,8 @@ export interface Details {
   pushes?: { at: string; head: string }[];
   statuses?: Status[];
   checks?: Check[];
+  // More comments or tasks than were read.
+  cut?: true;
 }
 
 // Who's asking.
@@ -227,6 +229,8 @@ function againSince(pr: PullRequest, details: Details, me: Me): string | null {
   return looked.state === "changes_requested" || looked.state === null || tagged ? pushed : null;
 }
 
+const fromFork = (pr: PullRequest) => pr.source.repository.full_name.toLowerCase() !== pr.destination.repository.full_name.toLowerCase();
+
 export function change(pr: PullRequest, details: Details, me: Me): Change {
   const { threads, comments } = talk(pr, details, me);
   const { approvalsWanted, ...merge } = verdict(details.checks);
@@ -239,10 +243,11 @@ export function change(pr: PullRequest, details: Details, me: Me): Change {
     updatedAt: pr.updated_on,
     author: person(pr.author),
     assignees: [],
-    head: pr.source.branch.name,
+    // A fork's branch is named with its repository, as it's no branch of this one.
+    head: fromFork(pr) ? `${pr.source.repository.full_name}:${pr.source.branch.name}` : pr.source.branch.name,
     headCommit: pr.source.commit?.hash ?? "",
     base: pr.destination.branch.name,
-    fromFork: pr.source.repository.full_name.toLowerCase() !== pr.destination.repository.full_name.toLowerCase(),
+    fromFork: fromFork(pr),
     mergeMethods: [],
     autoMergeAllowed: false,
     autoMerge: false,
@@ -272,7 +277,7 @@ export function conversation(pr: PullRequest, details: Details, me: Me): Convers
     kind: "pr",
     opening: message({ user: pr.author, raw: pr.description ?? "", at: pr.created_on, url: pr.links.html.href }, me, namesOf(pr, details)),
     comments,
-    complete: details.comments !== undefined,
+    complete: details.comments !== undefined && !details.cut,
     threads,
     reviews: reviews(pr),
   };

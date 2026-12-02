@@ -44,7 +44,7 @@ describe("an item's project", () => {
 
 describe("a start's checkout", () => {
   // Starts a review on a PR in `repo`, which has a project; answers with the worktree asked for.
-  async function checkedOut(repo: string, key: string, hosts?: Hosts) {
+  async function checkedOut(repo: string, key: string, hosts?: Hosts, head = "feature") {
     const asked: WorkspaceCreateOptions[] = [];
     const source = {
       createWorkspace: async (options) => (asked.push(options), paseoWorkspace("w1", "feature")),
@@ -52,7 +52,7 @@ describe("a start's checkout", () => {
       readyProviders: async () => [{ provider: "p", label: "P", defaultModel: "m" }],
     } as Partial<SessionSource> as SessionSource;
     const host = paseo(key);
-    const target = pr(repo);
+    const target = { ...pr(repo), headRefName: head };
     const checkout = await findCheckout(host, config, target, async () => null);
     await startSession(host, source, { itemKey: `${repo}#7`, kind: "review", target, prompt: "", config, hosts, fetchProviders: async () => [], checkout });
     return { ...asked[0].source, title: asked[0].title };
@@ -67,6 +67,8 @@ describe("a start's checkout", () => {
     const byBranch = await checkedOut("bitbucket.org/acme/shop", "remote:bitbucket.org/acme/shop", bitbucket);
     expect(byBranch).toMatchObject({ action: "checkout", refName: "feature" });
     expect(byBranch).not.toHaveProperty("checkoutSource");
+    // A fork's branch isn't one of the repository's, so none is checked out in its place.
+    await expect(checkedOut("bitbucket.org/acme/shop", "remote:bitbucket.org/acme/shop", bitbucket, "bob/shop:feature")).rejects.toThrow(/fork/);
   });
 
   it("SES-09: names the session and its workspace as its provider does", async () => {

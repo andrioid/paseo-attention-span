@@ -1,3 +1,4 @@
+import { reviewAgain, type Target } from "../shared/attention";
 import { repoPlace } from "../shared/identity";
 import { keySet, named, sameName } from "../shared/names";
 import type { CliStatus, HostCli } from "../shared/setup";
@@ -7,7 +8,7 @@ import { NoAnswer } from "./cli";
 import { log } from "./log";
 import type { Change, LiveData } from "./model";
 import { clip } from "./prompt-text";
-import type { SessionContext } from "./session-context";
+import type { LastReview, SessionContext } from "./session-context";
 import { type Adapter, type LiveAsk, type Partly, type Source, Waiting } from "./source";
 import { historySince } from "./time-zone";
 
@@ -95,23 +96,33 @@ interface Listed<T> {
 // them, resolving one only the time, a task both; a push the time and the head.
 interface Kept {
   key: string;
-  details: Pick<Details, "comments" | "tasks" | "pushes">;
+  details: Pick<Details, "comments" | "tasks" | "pushes" | "cut">;
 }
 
-function bitbucketSource(ask: AskBkt, now: () => number): Source {
+function bitbucketSource(unlimited: AskBkt, now: () => number): Source {
+  // Every call waits its turn, however it's nested, so no more than AT_ONCE run [GH-01].
+  const gate = limited<unknown>(AT_ONCE);
+  const ask: AskBkt = <T>(...args: Parameters<AskBkt>) => gate(() => unlimited<T>(...args)) as Promise<T>;
   const kept = new Map<string, Kept>();
   const checksKept = new Map<string, { key: string; at: number; checks: Check[] }>();
   const recent = new Map<string, { at: number; repositories: string[] }>();
-  // Each repository's last answer on what asks for my review: one that can't be asked now keeps it, as it lost nothing for sure.
-  const lastAsked = new Map<string, PullRequest[]>();
+  // Each repository's last answer on what asks for my review, until it's asked again: those not asked this time, or that
+  // couldn't be, keep theirs, as nothing says it went.
+  const lastAsked = new Map<string, { at: number; values: PullRequest[] }>();
   let turn = 0;
   let account: string | null = null;
+  // Whose all that is: another account's once someone else is signed in.
+  let keptFor: string | null = null;
+  const forget = () => {
+    for (const map of [kept, checksKept, recent, lastAsked]) map.clear();
+    turn = 0;
+  };
 
   const repository = (pr: PullRequest) => pr.destination.repository.full_name;
   const path = (repo: string) => `/repositories/${repo}`;
   const signedIn = () => ask<User>("/user", { params: { fields: "uuid,account_id,display_name" }, timeoutMs: TAPPED_MS });
 
-  // Every page of a list, up to `pages`; the next page where there's more.
+  // Every page of a list, up to `pages`; whether there was more.
   async function all<T>(url: string, params: Record<string, string>, pages = 4): Promise<{ values: T[]; more: boolean }> {
     const values: T[] = [];
     for (let page = 1; page <= pages; page++) {
@@ -122,22 +133,32 @@ function bitbucketSource(ask: AskBkt, now: () => number): Source {
     return { values, more: true };
   }
 
-  async function workspaces(chosen: string[]): Promise<string[]> {
-    if (chosen.length) return chosen;
+  // Those chosen and those of repositories chosen; with none, every one I'm in.
+  async function workspaces(chosen: string[], repositories: string[]): Promise<string[]> {
+    const named = [...new Map([...chosen, ...repositories.map((repo) => repo.split("/")[0])].map((space) => [space.toLowerCase(), space])).values()];
+    if (named.length) return named;
     return (await all<{ workspace: { slug: string } }>("/user/workspaces", { fields: "values.workspace.slug,next" })).values.map(({ workspace }) => workspace.slug);
   }
 
-  // Of a workspace, the repositories updated in the last 30 days, newest first, asked again after an hour.
-  async function recentlyActive(workspace: string, since: string): Promise<string[]> {
+  // Of a workspace, the repositories updated in the last 30 days, newest first, asked again after an hour. One that can't be
+  // asked keeps its last answer.
+  async function recentlyActive(workspace: string, since: string, partly: Partly): Promise<string[]> {
     const known = recent.get(workspace);
     if (known && now() - known.at < RECENT_MS) return known.repositories;
-    const found = await ask<Listed<{ full_name: string }>>(`/repositories/${workspace}`, {
-      params: { q: `updated_on > ${since.slice(0, 10)}`, sort: "-updated_on", pagelen: String(RECENT), fields: "values.full_name" },
-      timeoutMs: READ_MS,
-    });
-    const repositories = (found.values ?? []).map(({ full_name }) => full_name);
-    recent.set(workspace, { at: now(), repositories });
-    return repositories;
+    try {
+      const found = await ask<Listed<{ full_name: string }>>(`/repositories/${workspace}`, {
+        params: { q: `updated_on > ${since.slice(0, 10)}`, sort: "-updated_on", pagelen: String(RECENT), fields: "values.full_name" },
+        timeoutMs: READ_MS,
+      });
+      const repositories = (found.values ?? []).map(({ full_name }) => full_name);
+      recent.set(workspace, { at: now(), repositories });
+      return repositories;
+    } catch (error) {
+      if (error instanceof Waiting || signedOut(error)) throw error;
+      log(`${HOST} repositories of ${workspace}`, [(error as Error).message]);
+      partly(`Couldn't list ${workspace}'s recently active repositories on Bitbucket, so those known before are asked.`);
+      return known?.repositories ?? [];
+    }
   }
 
   // What changes with what's read: kept until one of them moves.
@@ -149,9 +170,13 @@ function bitbucketSource(ask: AskBkt, now: () => number): Source {
     if (before?.key === keyOf(pr)) return before.details;
     const base = `${path(repository(pr))}/pullrequests/${pr.id}`;
     const [comments, tasks, activity] = await Promise.all([
+      // Newest first, so a long conversation loses its oldest, which wait on nobody.
       all<Comment>(
         `${base}/comments`,
-        { fields: "values.id,values.created_on,values.deleted,values.content.raw,values.user,values.parent.id,values.inline,values.resolution.created_on,values.links.html.href,next" },
+        {
+          sort: "-created_on",
+          fields: "values.id,values.created_on,values.deleted,values.content.raw,values.user,values.parent.id,values.inline,values.resolution.created_on,values.links.html.href,next",
+        },
         10,
       ),
       pr.task_count || before?.details.tasks?.length
@@ -165,7 +190,7 @@ function bitbucketSource(ask: AskBkt, now: () => number): Source {
       const head = update?.source?.commit?.hash;
       if (update && head && head !== pushes.at(-1)?.head) pushes.push({ at: new Date(update.date).toISOString(), head });
     }
-    const details = { comments: comments.values, tasks: tasks.values, pushes };
+    const details = { comments: comments.values.toReversed(), tasks: tasks.values, pushes, ...(comments.more || tasks.more ? { cut: true as const } : {}) };
     kept.set(id, { key: keyOf(pr), details });
     return details;
   }
@@ -184,55 +209,57 @@ function bitbucketSource(ask: AskBkt, now: () => number): Source {
   async function live({ config, now: at, projectRepos, partly }: LiveAsk): Promise<{ data: LiveData }> {
     const me = await signedIn();
     if (!me.uuid || !me.account_id) throw new Error("Bitbucket didn't say who bkt is signed in as.");
+    if (keptFor !== me.uuid) forget();
+    keptFor = me.uuid;
     const who: Me = { uuid: me.uuid, account_id: me.account_id };
     const since = new Date(at.getTime() - config.mentionDays * DAY_MS).toISOString();
     const chosen = { workspaces: keySet(config.orgs), repositories: keySet(config.repos) };
     const covered = (repo: string) => (!config.orgs.length && !config.repos.length) || chosen.repositories.has(repo.toLowerCase()) || chosen.workspaces.has(repo.split("/")[0].toLowerCase());
-    const spaces = await workspaces(config.orgs);
-    const queue = limited<unknown>(AT_ONCE) as <T>(run: () => Promise<T>) => Promise<T>;
+    const spaces = await workspaces(config.orgs, config.repos);
 
     // Mine, open and lately ended, in each workspace.
     const lists = await Promise.all(
       spaces.map((space) =>
-        queue(() =>
-          all<PullRequest>(`/workspaces/${space}/pullrequests/${me.uuid}`, {
-            q: `(state = "OPEN" OR ((state = "MERGED" OR state = "DECLINED") AND updated_on > ${since.slice(0, 19)}))`,
-            fields: FIELDS,
-          }),
-        ),
+        all<PullRequest>(`/workspaces/${space}/pullrequests/${me.uuid}`, {
+          q: `(state = "OPEN" OR ((state = "MERGED" OR state = "DECLINED") AND updated_on > ${since.slice(0, 19)}))`,
+          fields: FIELDS,
+        }),
       ),
     );
     if (lists.some(({ more }) => more)) partly("Only your first 200 pull requests of a workspace on Bitbucket were read.");
     const ofMine = lists.flatMap(({ values }) => values).filter((pr) => covered(repository(pr)));
     const open = ofMine.filter(({ state }) => state === "OPEN");
 
-    // Where my review may be asked for.
+    // Where my review may be asked for: some every time, the recently active in turn; what each said last stays until it's
+    // asked again, while it's one of them.
     const known = [...config.repos, ...projectRepos.filter((repo) => repoPlace(repo).host === HOST).map((repo) => repoPlace(repo).path), ...open.map(repository)];
-    const active = (await Promise.all(spaces.map((space) => queue(() => recentlyActive(space, since).catch(() => []))))).flat();
+    const active = (await Promise.all(spaces.map((space) => recentlyActive(space, since, partly)))).flat();
     const others = active.filter((repo) => !known.some((one) => sameName(one, repo)));
     const inTurn = others.length ? Array.from({ length: Math.min(TURN, others.length) }, (_, at) => others[(turn + at) % others.length]) : [];
     turn += TURN;
-    const asked = [...new Map([...known, ...inTurn].filter(covered).map((repo) => [repo.toLowerCase(), repo])).values()].slice(0, REPOSITORIES);
+    const unique = (repos: string[]) => [...new Map(repos.filter(covered).map((repo) => [repo.toLowerCase(), repo])).values()];
+    const asked = unique([...known, ...inTurn]).slice(0, REPOSITORIES);
+    const watched = new Set(unique([...known, ...others]).map((repo) => repo.toLowerCase()));
+    for (const repo of lastAsked.keys()) if (!watched.has(repo)) lastAsked.delete(repo);
     const unasked: string[] = [];
-    const reviewLists = await Promise.all(
+    let cut = false;
+    await Promise.all(
       asked.map((repo) =>
-        queue(() =>
-          all<PullRequest>(`${path(repo)}/pullrequests`, { q: `state = "OPEN" AND reviewers.uuid = "${me.uuid}"`, fields: FIELDS }, 2).then(
-            (found) => (lastAsked.set(repo.toLowerCase(), found.values), found),
-            (error: Error) => {
-              if (error instanceof Waiting || signedOut(error)) throw error;
-              log(`${HOST} reviews in ${repo}`, [error.message]);
-              // One that's gone or hidden asks nothing of me.
-              if (notFound(error)) lastAsked.delete(repo.toLowerCase());
-              else unasked.push(repo);
-              return { values: lastAsked.get(repo.toLowerCase()) ?? [], more: false };
-            },
-          ),
+        all<PullRequest>(`${path(repo)}/pullrequests`, { q: `state = "OPEN" AND reviewers.uuid = "${me.uuid}"`, fields: FIELDS }, 2).then(
+          (found) => void ((cut ||= found.more), lastAsked.set(repo.toLowerCase(), { at: now(), values: found.values })),
+          (error: Error) => {
+            if (error instanceof Waiting || signedOut(error)) throw error;
+            log(`${HOST} reviews in ${repo}`, [error.message]);
+            // One that's gone or hidden asks nothing of me.
+            if (notFound(error)) lastAsked.delete(repo.toLowerCase());
+            else unasked.push(repo);
+          },
         ),
       ),
     );
     if (unasked.length) partly(`Couldn't ask ${named(unasked)} on Bitbucket what asks for your review; what it said before is shown.`);
-    const theirs = [...new Map(reviewLists.flatMap(({ values }) => values).map((pr) => [`${repository(pr)}#${pr.id}`.toLowerCase(), pr])).values()].filter((pr) => !isMe(pr.author, who));
+    if (cut) partly("Only the first 100 pull requests asking for your review in a repository on Bitbucket were read.");
+    const theirs = [...new Map([...lastAsked.values()].flatMap(({ values }) => values).map((pr) => [ref(pr).toLowerCase(), pr])).values()].filter((pr) => !isMe(pr.author, who));
 
     // What's read of each, my builds on every refresh, as they move nothing else.
     const unread: string[] = [];
@@ -246,22 +273,21 @@ function bitbucketSource(ask: AskBkt, now: () => number): Source {
       Promise.all(
         open.map(async (pr) => {
           const [details, statuses] = await Promise.all([
-            queue(() => read(pr)).catch(missed(pr)),
-            queue(() => all<Status>(`${path(repository(pr))}/pullrequests/${pr.id}/statuses`, { fields: "values.key,values.name,values.state,values.url,next" })).then(
-              ({ values }) => values,
-              missed(pr),
-            ),
+            read(pr).catch(missed(pr)),
+            all<Status>(`${path(repository(pr))}/pullrequests/${pr.id}/statuses`, { fields: "values.key,values.name,values.state,values.url,next" }).then(({ values }) => values, missed(pr)),
           ]);
           const found: Details = { ...details, statuses };
           return { pr, details: found };
         }),
       ),
-      Promise.all(theirs.map(async (pr) => ({ pr, details: ((await queue(() => read(pr)).catch(missed(pr))) ?? {}) as Details }))),
+      Promise.all(theirs.map(async (pr) => ({ pr, details: ((await read(pr).catch(missed(pr))) ?? {}) as Details }))),
     ]);
     // Bitbucket's checks, of mine that are out of draft and approved or with nobody asked, a few a refresh.
     const near = mineRead.filter(({ pr }) => !pr.draft && (!(pr.reviewers ?? []).length || (pr.participants ?? []).some(({ state }) => state === "approved"))).slice(0, CHECKS);
-    await Promise.all(near.map(async (read) => void (read.details.checks = await queue(() => checksOf(read.pr, read.details.statuses)).catch(() => undefined))));
+    await Promise.all(near.map(async (one) => void (one.details.checks = await checksOf(one.pr, one.details.statuses).catch(() => undefined))));
     if (unread.length) partly(`Couldn't read all of ${named(unread)} on Bitbucket.`);
+    const long = [...mineRead, ...theirsRead].filter(({ details }) => details.cut).map(({ pr }) => `${repository(pr)}#${pr.id}`);
+    if (long.length) partly(`Only the last 500 comments of ${named(long)} on Bitbucket were read.`);
 
     // Theirs need me while I owe a review: not decided yet, or asked again since.
     const changes = (reads: { pr: PullRequest; details: Details }[]) => reads.map(({ pr, details }) => change(pr, details, who));
@@ -306,7 +332,7 @@ function bitbucketSource(ask: AskBkt, now: () => number): Source {
     async history(config, at, timeZone, partly: Partly) {
       const since = historySince(at, config.historyWeeks, timeZone);
       const me = await signedIn();
-      const spaces = await workspaces(config.orgs);
+      const spaces = await workspaces(config.orgs, config.repos);
       const lists = await Promise.all(
         spaces.map((space) => all<PullRequest>(`/workspaces/${space}/pullrequests/${me.uuid}`, { q: `state = "MERGED" AND updated_on > ${since.slice(0, 19)}`, fields: FIELDS })),
       );
@@ -359,6 +385,7 @@ function bitbucketSource(ask: AskBkt, now: () => number): Source {
         const me = await signedIn();
         const whoAmI = { uuid: me.uuid ?? "", account_id: me.account_id ?? "" };
         const said = change(pr, details, whoAmI);
+        const again = kind === "review" && reviewAgain(target).length ? [lastReview(pr, details, said, whoAmI, me.display_name ?? "you", target)] : [];
         const name = (user: { name?: string; login: string } | null) => (user ? (user.name ?? user.login) : null);
         const remark = (message: Change["comments"][number]) => ({ by: name(message.author), body: message.body ?? "" });
         const open = said.threads.filter(({ resolved }) => !resolved);
@@ -366,6 +393,7 @@ function bitbucketSource(ask: AskBkt, now: () => number): Source {
           ...context,
           first: [where],
           talk: { description: clip(pr.description ?? "", 65_536), comments: said.comments.slice(-5).map(remark), more: said.comments.length > 5, total: said.comments.length },
+          ...(again.length ? { again } : {}),
           ...(kind === "address"
             ? {
                 feedback: {
@@ -387,7 +415,7 @@ function bitbucketSource(ask: AskBkt, now: () => number): Source {
     },
 
     async myOrgs() {
-      return (await workspaces([])).sort((a, b) => a.localeCompare(b));
+      return (await workspaces([], [])).sort((a, b) => a.localeCompare(b));
     },
     // A workspace, or a repository as "workspace/name", by its path or address, under the name Bitbucket has for it [SRC-02].
     async checkCoverage(kind, input) {
@@ -416,6 +444,31 @@ function bitbucketSource(ask: AskBkt, now: () => number): Source {
         return { found: !(error instanceof NoBkt), login: null, error: (error as Error).message, ...(error instanceof NoAnswer ? { unanswered: true } : {}) };
       }
     },
+  };
+}
+
+// Where I left off on one asking for my review again [REV-02]: my decision, what I wrote, and the head pushed before I looked,
+// which Bitbucket's activity log dates.
+function lastReview(pr: PullRequest, details: Details, said: Change, me: Me, name: string, target: Target): LastReview {
+  const mine = (pr.participants ?? []).find(({ user }) => isMe(user, me));
+  const at = mine?.participated_on ?? target.stack?.find(({ number }) => number === pr.id)?.reviewed?.at ?? null;
+  const did = mine?.state === "changes_requested" ? "you asked for changes" : mine?.state === "approved" ? "you approved it" : "you commented";
+  const byMe = (message: Change["comments"][number]) => message.author?.login === me.account_id;
+  const remark = (message: Change["comments"][number]) => ({ by: message.author ? (message.author.name ?? message.author.login) : null, body: message.body ?? "" });
+  return {
+    url: target.url,
+    me: name,
+    did: at ? `${did}, last on ${at}` : did,
+    reviewed: at ? details.pushes?.findLast((push) => push.at <= at)?.head : undefined,
+    gone: "Bitbucket's log has no push from before your last review",
+    head: said.headCommit,
+    base: said.base,
+    reviews: [],
+    comments: said.comments.filter(byMe).map(remark),
+    threads: said.threads
+      .filter(({ messages }) => messages.some(byMe))
+      .map((thread) => ({ place: thread.messages[0]?.url ?? "a task", resolved: thread.resolved, remarks: thread.messages.map(remark), more: 0 })),
+    unread: [],
   };
 }
 
