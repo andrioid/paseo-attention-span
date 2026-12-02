@@ -11,7 +11,7 @@ import { feedLine, waitHint } from "../shared/hosts";
 import type { ProviderId } from "../shared/identity";
 import { changeModel, endedModel, issueModel, liveModel, personAt } from "../shared/test-builders";
 import type { Hands, MergedChange } from "./model";
-import { mockAdapter, mockHost, type MockHas } from "./mock/source";
+import { mockAdapter, mockHost, type MockHas, type MockHost } from "./mock/source";
 import { isClear } from "../shared/still";
 import { SYSTEMS } from "../shared/systems";
 import { at, harness, type HarnessOptions, MINUTE, notes, now, settle, START } from "./test-harness";
@@ -441,7 +441,7 @@ function mockSite(provider: ProviderId, host: string, path: string): Site {
   return site;
 }
 
-async function shown(site: Site, config: object = {}) {
+async function shown(site: Pick<Site, "port">, config: object = {}) {
   const h = harness(
     { refreshMinutes: 600, nextUp: { repos: [] }, ...config },
     undefined,
@@ -772,4 +772,29 @@ describe.each(SITES.filter(([name, , lists]) => name !== "GitHub" && lists.inclu
     await expect(h.service.act(key, unclaim, { kind: "unclaimed" }, target)).rejects.toThrow(/another account/i);
     expect(listed(await now(h.service)).assigned).toEqual(THEIRS.assigned);
   });
+});
+
+// A mock makes a tap as whoever's signed in by then; it refuses one as another account than its cards' only where the system
+// it's dressed as does, which gh, taking no account, doesn't.
+it.each([
+  ["github", "goes through, as theirs", "github.com/acme/shop#5"],
+  ["gitlab", "is refused", "git.example.com/group/app#5"],
+  ["jira", "is refused", "jira.example.com/OPS-5"],
+] as const)("PRIV-01, SAFE-01: on the mock as %s, Unclaim after another account signed in %s", async (provider, outcome, key) => {
+  const host = key.split("/")[0];
+  let mock!: MockHost;
+  const h = await shown({
+    port(clock) {
+      mock = mockHost(provider, host, clock, { has: { live: { assigned: [issueModel(key)] } } });
+      return { gitHub: false, adapters: [mockAdapter(provider, clock, { hosts: [mock] })] };
+    },
+  });
+  expect(h.view.assigned.map((issue) => issue.key)).toEqual([key]);
+  const { repo, number, title, url } = h.view.assigned[0];
+  const target = { kind: "issue" as const, key, repo, number, title, url };
+  mock.has.login = "other";
+  const unclaim = () => h.service.source(repo, "claim").unclaim(target);
+  const tapped = h.service.act(key, unclaim, { kind: "unclaimed" }, target);
+  if (outcome !== "is refused") expect((await tapped).assigned).toEqual([]);
+  else await expect(tapped).rejects.toThrow(/another account/i);
 });

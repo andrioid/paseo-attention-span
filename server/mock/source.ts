@@ -266,12 +266,12 @@ export function mockHost(provider: ProviderId, host: string, now: () => number, 
     return new Map(ids.filter((id) => !unreadable.includes(id)).map((id) => [id, found[id] ?? null]));
   };
 
-  // A tap is made as whoever's signed in, and only as whose the cards are, as the systems that say who's signed in do: signed
-  // out it fails, and as another account it changes nothing [PRIV-01, SAFE-01].
+  // A tap is made as whoever's signed in: signed out it fails, and as another account than whose the cards are it changes
+  // nothing, where its system says who it's made as [PRIV-01, SAFE-01]; dressed as one that doesn't, it's that account's.
   const asMe = (does: (...args: unknown[]) => Promise<unknown>) =>
     patient(async (...args: unknown[]) => {
       const { login } = me();
-      if (account && !sameName(login, account)) throw new OtherAccount(`Another account signed in to ${host} meanwhile.`);
+      if (!like.tapsAsWhoever && account && !sameName(login, account)) throw new OtherAccount(`Another account signed in to ${host} meanwhile.`);
       return does(...args);
     });
   // Only the changes its system can make.

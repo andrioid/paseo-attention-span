@@ -87,6 +87,7 @@ export function gitHubSource(github: GitHub, actions: GitHubActions, now: () => 
     provider: "github",
     cli: GH,
     covers: true,
+    tapsAsWhoever: true,
     settleMs: SETTLE_MS,
     async live(ask) {
       // My repos needs my login [NXT-04]: asked once, unless the last fetch already says.
