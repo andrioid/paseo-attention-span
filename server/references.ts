@@ -22,8 +22,49 @@ function prose(body: string): string {
     .replace(/^\s*>.*$/gm, "");
 }
 
-// What a description calls issues kept apart from the code ("OPS-87", or a link to it), in order, as it's said [ATT-03].
-export const describedNames = (body: string | null | undefined): string[] => issueNames(prose((body ?? "").slice(0, 65_536)));
+const DESCRIBED = 65_536;
+
+// What a description calls issues kept apart from the code ("OPS-87", or a link to it), in order, as it's said [ATT-03]. One
+// pass over its lines, leaving out what prose() does, and indented code and GitLab's >>> quotes. Only its first 64 KiB, cut
+// at a line's end, so no name is cut short, and what's open there stays left out.
+export function describedNames(body: string | null | undefined): string[] {
+  let text = (body ?? "").replace(/\r/g, "");
+  if (text.length > DESCRIBED) text = text.slice(0, text.lastIndexOf("\n", DESCRIBED) + 1);
+  const said: string[] = [];
+  let fence: string | null = null;
+  let quote = false;
+  let comment = false;
+  let blank = true;
+  let indented = false;
+  for (let line of text.split("\n")) {
+    // A template comment, over lines or not.
+    let kept = "";
+    while (line) {
+      if (comment) {
+        const end = line.indexOf("-->");
+        if (end < 0) line = "";
+        else [comment, line] = [false, line.slice(end + 3)];
+      } else {
+        const start = line.indexOf("<!--");
+        if (start < 0) [kept, line] = [kept + line, ""];
+        else [kept, comment, line] = [kept + line.slice(0, start), true, line.slice(start + 4)];
+      }
+    }
+    const trimmed = kept.trimStart();
+    const marker = /^(`{3,}|~{3,})/.exec(trimmed)?.[1];
+    if (fence) {
+      if (marker && marker[0] === fence[0] && marker.length >= fence.length) fence = null;
+    } else if (marker) fence = marker;
+    else if (trimmed.startsWith(">>>")) quote = !quote;
+    else if (!quote && !trimmed.startsWith(">")) {
+      // Indented code starts after a blank line, and goes on while lines stay indented.
+      indented = /^( {4}|\t)/.test(kept) && (blank || indented);
+      if (!indented) said.push(kept.replace(/`[^`]*`/g, ""));
+    }
+    blank = !trimmed;
+  }
+  return issueNames(said.join("\n"));
+}
 
 // The issues a description closes with a keyword ("Closes #12"); plain mentions don't count.
 export function closingRefs(body: string | undefined, repo: string): IssueRef[] {

@@ -61,6 +61,8 @@ describe("who leads", () => {
     ["it names first of those that are known", [pr(A, "UTF-8-OPS-87")]],
     ["its description names", [pr(A, "import", { body: "Jira: OPS-87" })]],
     ["its description links to", [pr(A, "import", { body: "See https://acme.atlassian.net/browse/OPS-87 for why." })]],
+    ["its description names past indented code naming another", [pr(A, "import", { body: "Example:\n\n    OPS-88\n\nFor OPS-87" })]],
+    ["its description names past a quote naming another", [pr(A, "import", { body: ">>>\nOPS-88\n>>>\n> OPS-88\nFor OPS-87" })]],
     ["its title names, when the description names another", [pr(A, "import", { title: "OPS-87 import", body: "Fixes OPS-88" })]],
     ["its stack names above the bottom", [pr(A, "import"), pr(B, "OPS-87", { baseRefName: "feature/import" })]],
   ])("ATT-03: an issue elsewhere that %s", async (_what, mine) => {
@@ -73,6 +75,7 @@ describe("who leads", () => {
     ["in lower case", pr(A, "ops-87", { title: "Ops-87 import" })],
     ["in its description's code, quotes or template comments", pr(A, "import", { body: "`OPS-87`\n\n```\nOPS-87\n```\n> OPS-87\n<!-- OPS-87 -->" })],
     ["by a name its source doesn't know", pr(A, "OPS-99")],
+    ["by a name cut short where a long description is", pr(A, "import", { body: `${"x ".repeat(32_765)}OPS-871` })],
     ["on someone else's change that asks for my review", pr(A, "OPS-87", { author: bob })],
   ])("ATT-03: none that's only named %s", async (_what, found) => {
     const view = await now((await (found.author === bob ? grouped([], assigned(87), { found: { reviews: [found] } }) : grouped([found]))).service);
