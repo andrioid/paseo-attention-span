@@ -8,7 +8,7 @@ import { agent, changeModel, endedModel, issueModel, paseoAgent, personAt, start
 import { EMPTY_LEDGER } from "./changes";
 import type { AttentionService } from "./service";
 import { builders, fixture, fixtureChanges, REPO } from "./fixture";
-import { historyData } from "./github-adapter";
+import { historyData } from "./github/adapter";
 import {
   at,
   both,

@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { blocks } from "../shared/hosts";
 import type { CliStatus, HostStatus, SetupStatus } from "../shared/setup";
 import { fixtureAnswers } from "./fixture";
-import { checkCoverage, GH } from "./setup";
+import { checkCoverage, GH } from "./github/setup";
 import { setupStatus } from "./setup-status";
 import { createStore, type Store } from "./store";
 

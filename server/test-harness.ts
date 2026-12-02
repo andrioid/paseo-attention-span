@@ -4,11 +4,11 @@ import { type AttentionView, EVERY_ACTION, type SourceAction } from "../shared/a
 import { AttentionConfig } from "../shared/config";
 import { GITHUB_HOST } from "../shared/identity";
 import { type ChangeLedger, EMPTY_LEDGER } from "./changes";
-import type { GitHub, ProbeResult } from "./fetch";
-import type { SearchResult } from "./github-types";
+import type { GitHub, ProbeResult } from "./github/fetch";
+import type { SearchResult } from "./github/types";
 import { builders, fixture, FIXTURE_REPOS, fixtureActions, fixtureChanges, REPO } from "./fixture";
-import { historyData, liveData } from "./github-adapter";
-import { gitHubSource } from "./github-source";
+import { historyData, liveData } from "./github/adapter";
+import { gitHubSource } from "./github/source";
 import type { HistoryData, LiveData } from "./model";
 import type { Port } from "./port";
 import { AttentionService } from "./service";

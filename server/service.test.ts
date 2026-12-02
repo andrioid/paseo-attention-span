@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { type AttentionView, newerView } from "../shared/attention";
 import { historyWeeks } from "../shared/history-report";
-import { type Gh, type GitHub, gitHub } from "./fetch";
-import type { HistoryResult } from "./github-types";
+import { type Gh, type GitHub, gitHub } from "./github/fetch";
+import type { HistoryResult } from "./github/types";
 import { PARENT_AGENT_LABEL } from "../shared/linked-sessions";
 import { paseoAgent, paseoWorkspace, startedAgent } from "../shared/test-builders";
 import { builders, fixture, REPO } from "./fixture";

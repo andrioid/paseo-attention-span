@@ -35,8 +35,8 @@ async function plugin(fixture: boolean, config = {}, signedIn: () => Promise<Sou
   writeFileSync(join(dir, "config.json"), JSON.stringify(config));
   vi.stubEnv("PASEO_ATTENTION_SPAN_DIR", dir);
   vi.stubEnv("PASEO_ATTENTION_SPAN_FIXTURE", fixture ? "1" : "");
-  if (fixture) vi.doUnmock("./gh");
-  else vi.doMock("./gh", () => ({ ...gh, NoGh }));
+  if (fixture) vi.doUnmock("./github/gh");
+  else vi.doMock("./github/gh", () => ({ ...gh, NoGh }));
   vi.doMock("./port", async (original) => {
     const port = await original<typeof Ports>();
     return { ...port, realPort: (store: Store) => ({ ...port.realPort(store), adapters: [adapterOf(signedIn)] }) };
