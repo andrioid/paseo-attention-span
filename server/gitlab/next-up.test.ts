@@ -331,10 +331,10 @@ it("PRIV-01, SAFE-01: signed in as someone else while it was stopped, a Claim on
 describe("a GitLab with too many requests", () => {
   const limit = (wait: string) => `glab: HTTP 429 glab: rate limited by burst_traffic_per_user_free_plan${wait}`;
 
+  // A minute where it doesn't say is the contract suite's.
   it.each([
     ["26 s", ", retry after 26s", 26_000],
     ["a minute and a half", ", retry after 1m30s", 90_000],
-    ["a minute, where it doesn't say", "", 60_000],
     ["half a second", ", retry after 500ms", 500],
   ])("GH-01, FRESH-01: is asked nothing for %s, not by a tap either, and the lists are refreshed right after", async (_how, wait, ms) => {
     const of = Object.assign(gitLab(), { mine: [mr("acme/shop", 1)] });
