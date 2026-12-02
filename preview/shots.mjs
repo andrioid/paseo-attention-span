@@ -36,7 +36,7 @@ export const SCENARIOS = [
   { name: "settings", shots: ["settings-typo", "settings", "settings-next-up", "settings-org-picker", "settings-fields", "settings-fields-picked", "settings-general"] },
   { name: "settings-hosts", shots: ["settings-off", "setup-off", "settings-signed-out"] },
   // With Bitbucket beside GitHub: Settings, then its cards on each tab and a sheet.
-  { name: "bitbucket", shots: ["bitbucket-settings", "bitbucket-doing", "bitbucket-review", "bitbucket-sheet", "bitbucket-waiting", "bitbucket-history"] },
+  { name: "bitbucket", shots: ["bitbucket-settings", "bitbucket-doing", "bitbucket-review", "bitbucket-merge-confirm", "bitbucket-sheet", "bitbucket-waiting", "bitbucket-history"] },
   // With Jira beside GitHub: Settings, Next up, a sheet, where its code lives, and History.
   { name: "jira", shots: ["jira-settings", "jira-next-up", "jira-next-up-sheet", "jira-next-up-filter", "jira-code-repo", "jira-history"] },
   // With GitLab beside GitHub: the notice, then every tab and a sheet.

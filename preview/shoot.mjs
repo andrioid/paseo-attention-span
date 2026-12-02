@@ -797,6 +797,10 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
         await page.getByRole("button", { name: "Retry settlement webhooks, more" }).first().waitFor({ timeout: 15000 });
         await bandShot("bitbucket-doing", "CI failing", "Ready to merge");
         await bandShot("bitbucket-review", "Review requested", "CI failing");
+        await (await cardButton("Show payout fees", "Merge")).click();
+        await settled();
+        await bandShot("bitbucket-merge-confirm", "Show payout fees", "Needs upstream");
+        await page.getByRole("button", { name: "Cancel" }).click();
         await sheet("Doing", "Split refunds by currency", "bitbucket-sheet")();
         await tab("Waiting");
         await page.getByRole("button", { name: "Log declined cards, more" }).first().waitFor({ timeout: 15000 });
