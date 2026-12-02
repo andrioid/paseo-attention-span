@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { GH } from "../server/github/setup";
-import { checklistIntro, coverageTitle, feedLine, hostLines, hostRows, projectsLine, waitHint } from "./hosts";
+import { checklistIntro, chooseLabel, coverageTitle, feedLine, hostLines, hostRows, projectsLine, waitHint } from "./hosts";
 import { feed } from "./test-builders";
 import type { CliStatus, HostStatus, SetupStatus } from "./setup";
 
@@ -150,5 +150,11 @@ describe("the checklist on what's covered", () => {
     expect(says([github()], "acme/shop", "git.example.com/acme/shop")).toMatchObject({ state: "done", title: "1 Paseo project with a GitHub remote" });
     expect(says([github(), forge()], "git.example.com/acme/shop")).toMatchObject({ state: "done", title: expect.stringMatching(/^1 Paseo project with .*github\.com or git\.example\.com/) });
     expect(says([github(null, true), forge()], "acme/shop")).toMatchObject({ state: "optional", detail: expect.not.stringContaining("Next up") });
+  });
+
+  it("SET-01: the way to settings names what's chosen there in the words of the one system that's on", () => {
+    expect(chooseLabel(setup(github()))).toBe("Choose orgs and repos");
+    expect(chooseLabel(setup(github(), forge()))).toBe("Choose what's covered");
+    expect(chooseLabel(setup(github(IN, true), forge()))).toBe("Choose groups and projects");
   });
 });

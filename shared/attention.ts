@@ -6,7 +6,7 @@ import type { NewIssueInfo } from "./new-issue";
 import type { AttentionConfig, MergeMethod, SessionKind } from "./config";
 import { GITHUB_HOST, issueName, itemKey, type ProviderId, repoPlace } from "./identity";
 import type { Work } from "./work";
-import { wordsAt } from "./words";
+import { wordsAt } from "./systems";
 
 // Tabs tell the story of my work: what I finished, what needs me, what waits on others, what's next.
 export type TabId = "history" | "doing" | "waiting" | "next";
@@ -643,7 +643,8 @@ export const ACTION_NEEDS: Partial<Record<ActionId, SourceAction>> = {
 
 export type Hosts = Record<string, { provider: ProviderId; supports: readonly SourceAction[] }>;
 
-// Whether something can be done where a repository is; everything on github.com, also before a view says.
+// Whether something can be done where a repository is, as its host's source says. Before a view says, or from a server too
+// old to list hosts, everything on github.com, which was all there was.
 export function can(viewer: Pick<AttentionView, "hosts"> | null | undefined, repo: string, action: SourceAction): boolean {
   const host = repoPlace(repo).host.toLowerCase();
   return viewer?.hosts?.[host]?.supports.includes(action) ?? host === GITHUB_HOST;

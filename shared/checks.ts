@@ -1,5 +1,5 @@
 import type { FailingChecks } from "./attention";
-import { WORDS, type Words } from "./words";
+import { SYSTEMS, type Words } from "./systems";
 
 // What Rerun failed jobs says about a PR's failing checks, in one line: how many failed, which, and whether they were rerun
 // before, so a flaky check can be told from a real failure [PRS-09].
@@ -58,7 +58,7 @@ export const rerunHistory = (reruns: number) => (reruns === 0 ? "not rerun" : re
 
 // Every failing check by its full name, one per line, under its PR in a stack, saying which can't rerun: the hint, and what a
 // screen reader hears.
-export function failingList(failing: FailingChecks[], words: Words = WORDS.github): string {
+export function failingList(failing: FailingChecks[], words: Words = SYSTEMS.github): string {
   const stack = failing.filter((f) => f.checks.length > 0).length > 1;
   return failing
     .filter((f) => f.checks.length > 0)

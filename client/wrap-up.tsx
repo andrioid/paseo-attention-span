@@ -5,7 +5,8 @@ import { type AgentSummary, isIdle, matchSessions, type Viewer, type WrapItem } 
 import { type ArchiveOutcome, type KeptRow, keptText, sheetLines, type UnsavedSession, unsavedWords } from "../shared/archive";
 import { allWrapBusy, wrapBusy } from "../shared/got-it";
 import { cleanSingle, sessionCleanliness, sessionUnsaved } from "../shared/wrap-up";
-import { asReason, closeReasons, numberOf, wordsAt } from "../shared/words";
+import { asReason, closeReasons, numberOf } from "../shared/words";
+import { wordsAt } from "../shared/systems";
 import { CardList, CardRow } from "./card";
 import { stateMark } from "./mark";
 import { type FetchDetails, itemDetailsQueries, useDetails } from "./details";

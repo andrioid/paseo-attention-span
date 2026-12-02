@@ -28,7 +28,8 @@ import { nextUpFilter } from "./next-up-filter";
 import { ACTION_SESSION } from "./prompts";
 import { isProject } from "./identity";
 import { shownName } from "./names";
-import { asksTeams, numberOf, rowOf, WORDS, type Words, wordsAt } from "./words";
+import { asksTeams, numberOf, rowOf } from "./words";
+import { SYSTEMS, type Words, wordsAt } from "./systems";
 import { doingCount, finishText } from "./wrap-up";
 
 // A session's state, as a chip on its card: needing me beats working [ATT-07].
@@ -224,7 +225,7 @@ export type RerunState =
   // With what else is restarted.
   | { state: "ready"; failing: FailingChecks[]; note?: string };
 
-export function rerunState(details: { data?: { failing: FailingChecks[] }; isLoading: boolean } | undefined, { ci }: Words = WORDS.github): RerunState {
+export function rerunState(details: { data?: { failing: FailingChecks[] }; isLoading: boolean } | undefined, { ci }: Words = SYSTEMS.github): RerunState {
   if (!details || details.isLoading) return { state: "checking", detail: "Checking which checks failed…", note: ci.note };
   const failing = details.data?.failing;
   if (!failing) return { state: "unknown", detail: "Couldn't find the failing checks" };

@@ -3,7 +3,8 @@
 
 import type { Coverage } from "./config";
 import { APPROVE, askUntilClear, fill, quote, SKIMMABLE } from "./drafting";
-import { GITHUB_HOST, type ProviderId, repoOf, repoPlace, within } from "./identity";
+import { type ProviderId, repoOf, repoPlace, within } from "./identity";
+import { SYSTEMS } from "./systems";
 
 // The item label of a new issue session, by repository.
 export const newIssueItemKey = (repo: string) => `new-issue:${repo.toLowerCase()}`;
@@ -20,13 +21,20 @@ export interface NewIssueInfo {
 
 // The repositories Attention Span covers on a host: the ones chosen, and those of my Paseo projects and of the items it shows that fall
 // under a chosen org or my own account. With nothing chosen it covers everything involving me, so all of them [ISS-01].
-export function newIssueRepos({ orgs, repos, nextUp }: Coverage, projectRepos: string[], shownRepos: string[], login: string | null, host = GITHUB_HOST): string[] {
+export function newIssueRepos(
+  { orgs, repos, nextUp }: Coverage,
+  projectRepos: string[],
+  shownRepos: string[],
+  login: string | null,
+  { host, provider }: { host: string; provider: ProviderId },
+): string[] {
   const chosen = [...repos, ...nextUp.repos].map((path) => repoOf({ host, path }));
   const owners = [...orgs, ...nextUp.orgs, ...(nextUp.mine && login ? [login] : [])];
   const nothingChosen = chosen.length === 0 && owners.length === 0 && !nextUp.mine;
   const known = [...projectRepos, ...shownRepos].filter((repo) => nothingChosen || owners.some((owner) => within(repoPlace(repo).path, owner)));
-  // The items shown are covered by definition, whichever rule found them. A path on github.com has two parts, any other's two or more.
-  const all = [...chosen, ...known, ...shownRepos].filter((repo) => (host === GITHUB_HOST ? /^[^/\s]+\/[^/\s]+$/ : /^[^/\s]+(\/[^/\s]+){2,}$/).test(repo));
+  // The items shown are covered by definition, whichever rule found them. A path has two parts, or more where orgs nest.
+  const path = SYSTEMS[provider].nested ? /^[^/\s]+(\/[^/\s]+)+$/ : /^[^/\s]+\/[^/\s]+$/;
+  const all = [...chosen, ...known, ...shownRepos].filter((repo) => repoPlace(repo).host.toLowerCase() === host.toLowerCase() && path.test(repoPlace(repo).path));
   // Spelled as I chose it, where I did.
   const unique = new Map<string, string>();
   for (const repo of all) if (!unique.has(repo.toLowerCase())) unique.set(repo.toLowerCase(), repo);

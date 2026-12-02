@@ -27,7 +27,8 @@ import {
   waitedSince,
 } from "../shared/item-view";
 import { shownName } from "../shared/names";
-import { numberOf, type Words, wordsAt } from "../shared/words";
+import { numberOf } from "../shared/words";
+import { type Words, wordsAt } from "../shared/systems";
 import { CardList, CardRow } from "./card";
 import { PlaceMeta } from "./entity";
 import type { IconName } from "./icons";

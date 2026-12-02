@@ -1,5 +1,5 @@
 import type { Hosts } from "../shared/attention";
-import { providerAt } from "../shared/words";
+import { providerAt } from "../shared/systems";
 
 // Tabler icons (MIT, tabler.io) from iconify, drawn with the theme color via currentColor.
 export const ICONS = {

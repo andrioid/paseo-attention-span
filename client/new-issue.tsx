@@ -8,7 +8,7 @@ import { codeRepoFor } from "../shared/config";
 import { lastMessages, newIssueItemKey, newIssuePrompt, newIssueTag, newIssueTitle, prefillRepo, type SourceSession } from "../shared/new-issue";
 import { repoPlace } from "../shared/identity";
 import * as rpc from "../shared/rpc";
-import { providerAt, wordsAt } from "../shared/words";
+import { providerAt, wordsAt } from "../shared/systems";
 import type { Settle, StartElsewhere } from "./item-actions";
 import { Dialog } from "./sheet";
 import { ITEM_LABEL, LABEL, listProfiles, remoteProjects, resolveAgentConfig } from "./sessions";
@@ -118,7 +118,8 @@ export function NewIssueSheet({
   const ready = !loading && !profiles.isLoading;
   const noCheckout = !!repo && !loading && !checkout;
   const fromSession = !!request.agentId;
-  const several = repos.some((choice) => providerAt(choice, view.hosts) !== "github");
+  // Whose it goes to before a repository is picked: one system's, or, of several, "its host".
+  const systems = new Set(repos.map((choice) => wordsAt(choice, view.hosts).provider));
 
   // [SES-07, FRESH-04]
   async function place(code: string) {
@@ -229,7 +230,8 @@ export function NewIssueSheet({
           </View>
         ) : null}
         <Text style={styles.muted}>
-          An agent in your checkout asks what else it needs and shows you the issue before anything goes to {repo ? wordsAt(repo, view.hosts).provider : several ? "its host" : "GitHub"}.
+          An agent in your checkout asks what else it needs and shows you the issue before anything goes to{" "}
+          {repo ? wordsAt(repo, view.hosts).provider : systems.size === 1 ? [...systems][0] : "its host"}.
         </Text>
         <View style={styles.wrap}>
           <Button label={starting ? "Starting…" : "Start"} icon="agent" variant="solid" disabled={starting || !ready || !message.trim() || !checkout} onPress={() => void start()} />
