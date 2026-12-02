@@ -1,144 +1,130 @@
 import { describe, expect, it } from "vitest";
 import type { Attention, Item } from "../shared/attention";
 import { changeText, type OthersChange } from "../shared/changes";
-import { change, feed, item, viewMeta } from "../shared/test-builders";
+import { change, changeModel, endedModel, feed, issueModel, item, liveModel, personAt, viewMeta } from "../shared/test-builders";
 import { acknowledge, type ChangeLedger, changeCandidates, changeItems, EMPTY_LEDGER, nextLedger, ownClosed, reopenCandidates, withGotIt } from "./changes";
-import { builders } from "./fixture";
-import { hands, liveData, reopening } from "./github/adapter";
-import type { AssignmentEvent, AssignmentSubject, ClosedIssue, EndedPullRequest, PickableNode, PullRequestNode, ReopenSubject } from "./github/types";
+import type { Change, EndedChange, EndedIssue, Hands, Issue, Reopening } from "./model";
 import { buildView } from "./view";
 
 const NOW = new Date("2026-11-13T12:00:00Z");
 const hoursAgo = (hours: number) => new Date(NOW.getTime() - hours * 3_600_000).toISOString();
-const repository = { nameWithOwner: "acme/shop" };
-const users = (...logins: string[]) => ({ nodes: logins.map((login) => ({ login })) });
+const who = (login: string | null) => (login ? personAt(login) : null);
+const me = personAt("me");
 
-const assigned = (assignee: string, actor: string | null, hours: number): AssignmentEvent => ({
-  __typename: "AssignedEvent",
-  createdAt: hoursAgo(hours),
-  actor: actor ? { login: actor } : null,
-  assignee: { login: assignee },
-});
-const unassigned = (assignee: string, actor: string | null, hours: number): AssignmentEvent => ({ ...assigned(assignee, actor, hours), __typename: "UnassignedEvent" });
+type Event = Hands["events"][number];
+const assigned = (assignee: string, actor: string | null, hours: number): Event => ({ kind: "assigned", at: hoursAgo(hours), by: who(actor), who: who(assignee) });
+const unassigned = (assignee: string, actor: string | null, hours: number): Event => ({ ...assigned(assignee, actor, hours), kind: "unassigned" });
 
-function subject(kind: "PullRequest" | "Issue", assignees: string[], events: AssignmentEvent[], state: AssignmentSubject["state"] = "OPEN"): AssignmentSubject {
-  return { __typename: kind, id: `N_${kind}`, number: 7, title: "Work", url: "https://github.com/acme/shop/7", state, repository, assignees: users(...assignees), timelineItems: { nodes: events } };
-}
-
-function endedPr(id: string, fields: Partial<EndedPullRequest>): EndedPullRequest {
+// Who has a PR or issue now, and who gave it to or took it from whom lately, as a lookup says.
+function subject(kind: Hands["kind"], assignees: string[], events: Event[], state: Hands["state"] = "open"): Hands {
   return {
-    id,
-    number: 9,
-    title: "Retry webhooks",
-    url: "https://github.com/acme/shop/pull/9",
-    merged: true,
-    mergedAt: hoursAgo(2),
-    closedAt: hoursAgo(2),
-    repository,
-    mergedBy: { login: "dave" },
-    assignees: users(),
-    timelineItems: { nodes: [] },
-    ...fields,
+    id: `N_${kind}`,
+    kind,
+    key: "acme/shop#7",
+    repo: "acme/shop",
+    number: 7,
+    title: "Work",
+    url: "https://github.com/acme/shop/7",
+    state,
+    assignees: assignees.map((login) => personAt(login)),
+    events,
   };
 }
 
-const { pr, pickable, search } = builders(NOW);
-const openPr = (id: string, ...assignees: string[]) => pr(3, { id, repository, assignees: users(...assignees) });
-const issue = (id: string, number = 5): PickableNode => ({ ...pickable(number, {}), id, repository });
-// What a live refresh finds, as the adapter makes it of GitHub's payloads.
-const data = (parts: { mine?: PullRequestNode[]; assigned?: PickableNode[]; ended?: EndedPullRequest[]; closedIssues?: ClosedIssue[] }) =>
-  liveData(search(parts), { behind: {}, fieldOptions: {}, fieldColors: {}, projectStatuses: {}, issues: {}, checks: {}, mergeState: {} });
-type Lookups = Map<string, AssignmentSubject | null>;
-type ReopenLookups = Map<string, ReopenSubject | null>;
-const each = <A, B>(found: Map<string, A | null> = new Map(), make: (node: A) => B) => new Map([...found].map(([id, node]) => [id, node && make(node)]));
+// A PR of mine dave merged 2h ago, unless `fields` says otherwise.
+const endedPr = (id: string, fields: Partial<EndedChange> = {}): EndedChange =>
+  endedModel("acme/shop#9", personAt("dave"), { id, title: "Retry webhooks", url: "https://github.com/acme/shop/pull/9", mergedAt: hoursAgo(2), closedAt: hoursAgo(2), ...fields });
+// The same, closed unmerged by `by`.
+const closedPr = (id: string, by: string | null, fields: Partial<EndedChange> = {}) => endedPr(id, { merged: false, mergedAt: null, by: who(by), ...fields });
 
-function closedIssue(fields: Partial<ClosedIssue> = {}): ClosedIssue {
+const openPr = (id: string, ...assignees: string[]): Change => changeModel("acme/shop#3", me, { id, assignees: assignees.map((login) => personAt(login)) });
+const issue = (id: string, number = 5): Issue => issueModel(`acme/shop#${number}`, { id });
+// What a live refresh finds.
+type Parts = { mine?: Change[]; assigned?: Issue[]; ended?: EndedChange[]; closedIssues?: EndedIssue[] };
+const data = ({ closedIssues = [], ...parts }: Parts) => liveModel(me, { ...parts, endedIssues: closedIssues });
+type Lookups = Map<string, Hands | null>;
+
+// An issue assigned to me that alice closed 6h ago as completed, unless `fields` says otherwise.
+function closedIssue(fields: Partial<EndedIssue> = {}): EndedIssue {
   return {
     id: "I1",
+    key: "acme/shop#11",
+    repo: "acme/shop",
     number: 11,
     title: "Export fails",
     url: "https://github.com/acme/shop/issues/11",
     closedAt: hoursAgo(6),
-    stateReason: "COMPLETED",
-    repository,
-    timelineItems: { nodes: [{ actor: { login: "alice" } }] },
+    by: personAt("alice"),
+    reason: "completed",
     ...fields,
   };
 }
 
-function reopenSubject(fields: Partial<ReopenSubject> = {}): ReopenSubject {
-  return {
-    id: "P1",
-    number: 9,
-    title: "Retry webhooks",
-    url: "https://github.com/acme/shop/pull/9",
-    state: "OPEN",
-    repository,
-    timelineItems: { nodes: [{ createdAt: hoursAgo(1), actor: { login: "bob" } }] },
-    ...fields,
-  };
+// A closed PR of mine, looked up: open again, bob reopened it an hour ago, unless `fields` says otherwise.
+function reopenSubject(fields: Partial<Reopening> = {}): Reopening {
+  return { id: "P1", title: "Retry webhooks", state: "open", reopened: { by: personAt("bob"), at: hoursAgo(1) }, ...fields };
 }
 
 // One refresh of the ledger, as the service runs it: what the searches found and what the lookups said.
-function refresh(ledger: ChangeLedger, parts: Parameters<typeof data>[0] = {}, opts: { lookups?: Lookups; at?: Date; reopens?: ReopenLookups } = {}): ChangeLedger {
-  return nextLedger(ledger, data(parts), each(opts.lookups, hands), opts.at ?? NOW, 30, 35, each(opts.reopens, reopening));
+function refresh(ledger: ChangeLedger, parts: Parts = {}, opts: { lookups?: Lookups; at?: Date; reopens?: Map<string, Reopening | null> } = {}): ChangeLedger {
+  return nextLedger(ledger, data(parts), opts.lookups ?? new Map(), opts.at ?? NOW, 30, 35, opts.reopens ?? new Map());
 }
 // The note a refresh adds once a PR or issue's assignments are looked up, if any.
-const handedNote = (subject: AssignmentSubject) => refresh(EMPTY_LEDGER, {}, { lookups: new Map([[subject.id, subject]]) }).events[0] ?? null;
+const handedNote = (subject: Hands) => refresh(EMPTY_LEDGER, {}, { lookups: new Map([[subject.id, subject]]) }).events[0] ?? null;
 // The note a refresh adds for one of my PRs found merged or closed, or an issue of mine found closed.
-const endedNote = (pr: EndedPullRequest) => refresh(EMPTY_LEDGER, { ended: [pr] }).events[0] ?? null;
-const closedNote = (issue: ClosedIssue) => refresh(EMPTY_LEDGER, { closedIssues: [issue] }).events[0] ?? null;
+const endedNote = (pr: EndedChange) => refresh(EMPTY_LEDGER, { ended: [pr] }).events[0] ?? null;
+const closedNote = (issue: EndedIssue) => refresh(EMPTY_LEDGER, { closedIssues: [issue] }).events[0] ?? null;
 
 describe("who took my work out of my hands", () => {
   it("HIS-07: someone who unassigns me and assigns themselves took over", () => {
-    const change = handedNote(subject("PullRequest", ["phil"], [assigned("me", "me", 30), unassigned("me", "phil", 5), assigned("phil", "phil", 5)]));
+    const change = handedNote(subject("pr", ["phil"], [assigned("me", "me", 30), unassigned("me", "phil", 5), assigned("phil", "phil", 5)]));
     expect(change).toMatchObject({ kind: "took_over", actor: "phil", to: "phil", subject: "pr", at: hoursAgo(5) });
     expect(changeText(change, NOW)).toBe("phil took over 5h ago");
   });
 
   it("HIS-07: someone who moves it to a third person handed it to them; the one named is who took me off", () => {
-    const change = handedNote(subject("Issue", ["carol"], [assigned("me", "me", 30), assigned("carol", "dave", 6), unassigned("me", "alice", 5)]));
+    const change = handedNote(subject("issue", ["carol"], [assigned("me", "me", 30), assigned("carol", "dave", 6), unassigned("me", "alice", 5)]));
     expect(change).toMatchObject({ kind: "handed", actor: "alice", to: "carol" });
     expect(changeText(change, NOW)).toBe("alice handed it to carol 5h ago");
   });
 
   it("HIS-07: my PR with nobody assigned that someone assigns to another is handed over by whoever assigned them", () => {
-    expect(handedNote(subject("PullRequest", ["carol"], [assigned("carol", "dave", 3)]))).toMatchObject({ kind: "handed", actor: "dave", to: "carol" });
+    expect(handedNote(subject("pr", ["carol"], [assigned("carol", "dave", 3)]))).toMatchObject({ kind: "handed", actor: "dave", to: "carol" });
   });
 
   it("HIS-07: an issue I'm taken off with nobody on it says who unassigned me", () => {
-    const change = handedNote(subject("Issue", [], [assigned("me", "me", 30), unassigned("me", "bob", 72)]));
+    const change = handedNote(subject("issue", [], [assigned("me", "me", 30), unassigned("me", "bob", 72)]));
     expect(change).toMatchObject({ kind: "unassigned", actor: "bob" });
     expect(changeText(change, NOW)).toBe("bob unassigned you 3d ago");
   });
 
   it("HIS-07: stays silent for my own doing, work still mine, an unproven issue, or an issue closed by now", () => {
-    expect(handedNote(subject("PullRequest", ["carol"], [unassigned("me", "me", 2), assigned("carol", "me", 2)]))).toBeNull();
-    expect(handedNote(subject("PullRequest", ["me", "carol"], [assigned("carol", "dave", 2)]))).toBeNull();
+    expect(handedNote(subject("pr", ["carol"], [unassigned("me", "me", 2), assigned("carol", "me", 2)]))).toBeNull();
+    expect(handedNote(subject("pr", ["me", "carol"], [assigned("carol", "dave", 2)]))).toBeNull();
     // A PR of mine that nobody has is still mine.
-    expect(handedNote(subject("PullRequest", [], [unassigned("me", "dave", 2)]))).toBeNull();
+    expect(handedNote(subject("pr", [], [unassigned("me", "dave", 2)]))).toBeNull();
     // An issue that left my search without an unassign event: search lag or a coverage change, not a handover.
-    expect(handedNote(subject("Issue", [], []))).toBeNull();
-    expect(handedNote(subject("Issue", [], [unassigned("me", "bob", 2)], "CLOSED"))).toBeNull();
+    expect(handedNote(subject("issue", [], []))).toBeNull();
+    expect(handedNote(subject("issue", [], [unassigned("me", "bob", 2)], "closed"))).toBeNull();
   });
 
-  it("HIS-07: names nobody when GitHub doesn't say who", () => {
-    expect(changeText(handedNote(subject("Issue", [], [unassigned("me", null, 1)])), NOW)).toBe("unassigned you 1h ago");
+  it("HIS-07: names nobody when it isn't said who", () => {
+    expect(changeText(handedNote(subject("issue", [], [unassigned("me", null, 1)])), NOW)).toBe("unassigned you 1h ago");
   });
 });
 
 describe("my PRs others merged or closed", () => {
   it("HIS-07: a merge or a close by someone else is a note; my own isn't", () => {
     expect(changeText(endedNote(endedPr("P1", {})), NOW)).toBe("merged by dave 2h ago");
-    expect(endedNote(endedPr("P1", { mergedBy: { login: "Me" } }))).toBeNull();
-    const closed = endedPr("P2", { merged: false, mergedAt: null, mergedBy: null, timelineItems: { nodes: [{ actor: { login: "alice" } }] } });
+    expect(endedNote(endedPr("P1", { by: personAt("Me") }))).toBeNull();
+    const closed = closedPr("P2", "alice");
     expect(changeText(endedNote(closed), NOW)).toBe("closed by alice 2h ago, not merged");
-    expect(endedNote({ ...closed, timelineItems: { nodes: [{ actor: { login: "me" } }] } })).toBeNull();
+    expect(endedNote({ ...closed, by: me })).toBeNull();
   });
 
   it("HIS-07: a PR handed over before it ended is a handover, not a merge; one assigned after it ended is still my merge", () => {
-    const pr = endedPr("P1", { assignees: users("carol"), mergedBy: { login: "carol" } });
-    const lookup = (hours: number): Lookups => new Map([["P1", { ...subject("PullRequest", ["carol"], [assigned("carol", "carol", hours)]), id: "P1", state: "MERGED" }]]);
+    const pr = endedPr("P1", { assignees: [personAt("carol")], by: personAt("carol") });
+    const lookup = (hours: number): Lookups => new Map([["P1", { ...subject("pr", ["carol"], [assigned("carol", "carol", hours)]), id: "P1", state: "merged" }]]);
     const before = refresh(EMPTY_LEDGER, { ended: [pr] }, { lookups: lookup(5) });
     expect(before.events.map((event) => event.kind)).toEqual(["took_over"]);
     const after = refresh(EMPTY_LEDGER, { ended: [pr] }, { lookups: lookup(1) });
@@ -175,25 +161,25 @@ describe("keeping and clearing", () => {
 
 describe("ownership cycles", () => {
   it("HIS-07: a PR I took myself off is still mine until someone takes it, and that's who's named, when they took it", () => {
-    const self = handedNote(subject("PullRequest", ["carol"], [assigned("me", "me", 50), unassigned("me", "me", 40), assigned("carol", "carol", 3)]));
+    const self = handedNote(subject("pr", ["carol"], [assigned("me", "me", 50), unassigned("me", "me", 40), assigned("carol", "carol", 3)]));
     expect(self).toMatchObject({ kind: "took_over", actor: "carol", at: hoursAgo(3) });
-    const earlier = handedNote(subject("PullRequest", ["carol"], [unassigned("me", "dave", 40), assigned("carol", "carol", 3)]));
+    const earlier = handedNote(subject("pr", ["carol"], [unassigned("me", "dave", 40), assigned("carol", "carol", 3)]));
     expect(earlier).toMatchObject({ kind: "took_over", actor: "carol", at: hoursAgo(3) });
   });
 
   it("HIS-07: an old removal from an earlier round doesn't name who took it this time", () => {
     const events = [unassigned("me", "dave", 90), assigned("me", "me", 60), unassigned("me", "alice", 4), assigned("carol", "alice", 4)];
-    expect(handedNote(subject("Issue", ["carol"], events))).toMatchObject({ kind: "handed", actor: "alice", to: "carol", at: hoursAgo(4) });
+    expect(handedNote(subject("issue", ["carol"], events))).toMatchObject({ kind: "handed", actor: "alice", to: "carol", at: hoursAgo(4) });
   });
 });
 
 describe("the ledger between refreshes", () => {
-  const lookups = (...subjects: [string, AssignmentSubject | null][]): Lookups => new Map(subjects);
+  const lookups = (...subjects: [string, Hands | null][]): Lookups => new Map(subjects);
 
   it("HIS-07: on a first run, issues aren't missed but none count as gone; PRs others have are looked up once", () => {
     const now = { mine: [openPr("P1", "carol")], assigned: [issue("I1")] };
     expect(changeCandidates(EMPTY_LEDGER, data(now))).toEqual(["P1"]);
-    const ledger = refresh(EMPTY_LEDGER, now, { lookups: lookups(["P1", { ...subject("PullRequest", ["carol"], [assigned("carol", "dave", 2)]), id: "P1" }]) });
+    const ledger = refresh(EMPTY_LEDGER, now, { lookups: lookups(["P1", { ...subject("pr", ["carol"], [assigned("carol", "dave", 2)]), id: "P1" }]) });
     expect(ledger.assigned).toEqual({ I1: "acme/shop#5" });
     expect(ledger.handed).toEqual({ P1: "carol" });
     expect(ledger.events.map((event) => event.kind)).toEqual(["handed"]);
@@ -207,7 +193,7 @@ describe("the ledger between refreshes", () => {
     expect(changeCandidates(before, data(after))).toEqual(["I1"]);
     const failed = refresh(before, after);
     expect(failed.assigned).toEqual({ I1: "acme/shop#5" });
-    const still = refresh(before, after, { lookups: lookups(["I1", { ...subject("Issue", ["me"], []), id: "I1" }]) });
+    const still = refresh(before, after, { lookups: lookups(["I1", { ...subject("issue", ["me"], []), id: "I1" }]) });
     expect(still).toMatchObject({ assigned: {}, events: [] });
   });
 
@@ -286,14 +272,14 @@ describe("notes and History", () => {
 describe("issues closed and PRs reopened by others", () => {
   it("HIS-07: someone else closing an issue assigned to me is a note, completed or not planned; my own close isn't", () => {
     expect(changeText(closedNote(closedIssue()), NOW)).toBe("closed by alice 6h ago as completed");
-    expect(changeText(closedNote(closedIssue({ stateReason: "NOT_PLANNED" })), NOW)).toBe("closed by alice 6h ago as not planned");
-    expect(closedNote(closedIssue({ timelineItems: { nodes: [{ actor: { login: "me" } }] } }))).toBeNull();
+    expect(changeText(closedNote(closedIssue({ reason: "not_planned" })), NOW)).toBe("closed by alice 6h ago as not planned");
+    expect(closedNote(closedIssue({ by: me }))).toBeNull();
     const ledger = refresh(EMPTY_LEDGER, { closedIssues: [closedIssue()] });
     expect(ledger.events.map((event) => [event.kind, event.reason, event.actor])).toEqual([["issue_closed", "completed", "alice"]]);
   });
 
   it("HIS-07: a PR Attention Span saw closed is tracked, and reopening by someone else replaces its close with a note", () => {
-    const closed = endedPr("P1", { merged: false, mergedAt: null, mergedBy: null, timelineItems: { nodes: [{ actor: { login: "alice" } }] } });
+    const closed = closedPr("P1", "alice");
     const before = refresh(EMPTY_LEDGER, { ended: [closed] });
     expect(before.tracked.P1).toMatchObject({ key: "acme/shop#9" });
     // Still in the closed search: still closed, so not asked about [GH-01].
@@ -308,40 +294,40 @@ describe("issues closed and PRs reopened by others", () => {
   });
 
   it("HIS-07: my own reopen is silent, a failed lookup waits, and old events don't replay as a reopen", () => {
-    const closed = endedPr("P1", { merged: false, mergedAt: null, mergedBy: null });
+    const closed = closedPr("P1", null);
     const before = refresh(EMPTY_LEDGER, { ended: [closed] });
-    const mine = refresh(before, {}, { reopens: new Map([["P1", reopenSubject({ timelineItems: { nodes: [{ createdAt: hoursAgo(1), actor: { login: "me" } }] } })]]) });
+    const mine = refresh(before, {}, { reopens: new Map([["P1", reopenSubject({ reopened: { by: me, at: hoursAgo(1) } })]]) });
     // My own reopen is no note, but the close it undid leaves its week all the same.
     expect(mine.events).toEqual([]);
     expect(mine.tracked).toEqual({});
     // Nothing looked up (the batch failed): still tracked for next time.
     expect(refresh(before, { ended: [closed] }).tracked.P1).toBeDefined();
     // Still closed when looked up: keep watching it.
-    expect(refresh(before, {}, { reopens: new Map([["P1", reopenSubject({ state: "CLOSED" })]]) }).tracked.P1).toBeDefined();
+    expect(refresh(before, {}, { reopens: new Map([["P1", reopenSubject({ state: "closed" })]]) }).tracked.P1).toBeDefined();
     // A ledger with an old close but nothing tracked has no reopen to announce.
     expect(reopenCandidates({ ...before, tracked: {} })).toEqual([]);
   });
 
   it("HIS-07, GH-01: a merged PR stops being tracked, and nothing past the window is tracked, looked up or not", () => {
-    const closed = endedPr("P1", { merged: false, mergedAt: null, mergedBy: null });
+    const closed = closedPr("P1", null);
     const before = refresh(EMPTY_LEDGER, { ended: [closed] });
-    expect(refresh(before, {}, { reopens: new Map([["P1", reopenSubject({ state: "MERGED" })]]) }).tracked).toEqual({});
+    expect(refresh(before, {}, { reopens: new Map([["P1", reopenSubject({ state: "merged" })]]) }).tracked).toEqual({});
     const later = new Date(NOW.getTime() + 40 * 86_400_000);
-    expect(refresh(before, {}, { at: later, reopens: new Map([["P1", reopenSubject({ state: "CLOSED" })]]) }).tracked).toEqual({});
+    expect(refresh(before, {}, { at: later, reopens: new Map([["P1", reopenSubject({ state: "closed" })]]) }).tracked).toEqual({});
   });
 
   it("ATT-22, FRESH-03: my own unmerged closes and my merged PRs are finished work for Wrap up; others' closes aren't", () => {
-    const mine = endedPr("P1", { merged: false, mergedAt: null, mergedBy: null, timelineItems: { nodes: [{ actor: { login: "me" } }] } });
-    const theirs = endedPr("P2", { number: 10, merged: false, mergedAt: null, mergedBy: null, timelineItems: { nodes: [{ actor: { login: "alice" } }] } });
-    const merged = endedPr("P3", { number: 11, url: "https://github.com/acme/shop/pull/11" });
-    const byMe = endedPr("P4", { number: 12, url: "https://github.com/acme/shop/pull/12", mergedBy: { login: "ME" } });
+    const mine = closedPr("P1", "me");
+    const theirs = closedPr("P2", "alice", { key: "acme/shop#10", number: 10 });
+    const merged = endedPr("P3", { key: "acme/shop#11", number: 11, url: "https://github.com/acme/shop/pull/11" });
+    const byMe = endedPr("P4", { key: "acme/shop#12", number: 12, url: "https://github.com/acme/shop/pull/12", by: personAt("ME") });
     expect(ownClosed(data({ ended: [mine, theirs, merged, byMe] })).map((item) => [item.key, item.closedUnmerged, item.mergedBy])).toEqual([
       ["acme/shop#9", true, undefined],
       ["acme/shop#11", undefined, "dave"],
       ["acme/shop#12", undefined, undefined],
     ]);
     // Its branch comes along, for a session left on it [ATT-22].
-    expect(ownClosed(data({ ended: [{ ...mine, headRefName: "spike" }] }))[0].target.headRefName).toBe("spike");
+    expect(ownClosed(data({ ended: [{ ...mine, head: "spike" }] }))[0].target.headRefName).toBe("spike");
   });
 
   it("ATT-22: an archive acknowledges exactly the events on its work at that moment", () => {

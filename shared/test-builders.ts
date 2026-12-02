@@ -6,7 +6,7 @@ import { AttentionConfig } from "./config";
 import { parseKey } from "./identity";
 import { ITEM_LABEL, KIND_LABEL, LABEL, type SessionWorkspaceEntry } from "./item-sessions";
 import type { PaseoAgentEntry } from "./linked-sessions";
-import type { Change, Conversation, EndedChange, Issue, LiveData, Message, Person } from "../server/model";
+import type { Change, ClosedIssue, Conversation, EndedChange, HistoryData, Issue, LiveData, MergedChange, Message, Person } from "../server/model";
 
 // Times relative to a test's fixed `now`.
 export function clock(now: Date) {
@@ -155,4 +155,30 @@ export function viewMeta(fields: { config?: AttentionConfig; feed?: FeedStatus }
     newIssue: { repos: [] as string[], repo: null, profileId: null },
     revision: 1,
   };
+}
+
+// ---- Messages and History, as an adapter makes them ----
+
+// A comment by `author`, in its own words: it asks where it has a question mark and mentions me where it says @me; it tags
+// nobody and I haven't reacted, unless `fields` says otherwise.
+export function messageModel(author: Person | null, body: string, createdAt: string, fields: Partial<Message> = {}): Message {
+  const at = body.indexOf("@me");
+  return { author, body, createdAt, reacted: false, asks: body.includes("?"), tags: [], mention: at >= 0 ? { text: body, at } : null, ...fields };
+}
+
+// A change of mine merged at `mergedAt` by nobody known, closing nothing, unless `fields` says otherwise.
+export function mergedChangeModel(key: string, mergedAt: string, fields: Partial<MergedChange> = {}): MergedChange {
+  const { repo, number, title, url } = item(key, "done");
+  return { key, repo, number, title, url, mergedAt, mergedBy: null, labels: [], linked: [], closing: [], ...fields };
+}
+
+// An issue of mine closed as completed at `closedAt`, by nobody known, unless `fields` says otherwise.
+export function closedIssueModel(key: string, closedAt: string, fields: Partial<ClosedIssue> = {}): ClosedIssue {
+  const { repo, number, title, url } = item(key, "done");
+  return { key, repo, number, title, url, closedAt, notPlanned: false, closedBy: null, labels: [], ...fields };
+}
+
+// A History fetch for `viewer` that found nothing but what `fields` says.
+export function historyModel(viewer: Person, fields: Partial<HistoryData> = {}): HistoryData {
+  return { viewer, merged: [], reviewed: [], closed: [], referenced: {}, ...fields };
 }
