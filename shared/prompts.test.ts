@@ -83,6 +83,13 @@ describe("prompts", () => {
     }
   });
 
+  it("ATT-03: Start on a Jira issue asks for its key in the branch and the title, so what's made for it is linked; on GitHub's it doesn't", () => {
+    const hosts = { "acme.atlassian.net": { provider: "jira" as const, supports: [] } };
+    const jira = renderPrompt("start", { ...target, kind: "issue", repo: "acme.atlassian.net/OPS", number: 87, stack: [] }, "", config, hosts);
+    expect(jira).toContain("Name the branch after OPS-87 (as in OPS-87-short-description), and begin the title of the pull or merge request with it");
+    expect(renderPrompt("start", { ...target, kind: "issue", stack: [] }, "", config)).not.toMatch(/Name the branch/);
+  });
+
   it("SES-04: no template is filled with GitHub's words for another host's target", () => {
     expect(() => renderPrompt("fix", { ...target, repo: "gitlab.com/group/app" }, "", config)).toThrow("Attention Span doesn't work with gitlab.com yet.");
   });

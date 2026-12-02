@@ -132,6 +132,8 @@ export interface Change extends ItemRef {
   // The issues the provider says it closes, and the keys its description says it does.
   linkedIssues: ItemRef[];
   closing: string[];
+  // What its description calls issues kept apart from the code, as "OPS-87", on its own or in a link [ATT-03].
+  describes?: string[];
 }
 
 // The conversation on an issue or a change, with its last comments.

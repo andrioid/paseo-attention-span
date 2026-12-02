@@ -90,10 +90,13 @@ export const only = (...changes: SourceAction[]): Partial<Source> =>
 
 // GitHub, refreshed only as a test says with what it found, and any `others`.
 type Found = Parameters<ReturnType<typeof builders>["search"]>[0];
-export async function onGitHub(first: Found, { state = {}, others = [], config = {} }: { state?: unknown; others?: Source[]; config?: Record<string, unknown> } = {}) {
+export async function onGitHub(
+  first: Found,
+  { state = {}, others = [], adapters = [], config = {} }: { state?: unknown; others?: Source[]; adapters?: Port["adapters"]; config?: Record<string, unknown> } = {},
+) {
   const { search } = builders(new Date(START));
   const { details } = fixture(new Date(START));
-  const h = harness(Object.assign(config, { refreshMinutes: 600 }), async () => search({}), { state, others });
+  const h = harness(Object.assign(config, { refreshMinutes: 600 }), async () => search({}), { state, others, adapters });
   const serve = (found: Found) => void h.github.live.mockImplementation(async () => ({ data: search(found), details: { ...details, issues: {}, mergeState: {} } }));
   serve(first);
   await h.start();

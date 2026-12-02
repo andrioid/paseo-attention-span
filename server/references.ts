@@ -1,6 +1,6 @@
 // Which issue a PR or stack works on, from what its provider links and what its descriptions say [ATT-03, HIS-01].
 
-import { itemKey, repoOf, repoPlace } from "../shared/identity";
+import { issueNames, itemKey, repoOf, repoPlace } from "../shared/identity";
 
 export interface IssueRef {
   repo: string;
@@ -20,6 +20,87 @@ function prose(body: string): string {
     .replace(/^\s*(```|~~~)[\s\S]*?^\s*\1.*$/gm, "")
     .replace(/`[^`\n]*`/g, "")
     .replace(/^\s*>.*$/gm, "");
+}
+
+const DESCRIBED = 65_536;
+
+// What a description calls issues kept apart from the code ("OPS-87", or a link to it), in order, as it's said [ATT-03]. One
+// pass over its lines, leaving out what prose() does, and indented code and GitLab's >>> quotes. Only its first 64 KiB, cut
+// at a line's end, so no name is cut short, and what's open there stays left out.
+export function describedNames(body: string | null | undefined): string[] {
+  let text = (body ?? "").replace(/\r/g, "");
+  if (text.length > DESCRIBED) text = text.slice(0, text.lastIndexOf("\n", DESCRIBED) + 1);
+  const said: string[] = [];
+  let fence: string | null = null;
+  let quote = false;
+  let blank = true;
+  let indented = false;
+  for (const line of text.split("\n")) {
+    // A fenced block: what's in it is code, comment marks too, and only a fence line alone closes it.
+    if (fence) {
+      const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1];
+      if (close && close[0] === fence[0] && close.length >= fence.length) fence = null;
+      blank = false;
+      continue;
+    }
+    const open = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    if (open) {
+      fence = open;
+      continue;
+    }
+    const trimmed = line.trimStart();
+    if (trimmed.startsWith(">>>")) quote = !quote;
+    else if (!quote && !trimmed.startsWith(">")) {
+      // Indented code starts after a blank line, and goes on while lines stay indented.
+      indented = /^( {4}|\t)/.test(line) && (blank || indented);
+      if (!indented) said.push(line);
+    }
+    blank = !trimmed;
+  }
+  return issueNames(withoutCodeOrComments(said.join("\n")));
+}
+
+// Without inline code or template comments, whichever starts first, as Markdown reads them: a run of backticks goes to the
+// next run as long, across lines too (one with none as long after it is just backticks), and a comment to its end. Once
+// through: each run is paired by where the next one as long is, and each mark is looked for once past where the last ended.
+function withoutCodeOrComments(text: string): string {
+  const runs = [...text.matchAll(/`+/g)].map((match) => ({ at: match.index, length: match[0].length }));
+  const byLength = new Map<number, number[]>();
+  for (const [index, run] of runs.entries()) {
+    const same = byLength.get(run.length);
+    if (same) same.push(index);
+    else byLength.set(run.length, [index]);
+  }
+  const next = new Map<number, number>();
+  let kept = "";
+  let from = 0;
+  let index = 0;
+  let comment = text.indexOf("<!--");
+  for (;;) {
+    while (index < runs.length && runs[index].at < from) index++;
+    if (comment >= 0 && comment < from) comment = text.indexOf("<!--", from);
+    const run = runs[index];
+    if (!run && comment < 0) break;
+    if (comment >= 0 && (!run || comment < run.at)) {
+      const end = text.indexOf("-->", comment + 4);
+      kept += text.slice(from, comment);
+      from = end < 0 ? text.length : end + 3;
+      continue;
+    }
+    const same = byLength.get(run.length)!;
+    let at = next.get(run.length) ?? 0;
+    while (at < same.length && same[at] <= index) at++;
+    next.set(run.length, at);
+    if (at === same.length) {
+      kept += text.slice(from, run.at + run.length);
+      from = run.at + run.length;
+      continue;
+    }
+    const close = runs[same[at]];
+    kept += text.slice(from, run.at);
+    from = close.at + close.length;
+  }
+  return kept + text.slice(from);
 }
 
 // The issues a description closes with a keyword ("Closes #12"); plain mentions don't count.

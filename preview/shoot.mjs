@@ -872,6 +872,47 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
         await start();
       }
     },
+    // Jira and Bitbucket beside GitHub: a Jira issue leads the pull request a Bitbucket branch names, and the one a GitHub
+    // description names [ATT-03].
+    "jira-links": async () => {
+      // From a card's title to its bottom.
+      const cardShot = (name, title) =>
+        capture(name, () =>
+          band(title, () =>
+            // The widest box around the card's own "more" that holds no other card's.
+            page
+              .getByRole("button", { name: `${title}, more` })
+              .first()
+              .evaluate((more) => {
+                let card = more;
+                while (card.parentElement && card.parentElement.querySelectorAll('[aria-label$=", more"]').length === 1) card = card.parentElement;
+                return Math.ceil(card.getBoundingClientRect().bottom) + 16;
+              }),
+          ),
+        );
+      try {
+        await writeFile(jiraPath, "");
+        await writeFile(bitbucketPath, "");
+        // Hosts are looked for as Settings opens.
+        await tab("Doing");
+        await page.getByRole("button", { name: "Attention Span settings" }).click();
+        for (const host of ["acme.atlassian.net", "bitbucket.org"]) await page.getByRole("switch", { name: host }).waitFor({ timeout: 15000 });
+        await page.goto("http://127.0.0.1:6767/", { waitUntil: "domcontentloaded" });
+        await openAttention();
+        await tab("Doing");
+        for (const title of ["Settlement webhooks get lost on timeouts", "Find what slows the order pages"])
+          await page
+            .getByRole("button", { name: `${title}, more` })
+            .first()
+            .waitFor({ timeout: 20000 });
+        await cardShot("jira-links-bitbucket", "Settlement webhooks get lost on timeouts");
+        await cardShot("jira-links-github", "Find what slows the order pages");
+      } finally {
+        await rm(jiraPath, { force: true });
+        await rm(bitbucketPath, { force: true });
+        await start();
+      }
+    },
     // GitLab beside GitHub, after Settings said it couldn't be checked. Hosts are looked for as Settings opens, so it lists them and,
     // afterwards, leaves them out again.
     gitlab: async () => {

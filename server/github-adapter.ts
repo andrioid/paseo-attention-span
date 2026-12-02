@@ -24,7 +24,7 @@ import type {
 import { asksQuestion, plainText, taggedIn } from "./markdown";
 import type { Change, Conversation, EndedChange, EndedIssue, Hands, HistoryData, Issue, ItemRef, LiveData, Message, Person, ReferencedIssue, Reopening, Review, Thread } from "./model";
 import { prKey } from "./queries";
-import { closingRefs, refKey } from "./references";
+import { closingRefs, describedNames, refKey } from "./references";
 
 // GitHub's payloads as Attention Span's models. Where GitHub says nothing, this says what that means on GitHub: an unknown
 // merge state or mergeability lets it merge, a missing behind count is 0 (null is one that couldn't be read), and what's
@@ -157,6 +157,7 @@ function change(pr: PullRequestNode, details: Details, me: string): Change {
     comments: pr.comments.nodes.map((comment) => message(comment, me, pr.url)),
     linkedIssues: pr.closingIssuesReferences.nodes.map(ref),
     closing: closing(pr.body, repository.nameWithOwner),
+    describes: describedNames(pr.body),
   };
 }
 

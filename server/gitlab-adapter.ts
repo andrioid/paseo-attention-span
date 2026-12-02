@@ -3,7 +3,7 @@ import { itemKey, repoOf } from "../shared/identity";
 import { sameName } from "../shared/names";
 import { asksQuestion, gitLabTags, plainText } from "./markdown";
 import type { Change, ClosedIssue, Conversation, EndedChange, EndedIssue, Hands, Issue, ItemRef, MergedChange, Message, Person, ReferencedIssue, Review, ReviewedChange, Thread } from "./model";
-import { gitLabClosingRefs, refKey } from "./references";
+import { describedNames, gitLabClosingRefs, refKey } from "./references";
 
 // GitLab's payloads as Attention Span's models. Where GitLab says nothing, the fact is left out. Pure, like the classifier it feeds.
 
@@ -378,6 +378,7 @@ export function change(mr: MergeRequest, at: Context): Change | null {
     comments,
     linkedIssues: listed(mr.workItemRelations).flatMap(({ workItem: issue }) => (issue?.project && issue.state === "OPEN" ? [ref(issue, issue.project.fullPath, "#", at)] : [])),
     closing: closing(mr.description, mr.project.fullPath, at),
+    describes: describedNames(mr.description),
   };
 }
 

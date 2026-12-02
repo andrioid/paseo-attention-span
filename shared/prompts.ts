@@ -1,6 +1,6 @@
 import { type ActionId, type Hosts, ownStack, reviewAgain, type Target } from "./attention";
 import type { AttentionConfig, SessionKind } from "./config";
-import { providerOf } from "./identity";
+import { issueName, itemKey, providerOf } from "./identity";
 import { WORDS } from "./words";
 
 // Built-in prompt templates, one set for every provider [SES-04]. A template in config.json replaces one.
@@ -76,7 +76,7 @@ Rebase it onto the latest {{base}} the same way as any update: \`git rebase --up
 
   start: `Start work on issue {{repo}}{{sigil}}{{number}} "{{title}}" ({{url}}).
 
-Read the issue and the code it touches, then propose a plan before changing anything.
+Read the issue and the code it touches, then propose a plan before changing anything.{{naming}}
 
 {{context}}`,
 };
@@ -110,6 +110,12 @@ export const ACTION_SESSION: Partial<Record<ActionId, SessionKind>> = {
   start: "start",
 };
 
+// An issue kept apart from the code is linked by its name in what's made for it, so that's asked for [ATT-03].
+function naming(target: Target, sigil: string): string {
+  const name = target.kind === "issue" && sigil === "-" ? issueName(itemKey(target.repo, target.number, "-")) : null;
+  return name ? ` Name the branch after ${name} (as in ${name}-short-description), and begin the title of the pull or merge request with it, so the work is linked to the issue.` : "";
+}
+
 export function renderPrompt(kind: SessionKind, target: Target, context: string, config: Pick<AttentionConfig, "prompts">, hosts?: Hosts): string {
   const stack = target.stack ?? [];
   const reviewStack = kind === "review" && stack.length > 1;
@@ -133,6 +139,7 @@ export function renderPrompt(kind: SessionKind, target: Target, context: string,
     stack: numbers(shown, " → "),
     review: numbers(asking.length ? asking : shown, ", "),
     context: context.trim(),
+    naming: naming(target, sigil.issue),
   };
   return template.replace(/\{\{(\w+)\}\}/g, (match, name: string) => values[name] ?? match).trim();
 }

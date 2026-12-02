@@ -438,7 +438,8 @@ export function classify({ data, config, now, untold }: ClassifyInput): Attentio
   // called, and the bottom PR as it's listed beneath them.
   const unitCard = ({ stack, own, ...unit }: Unit): Item => {
     const [bottom] = stack;
-    const names = [...new Set([...own.map((pr) => pr.head), ...own.map((pr) => pr.title)].flatMap(issueNames))];
+    // Branches first, then titles, then descriptions.
+    const names = [...new Set([...[...own.map((pr) => pr.head), ...own.map((pr) => pr.title)].flatMap(issueNames), ...own.flatMap((pr) => pr.describes ?? [])])];
     return {
       ...led(bottom, "pr", unit.section, bottom.draft),
       chips: unit.chips,
