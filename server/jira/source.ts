@@ -216,10 +216,6 @@ function jiraSource(ask: AskTwg, host: string): Source {
         unclaimedFrom: keys.length ? "config" : "none",
       };
     },
-    // Nothing of it is followed into others' hands.
-    hands: async () => new Map(),
-    reopenings: async () => new Map(),
-    issues: async () => ({}),
 
     // Jira reads a day by my time zone there, so one more is asked for.
     async history(config, now, timeZone, partly) {

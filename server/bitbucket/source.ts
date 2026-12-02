@@ -338,9 +338,6 @@ function bitbucketSource(unlimited: AskBkt, now: () => number): Source {
     covers: true,
     cardsOf: (login) => void (account = login),
     live,
-    hands: async () => new Map(),
-    reopenings: async () => new Map(),
-    issues: async () => ({}),
 
     // Mine that merged in History's weeks. Pull requests can't be listed by who reviewed them, so Reviewed has none from here.
     async history(config, at, timeZone, partly: Partly) {

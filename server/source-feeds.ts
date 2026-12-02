@@ -346,7 +346,10 @@ export class SourceFeeds {
     const { mentionDays } = this.service.config();
     const unseen: string[] = [];
     const missed = (id: string) => void unseen.push([...data.mine, ...data.ended].find((of) => of.id === id)?.key ?? ledger.tracked[id]?.key ?? ledger.assigned?.[id] ?? id);
-    const [lookups, reopens] = await Promise.all([this.source.hands(changeCandidates(ledger, data), missed), this.source.reopenings(reopenCandidates(ledger, data), missed)]);
+    const [lookups, reopens] = await Promise.all([
+      this.source.hands?.(changeCandidates(ledger, data), missed) ?? new Map(),
+      this.source.reopenings?.(reopenCandidates(ledger, data), missed) ?? new Map(),
+    ]);
     if (unseen.length) partly(`Couldn't tell what others did to it: ${named(unseen)}.`);
     // A Got it tapped, or an archive acknowledging, while the lookups ran still counts, and decides too, so a handover
     // cleared meanwhile survives its work coming back.
@@ -419,7 +422,7 @@ export class SourceFeeds {
   // up keeps asking.
   private async askOff(partly: Partly): Promise<string[]> {
     const { asks } = this;
-    if (asks.length === 0) return [];
+    if (asks.length === 0 || !this.source.issues) return [];
     const found = await this.source
       .issues(
         asks.map((ask) => ({ repo: ask.repo, number: ask.number })),
