@@ -18,7 +18,7 @@ import type { IssueRef } from "./references";
 import type { SessionContext } from "./session-context";
 
 // A source is one host Attention Span works with: what it reads there, answered in its own models (model.ts), and what it
-// does there. GitHub's is github-source.ts; the port lists them or the adapters that do, and the service finds one by host. Each has its own feeds,
+// does there. GitHub's is github/source.ts; the port lists them or the adapters that do, and the service finds one by host. Each has its own feeds,
 // pending changes, notes and schedule (source-feeds.ts), so one that fails or answers late affects no other.
 
 // Answered for someone else than the rest of its refresh, or than a tap's cards are: it fails [PRIV-01]. `done` is a change that

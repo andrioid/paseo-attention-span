@@ -4,8 +4,8 @@ import { changeText, type OthersChange } from "../shared/changes";
 import { change, feed, item, viewMeta } from "../shared/test-builders";
 import { acknowledge, type ChangeLedger, changeCandidates, changeItems, EMPTY_LEDGER, nextLedger, ownClosed, reopenCandidates, withGotIt } from "./changes";
 import { builders } from "./fixture";
-import { hands, liveData, reopening } from "./github-adapter";
-import type { AssignmentEvent, AssignmentSubject, ClosedIssue, EndedPullRequest, PickableNode, PullRequestNode, ReopenSubject } from "./github-types";
+import { hands, liveData, reopening } from "./github/adapter";
+import type { AssignmentEvent, AssignmentSubject, ClosedIssue, EndedPullRequest, PickableNode, PullRequestNode, ReopenSubject } from "./github/types";
 import { buildView } from "./view";
 
 const NOW = new Date("2026-11-13T12:00:00Z");

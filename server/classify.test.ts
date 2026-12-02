@@ -5,10 +5,10 @@ import { AttentionConfig, nextUpSources } from "../shared/config";
 import { changeItems, EMPTY_LEDGER } from "./changes";
 import * as classifier from "./classify";
 import { alice, bob, bot, builders, fixture, fixtureChanges, fixtureGotIt, me, REPO } from "./fixture";
-import { historyData, liveData } from "./github-adapter";
-import type { Details, HistoryResult } from "./github-types";
+import { historyData, liveData } from "./github/adapter";
+import type { Details, HistoryResult } from "./github/types";
 import { item } from "../shared/test-builders";
-import { detailsQuery, HISTORY_SEARCHES, mergeUnclaimed, requiredChecks, searchQuery, searchVariables, unclaimedSearches } from "./queries";
+import { detailsQuery, HISTORY_SEARCHES, mergeUnclaimed, requiredChecks, searchQuery, searchVariables, unclaimedSearches } from "./github/queries";
 
 const NOW = new Date("2026-10-28T12:00:00Z"); // a Wednesday
 const config = AttentionConfig.parse({ orgs: ["acme"] });

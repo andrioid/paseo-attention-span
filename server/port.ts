@@ -6,15 +6,15 @@ import type { PaseoAgentEntry } from "../shared/linked-sessions";
 import { everyPage } from "../shared/paging";
 import { archiveSessions } from "./archive";
 import type { ChangeLedger } from "./changes";
-import { gitLabHost } from "./gitlab-source";
-import { gitHubOnGh } from "./github-source";
-import { bitbucketCloud } from "./bitbucket-source";
-import { runBkt } from "./bkt";
-import { runGlab } from "./glab";
-import { jiraSite } from "./jira-source";
+import { gitLabHost } from "./gitlab/source";
+import { gitHubOnGh } from "./github/source";
+import { bitbucketCloud } from "./bitbucket/source";
+import { runBkt } from "./bitbucket/bkt";
+import { runGlab } from "./gitlab/glab";
+import { jiraSite } from "./jira/source";
 import type { Adapter, Source } from "./source";
 import type { Store } from "./store";
-import { runTwg } from "./twg";
+import { runTwg } from "./jira/twg";
 
 type Paseo = PluginHandlerContext["paseo"];
 

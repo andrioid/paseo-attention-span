@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GH } from "../server/setup";
+import { GH } from "../server/github/setup";
 import { checklistIntro, coverageTitle, feedLine, hostLines, hostRows, projectsLine } from "./hosts";
 import { feed } from "./test-builders";
 import type { CliStatus, HostStatus, SetupStatus } from "./setup";

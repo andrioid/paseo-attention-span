@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { AttentionView, Item } from "../shared/attention";
-import { bitbucketCloud } from "./bitbucket-source";
-import { bitbucket, HOST as BITBUCKET, made as madeOnBitbucket, me as meOnBitbucket, key as bitbucketKey, reviewer, bob, HOUR } from "./fake-bitbucket";
-import { jira, key as jiraKey, mine } from "./fake-jira";
+import { bitbucketCloud } from "./bitbucket/source";
+import { bitbucket, HOST as BITBUCKET, made as madeOnBitbucket, me as meOnBitbucket, key as bitbucketKey, reviewer, bob, HOUR } from "./bitbucket/fake";
+import { jira, key as jiraKey, mine } from "./jira/fake";
 import { builders } from "./fixture";
-import { jiraSite } from "./jira-source";
+import { jiraSite } from "./jira/source";
 import { at, harness, now, onGitHub, START } from "./test-harness";
 
 // Jira's issues leading the pull requests made for them on Bitbucket and GitHub, each from its real adapter [ATT-03].
