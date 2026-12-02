@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AttentionView } from "../shared/attention";
-import { bob, builders, REPO as SHOP } from "./fixture";
+import { bob, builders, REPO as SHOP } from "./github/builders";
 import { bitbucket, made as madeOn, reviewer, user as bitbucketUser } from "./bitbucket/fake";
 import { runBkt } from "./bitbucket/bkt";
 import { bitbucketCloud } from "./bitbucket/source";
@@ -494,7 +494,6 @@ function mockSite(provider: ProviderId, host: string, path: string): Site {
 async function shown(site: Pick<Site, "port">, config: object = {}) {
   const h = harness(
     { refreshMinutes: 600, nextUp: { repos: [] }, ...config },
-    undefined,
     site.port(() => h.clock()),
   );
   await h.start();

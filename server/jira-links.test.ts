@@ -3,9 +3,9 @@ import type { AttentionView, Item } from "../shared/attention";
 import { bitbucketCloud } from "./bitbucket/source";
 import { bitbucket, HOST as BITBUCKET, made as madeOnBitbucket, me as meOnBitbucket, key as bitbucketKey, reviewer, bob, HOUR } from "./bitbucket/fake";
 import { jira, key as jiraKey, mine } from "./jira/fake";
-import { builders } from "./fixture";
 import { jiraSite } from "./jira/source";
-import { at, harness, now, onGitHub, START } from "./test-harness";
+import { changeModel, personAt } from "../shared/test-builders";
+import { at, harness, now, START } from "./test-harness";
 
 // Jira's issues leading the pull requests made for them on Bitbucket and GitHub, each from its real adapter [ATT-03].
 
@@ -18,7 +18,7 @@ const beneath = (view: AttentionView, of: string) => card(view, of)?.children.ma
 async function onJiraAndBitbucket(prs: ReturnType<typeof madeOnBitbucket>[]) {
   const site = { jira: jira([mine("OPS-87"), mine("OPS-88")]), bitbucket: bitbucket() };
   site.bitbucket.site.prs = prs;
-  const h = harness({ refreshMinutes: 600 }, undefined, { gitHub: false, adapters: [jiraSite(site.jira.run, () => START), bitbucketCloud(site.bitbucket.run, () => START)] });
+  const h = harness({ refreshMinutes: 600 }, { gitHub: false, adapters: [jiraSite(site.jira.run, () => START), bitbucketCloud(site.bitbucket.run, () => START)] });
   await h.start();
   return { ...h, site };
 }
@@ -49,14 +49,15 @@ describe("a Jira issue and its pull request on Bitbucket", () => {
 });
 
 describe("a Jira issue and its pull request on GitHub", () => {
-  const { pr } = builders(new Date(START));
+  const pr = (fields: Parameters<typeof changeModel>[2]) => changeModel("acme/shop#101", personAt("me"), fields);
 
   it.each([
-    ["its branch", pr(101, { headRefName: "OPS-88-export" })],
-    ["its description", pr(101, { headRefName: "export", body: "Jira: OPS-88" })],
+    ["its branch", pr({ head: "OPS-88-export" })],
+    ["its description", pr({ head: "export", describes: ["OPS-88"] })],
   ])("ATT-03: named by %s, it's beneath the issue, which leaves Next up", async (_by, found) => {
     const { run } = jira([mine("OPS-87"), mine("OPS-88")]);
-    const h = await onGitHub({ mine: [found] }, { adapters: [jiraSite(run, () => START)] });
+    const h = harness({ refreshMinutes: 600 }, { gitHub: { live: { mine: [found] } }, adapters: [jiraSite(run, () => START)] });
+    await h.start();
     const view = await now(h.service);
     expect(beneath(view, jiraKey("OPS-88"))).toEqual(["acme/shop#101"]);
     expect(nextUp(view)).toEqual([jiraKey("OPS-87")]);

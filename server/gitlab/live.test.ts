@@ -185,7 +185,7 @@ function gitLab(
 // The service on it, allowing actions GitLab's source will have, so what it would offer shows; or only its own.
 async function shown(site: ReturnType<typeof gitLab>, config: Record<string, unknown> = {}) {
   const adapter = gitLabHost(site.run);
-  const h = harness({ refreshMinutes: 600, ...config }, undefined, { adapters: [allowing(adapter)] });
+  const h = harness({ refreshMinutes: 600, ...config }, { adapters: [allowing(adapter)] });
   await h.start();
   const refresh = () => (h.jump(MINUTE), h.service.get("live"));
   return { ...h, refresh, view: await now(h.service) };

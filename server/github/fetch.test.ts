@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { AttentionConfig } from "../../shared/config";
 import { gitHub, lookupBatches, mergeIssueFields, projectStatuses, readDetails } from "./fetch";
-import { builders } from "../fixture";
+import { builders } from "./builders";
 import type { GraphqlFailure } from "./gh";
 import { prKey, unclaimedSearches } from "./queries";
 

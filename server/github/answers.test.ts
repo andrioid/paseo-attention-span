@@ -1,11 +1,10 @@
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AttentionView } from "../../shared/attention";
-import { gitHub } from "./fetch";
-import { bob, builders, REPO } from "../fixture";
-import { graphql, graphqlResult } from "./gh";
+import { bob, builders, REPO } from "./builders";
+import { gitHubOnGh } from "./source";
 import { historyClear, isClear } from "../../shared/still";
-import { at, harness, MINUTE, never, notes, now, settle, START } from "../test-harness";
+import { at, harness, MINUTE, notes, now, settle, START } from "../test-harness";
 
 // What GitHub leaves out of an answer, from what gh prints to what the view then shows.
 
@@ -70,9 +69,7 @@ const HIDDEN = { type: "FORBIDDEN", message: "Resource protected by organization
 
 // The service on gh, refreshed only as a test says.
 async function onGh(config = {}) {
-  const real = gitHub({ graphql, graphqlResult });
-  const h = harness({ refreshMinutes: 600, ...config }, real.history);
-  for (const name of ["login", "live", "hands", "reopenings", "issues", "probeProjects"] as const) h.github[name].mockImplementation(real[name] as never);
+  const h = harness({ refreshMinutes: 600, ...config }, { gitHub: false, adapters: (clock) => [gitHubOnGh(clock)] });
   await h.start();
   return { ...h, view: await now(h.service), refresh: (feed: "live" | "history" = "live") => (h.jump(MINUTE), h.service.get(feed)) };
 }
@@ -412,8 +409,8 @@ describe("a refresh partly updated", () => {
     expect(calm(view)).toBe(settled);
     const saved = JSON.parse(JSON.stringify(h.saved.at(-1)));
     const restarted = async (state: object) => {
-      const silent = harness({ refreshMinutes: 600 }, never, { state });
-      silent.github.live.mockImplementation(never);
+      const silent = harness({ refreshMinutes: 600 }, { gitHub: {}, state });
+      for (const feed of ["live", "history"] as const) silent.github.hold(feed);
       await silent.start();
       return now(silent.service);
     };
@@ -422,9 +419,7 @@ describe("a refresh partly updated", () => {
     const old = await restarted({ ...saved, [feed]: { ...saved[feed], partly: saved[feed].partly.map(({ text }: { text: string }) => text) } });
     expect([calm(old), problems(old, feed)]).toEqual([false, problems(view, feed)]);
     // Still so after a restart, and beside a later failure, as the list is the same.
-    const again = harness({ refreshMinutes: 600 }, never, { state: saved });
-    again.github.live.mockRejectedValue(new Error("down"));
-    again.github.history.mockRejectedValue(new Error("down"));
+    const again = harness({ refreshMinutes: 600 }, { gitHub: { down: { live: "down", history: "down" } }, state: saved });
     await again.start();
     expect(problems(await now(again.service), feed)).toContain(name);
     again.jump(MINUTE);

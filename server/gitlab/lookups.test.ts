@@ -191,7 +191,7 @@ function gitLab() {
 type Site = ReturnType<typeof gitLab>;
 
 async function shown(site: Site) {
-  const h = harness({ refreshMinutes: 600 }, undefined, { adapters: [allowing(gitLabHost(site.run))] });
+  const h = harness({ refreshMinutes: 600 }, { adapters: [allowing(gitLabHost(site.run))] });
   await h.start();
   const refresh = (feed: "live" | "history" = "live") => (h.jump(MINUTE), h.service.get(feed));
   return { ...h, refresh, view: await now(h.service), source: h.service.source(REPO) };
@@ -472,7 +472,7 @@ describe("a GitLab that's slow to answer", () => {
     const site = gitLab();
     site.mine = [mr(1)];
     const config: { hostsOff: string[] } = { hostsOff: [HOST] };
-    const h = harness(config, undefined, { adapters: [gitLabHost(site.run)] });
+    const h = harness(config, { adapters: [gitLabHost(site.run)] });
     h.store.saveHost = async (_host, on) => AttentionConfig.parse(Object.assign(config, { hostsOff: on ? [] : [HOST] }));
     await h.start();
     site.takesMs = 30_000;

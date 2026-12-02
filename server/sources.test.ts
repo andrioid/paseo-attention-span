@@ -4,17 +4,17 @@ import { actionDetail, asksReviewers, issueOffers, sheetPlan } from "../shared/i
 import { wrapItems } from "../shared/wrap-up";
 import { renderPrompt } from "../shared/prompts";
 import { historyClear, isClear, nextUpClear, waitingClear } from "../shared/still";
-import { agent, changeModel, endedModel, issueModel, paseoAgent, personAt, startedAgent } from "../shared/test-builders";
+import { agent, changeModel, endedModel, issueModel, mergedChangeModel, paseoAgent, personAt, startedAgent } from "../shared/test-builders";
+import { GITHUB_HOST } from "../shared/identity";
 import { EMPTY_LEDGER } from "./changes";
 import type { AttentionService } from "./service";
-import { builders, fixture, REPO } from "./fixture";
+import { REPO } from "./mock/preview-github";
 import { fixtureChanges } from "./mock/preview";
 import {
   at,
   both,
   type Both,
   type BothOptions,
-  checksDone,
   deferred,
   doing,
   finished,
@@ -25,7 +25,6 @@ import {
   HOST,
   mergedModel,
   MINUTE,
-  never,
   noHistory,
   noted,
   notedOn,
@@ -39,9 +38,8 @@ import {
   SETTLES,
   START,
 } from "./test-harness";
-import type { HistoryData } from "./model";
+import type { Change, HistoryData } from "./model";
 import type { MockAdapter } from "./mock/source";
-import type { LiveFound } from "./source";
 import { SETTLE_MS } from "./view";
 
 // Two sources: GitHub, and one made up with the same repositories, numbers and people on another host (#81). Neither may
@@ -66,7 +64,7 @@ describe("one view of two sources", () => {
     const alone = harness({ refreshMinutes: 60 });
     await alone.start();
     const expected = await now(alone.service);
-    const { service, start } = harness({ refreshMinutes: 60 }, undefined, { mocks: (clock) => [fixtureHost(HOST, clock)] });
+    const { service, start } = harness({ refreshMinutes: 60 }, { mocks: (clock) => [fixtureHost(HOST, clock)] });
     await start();
     const view = await now(service);
     expect(onGitHub(doing(view))).toEqual(doing(expected));
@@ -176,8 +174,7 @@ describe("one source failing", () => {
 
   it("ATT-18, ATT-20: GitHub never fetched yet, the other's items show, nothing is calm, and the other's account isn't taken for mine there", async () => {
     const { service, github, start } = await both({ start: false });
-    github.live.mockImplementation(never);
-    github.history.mockImplementation(never);
+    for (const feed of ["live", "history"] as const) github.hold(feed);
     await start();
     const view = await now(service);
     expect(doing(view)).toContain(OTHER_KEY);
@@ -202,8 +199,7 @@ describe("one source failing", () => {
     const none = { mine: [], reviews: [], mentions: [], involved: [] };
     const nothing = (side: string) => {
       if (side === OTHER_KEY) return finds(other, () => none);
-      const { data, details } = fixture(new Date(START));
-      return github.live.mockResolvedValue({ data: { ...data, ...builders(new Date(START)).search({}) }, details });
+      github.has.live = { ...github.has.live, ...none };
     };
     nothing(own);
     expect((await service.get("live")).dismissed.doing).toBe(1);
@@ -319,8 +315,7 @@ describe("what a source can't do", () => {
     expect(sheet(merges)).toEqual(["Merge", "github", "start", "dismiss"]);
     expect(sheet(ours(merges))).toEqual(["github", "start", "dismiss"]);
     expect(card(ours(merges)).section).toBe("ready");
-    const alone = harness({ refreshMinutes: 60 });
-    alone.github.live.mockImplementation(async (_config, when) => checksDone(fixture(when)));
+    const alone = harness({ refreshMinutes: 60 }, { gitHub: fixtureHas(GITHUB_HOST, new Date(START), { done: true }) });
     await alone.start();
     const actions = (of: AttentionView) => of.doing.flatMap(({ items }) => items.filter((item) => !item.key.startsWith(HOST)).map((item) => [item.key, item.actions]));
     expect(actions(view)).toEqual(actions(await now(alone.service)));
@@ -406,8 +401,7 @@ describe("what others did", () => {
   it("HIS-06: work out of my hands on one is still my finished work on the other", async () => {
     const [handed] = fixtureChanges(new Date(START)).filter((event) => event.kind === "took_over");
     const { service, github, other, start } = await both({ state: { changes: { ...EMPTY_LEDGER, events: [handed] } }, start: false });
-    const merged = { number: handed.number, title: "Split", url: "u", mergedAt: at(-MINUTE), repository: { nameWithOwner: REPO }, closingIssuesReferences: { nodes: [] } };
-    github.history.mockResolvedValue({ viewer: { login: "me", id: "U" }, merged: { nodes: [merged] }, reviewed: { nodes: [] }, closed: { nodes: [] } });
+    github.has.history = { merged: [mergedChangeModel(handed.key, at(-MINUTE), { title: "Split", url: "u" })] };
     other.has.history = { merged: [mergedModel(handed.number)] };
     await start();
     expect(finished(await now(service))).toEqual([ours(handed.key)]);
@@ -434,12 +428,12 @@ describe("extra refreshes", () => {
     expect(await news()).toEqual(["github", "other"]);
   });
 
-  const running = async ({ github }: Both) => void github.live.mockImplementationOnce(async (_config, when) => fixture(when));
+  const running = async ({ github }: Both) => void (github.has.live = fixtureHas(GITHUB_HOST, new Date(START)).live);
   const others =
     (change?: Parameters<typeof finds>[1]) =>
     async ({ other }: Both) =>
       finds(other, change);
-  const checking = (data: LiveFound["data"]) => ({ mine: data.mine.map((pr) => ({ ...pr, checks: "passing" as const, checking: pr.key === OTHER_KEY })) });
+  const checking = (data: { mine?: Change[] }) => ({ mine: data.mine!.map((pr) => ({ ...pr, checks: "passing" as const, checking: pr.key === OTHER_KEY })) });
   it.each([
     ["checks running on GitHub refresh", "github", running],
     ["checks running on the other refresh", "other", others()],
@@ -720,7 +714,7 @@ describe("hosts while running", () => {
     const { service, github } = h;
     await service.dismiss(KEY);
     const before = await now(service);
-    const fetched = () => github.live.mock.calls.length + github.history.mock.calls.length + github.probeProjects.mock.calls.length;
+    const fetched = () => vi.mocked(github.source.live).mock.calls.length + vi.mocked(github.source.history).mock.calls.length;
     const fetches = fetched();
     config.hostsOff = ["github.com"];
     h.fail("other"); // its fetch is what reads it
@@ -734,7 +728,7 @@ describe("hosts while running", () => {
     await h.advance(60 * MINUTE);
     expect(fetched()).toBeLessThanOrEqual(fetches);
     delete config.hostsOff;
-    github.live.mockImplementation(never);
+    github.hold("live");
     void service.get("live");
     await settle();
     const back = await now(service);
@@ -749,7 +743,7 @@ describe("hosts while running", () => {
     expect(view).toMatchObject({ count: 0, login: null, history: [], feeds: { live: { error: "Nowhere to look yet.", refreshing: false } } });
     expect([isClear(view), waitingClear(view), historyClear(view, 0), nextUpClear(view)]).toEqual([false, false, false, "setup"]);
     await advance(60 * MINUTE);
-    for (const fetch of [github.live, github.history, source.live, source.history]) expect(fetch).not.toHaveBeenCalled();
+    for (const fetch of [github.source.live, github.source.history, source.live, source.history]) expect(fetch).not.toHaveBeenCalled();
     config.hostsOff = [HOST];
     expect(doing(await service.get("live"))).toContain(KEY);
     config.hostsOff = ["github.com", HOST];
@@ -777,7 +771,7 @@ describe("saved state", () => {
     const first = await both();
     await first.service.dismiss(OTHER_KEY);
     const before = await now(first.service);
-    const alone = harness({ refreshMinutes: 60 }, undefined, { state: JSON.parse(JSON.stringify(first.saved.at(-1))) });
+    const alone = harness({ refreshMinutes: 60 }, { state: JSON.parse(JSON.stringify(first.saved.at(-1))) });
     await alone.start();
     const without = await alone.service.get("live");
     expect(isShown(without)).toBe(false);

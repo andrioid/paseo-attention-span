@@ -5,7 +5,7 @@ import { fixtureHost, harness, MINUTE, now } from "./test-harness";
 // GitHub, with GitLab hosts signed in to as a test says.
 async function screen(first: string[] = [], { state = {}, config = {} } = {}) {
   let hosts = first;
-  const h = harness(Object.assign(config, { refreshMinutes: 60 }), undefined, {
+  const h = harness(Object.assign(config, { refreshMinutes: 60 }), {
     gitHub: false,
     mocks: (clock) => [fixtureHost("github.com", clock, { provider: "github" }), ...["gitlab.com", "git.example.com"].map((host) => fixtureHost(host, clock))],
     state,

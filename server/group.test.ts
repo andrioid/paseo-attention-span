@@ -1,24 +1,38 @@
 import { describe, expect, it, vi } from "vitest";
 import { type AttentionView, itemSessions } from "../shared/attention";
 import { withInProgress } from "../shared/in-progress";
-import { agent, changeModel, conversationModel, issueModel, paseoAgent, personAt, startedAgent } from "../shared/test-builders";
+import { agent, changeModel, conversationModel, endedModel, issueModel, mergedChangeModel, messageModel, paseoAgent, personAt, startedAgent } from "../shared/test-builders";
 import { wrapItems } from "../shared/wrap-up";
-import { alice, bob, builders, REPO } from "./fixture";
-import type { LiveData, Message } from "./model";
-import { at, doing, finished, HOST, issuesHost, MINUTE, now, type OnGitHub, onGitHub, only, ours, settle, SETTLES, START } from "./test-harness";
+import type { Change, LiveData, Message } from "./model";
+import type { MockHas, MockHost } from "./mock/source";
+import { at, doing, finished, HOST, issuesHost, MINUTE, now, type OnMock, onMock, only, ours, settle, SETTLES, START } from "./test-harness";
 import { SETTLE_MS } from "./view";
 
 // Issues at one source leading changes at another: GitHub's pull requests, and a made-up Jira's issues (#81). Where they've
 // conversations that are on me, a made-up GitLab stands in, as no system has both those and issues named like Jira's yet.
 
 const JIRA = "jira.example.com";
+const REPO = "acme/shop";
 const ops = (number: number) => `${JIRA}/OPS-${number}`;
-const { pr: made, comment, mention } = builders(new Date(START));
-const pr = (number: number, named: string, fields: Parameters<typeof made>[1] = {}, ci = "SUCCESS") => made(number, { headRefName: `feature/${named}`, ...fields }, ci);
 const key = (number: number) => `${REPO}#${number}`;
+const daysAgo = (days: number) => at(-days * 86_400_000);
+const [alice, bob] = [personAt("alice"), personAt("bob")];
+// A PR of mine on GitHub, on a branch named `feature/<named>`, pushed a day ago and waiting for review unless `fields` says
+// otherwise.
+const pr = (number: number, named = `branch-${number}`, fields: Partial<Change> = {}, checks: Change["checks"] = "passing"): Change =>
+  changeModel(key(number), personAt("me"), {
+    id: `PR_${number}`,
+    title: `PR ${number}`,
+    head: named.startsWith("branch-") ? named : `feature/${named}`,
+    lastCommitAt: daysAgo(1),
+    pushedAt: daysAgo(1),
+    decision: "undecided",
+    checks,
+    ...fields,
+  });
 const [A, B] = [101, 102];
-const closes = { closingIssuesReferences: { nodes: [{ number: 90, title: "I", url: `https://github.com/${REPO}/issues/90`, repository: { nameWithOwner: REPO } }] } };
-const failing = (number: number, named: string, fields = {}) => pr(number, named, fields, "FAILURE");
+const closes = { linkedIssues: [{ key: key(90), repo: REPO, number: 90, title: "I", url: `https://github.com/${REPO}/issues/90` }] };
+const failing = (number: number, named: string, fields = {}) => pr(number, named, fields, "failing");
 const assigned = (...numbers: number[]): Partial<LiveData> => ({ assigned: numbers.map((number) => issueModel(ops(number))) });
 const [me, carol] = [personAt("me", JIRA), personAt("carol", JIRA)];
 const said = (author: typeof me, fields: Partial<Message> = {}): Message => ({ id: "c", author, createdAt: at(-MINUTE), url: "u", body: "hi", ...fields });
@@ -26,10 +40,11 @@ const mentioned: Partial<LiveData> = { mentions: [conversationModel(ops(87), car
 const answered: Partial<LiveData> = { involved: [conversationModel(ops(87), me, [said(carol)])] };
 const asking: Partial<LiveData> = { involved: [conversationModel(ops(87), me, [said(me, { asks: true, tags: [carol] })])] };
 
-type Found = Parameters<typeof onGitHub>[0];
-async function grouped(mine: Found["mine"], facts: Partial<LiveData> = assigned(87), options: Parameters<typeof onGitHub>[1] & { found?: Found } = {}) {
+type Found = MockHas["live"];
+type Options = { state?: unknown; config?: Record<string, unknown>; mocks?: (clock: () => number) => MockHost[] };
+async function grouped(mine: Change[], facts: Partial<LiveData> = assigned(87), options: Options & { found?: Found } = {}) {
   const provider = facts.mentions || facts.involved ? "gitlab" : "jira";
-  const h = await onGitHub({ mine, ...options.found }, { ...options, mocks: (clock) => [issuesHost(JIRA, facts, clock, provider), ...(options.mocks?.(clock) ?? [])] });
+  const h = await onMock({ mine, ...options.found }, { ...options, mocks: (clock) => [issuesHost(JIRA, facts, clock, provider), ...(options.mocks?.(clock) ?? [])] });
   const [jira] = h.mocks;
   // Its refreshes from now on, to count no more than.
   const live = vi.spyOn(jira.source, "live");
@@ -39,11 +54,11 @@ const cards = (view: AttentionView) => [...view.doing.flatMap(({ items }) => ite
 const card = (view: AttentionView, of: string) => cards(view).find((item) => item.key === of);
 const beneath = (view: AttentionView, of: string) => card(view, of)?.children.map((child) => child.key);
 const nextUp = (view: AttentionView) => [...view.assigned, ...view.unclaimed].map((issue) => issue.key).sort();
-const shown = async (h: Pick<OnGitHub, "service">) => doing(await now(h.service));
+const shown = async (h: Pick<OnMock, "service">) => doing(await now(h.service));
 
 describe("what a card led from elsewhere offers", () => {
   it("SAFE-01, ATT-03: is what can be done where its changes are, and to a mention where that is", async () => {
-    const h = await onGitHub(
+    const h = await onMock(
       { mine: [pr(A, "OPS-87")] },
       {
         mocks: (clock) =>
@@ -70,16 +85,10 @@ describe("who leads", () => {
     ["its branch names first, not a later one or the title's", [pr(A, "OPS-87-OPS-88", { title: "OPS-88 import" })]],
     ["its branch names, when the title names another", [pr(A, "x/OPS-87", { title: "OPS-88 import" })]],
     ["it names first of those that are known", [pr(A, "UTF-8-OPS-87")]],
-    ["its description names", [pr(A, "import", { body: "Jira: OPS-87" })]],
-    ["its description links to", [pr(A, "import", { body: "See https://acme.atlassian.net/browse/OPS-87 for why." })]],
-    ["its description names past indented code naming another", [pr(A, "import", { body: "Example:\n\n    OPS-88\n\nFor OPS-87" })]],
-    ["its description names past a quote naming another", [pr(A, "import", { body: "> OPS-88\nFor OPS-87" })]],
-    ["its description names past inline code naming another", [pr(A, "import", { body: "Run ``OPS-88 `x` here`` or `a\nOPS-88` first.\nFor OPS-87" })]],
-    ["its description names past fenced code with what looks like a comment", [pr(A, "import", { body: "```html\n<!-- OPS-88\n```OPS-88\n```\nFor OPS-87" })]],
-    ["its description names past a comment mark in inline code", [pr(A, "import", { body: "The token `<!--` opens a comment.\n\nFor OPS-87 <!-- OPS-88 -->" })]],
-    ["its description names after a quote of a quote", [pr(A, "import", { body: ">>> OPS-88 said\nFor OPS-87" })]],
-    ["its title names, when the description names another", [pr(A, "import", { title: "OPS-87 import", body: "Fixes OPS-88" })]],
-    ["its stack names above the bottom", [pr(A, "import"), pr(B, "OPS-87", { baseRefName: "feature/import" })]],
+    ["its description names", [pr(A, "import", { describes: ["OPS-87"] })]],
+    ["its description names first, not a later one", [pr(A, "import", { describes: ["OPS-87", "OPS-88"] })]],
+    ["its title names, when the description names another", [pr(A, "import", { title: "OPS-87 import", describes: ["OPS-88"] })]],
+    ["its stack names above the bottom", [pr(A, "import"), pr(B, "OPS-87", { base: "feature/import" })]],
   ])("ATT-03: an issue elsewhere that %s", async (_what, mine) => {
     const view = await now((await grouped(mine, assigned(87, 88))).service);
     expect(doing(view)).toEqual([ops(87)]);
@@ -88,12 +97,10 @@ describe("who leads", () => {
 
   it.each([
     ["in lower case", pr(A, "ops-87", { title: "Ops-87 import" })],
-    ["in its description's code, quotes or template comments", pr(A, "import", { body: "`OPS-87`\n\n```\nOPS-87\n```\n> OPS-87\n<!-- OPS-87 -->" })],
     ["by a name its source doesn't know", pr(A, "OPS-99")],
-    ["by a name cut short where a long description is", pr(A, "import", { body: `${"x ".repeat(32_765)}OPS-871` })],
     ["on someone else's change that asks for my review", pr(A, "OPS-87", { author: bob })],
   ])("ATT-03: none that's only named %s", async (_what, found) => {
-    const view = await now((await (found.author === bob ? grouped([], assigned(87), { found: { reviews: [found] } }) : grouped([found]))).service);
+    const view = await now((await (found.author?.login === "bob" ? grouped([], assigned(87), { found: { reviews: [found] } }) : grouped([found]))).service);
     expect(doing(view)).toEqual([key(A)]);
     expect(nextUp(view)).toEqual([ops(87)]);
   });
@@ -114,7 +121,7 @@ describe("who leads", () => {
   });
 
   it("ATT-03: what else a branch, title or description names shows beneath as related", async () => {
-    const view = await now((await grouped([pr(A, "OPS-87-OPS-88", { title: "OPS-89 OPS-87", body: "Before OPS-90" })], assigned(87, 88, 89, 90))).service);
+    const view = await now((await grouped([pr(A, "OPS-87-OPS-88", { title: "OPS-89 OPS-87", describes: ["OPS-90"] })], assigned(87, 88, 89, 90))).service);
     expect(card(view, ops(87))!.related?.map((row) => row.key)).toEqual([ops(88), ops(89), ops(90)]);
     expect(nextUp(view)).toEqual([ops(88), ops(89), ops(90)]);
   });
@@ -160,7 +167,11 @@ describe("an issue with something of its own on me", () => {
   });
 
   it("MEN-07: a mention on its change is answered at the change's source", async () => {
-    const found = { mentions: [mention(A, [comment(alice, "@me look", 0.1)], { __typename: "PullRequest" })] };
+    const { complete: _, ...talk } = conversationModel(key(A), alice, [messageModel(alice, "@me look", daysAgo(0.1))], {
+      kind: "pr",
+      opening: { author: alice, body: "no mention here", createdAt: daysAgo(5), mention: null },
+    });
+    const found = { mentions: [talk] };
     const h = await grouped([pr(A, "OPS-87")], assigned(87), { found });
     const before = card(await now(h.service), ops(87))!;
     expect(before).toMatchObject({ section: "reply", person: { login: "alice", key: key(A) } });
@@ -184,7 +195,7 @@ describe("an issue with something of its own on me", () => {
 describe("a source failing, starting or off", () => {
   it.each(["GitHub", "the issues'"])("FRESH-01: %s failing keeps the grouping, also after a restart, before any fetch", async (which) => {
     const h = await grouped([pr(A, "OPS-87")]);
-    if (which === "GitHub") h.github.live.mockRejectedValue(new Error("down"));
+    if (which === "GitHub") h.github.has.down.live = "down";
     else h.jira.has.down.live = "down";
     expect(doing(await h.service.get("live"))).toEqual([ops(87)]);
     const again = await h.again();
@@ -205,7 +216,7 @@ describe("a source failing, starting or off", () => {
       jira.hold();
       return [jira];
     };
-    const silent = await onGitHub({ mine: [pr(A, "OPS-87")] }, { state, mocks: quiet });
+    const silent = await onMock({ mine: [pr(A, "OPS-87")] }, { state, mocks: quiet });
     expect(await shown(silent)).toEqual([key(A)]);
   });
 
@@ -231,18 +242,7 @@ describe("grouping isn't closing", () => {
     const view = await h.service.act(ops(87), async () => {}, { kind: "finished" }, { key: key(A), repo: REPO });
     expect([doing(view), finished(view), nextUp(view), view.closeAsks]).toEqual([[], [key(A)], [ops(87)], []]);
     expect(wrapItems(view, [], new Date(START))).toEqual([]);
-    const merged = {
-      number: A,
-      title: "t",
-      url: "u",
-      headRefName: "feature/OPS-87",
-      mergedAt: at(0),
-      mergedBy: { login: "me" },
-      repository: { nameWithOwner: REPO },
-      closingIssuesReferences: { nodes: [] },
-      labels: { nodes: [] },
-    };
-    h.github.history.mockResolvedValue({ ...builders(new Date(START)).search({ merged: [merged] as never }) });
+    h.github.has.history = { merged: [mergedChangeModel(key(A), at(0), { title: "t", url: "u", head: "feature/OPS-87", mergedBy: personAt("me") })] };
     await h.refresh({});
     const after = await h.service.get("history");
     expect([finished(after), after.history[0].children, after.closeAsks]).toEqual([[key(A)], [], []]);
@@ -271,7 +271,7 @@ describe("what I do to a card led from elsewhere", () => {
     ["once it no longer does", false],
   ])("FRESH-02, ATT-14: Undo finds it %s", async (_what, leads) => {
     const facts = assigned(87);
-    const h = await grouped([made(A, { headRefName: "OPS-87", isDraft: true }), pr(B, "x")], facts);
+    const h = await grouped([pr(A, undefined, { head: "OPS-87", draft: true }), pr(B, "x")], facts);
     const draft = (view: AttentionView) =>
       cards(view)
         .find(({ number, key: of }) => number === A || of === ops(87))!
@@ -295,7 +295,7 @@ describe("what I do to a card led from elsewhere", () => {
     const dismissed = await h.service.dismiss(ops(87));
     expect([doing(dismissed), dismissed.dismissed.doing]).toEqual([[], 1]);
     expect(doing(await h.again())).toEqual([]);
-    expect(doing(await h.refresh({ mine: [pr(A, "OPS-87"), pr(B, "OPS-87", { comments: { nodes: [comment(alice, "x", 0)] } })] }))).toEqual([ops(87)]);
+    expect(doing(await h.refresh({ mine: [pr(A, "OPS-87"), pr(B, "OPS-87", { comments: [messageModel(alice, "x", at(0))] })] }))).toEqual([ops(87)]);
     await h.refresh({ mine: [pr(A, "OPS-87"), pr(B, "OPS-87")] });
     expect(doing(await h.service.undismiss(ops(87)))).toEqual([ops(87)]);
   });
@@ -334,9 +334,11 @@ describe("what I do to a card led from elsewhere", () => {
 
   it("ATT-22: a merged change's session stays out of Wrap up while the issue's other change is open, also after a restart", async () => {
     const h = await grouped([pr(A, "OPS-87"), pr(B, "OPS-87")]);
-    const ended = { __typename: "PullRequest", ...made(A), merged: true, mergedAt: at(0), closedAt: at(0), mergedBy: { login: "me" }, timelineItems: { nodes: [] } };
-    const found = (mine: Found["mine"]): Found => ({ mine, ended: [ended] as never });
+    const ended = endedModel(key(A), personAt("me"), { id: `PR_${A}`, title: `PR ${A}`, url: pr(A).url, head: `branch-${A}`, mergedAt: at(0), closedAt: at(0) });
+    const found = (mine: Change[]): Found => ({ mine, ended: [ended] });
     const rows = (view: AttentionView) => wrapItems(view, [agent("a", key(A))], new Date(START)).map((item) => item.wrap.itemKey);
+    // GitHub answered first at the start, before the issue led anything; its next refresh, with both open, has them grouped.
+    await h.refresh({ mine: [pr(A, "OPS-87"), pr(B, "OPS-87")] });
     expect(rows(await h.refresh(found([pr(B, "OPS-87")])))).toEqual([]);
     expect(rows(await h.again())).toEqual([]);
     expect(rows(await h.refresh(found([])))).toEqual([key(A)]);
@@ -346,9 +348,9 @@ describe("what I do to a card led from elsewhere", () => {
 describe("GitHub alone", () => {
   it("ATT-03: is shown as it is, whatever its branches and titles name, and with another source beside it that knows none of them", async () => {
     const found = [pr(A, "OPS-87", { title: "OPS-88", ...closes }), failing(B, "OPS-87", closes)];
-    const alone = await now((await onGitHub({ mine: found })).service);
+    const alone = await now((await onMock({ mine: found })).service);
     const beside = await now((await grouped(found, {})).service);
-    const plain = await now((await onGitHub({ mine: found.map((of) => ({ ...of, headRefName: of.headRefName.toLowerCase() })) })).service);
+    const plain = await now((await onMock({ mine: found.map((of) => ({ ...of, head: of.head.toLowerCase() })) })).service);
     expect(JSON.parse(JSON.stringify(alone.doing).replaceAll("OPS-87", "ops-87"))).toEqual(plain.doing);
     expect(beside.doing).toEqual(alone.doing);
   });

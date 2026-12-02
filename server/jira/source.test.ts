@@ -5,17 +5,17 @@ import { renderPrompt } from "../../shared/prompts";
 import { isClear } from "../../shared/still";
 import { AttentionConfig } from "../../shared/config";
 import { contextText } from "../session-context";
-import { builders, REPO } from "../fixture";
+import { changeModel, personAt } from "../../shared/test-builders";
 import { jiraSite } from "./source";
 import type { Adf } from "./adf";
-import { at, harness, MINUTE, now, onGitHub, START } from "../test-harness";
+import { at, harness, MINUTE, now, START } from "../test-harness";
 import { DAY, DOING, DONE, EMAIL, HOST, type Item, ME, item, jira, jiraTime, key, mine, user } from "./fake";
 
 // Jira, from what it answers to what the screen shows. Jira and twg are made up.
 
 async function started(items: Item[], config: Record<string, unknown> = {}, state?: unknown) {
   const { site, run } = jira(items);
-  const h = harness({ refreshMinutes: 600, ...config }, undefined, { gitHub: false, adapters: [jiraSite(run, () => START)], state });
+  const h = harness({ refreshMinutes: 600, ...config }, { gitHub: false, adapters: [jiraSite(run, () => START)], state });
   await h.start();
   const refresh = async (feed: "live" | "history" = "live") => (h.jump(MINUTE), h.service.get(feed));
   return { ...h, site, refresh };
@@ -65,7 +65,7 @@ describe("Jira in Next up", () => {
     errors();
     const { site, run } = jira([item("OPS-3", { priority: { id: "1", name: "Highest" }, created: jiraTime(-DAY) }), item("OPS-4")]);
     site.failing = { when: "priorities", error: { message: "Down", statusCode: 500 } };
-    const h = harness({ refreshMinutes: 600, ...OPS }, undefined, { gitHub: false, adapters: [jiraSite(run, () => START)] });
+    const h = harness({ refreshMinutes: 600, ...OPS }, { gitHub: false, adapters: [jiraSite(run, () => START)] });
     await h.start();
     const view = await now(h.service);
     expect(keys(view.unclaimed)).toEqual(["OPS-4", "OPS-3"].map(key));
@@ -152,10 +152,11 @@ describe("Jira in Next up", () => {
   it("ATT-03: a pull request whose branch names one of mine goes under it", async () => {
     const { site, run } = jira([mine("OPS-87")]);
     const adapter = jiraSite(run, () => START);
-    const { pr } = builders(new Date(START));
-    const h = await onGitHub({ mine: [pr(101, { headRefName: "OPS-87-fix-login" }, "FAILURE")] }, { others: [adapter.source(HOST)] });
+    const found = changeModel("acme/shop#101", personAt("me"), { head: "OPS-87-fix-login", checks: "failing" });
+    const h = harness({ refreshMinutes: 600 }, { gitHub: { live: { mine: [found] } }, others: [adapter.source(HOST)] });
+    await h.start();
     const card = (await now(h.service)).doing.flatMap(({ items }) => items).find((of) => of.key === key("OPS-87"));
-    expect(card?.children.map((child) => child.key)).toEqual([`${REPO}#101`]);
+    expect(card?.children.map((child) => child.key)).toEqual(["acme/shop#101"]);
     expect(site.ran.length).toBeGreaterThan(0);
   });
 });
@@ -195,7 +196,7 @@ describe("Jira's sign-in", () => {
     for (const change of [{ missing: true }, { profiles: [] }, { failing: { when: "space query", error: { message: "No access", statusCode: 403 } } }]) {
       const { site, run } = jira([]);
       Object.assign(site, change);
-      const h = harness({ refreshMinutes: 600 }, undefined, { gitHub: false, adapters: [jiraSite(run, () => START)] });
+      const h = harness({ refreshMinutes: 600 }, { gitHub: false, adapters: [jiraSite(run, () => START)] });
       await h.start();
       expect([(await h.service.setup()).hosts, h.service.unchecked]).toEqual([[], []]);
     }
