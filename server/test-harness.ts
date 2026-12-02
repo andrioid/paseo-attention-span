@@ -45,18 +45,20 @@ export function onHost<T>(host: string, facts: T): T {
   return JSON.parse(JSON.stringify(facts).replaceAll(GITHUB_HOST, host).replace(repos, `"${host}/$1$2"`)) as T;
 }
 
-// What the fixture has as at `when`, as a host would have it: the same repository paths, numbers, people and ids, under that host.
-export function fixtureHas(host: string, when: Date): Pick<MockHas, "live" | "history"> {
-  const { data, details } = fixture(when);
+// What the fixture has as at `when`, as a host would have it: the same repository paths, numbers, people and ids, under that
+// host; with `done`, once every check on my PRs has reported.
+export function fixtureHas(host: string, when: Date, { done = false } = {}): Pick<MockHas, "live" | "history"> {
+  const { data, details } = done ? checksDone(fixture(when)) : fixture(when);
   const on = <T>(facts: T) => (host === GITHUB_HOST ? facts : onHost(host, facts));
   const { viewer: _, ...live } = on(liveData(data, details));
   const { viewer: __, ...history } = on(historyData(data));
   return { live, history };
 }
 
-// A host made up for tests with the whole fixture on it, as at the start: self-managed GitLab, unless said, for all its name says.
-export function fixtureHost(host: string, now: () => number, { provider = "gitlab", settleMs = SETTLES }: { provider?: ProviderId; settleMs?: number } = {}): MockHost {
-  return mockHost(provider, host, now, { settleMs, has: fixtureHas(host, new Date(START)) });
+// A host made up for tests with the whole fixture on it, as at the start: self-managed GitLab, unless said, for all its name
+// says, showing a change after SETTLES; as GitHub, as GitHub does.
+export function fixtureHost(host: string, now: () => number, { provider = "gitlab", done }: { provider?: ProviderId; done?: boolean } = {}): MockHost {
+  return mockHost(provider, host, now, { ...(provider === "github" ? {} : { settleMs: SETTLES }), has: fixtureHas(host, new Date(START), { done }) });
 }
 
 // One with only what `live` says, as Jira unless said: only issues, then.
