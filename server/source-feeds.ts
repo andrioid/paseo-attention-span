@@ -566,6 +566,7 @@ export class SourceFeeds {
       refreshing: this.feeds[id].inFlight !== null,
       error,
       ...(problems.length ? { problems, ...(error && lacked.length ? { lacked } : {}), ...(waiting ? { waiting } : {}), ...(settled ? { settled } : {}) } : {}),
+      ...(wait ? { sites: [{ name: wait.site, until: new Date(wait.until).toISOString() }] } : {}),
     };
   }
 

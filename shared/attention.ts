@@ -600,6 +600,8 @@ export interface FeedStatus {
   lacked?: string[];
   // The last refresh failed only as a provider wants to be asked nothing for a while.
   waiting?: true;
+  // While a host wants to be asked nothing for a while, every host by name, with until when (ISO) on those that do [GH-01].
+  sites?: { name: string; until?: string }[];
   // Nothing that could need me, and no Merge, is in doubt by them.
   settled?: true;
   // When the server next refreshes it by itself, on its schedule or an extra refresh: the screen reads the view again

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { GH } from "../server/github/setup";
-import { checklistIntro, coverageTitle, feedLine, hostLines, hostRows, projectsLine } from "./hosts";
+import { checklistIntro, coverageTitle, feedLine, hostLines, hostRows, projectsLine, waitHint } from "./hosts";
 import { feed } from "./test-builders";
 import type { CliStatus, HostStatus, SetupStatus } from "./setup";
 
@@ -63,8 +63,16 @@ describe("the line above the lists", () => {
     expect(feedLine(partly)).toEqual({ text: "Partly updated", problems: partly.problems, lacked: [], plain: [] });
   });
 
-  it("GH-01: says it's waiting where a provider asked for that", () => {
+  it("GH-01: says it's waiting where a provider asked for that, from a server that doesn't say who", () => {
     expect(feedLine(feed({ error, problems: [error], waiting: true }))?.text).toMatch(/waiting/i);
+  });
+
+  it("GH-01: says nothing when a host asking to wait is the only problem, and stays for the rest", () => {
+    const wait = "Bitbucket: Bitbucket takes no requests for the next 40 s, as there were too many.";
+    const sites = [{ name: "GitHub" }, { name: "Bitbucket", until: "2026-12-02T10:42:00Z" }];
+    expect(feedLine(feed({ error: wait, problems: [wait], waiting: true, sites }))).toBeNull();
+    expect(feedLine(feed({ error: wait, problems: [wait, "Couldn't look up acme/shop#1."], lacked: ["Couldn't look up acme/shop#1."], waiting: true, sites }))?.text).toMatch(/waiting/i);
+    expect(feedLine(feed({ error: `${wait}; ${error}`, problems: [wait, error], sites }))?.text).toBe("Couldn't update");
   });
 
   it("SET-01: says without a tap why a feed never loaded, and what to do where I'm signed out", () => {
@@ -72,6 +80,32 @@ describe("the line above the lists", () => {
     expect(feedLine(failed, setup(github(OUT), forge()))?.plain.join()).toContain("run gh auth login");
     expect(feedLine(failed, setup(github(NONE), forge()))?.plain.join()).toContain("Install the GitHub CLI");
     expect(feedLine(failed, setup(github(), forge(true)))?.plain).toEqual([]);
+  });
+});
+
+describe("the header's warning", () => {
+  const at = (hours: number, minutes: number) => new Date(2026, 11, 2, hours, minutes).toISOString();
+
+  it("GH-01: names the host that asked to wait, until when in the device's time, and the hosts that update as usual", () => {
+    const hint = waitHint(feed({ sites: [{ name: "GitHub" }, { name: "GitLab" }, { name: "Bitbucket", until: at(10, 42) }, { name: "Jira" }] }));
+    expect(hint).toMatch(/^Bitbucket asked for no more requests until 10:42\b.*, so its cards may be behind\. GitHub, GitLab and Jira update as usual\.$/);
+  });
+
+  it("GH-01: names each host that asked to wait with its own time, and no others when none is left", () => {
+    const hint = waitHint(
+      feed({
+        sites: [
+          { name: "GitLab", until: at(9, 5) },
+          { name: "Jira", until: at(9, 30) },
+        ],
+      }),
+    );
+    expect(hint).toMatch(/^GitLab asked for no more requests until 9:05\b.* and Jira until 9:30\b.*, so their cards may be behind\.$/);
+  });
+
+  it("GH-01: shows nothing while no host asked to wait, or from a server that doesn't say who", () => {
+    expect(waitHint(feed())).toBeNull();
+    expect(waitHint(feed({ error: "x", problems: ["x"], waiting: true }))).toBeNull();
   });
 });
 

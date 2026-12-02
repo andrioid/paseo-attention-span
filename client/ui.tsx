@@ -220,8 +220,8 @@ export const BUTTON_HINT_DELAY_MS = 1000;
 
 // What something means, in words: on hover after a moment, and always to screen readers. It floats over the layout rather
 // than in it, so showing it moves nothing, and it's sized to the room left in its HintArea: beside the content, wrapping
-// upward, or above it where there's too little room beside. Touch has no hover, so there the label is all [ATT-19, ATT-11].
-export function Hint({ text, inline, delayMs = REST_MS, children }: { text: string; inline?: boolean; delayMs?: number; children: ReactNode }) {
+// upward, or above it where there's too little room beside; `below` it instead, never beside, at the top of the screen. Touch has no hover, so there the label is all [ATT-19, ATT-11].
+export function Hint({ text, inline, below, delayMs = REST_MS, children }: { text: string; inline?: boolean; below?: boolean; delayMs?: number; children: ReactNode }) {
   const styles = useStyles();
   const bounds = useContext(HintBounds);
   const self = useRef<View>(null);
@@ -232,7 +232,7 @@ export function Hint({ text, inline, delayMs = REST_MS, children }: { text: stri
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       self.current?.measureInWindow((x, _y, width) => {
-        const place = (left: number, right: number) => setPlacement(hintPlacement(x, width, left, right));
+        const place = (left: number, right: number) => setPlacement(hintPlacement(x, width, left, right, !below));
         if (bounds?.current) bounds.current.measureInWindow((left, _top, boundsWidth) => place(left, left + boundsWidth));
         else place(HINT_GAP, Dimensions.get("window").width - HINT_GAP);
       });
@@ -246,7 +246,7 @@ export function Hint({ text, inline, delayMs = REST_MS, children }: { text: stri
     placement?.side === "beside"
       ? { left: "100%", marginLeft: HINT_GAP, bottom: -2 }
       : // Shifted left to fit near the right edge: kept to that edge, so it stays over what it's about.
-        { left: placement?.offset ?? 0, bottom: "100%", marginBottom: 4, alignItems: placement && placement.offset < 0 ? "flex-end" : "flex-start" };
+        { left: placement?.offset ?? 0, ...(below ? { top: "100%", marginTop: 4 } : { bottom: "100%", marginBottom: 4 }), alignItems: placement && placement.offset < 0 ? "flex-end" : "flex-start" };
   return (
     // Raised while shown: every view is its own layer here, so the words would otherwise sit under whatever follows.
     <View ref={self} accessibilityLabel={text} onPointerEnter={show} onPointerLeave={hide} style={[inline ? null : { alignSelf: "flex-start" }, placement ? { zIndex: 10 } : null]}>

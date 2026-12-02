@@ -8,7 +8,7 @@ import { gitLabHost } from "./gitlab/source";
 import { jiraSite } from "./jira/source";
 import { runTwg } from "./jira/twg";
 import type { Port } from "./port";
-import { feedLine } from "../shared/hosts";
+import { feedLine, waitHint } from "../shared/hosts";
 import { isClear } from "../shared/still";
 import { at, harness, MINUTE, notes, now, settle, START } from "./test-harness";
 
@@ -400,7 +400,7 @@ const SITES: [name: string, made: () => Site, lists: readonly List[]][] = [
   ["Jira", jiraSiteMade, [...ISSUES]],
 ];
 
-describe.each(SITES)("%s", (_name, made, lists) => {
+describe.each(SITES)("%s", (name, made, lists) => {
   it("SRC-01: what's answered is what's shown", async () => {
     const site = made();
     const { view } = await shown(site);
@@ -432,7 +432,10 @@ describe.each(SITES)("%s", (_name, made, lists) => {
     const h = await shown(site);
     site.limited = true;
     const view = await h.refresh();
-    expect(feedLine(view.feeds.live)?.text).toMatch(/waiting/i);
+    // The header's ⚠ says whose and until when, in place of the line [GH-01].
+    expect(view.feeds.live.sites).toEqual([{ name, until: new Date(h.clock() + MINUTE).toISOString() }]);
+    expect(waitHint(view.feeds.live)).toMatch(new RegExp(`^${name} asked for no more requests until .*, so its cards may be behind\\.$`));
+    expect(feedLine(view.feeds.live)).toBeNull();
     expect(view.feeds.live.error).toMatch(/takes no requests/);
     expect(listed(view)[live]).toEqual(site[live]);
     Object.assign(site, { limited: false, [live]: [3] });
@@ -443,7 +446,7 @@ describe.each(SITES)("%s", (_name, made, lists) => {
     expect(askedSince(before)).toEqual([]);
     await h.advance(MINUTE);
     const after = await now(h.service);
-    expect([listed(after)[live], after.feeds.live.error]).toEqual([[3], null]);
+    expect([listed(after)[live], after.feeds.live.error, waitHint(after.feeds.live)]).toEqual([[3], null, null]);
   });
 
   describe("a CLI that never answers", () => {
@@ -628,7 +631,7 @@ it("GH-01: GitHub's secondary limit, a 403, is waited out too, after a tap as af
   cli = answers;
   const before = sent.length;
   const view = await h.refresh("live", 1000);
-  expect(feedLine(view.feeds.live)?.text).toMatch(/waiting/i);
+  expect(waitHint(view.feeds.live)).toMatch(/^GitHub asked for no more requests until /);
   expect(askedSince(before)).toEqual([]);
 });
 

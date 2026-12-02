@@ -695,7 +695,7 @@ export class AttentionService {
     const { parts, now, ...shown } = this.shown();
     const status = (id: FeedId): FeedStatus =>
       combineStatuses(
-        this.sources.map((feeds) => ({ host: feeds.host, status: feeds.status(id, this.configError) })),
+        this.sources.map((feeds) => ({ host: feeds.host, name: WORDS[feeds.source.provider].provider, status: feeds.status(id, this.configError) })),
         this.configError,
       );
     // When the live feed is next refreshed by itself, so the screen reads the view soon after [FRESH-01, FRESH-04].

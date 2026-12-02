@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { feedLine } from "../../shared/hosts";
+import { feedLine, waitHint } from "../../shared/hosts";
 import { isClear, nextUpClear } from "../../shared/still";
 import type { AttentionView } from "../../shared/attention";
 import { nextUpSources } from "../../shared/config";
@@ -341,7 +341,7 @@ describe("a GitLab with too many requests", () => {
     const h = await shown(of);
     of.limited = limit(wait);
     const view = await h.refresh();
-    expect(feedLine(view.feeds.live)?.text).toMatch(/waiting/i);
+    expect(waitHint(view.feeds.live)).toMatch(/^GitLab asked for no more requests until /);
     expect(doing(view)).toEqual(doing(h.view));
     of.all = 0;
     const tapped = h.service.source("gitlab.com/acme/shop").close!({ kind: "pr", key: "gitlab.com/acme/shop!1", repo: "gitlab.com/acme/shop", number: 1, title: "", url: "" });
@@ -356,14 +356,16 @@ describe("a GitLab with too many requests", () => {
     expect(doing(after).map((key) => Number(/\d+$/.exec(key)![0]))).toEqual([2]);
   });
 
-  it("GH-01, FRESH-01: ⟳ meanwhile says the wait that's left, and takes none of the tries there are once it's over", async () => {
+  it("GH-01, FRESH-01: ⟳ meanwhile keeps the time it waits until, and takes none of the tries there are once it's over", async () => {
     const of = gitLab();
     const h = await shown(of);
     Object.assign(of, { limited: limit(", retry after 2m"), mine: [mr("acme/shop", 2)] });
-    await h.refresh();
+    const until = waitHint((await h.refresh()).feeds.live);
     for (let tap = 0; tap < 5; tap++) await h.refresh(1000);
     h.jump(30_000);
-    expect(feedLine((await now(h.service)).feeds.live)?.problems.join()).toMatch(/next 85 s/);
+    expect(until).toMatch(/^GitLab asked/);
+    expect(waitHint((await now(h.service)).feeds.live)).toBe(until);
+    expect((await now(h.service)).feeds.live.error).toMatch(/next 85 s/);
     Object.assign(of, { limited: "", now: of.now + 2 * MINUTE });
     await h.advance(86_000);
     expect(doing(await now(h.service))).toEqual(["gitlab.com/acme/shop!2"]);

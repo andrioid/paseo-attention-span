@@ -113,9 +113,22 @@ export function combineParts(parts: Part[]) {
   };
 }
 
+// Every host by name, with until when on those that want to be asked nothing for a while; nothing while none does [GH-01].
+// Two of a provider go by their host.
+function sites(parts: { host: string; name: string; status: FeedStatus }[]): Pick<FeedStatus, "sites"> {
+  if (!parts.some(({ status }) => status.sites?.some(({ until }) => until))) return {};
+  const named = (of: (typeof parts)[number]) => (parts.filter(({ name }) => name === of.name).length > 1 ? of.host : of.name);
+  return {
+    sites: parts.map((of) => {
+      const until = of.status.sites?.find((site) => site.until)?.until;
+      return { name: named(of), ...(until ? { until } : {}) };
+    }),
+  };
+}
+
 // One feed of every source as one: as old as the oldest, failed when any failed, partly updated when any was, so a tab is
 // calm only once each source's last fetch worked (shared/still.ts) [ATT-18]. An error or problem says whose it is, unless it's everyone's, like a broken config.json.
-export function combineStatuses(parts: { host: string; status: FeedStatus }[], configError: string | null): FeedStatus {
+export function combineStatuses(parts: { host: string; name: string; status: FeedStatus }[], configError: string | null): FeedStatus {
   if (parts.length === 1) return parts[0].status;
   // Nothing is fetched, so nothing is calm.
   if (parts.length === 0) return { fetchedAt: null, refreshing: false, error: configError ?? "Nowhere to look yet." };
@@ -138,5 +151,6 @@ export function combineStatuses(parts: { host: string; status: FeedStatus }[], c
           ...(statuses.every(({ problems, settled }) => !problems || settled) ? { settled: true as const } : {}),
         }
       : {}),
+    ...sites(parts),
   };
 }

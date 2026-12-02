@@ -8,7 +8,7 @@ import { nextUpSources, sourceRepo } from "../shared/config";
 import { ago, linkList } from "../shared/format";
 import { historyClear, isClear, nextUpClear, waitingClear } from "../shared/still";
 import { type FeedbackKind, themeName } from "../shared/feedback";
-import { blocks, hostNotice } from "../shared/hosts";
+import { blocks, hostNotice, waitHint } from "../shared/hosts";
 import { cleanSingle, unreadChanges, wrapItems } from "../shared/wrap-up";
 import { nudgeLead, tabCounts } from "../shared/item-view";
 import { waitingName } from "../shared/places";
@@ -158,6 +158,8 @@ function AttentionList({
   const pressed = attention.isRefreshing(TAB_FEED[tab]);
   const refreshing = feed.refreshing || attention.isFetching || pressed;
   const counts = tabCounts(shown, wrap);
+  // Hosts that asked to be asked nothing for a while, beside ⟳ [GH-01].
+  const limit = waitHint(feed);
 
   const actions = act.itemActions(view, agentsNow);
   // A started issue's card is Next up's, with its sheet's Unclaim and Close issue [SES-11].
@@ -171,13 +173,21 @@ function AttentionList({
   return (
     // A clear Doing tab fills the screen, so its scene has room and the rest sits at the bottom [ATT-18].
     <ScrollView style={styles.screen} contentContainerStyle={[styles.content, tab === "doing" && clear ? { flexGrow: 1 } : null]}>
-      <View style={[styles.row, { justifyContent: "space-between", flexWrap: "wrap" }]}>
+      {/* Above what follows, so a hint below ⚠ floats over the lists. */}
+      <View style={[styles.row, { justifyContent: "space-between", flexWrap: "wrap", zIndex: 1 }]}>
         <View style={styles.row}>
           {TABS.map(({ id, label, icon }) => (
             <Tab key={id} icon={icon} label={label} count={counts[id]} active={tab === id} dot={id === "history" && notes.length > 0} onPress={() => switchTab(id)} />
           ))}
         </View>
         <View style={[styles.row, { gap: 16 }]}>
+          {limit ? (
+            <Hint text={limit} inline below>
+              <View accessibilityRole="image" accessibilityLabel={limit} style={{ marginRight: -8 }}>
+                <TablerIcon name="alertTriangle" size={14} color={styles.c.statusWarning} />
+              </View>
+            </Hint>
+          ) : null}
           <Hint text="Refresh now" inline delayMs={BUTTON_HINT_DELAY_MS}>
             <Pressable
               accessibilityRole="button"

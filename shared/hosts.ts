@@ -80,14 +80,30 @@ export function checklistIntro(status: SetupStatus): string {
 // The line above the lists after a refresh that didn't work in full, with each problem behind Details, and apart those the lists shown lacked already. `plain` is said
 // without a tap: why a feed never loaded, and what to do where I'm signed out.
 export function feedLine(
-  { error, fetchedAt, problems = error ? [error] : [], lacked = [], waiting }: FeedStatus,
+  { error, fetchedAt, problems = error ? [error] : [], lacked = [], waiting, sites }: FeedStatus,
   status?: SetupStatus,
 ): { text: string; problems: string[]; lacked: string[]; plain: string[] } | null {
-  if (problems.length === 0) return null;
+  if (problems.length === 0 || waitsOnly({ problems, waiting, sites })) return null;
   const missing = (status?.hosts ?? []).flatMap((of) => (of.off ? [] : (need(of) ?? [])));
   const todo = missing.map(({ title, help }) => `${title}${"command" in help ? `: run ${help.command}` : ""} on the machine that runs Paseo.`);
   const why = problems.filter((problem) => !lacked.includes(problem));
   return { text: waiting ? "Waiting to update" : error ? "Couldn't update" : "Partly updated", problems: why, lacked, plain: error ? [...(fetchedAt ? [] : why), ...todo] : [] };
+}
+
+// Hosts that want to be asked nothing for a while are the only problem: the header's ⚠ says so, not the line [GH-01].
+const waitsOnly = ({ problems = [], waiting, sites = [] }: Pick<FeedStatus, "problems" | "waiting" | "sites">) => !!waiting && problems.length === sites.filter(({ until }) => until).length;
+
+const clock = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+
+// The header's ⚠ while a host wants to be asked nothing for a while: who, until when in the device's time, and that the
+// rest update as usual; null while none does [GH-01].
+export function waitHint({ sites = [] }: Pick<FeedStatus, "sites">, time = clock): string | null {
+  const waits = sites.flatMap(({ name, until }) => (until ? [{ name, until }] : []));
+  if (!waits.length) return null;
+  const until = listed(waits.map(({ name, until }, at) => `${name}${at ? "" : " asked for no more requests"} until ${time(until)}`));
+  const others = sites.filter(({ until }) => !until).map(({ name }) => name);
+  const rest = others.length ? ` ${listed(others)} ${others.length > 1 ? "update" : "updates"} as usual.` : "";
+  return `${until}, so ${waits.length > 1 ? "their" : "its"} cards may be behind.${rest}`;
 }
 
 // What's chosen of a host; nothing of one whose provider can't be chosen from.
