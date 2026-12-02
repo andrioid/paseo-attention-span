@@ -13,7 +13,7 @@ import type { PaseoAgentEntry } from "../shared/linked-sessions";
 import { applySnapshot, applyUpdates, type SessionEntries, type SessionResult, type SessionUpdate, sessionsOf, type Stamp, writeResult } from "../shared/session-cache";
 import { VIEW_QUERY_KEY, writeView } from "./data";
 import { sameName } from "../shared/names";
-import { wordsAt } from "../shared/words";
+import { SYSTEMS, wordsAt } from "../shared/systems";
 import { type SessionSource, type SessionSubscription, useSessionSource } from "./session-source";
 
 type Paseo = ReturnType<typeof usePaseo>;
@@ -289,11 +289,11 @@ function slug(text: string): string {
     .slice(0, 40);
 }
 
-// Paseo checks out a change request of GitHub and GitLab; of Bitbucket its branch, which in its own repository is the same.
+// Paseo checks out a change request, or where its system says, its branch.
 function byBranch(target: Target, { kind, hosts }: Pick<StartSession, "kind" | "hosts">) {
   const pr = checkoutPr(kind, target);
   const forge = providerOf(target.repo, hosts);
-  if (forge === "bitbucket" && pr.head) {
+  if (SYSTEMS[forge].checkout === "branch" && pr.head) {
     if (pr.head.includes(":")) throw new Error(`A session can't check out ${pr.head} yet: it's a branch of a fork.`);
     return { refName: pr.head };
   }

@@ -3,7 +3,7 @@ import { useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Text, View } from "react-native";
 import { AttentionConfig } from "../shared/config";
-import { chosenAt, type ChecklistLine, checklistIntro, coverageTitle, everyHostOff, type Help, hostLines, projectsLine } from "../shared/hosts";
+import { chooseLabel, chosenAt, type ChecklistLine, checklistIntro, coverageTitle, everyHostOff, type Help, hostLines, projectsLine } from "../shared/hosts";
 import type { SetupStatus } from "../shared/setup";
 import { useHostSwitch } from "./data";
 import { listProfiles, remoteProjects } from "./sessions";
@@ -55,9 +55,7 @@ export function SetupChecklist({
             key: "coverage",
             state: status.hosts.some((of) => !of.off && [chosenAt(of, config)].some(({ orgs, repos }) => orgs.length || repos.length)) ? "done" : "optional",
             title: coverageTitle(status),
-            action: openSettings
-              ? { label: status.hosts.some(({ off, provider }) => !off && provider !== "github") ? "Choose what's covered" : "Choose orgs and repos", onPress: openSettings }
-              : undefined,
+            action: openSettings ? { label: chooseLabel(status), onPress: openSettings } : undefined,
           },
     );
   if (projects.data && !off)

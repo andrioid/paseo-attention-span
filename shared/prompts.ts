@@ -1,7 +1,7 @@
 import { type ActionId, type Hosts, ownStack, reviewAgain, type Target } from "./attention";
 import type { AttentionConfig, SessionKind } from "./config";
 import { issueName, itemKey, providerOf } from "./identity";
-import { WORDS } from "./words";
+import { SYSTEMS } from "./systems";
 
 // Built-in prompt templates, one set for every provider [SES-04]. A template in config.json replaces one.
 // Placeholders: {{repo}} {{number}} {{title}} {{url}} {{head}} {{base}} {{stack}} {{review}} {{context}}
@@ -125,10 +125,16 @@ export function renderPrompt(kind: SessionKind, target: Target, context: string,
   // Review reads the whole stack; the rest act on my PRs in it [ATT-04].
   const shown = kind === "review" ? stack : ownStack(target);
   const asking = stack.filter((pr) => pr.review);
-  const { sigil, ci: _, covers: __, ...words } = WORDS[providerOf(target.repo, hosts)];
+  const { sigil, provider, change, Change, changes, pr, aPr, prs } = SYSTEMS[providerOf(target.repo, hosts)];
   const numbers = (prs: { number: number }[], join: string) => (prs.length ? prs.map((pr) => `${sigil.pr}${pr.number}`) : [`${sigil[target.kind]}${target.number}`]).join(join);
   const values: Record<string, string> = {
-    ...words,
+    provider,
+    change,
+    Change,
+    changes,
+    pr,
+    aPr,
+    prs,
     sigil: sigil[target.kind],
     repo: target.repo,
     number: String(target.number),

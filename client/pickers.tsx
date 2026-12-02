@@ -6,10 +6,11 @@ import { Text, View } from "react-native";
 import { checkoutPr, type Item, type Reviewer } from "../shared/attention";
 import type { AttentionConfig } from "../shared/config";
 import { ago } from "../shared/format";
-import { GITHUB_HOST, isProject, repoPlace } from "../shared/identity";
+import { isProject, repoPlace } from "../shared/identity";
 import { renderPrompt } from "../shared/prompts";
 import { shownName } from "../shared/names";
-import { asksTeams, wordsAt } from "../shared/words";
+import { asksTeams } from "../shared/words";
+import { wordsAt } from "../shared/systems";
 import * as rpc from "../shared/rpc";
 import type { OptionsChoice, OptionsSpec } from "./item-actions";
 import { branchWorkspaces, findCheckout, listProfiles, noProjectMessage, projectsFor, resolveAgentConfig, useStartRpcs } from "./sessions";
@@ -218,6 +219,7 @@ export function CodeRepoPicker({ issueRepo, missing, onPick, onClose }: { issueR
   const { host } = repoPlace(issueRepo);
   const { hosts } = usePlaces();
   const { provider } = wordsAt(missing, hosts);
+  const { site } = wordsAt(issueRepo, hosts);
   // Nothing is missing where only issues are.
   const anywhere = isProject(missing);
   const projects = useQuery({ queryKey: ["attention-span", "projects", issueRepo, Object.keys(hosts)], queryFn: () => projectsFor(paseo, issueRepo, hosts) });
@@ -237,8 +239,8 @@ export function CodeRepoPicker({ issueRepo, missing, onPick, onClose }: { issueR
                     .filter((on) => on !== host)
                     .join(" or ") || "a host that's on"
                 }`
-              : host === GITHUB_HOST
-                ? "a GitHub remote"
+              : site
+                ? `a ${site} remote`
                 : `a remote on ${host}`}
             . Add the code repository as a project first.
           </Text>

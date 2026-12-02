@@ -4,7 +4,8 @@ import { issueUrl } from "./identity";
 import { openLabels, sheetPlan } from "./item-view";
 import { agent, item, viewMeta } from "./test-builders";
 import { wrapItems } from "./wrap-up";
-import { asReason, closeReasons, numberOf, providerAt, wordsAt } from "./words";
+import { asReason, closeReasons, numberOf } from "./words";
+import { providerAt, wordsAt } from "./systems";
 
 const hosts = { "git.example.com": { provider: "gitlab" as const, supports: [] } };
 const viewer = { login: "me", hosts };

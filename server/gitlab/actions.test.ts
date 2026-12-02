@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type AttentionView, can, type FailingChecks, type Item, type ItemDetails, type ReviewerChoices, type Target } from "../../shared/attention";
 import { actionDetail, issueOffers, mergeQuestion, rerunState } from "../../shared/item-view";
-import { closeReasons, WORDS } from "../../shared/words";
+import { closeReasons } from "../../shared/words";
+import { SYSTEMS } from "../../shared/systems";
 import { finishText, wrapItems } from "../../shared/wrap-up";
 import type { CliAnswer } from "../cli";
 import type * as Ports from "../port";
@@ -469,7 +470,7 @@ describe("Rerun failed jobs", () => {
   async function sheet({ ask, get }: Awaited<ReturnType<typeof plugin>>) {
     const { target } = card(await get())!;
     const details = (await ask("item.details", { subject: { kind: "pr", repo: REPO, number: 1 }, target, checks: true })) as unknown as ItemDetails;
-    return { line: rerunState({ data: details, isLoading: false }, WORDS.gitlab), rerun: (of: FailingChecks[] = details.failing) => ask("checks.rerun", { key: key(1), target, failing: of }) };
+    return { line: rerunState({ data: details, isLoading: false }, SYSTEMS.gitlab), rerun: (of: FailingChecks[] = details.failing) => ask("checks.rerun", { key: key(1), target, failing: of }) };
   }
 
   it("PRS-09: says which failed, how often they ran, and that jobs allowed to fail restart; retries each merge request's pipeline of mine once", async () => {

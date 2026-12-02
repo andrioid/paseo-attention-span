@@ -1,7 +1,7 @@
 import type { StackPr } from "../shared/attention";
 import type { ProviderId } from "../shared/identity";
 import { sameName } from "../shared/names";
-import { WORDS } from "../shared/words";
+import { SYSTEMS } from "../shared/systems";
 import { clip, join, notShown, sinceSteps } from "./prompt-text";
 
 // What a session's prompt is told of its item [SES-04]: read by each provider's adapter, and written out here, once for all.
@@ -104,7 +104,7 @@ function feedbackText({ reviews, threads, moreThreads, comments = [], unread }: 
 }
 
 function againText({ number, url, me, did, reviewed, gone, head, base, reviews, comments, threads, unread }: LastReview, provider: ProviderId): string {
-  const { sigil, pr } = WORDS[provider];
+  const { sigil, pr } = SYSTEMS[provider];
   return join(
     `Your last review${number === undefined ? "" : ` of ${sigil.pr}${number}`}: ${did}.\n${sinceSteps(reviewed, head, base, { gone, pr })}`,
     list(
@@ -136,7 +136,7 @@ function checksText(checks: NonNullable<SessionContext["checks"]>): string {
 }
 
 export function contextText({ provider, url, first = [], branches, stack, talk, feedback, checks, again = [] }: SessionContext): string {
-  const branch = ({ number, head, base }: StackPr) => `- ${WORDS[provider].sigil.pr}${number}: ${head} (on ${base})`;
+  const branch = ({ number, head, base }: StackPr) => `- ${SYSTEMS[provider].sigil.pr}${number}: ${head} (on ${base})`;
   return join(
     ...first,
     branches ? `Branches, bottom first:\n${branches.map(branch).join("\n")}` : "",

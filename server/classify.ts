@@ -29,7 +29,7 @@ import { type Change, type Conversation, type HistoryData, type Issue, type Item
 import { issueFor } from "./references";
 import { ISSUE_RULES, type IssueState, nudgeable, pick, PR_RULES, type PrState, replyActions, rulesBlock } from "./rules";
 import { sameName, shownName } from "../shared/names";
-import { wordsOfKey } from "../shared/words";
+import { wordsOfKey } from "../shared/systems";
 
 // Turns one refresh worth of facts, in our own models, into what needs me. Pure, so every rule is testable.
 

@@ -1,7 +1,8 @@
 import type { FeedStatus, NewHost } from "./attention";
-import { GITHUB_HOST, type OtherProvider, type ProviderId, repoPlace } from "./identity";
+import { atTop } from "./config";
+import { type OtherProvider, type ProviderId, repoPlace } from "./identity";
 import type { Chosen, ConfigStatus, HostStatus, HostSwitched, SetupStatus } from "./setup";
-import { WORDS } from "./words";
+import { hostName, SYSTEMS } from "./systems";
 
 // What settings' hosts and the setup checklist say and offer, decided here and drawn by client/coverage-settings.tsx and
 // client/setup.tsx [SET-01, SRC-07].
@@ -71,7 +72,7 @@ export function hostLines(status: SetupStatus): ChecklistLine[] {
   return [...lines, ...unchecked];
 }
 
-export const uncheckedLines = ({ unchecked = [] }: Pick<SetupStatus, "unchecked">): string[] => unchecked.map(({ provider, error }) => `${WORDS[provider].provider} couldn't be checked: ${error}`);
+export const uncheckedLines = ({ unchecked = [] }: Pick<SetupStatus, "unchecked">): string[] => unchecked.map(({ provider, error }) => `${SYSTEMS[provider].provider} couldn't be checked: ${error}`);
 
 export function checklistIntro(status: SetupStatus): string {
   return everyHostOff(status) && !status.config.error ? "Every host is switched off, so there's nothing to show." : "A few things are needed before it can show what's waiting on you.";
@@ -106,31 +107,41 @@ export function waitHint({ sites = [] }: Pick<FeedStatus, "sites">, time = clock
   return `${until}, so ${waits.length > 1 ? "their" : "its"} cards may be behind.${rest}`;
 }
 
-// What's chosen of a host; nothing of one whose provider can't be chosen from.
+// What's chosen of a host, where config.json has its provider's; nothing of one whose provider can't be chosen from.
 type Config = Pick<ConfigStatus, "orgs" | "repos" | OtherProvider>;
 const NOTHING: Chosen = { orgs: [], repos: [], nextUp: { mine: false, orgs: [], repos: [] }, fields: {} };
 export function chosenAt({ provider, covers }: Pick<HostStatus, "provider" | "covers">, config: Config): Pick<Chosen, "orgs" | "repos"> & Partial<Chosen> {
   if (!covers) return NOTHING;
-  return provider === "github" ? config : (config[provider] ?? NOTHING);
+  return atTop(provider) ? config : (config[provider as OtherProvider] ?? NOTHING);
 }
 
-// The checklist on what's covered: what's chosen, and the hosts where nothing is, which are covered whole.
+// The checklist on what's covered: what's chosen, and the hosts where nothing is, which are covered whole. Where only what's
+// assigned to me shows, that's all that's said.
 export function coverageTitle({ hosts: all, config }: SetupStatus): string {
-  const jira = all.filter(({ off, provider }) => !off && provider === "jira").map(({ host }) => host);
-  const hosts = all.filter(({ provider }) => provider !== "jira");
-  const on = hosts.filter(({ off }) => !off).map((of) => ({ name: of.host === GITHUB_HOST ? "GitHub" : of.host, ...chosenAt(of, config) }));
+  const assignedOnly = ({ provider }: HostStatus) => SYSTEMS[provider].shows === "assigned";
+  const issuesOnly = all.filter((of) => !of.off && assignedOnly(of)).map(({ host }) => host);
+  const hosts = all.filter((of) => !assignedOnly(of));
+  const on = hosts.filter(({ off }) => !off).map((of) => ({ name: hostName(of.host, of.provider), site: !!SYSTEMS[of.provider].site, ...chosenAt(of, config) }));
   const whole = on.filter(({ orgs, repos }) => !orgs.length && !repos.length).map(({ name }) => name);
-  const chosen = on.flatMap(({ name, orgs, repos }) => [...orgs, ...repos].map((of) => (name === "GitHub" ? of : `${of} on ${name}`))).join(", ");
+  const chosen = on.flatMap(({ name, site, orgs, repos }) => [...orgs, ...repos].map((of) => (site ? of : `${of} on ${name}`))).join(", ");
   const rest = whole.length ? `everything on ${listed(whole)} that involves you` : "";
-  const assigned = jira.length ? `issues assigned to you on ${listed(jira)}` : "";
+  const assigned = issuesOnly.length ? `issues assigned to you on ${listed(issuesOnly)}` : "";
   return `Covering ${[chosen, rest, assigned].filter(Boolean).join(", and ")}`;
+}
+
+// The checklist's way to settings: what's chosen there, in the words of the system that's on where there's one.
+export function chooseLabel({ hosts }: Pick<SetupStatus, "hosts">): string {
+  const words = new Set(hosts.filter(({ off }) => !off).map(({ provider }) => SYSTEMS[provider].covers.both));
+  return words.size === 1 ? `Choose ${[...words][0]}` : "Choose what's covered";
 }
 
 // …and on my Paseo projects on these hosts, whose items can start sessions there.
 export function projectsLine({ hosts }: Pick<SetupStatus, "hosts">, repos: string[]): ChecklistLine {
-  const on = hosts.filter(({ off }) => !off).map(({ host }) => host);
+  const of = hosts.filter(({ off }) => !off);
+  const on = of.map(({ host }) => host);
   const count = repos.filter((repo) => on.includes(repoPlace(repo).host.toLowerCase())).length;
-  const remote = on.every((host) => host === GITHUB_HOST) ? "a GitHub remote" : `a remote on ${on.length > 1 ? `${on.slice(0, -1).join(", ")} or ${on.at(-1)}` : on[0]}`;
+  const site = of.length === 1 && SYSTEMS[of[0].provider].site;
+  const remote = site ? `a ${site} remote` : `a remote on ${on.length > 1 ? `${on.slice(0, -1).join(", ")} or ${on.at(-1)}` : on[0]}`;
   if (count) return { key: "projects", state: "done", title: `${count} Paseo ${count === 1 ? "project" : "projects"} with ${remote}` };
   const suggests = hosts.some(({ off, covers }) => !off && covers) ? " and Next up has issues to suggest" : "";
   return { key: "projects", state: "optional", title: `No Paseo projects with ${remote} yet`, detail: `Add the repos you work in as projects, so items can start sessions${suggests}.` };
@@ -160,8 +171,8 @@ const some = (count: number, one: string, many: string) => (count ? [`${count} $
 
 function coverage(of: HostStatus, config: Config): string {
   const { orgs, repos, nextUp } = chosenAt(of, config);
-  if (of.provider === "jira") return ["issues assigned to you", ...some(nextUp?.repos.length ?? 0, "project", "projects")].join(", ");
-  const { org, orgs: many, repo, repos: several } = WORDS[of.provider].covers;
+  if (SYSTEMS[of.provider].shows === "assigned") return ["issues assigned to you", ...some(nextUp?.repos.length ?? 0, "project", "projects")].join(", ");
+  const { org, orgs: many, repo, repos: several } = SYSTEMS[of.provider].covers;
   return [...some(orgs.length, org, many), ...some(repos.length, repo, several)].join(", ") || "everything that involves you";
 }
 

@@ -2,36 +2,38 @@ import { describe, expect, it } from "vitest";
 import { AttentionConfig } from "./config";
 import { lastMessages, newIssuePrompt, newIssueRepos, prefillRepo } from "./new-issue";
 
+const GITHUB = { host: "github.com", provider: "github" } as const;
+const GITLAB = { host: "gitlab.com", provider: "gitlab" } as const;
 const config = (input: Partial<{ orgs: string[]; repos: string[]; nextUp: Partial<AttentionConfig["nextUp"]> }> = {}) => AttentionConfig.parse(input);
 
 describe("newIssueRepos", () => {
   it("ISS-01: offers the chosen repositories, my projects and shown items under a chosen org, once each, sorted", () => {
-    const repos = newIssueRepos(config({ orgs: ["acme"], repos: ["solo/tool"], nextUp: { repos: ["Acme/Web"] } }), ["acme/api", "other/thing"], ["acme/web", "acme/shop"], "me");
+    const repos = newIssueRepos(config({ orgs: ["acme"], repos: ["solo/tool"], nextUp: { repos: ["Acme/Web"] } }), ["acme/api", "other/thing"], ["acme/web", "acme/shop"], "me", GITHUB);
     expect(repos).toEqual(["acme/api", "acme/shop", "Acme/Web", "solo/tool"]);
   });
 
   it("ISS-01: always offers the repositories of items it shows, which it covers by definition", () => {
-    expect(newIssueRepos(config({ repos: ["solo/tool"] }), ["other/thing"], ["elsewhere/lib"], "me")).toEqual(["elsewhere/lib", "solo/tool"]);
+    expect(newIssueRepos(config({ repos: ["solo/tool"] }), ["other/thing"], ["elsewhere/lib"], "me", GITHUB)).toEqual(["elsewhere/lib", "solo/tool"]);
   });
 
   it("ISS-01: covers all my projects when nothing is chosen, as Attention Span covers everything involving me", () => {
-    expect(newIssueRepos(config(), ["b/two", "a/one"], [], null)).toEqual(["a/one", "b/two"]);
+    expect(newIssueRepos(config(), ["b/two", "a/one"], [], null, GITHUB)).toEqual(["a/one", "b/two"]);
   });
 
   it("ISS-01: counts my own account's projects when Next up looks in my repos", () => {
-    expect(newIssueRepos(config({ nextUp: { mine: true } }), ["me/dots", "acme/api"], [], "me")).toEqual(["me/dots"]);
+    expect(newIssueRepos(config({ nextUp: { mine: true } }), ["me/dots", "acme/api"], [], "me", GITHUB)).toEqual(["me/dots"]);
   });
 });
 
 describe("newIssueRepos on GitLab", () => {
   it("ISS-01: its projects with their host, those under a chosen group's subgroups too, and not one a name merely starts", () => {
     const chosen = config({ orgs: ["Acme"], repos: ["solo/tool"] });
-    expect(newIssueRepos(chosen, ["gitlab.com/acme/platform/api", "gitlab.com/acmeish/app"], ["gitlab.com/ops/infra"], "me", "gitlab.com")).toEqual([
+    expect(newIssueRepos(chosen, ["gitlab.com/acme/platform/api", "gitlab.com/acmeish/app"], ["gitlab.com/ops/infra"], "me", GITLAB)).toEqual([
       "gitlab.com/acme/platform/api",
       "gitlab.com/ops/infra",
       "gitlab.com/solo/tool",
     ]);
-    expect(newIssueRepos(config({ nextUp: { mine: true } }), ["gitlab.com/me/dots", "gitlab.com/ops/infra"], [], "me", "gitlab.com")).toEqual(["gitlab.com/me/dots"]);
+    expect(newIssueRepos(config({ nextUp: { mine: true } }), ["gitlab.com/me/dots", "gitlab.com/ops/infra"], [], "me", GITLAB)).toEqual(["gitlab.com/me/dots"]);
   });
 });
 

@@ -3,7 +3,7 @@ import { type UnsavedSession, unsavedOf } from "./archive";
 import { ago } from "./format";
 import { changeText } from "./changes";
 import { keySet } from "./names";
-import { wordsAt } from "./words";
+import { wordsAt } from "./systems";
 
 // Wrap up: finished or out-of-my-hands work whose unarchived Paseo sessions are all idle [ATT-22]. Pure, so the rules are
 // testable. It's assembled on the client, which already polls Paseo's sessions for the screen and the sidebar's count; the

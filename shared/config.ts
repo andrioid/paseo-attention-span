@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Hosts } from "./attention";
 import { GITHUB_HOST, type ProviderId, shownId } from "./identity";
 import { keySet, sameName } from "./names";
+import { SYSTEMS } from "./systems";
 
 // Session types, each with its own prompt template and profile lookup.
 export const SessionKind = z.enum(["review", "fix", "address", "rebase", "refresh", "start"]);
@@ -105,6 +106,9 @@ export const COVERAGE_KEYS: Record<ProviderId, { under?: string; orgs?: string; 
   bitbucket: { under: "bitbucket", orgs: "workspaces", repos: "repositories" },
 };
 
+// Whether a provider's choices are at the file's top, as GitHub's are, not under its name.
+export const atTop = (provider: ProviderId): boolean => !COVERAGE_KEYS[provider].under;
+
 // The hosts switched off, for looking up [SRC-07].
 export const offHosts = ({ hostsOff }: Pick<AttentionConfig, "hostsOff">): Set<string> => keySet((hostsOff ?? []).map((host) => host.trim()));
 
@@ -114,19 +118,20 @@ export interface NextUpSource {
   label: string;
 }
 
-// Every host's, each told from another's once several have some.
+// Every host's, each told from another's once several have some, but a one-host system's, whose names need no host. GitHub's
+// come first, read from the file's top level even when the view lists no github.com.
 export function nextUpSources(config: Covering, hosts: Hosts = {}): NextUpSource[] {
   const others = Object.entries(hosts).filter(([host]) => host !== GITHUB_HOST);
   const each = [[GITHUB_HOST, "github"] as const, ...others.map(([host, { provider }]) => [host, provider] as const)].map(([host, provider]) => {
     const { nextUp } = coverageOf(config, provider);
     return [
-      ...(nextUp.mine ? [{ id: "mine", label: provider === "github" ? "My repos" : "My projects" }] : []),
+      ...(nextUp.mine ? [{ id: "mine", label: SYSTEMS[provider].covers.mine }] : []),
       ...nextUp.orgs.map((org) => ({ id: `org:${org}`, label: org })),
       ...nextUp.repos.map((repo) => ({ id: `repo:${repo}`, label: repo })),
-    ].map(({ id, label }) => ({ id: shownId(host, id), label, host }));
+    ].map(({ id, label }) => ({ id: shownId(host, id), label, host, site: SYSTEMS[provider].site }));
   });
   const several = each.filter((of) => of.length).length > 1;
-  return each.flat().map(({ id, label, host }) => ({ id, label: several && host !== GITHUB_HOST ? `${label} · ${host}` : label }));
+  return each.flat().map(({ id, label, host, site }) => ({ id, label: several && !site ? `${label} · ${host}` : label }));
 }
 
 // The repository of a filter's source, where that's a single one.

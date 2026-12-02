@@ -23,7 +23,7 @@ import type { Port } from "./port";
 import { isTimeZone } from "./time-zone";
 import { type Able, type Adapter, canDo, type Source, supportsOf } from "./source";
 import { NoAnswer } from "./cli";
-import { WORDS } from "../shared/words";
+import { SYSTEMS } from "../shared/systems";
 import { type Change, SourceFeeds } from "./source-feeds";
 import { type Dismissed, type Memory, SourceState, State, toMemory, toSaved } from "./store";
 import { buildView, dismissedIn, dismissing } from "./view";
@@ -282,7 +282,7 @@ export class AttentionService {
     const hosts = await Promise.all([...own, ...looked]);
     cancel();
     const silent = this.port.adapters.flatMap(({ provider }, at) =>
-      over && this.looks[at] && !this.failures[at] && !this.found[at]?.length ? [{ provider, error: noAnswer(WORDS[provider].provider) }] : [],
+      over && this.looks[at] && !this.failures[at] && !this.found[at]?.length ? [{ provider, error: noAnswer(SYSTEMS[provider].provider) }] : [],
     );
     return { hosts, unchecked: [...this.unchecked, ...silent] };
   }
@@ -686,7 +686,7 @@ export class AttentionService {
       if (!files(feeds.source.provider)) return [];
       const shown = [...(attention?.items ?? []), ...(feeds.state.history?.items ?? []), ...(attention?.unclaimed ?? []), ...(attention?.assigned ?? [])].map((item) => item.repo);
       const here = shown.filter((repo) => repoPlace(repo).host === host);
-      return newIssueRepos(coverageOf(this.config, feeds.source.provider), this.projectsOn(host), here, attention?.login ?? null, host);
+      return newIssueRepos(coverageOf(this.config, feeds.source.provider), this.projectsOn(host), here, attention?.login ?? null, { host, provider: feeds.source.provider });
     });
   }
 
@@ -706,7 +706,7 @@ export class AttentionService {
     const { parts, now, ...shown } = this.shown();
     const status = (id: FeedId): FeedStatus =>
       combineStatuses(
-        this.sources.map((feeds) => ({ host: feeds.host, name: WORDS[feeds.source.provider].provider, status: feeds.status(id, this.configError) })),
+        this.sources.map((feeds) => ({ host: feeds.host, name: SYSTEMS[feeds.source.provider].provider, status: feeds.status(id, this.configError) })),
         this.configError,
       );
     // When the live feed is next refreshed by itself, so the screen reads the view soon after [FRESH-01, FRESH-04].
