@@ -1,5 +1,5 @@
 import type { Comment, Participant, PullRequest, Status, Task, User } from "./adapter";
-import type { RunBkt } from "./bkt";
+import { NoBkt, type RunBkt } from "./bkt";
 import type { CliAnswer } from "../cli";
 import { at, MINUTE } from "../test-harness";
 
@@ -90,18 +90,19 @@ export function bitbucket() {
     most: 0,
   };
   const error = (status: number, said: string): CliAnswer => ({ code: 1, stdout: "", stderr: `Error: ${status} ${said}` });
-  const run: RunBkt = async (args, options) => {
+  const run: RunBkt = async (args) => {
     site.running++;
     site.most = Math.max(site.most, site.running);
     try {
       await Promise.resolve();
-      return await respond(args, options);
+      if (site.missing) throw new NoBkt();
+      return answering(args);
     } finally {
       site.running--;
     }
   };
-  const respond: RunBkt = async (args) => {
-    if (site.missing) throw new (await import("./bkt")).NoBkt();
+  // What bkt answers to `args`, said at once.
+  const answering = (args: string[]): CliAnswer => {
     const path = args[1];
     const param = (name: string) => {
       const at = args.findIndex((arg, index) => args[index - 1] === "--param" && arg.startsWith(`${name}=`));
@@ -193,5 +194,5 @@ export function bitbucket() {
     }
     return error(404, `Not Found: ${path}`);
   };
-  return { site, run };
+  return { site, run, answering };
 }
