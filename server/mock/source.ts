@@ -39,6 +39,8 @@ export interface MockHas {
 }
 
 type Feed = "live" | "history";
+// A refresh of a feed, or the lookups of what others did that go with a live one.
+type Asked = Feed | "lookups";
 // What the next refresh of a feed does besides answering.
 interface Once {
   fail?: string;
@@ -59,8 +61,9 @@ export interface MockHost {
   wait(ms?: number): void;
   // Another account signs in halfway through the next refresh, which is then theirs.
   switchTo(login: string): void;
-  // The next refresh of `feed` answers only once the answer is released, or fails if that's what it's told.
-  hold(feed?: Feed): { release(): void; fail(error: Error): void };
+  // The next refresh of `asked` answers only once the answer is released, or fails if that's what it's told.
+  // An answer held is what it had when asked; held lookups stay so until released.
+  hold(asked?: Asked): { release(): void; fail(error: Error): void };
 }
 
 const none = (): MockHas => ({ login: "me", live: {}, history: {}, hands: {}, reopenings: {}, referenced: {}, unreadable: [], fields: [], down: {}, limited: null, switching: null });
@@ -99,7 +102,7 @@ export function mockHost(provider: ProviderId, host: string, now: () => number, 
   const { shows, issues: hasIssues, provider: name } = SYSTEMS[provider];
   const changes = shows === "involved";
   const limits = backOff(name, now);
-  const once: Record<Feed, Once> = { live: {}, history: {} };
+  const once: Record<Asked, Once> = { live: {}, history: {}, lookups: {} };
   // Closed by a tap, to come back as they were when reopened.
   const closed = new Map<string, Change | Issue>();
   let account: string | null = null;
@@ -113,10 +116,10 @@ export function mockHost(provider: ProviderId, host: string, now: () => number, 
     partly: (sentence, settled, feed = "live") => void (once[feed].partly ??= []).push([sentence, settled]),
     wait: (ms = WAIT_MS) => void (mock.has.limited = ms),
     switchTo: (login) => void (mock.has.switching = login),
-    hold(feed = "live") {
+    hold(asked = "live") {
       let release!: () => void;
       let fail!: (error: Error) => void;
-      once[feed].held = new Promise<void>((yes, no) => ((release = yes), (fail = no)));
+      once[asked].held = new Promise<void>((yes, no) => ((release = yes), (fail = no)));
       return { release, fail };
     },
   };
@@ -146,10 +149,10 @@ export function mockHost(provider: ProviderId, host: string, now: () => number, 
     await asked();
     const { fail, held, partly = [] } = once[feed];
     once[feed] = {};
-    await held;
     if (fail ?? mock.has.down[feed]) throw new Error(fail ?? mock.has.down[feed]);
     const viewer = me();
     const found = answer(viewer);
+    await held;
     const { switching } = mock.has;
     if (switching && !sameName(switching, viewer.login)) {
       Object.assign(mock.has, { login: switching, switching: null });
@@ -255,7 +258,8 @@ export function mockHost(provider: ProviderId, host: string, now: () => number, 
   };
 
   // Of a lookup by ids, what's there; what can't be read is missed, and what isn't there is gone.
-  const lookup = <T>(ids: string[], missed: (id: string) => void, found: Record<string, T>): Map<string, T | null> => {
+  const lookup = async <T>(ids: string[], missed: (id: string) => void, found: Record<string, T>): Promise<Map<string, T | null>> => {
+    await once.lookups.held;
     const unreadable = ids.filter((id) => mock.has.unreadable.includes(id));
     unreadable.forEach(missed);
     if (mock.has.switching) throw new OtherAccount(`Another account signed in to ${host} meanwhile.`);
@@ -302,17 +306,31 @@ export function mockHost(provider: ProviderId, host: string, now: () => number, 
   return Object.assign(mock, { source });
 }
 
-// An adapter of mock hosts of one system, listing those someone's signed in to each time it's asked; one asked for that
-// isn't made yet is made empty, with nobody signed in. Dressed as GitHub, it's always listed, as GitHub is.
-export function mockAdapter(provider: ProviderId, now: () => number, ...hosts: MockHost[]): Adapter & { at(host: string): MockHost } {
+export interface MockAdapter extends Adapter {
+  // The mock at a host, made as `make` says where there's none yet.
+  at(host: string): MockHost;
+  // Whether it can tell where it's signed in: it fails to, or never answers.
+  unsure: "fails" | "hangs" | null;
+}
+
+// An adapter of mock hosts of one system, listing those someone's signed in to each time it's asked. One asked for that
+// isn't there yet is made by `make`: empty, with nobody signed in, unless that says otherwise. Dressed as GitHub, it's
+// always listed, as GitHub is.
+export function mockAdapter(provider: ProviderId, now: () => number, { hosts = [], make }: { hosts?: MockHost[]; make?: (host: string) => MockHost } = {}): MockAdapter {
   const made = new Map(hosts.map((mock) => [mock.host, mock]));
-  const at = (host: string) => made.get(host) ?? made.set(host, mockHost(provider, host, now, { has: { login: null } })).get(host)!;
+  const at = (host: string) => made.get(host) ?? made.set(host, make?.(host) ?? mockHost(provider, host, now, { has: { login: null } })).get(host)!;
   const { always } = real(provider, hosts[0]?.host ?? "").adapter;
-  return {
+  const adapter: MockAdapter = {
     provider,
     ...(always ? { always } : {}),
+    unsure: null,
     at,
     source: (host) => at(host).source,
-    hosts: async () => [...made.values()].filter((mock) => mock.has.login || always?.includes(mock.host)).map((mock) => mock.host),
+    async hosts() {
+      if (adapter.unsure === "hangs") return new Promise<never>(() => {});
+      if (adapter.unsure === "fails") throw new Error(`${SYSTEMS[provider].provider} couldn't tell where it's signed in.`);
+      return [...made.values()].filter((mock) => mock.has.login || always?.includes(mock.host)).map((mock) => mock.host);
+    },
   };
+  return adapter;
 }

@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { SECTIONS } from "../shared/attention";
 import { CACHE_VERSION, createStore, State, type Store } from "./store";
 import { builders, fixture } from "./fixture";
-import { deferred, fixtureSource, harness, never, notes, now, settle, START, stateBefore } from "./test-harness";
+import { deferred, fixtureHost, harness, never, notes, now, settle, START, stateBefore } from "./test-harness";
 
 let home: string;
 let store: Store;
@@ -71,7 +71,7 @@ describe("a state saved by another version", () => {
 
   // The version from before hosts reads GitHub's part at the top, strictly: feeds as they are here, the rest as it was.
   it("PRIV-01: one from before hosts can read what's saved now", async () => {
-    const { service, start, saved, github } = harness({}, undefined, { state: stateBefore, others: [fixtureSource("git.example.com", 5_000)] });
+    const { service, start, saved, github } = harness({}, undefined, { state: stateBefore, mocks: (clock) => [fixtureHost("git.example.com", clock)] });
     // carol has it still.
     github.live.mockImplementation(async (_config, at) => {
       const { data, details } = fixture(at);

@@ -1,18 +1,19 @@
 import { vi } from "vitest";
-import { change, issue, item, liveModel, personAt } from "../shared/test-builders";
+import { change, issue, item } from "../shared/test-builders";
 import { type AttentionView, EVERY_ACTION, type SourceAction } from "../shared/attention";
 import { AttentionConfig } from "../shared/config";
-import { GITHUB_HOST } from "../shared/identity";
+import { GITHUB_HOST, type ProviderId } from "../shared/identity";
 import { type ChangeLedger, EMPTY_LEDGER } from "./changes";
 import type { GitHub, ProbeResult } from "./github/fetch";
 import type { SearchResult } from "./github/types";
 import { builders, fixture, FIXTURE_REPOS, fixtureActions, fixtureChanges, REPO } from "./fixture";
 import { historyData, liveData } from "./github/adapter";
 import { gitHubSource } from "./github/source";
-import type { HistoryData, LiveData } from "./model";
+import type { HistoryData } from "./model";
 import type { Port } from "./port";
 import { AttentionService } from "./service";
 import { type Adapter, alwaysListed, type LiveFound, methodsOf, type Source } from "./source";
+import { mockAdapter, type MockHas, mockHost, type MockHost } from "./mock/source";
 import { State, type Store } from "./store";
 
 export const START = Date.parse("2026-11-14T12:00:00Z");
@@ -44,39 +45,26 @@ export function onHost<T>(host: string, facts: T): T {
   return JSON.parse(JSON.stringify(facts).replaceAll(GITHUB_HOST, host).replace(repos, `"${host}/$1$2"`)) as T;
 }
 
-// A second source made up for tests: the whole fixture again, on another host, self-managed for all its name says.
-export function fixtureSource(host: string, settleMs: number): Source {
-  return {
-    ...fixtureActions,
-    host,
-    provider: "gitlab",
-    cli: { name: "forge", title: "Forge CLI", site: "Forge", signIn: "forge login", install: "https://forge.example" },
-    settleMs,
-    live: async ({ now }) => {
-      const { data, details } = fixture(now);
-      return { data: onHost(host, liveData(data, details)) };
-    },
-    hands: async () => new Map(),
-    reopenings: async () => new Map(),
-    history: async (_config, now) => onHost(host, historyData(fixture(now).data)),
-    issues: async () => ({}),
-  };
+// What the fixture has as at `when`, as a host would have it: the same repository paths, numbers, people and ids, under that host.
+export function fixtureHas(host: string, when: Date): Pick<MockHas, "live" | "history"> {
+  const { data, details } = fixture(when);
+  const on = <T>(facts: T) => (host === GITHUB_HOST ? facts : onHost(host, facts));
+  const { viewer: _, ...live } = on(liveData(data, details));
+  const { viewer: __, ...history } = on(historyData(data));
+  return { live, history };
 }
 
-// Another made up with only issues, as Jira has them: what its live fetch finds, changed as a test goes by changing `facts`.
-export function issuesSource(host: string, facts: Partial<LiveData>): Source {
-  return { ...fixtureSource(host, SETTLES), live: async () => ({ data: liveModel(personAt("me", host), facts) }), history: async () => noHistory };
+// A host made up for tests with the whole fixture on it, as at the start: self-managed GitLab, unless said, for all its name says.
+export function fixtureHost(host: string, now: () => number, { provider = "gitlab", settleMs = SETTLES }: { provider?: ProviderId; settleMs?: number } = {}): MockHost {
+  return mockHost(provider, host, now, { settleMs, has: fixtureHas(host, new Date(START)) });
 }
 
-// An adapter listing what it's signed in to each time it's asked.
-export function adapterOf(signedIn: () => Promise<Source[]>): Adapter {
-  const made = new Map<string, Source>();
-  return {
-    provider: "gitlab",
-    source: (host) => made.get(host) ?? made.set(host, fixtureSource(host, SETTLES)).get(host)!,
-    hosts: async () => (await signedIn()).map((source) => (made.set(source.host, source), source.host)),
-  };
-}
+// One with only what `live` says, as Jira unless said: only issues, then.
+export const issuesHost = (host: string, live: MockHas["live"], now: () => number, provider: ProviderId = "jira"): MockHost => mockHost(provider, host, now, { settleMs: SETTLES, has: { live } });
+
+// Mock hosts' adapters, one per system.
+const adaptersOf = (mocks: MockHost[], now: () => number): Adapter[] =>
+  [...new Set(mocks.map(({ provider }) => provider))].map((provider) => mockAdapter(provider, now, { hosts: mocks.filter((mock) => mock.provider === provider) }));
 
 // The same adapter, with sources that can do everything.
 export const allowing = (adapter: Adapter): Adapter => ({ ...adapter, source: (host) => ({ ...fixtureActions, ...adapter.source(host) }) });
@@ -92,11 +80,11 @@ export const only = (...changes: SourceAction[]): Partial<Source> =>
 type Found = Parameters<ReturnType<typeof builders>["search"]>[0];
 export async function onGitHub(
   first: Found,
-  { state = {}, others = [], adapters = [], config = {} }: { state?: unknown; others?: Source[]; adapters?: Adapter[]; config?: Record<string, unknown> } = {},
+  { state = {}, others = [], adapters = [], mocks, config = {} }: Pick<HarnessOptions, "state" | "others" | "adapters" | "mocks"> & { config?: Record<string, unknown> } = {},
 ) {
   const { search } = builders(new Date(START));
   const { details } = fixture(new Date(START));
-  const h = harness(Object.assign(config, { refreshMinutes: 600 }), async () => search({}), { state, others, adapters });
+  const h = harness(Object.assign(config, { refreshMinutes: 600 }), async () => search({}), { state, others, adapters, mocks });
   const serve = (found: Found) => void h.github.live.mockImplementation(async () => ({ data: search(found), details: { ...details, issues: {}, mergeState: {} } }));
   serve(first);
   await h.start();
@@ -111,7 +99,14 @@ export async function onGitHub(
     // The server started again from what was saved, while no fetch answers.
     async again() {
       const silent = others.map((source) => ({ ...source, live: never, history: never }));
-      const next = harness({}, never, { state: JSON.parse(JSON.stringify(h.saved.at(-1))), others: silent });
+      // The same hosts, with what they have, never answering a refresh.
+      const quiet = (clock: () => number) =>
+        h.mocks.map(({ provider, host, has }) => {
+          const mock = mockHost(provider, host, clock, { has });
+          for (const feed of ["live", "history"] as const) mock.hold(feed);
+          return mock;
+        });
+      const next = harness({}, never, { state: JSON.parse(JSON.stringify(h.saved.at(-1))), others: silent, mocks: quiet });
       next.github.live.mockImplementation(never);
       void next.service.start();
       await settle();
@@ -124,13 +119,15 @@ export type OnGitHub = Awaited<ReturnType<typeof onGitHub>>;
 // What others did, as an earlier refresh saved it [HIS-07].
 export const noted: ChangeLedger = { ...EMPTY_LEDGER, events: fixtureChanges(new Date(START)) };
 
-// The service on a made-up GitHub (server/fixture.ts), or none with `gitHub: false`, the `others`, always listed, and the
-// `adapters`, from a saved `state`, with a clock that moves only when told and saves kept in order.
-export type HarnessOptions = { others?: Source[]; adapters?: Adapter[]; state?: unknown; gitHub?: boolean };
-export function harness(config: Record<string, unknown> = {}, history?: GitHub["history"], { others = [], adapters = [], state = {}, gitHub = true }: HarnessOptions = {}) {
+// The service on a made-up GitHub (server/fixture.ts), or none with `gitHub: false`, the `others`, always listed, the
+// `adapters`, and the `mocks`, made on the port's clock and listed while signed in, from a saved `state`, with a clock
+// that moves only when told and saves kept in order.
+export type HarnessOptions = { others?: Source[]; adapters?: Adapter[]; mocks?: (now: () => number) => MockHost[]; state?: unknown; gitHub?: boolean };
+export function harness(config: Record<string, unknown> = {}, history?: GitHub["history"], { others = [], adapters = [], mocks: making, state = {}, gitHub = true }: HarnessOptions = {}) {
   let now = START;
   let timers: { at: number; run: () => void }[] = [];
   const saved: State[] = [];
+  const mocks = making?.(() => now) ?? [];
   const probe = (): ProbeResult => ({ data: { viewer: { projectsV2: { nodes: [] } } }, errors: [], failures: [] });
   const github = {
     login: vi.fn<GitHub["login"]>(async () => "me"),
@@ -149,7 +146,10 @@ export function harness(config: Record<string, unknown> = {}, history?: GitHub["
     saveState: vi.fn(async (state: State) => void saved.push(structuredClone(state))),
   } as Partial<Store> as Store;
   const port: Port = {
-    adapters: [...(gitHub ? [gitHubSource(github, fixtureActions, () => now)] : []), ...others].map(alwaysListed).concat(adapters),
+    adapters: [...(gitHub ? [gitHubSource(github, fixtureActions, () => now)] : []), ...others].map(alwaysListed).concat(
+      adapters,
+      adaptersOf(mocks, () => now),
+    ),
     paseo: {
       projectRepos: async () => [],
       archive: async () => ({ ok: true, kept: [], archivedAgents: [], archivedWorkspaces: [] }),
@@ -168,6 +168,9 @@ export function harness(config: Record<string, unknown> = {}, history?: GitHub["
   return {
     service,
     github,
+    mocks,
+    // Every kind of source the port has.
+    adapters: port.adapters,
     // Paseo as the service reaches it, for a test to say what archiving answers.
     paseo: port.paseo,
     // The server started again on the same port, as after a restart.
@@ -258,11 +261,12 @@ export const ours = (key: string) => `${HOST}/${key}`;
 export const at = (ms: number) => new Date(START + ms).toISOString();
 export const never = () => new Promise<never>(() => {});
 
-// What the other source finds, changed by `change`.
-export function found(now: Date, change: (data: LiveFound["data"]) => Partial<LiveFound["data"]> = () => ({})): LiveFound {
-  const { data, details } = fixture(now);
+// What the other host has from now on: the fixture there, changed by `change`, signed in as its viewer.
+export function finds(other: MockHost, change: (data: LiveFound["data"]) => Partial<LiveFound["data"]> = () => ({})): void {
+  const { data, details } = fixture(new Date(START));
   const live = onHost(HOST, liveData(data, details));
-  return { data: { ...live, ...change(live) } };
+  const { viewer, ...lists } = { ...live, ...change(live) };
+  Object.assign(other.has, { login: viewer.login, live: lists });
 }
 
 // A change of mine on the other host, merged a minute before the start, as its History has it.
@@ -280,13 +284,14 @@ export const mergedModel = (number: number): HistoryData["merged"][number] => ({
 });
 export const noHistory: HistoryData = { merged: [], reviewed: [], closed: [], referenced: {} };
 
-// BothOptions sources, on an hourly schedule with no checks running, so only what a test does refreshes them. Others did things on
-// the other host before. With `signedIn`, the other is listed while its adapter answers with it; without, always.
-export type BothOptions = { config?: Record<string, unknown>; state?: unknown; start?: boolean; signedIn?: (source: Source) => Promise<Source[]> };
-export async function both({ config = {}, state = { hosts: { [HOST]: { changes: onHost(HOST, noted) } } }, start = true, signedIn }: BothOptions = {}) {
-  const made = fixtureSource(HOST, SETTLES);
-  const source = { ...made, live: vi.fn(made.live), history: vi.fn(made.history) };
-  const h = harness(Object.assign(config, { refreshMinutes: 60 }), undefined, { ...(signedIn ? { adapters: [adapterOf(() => signedIn(source))] } : { others: [source] }), state });
+// GitHub and a mock host with the whole fixture, `other`, on an hourly schedule with no checks running, so only what a test
+// does refreshes them. Others did things on the other host before. The other is listed while it's signed in, which it is
+// from the start; its refreshes are watched, for tests to count, no more than, what's asked.
+export type BothOptions = { config?: Record<string, unknown>; state?: unknown; start?: boolean };
+export async function both({ config = {}, state = { hosts: { [HOST]: { changes: onHost(HOST, noted) } } }, start = true }: BothOptions = {}) {
+  const h = harness(Object.assign(config, { refreshMinutes: 60 }), undefined, { mocks: (now) => [fixtureHost(HOST, now)], state });
+  const [other] = h.mocks;
+  const source = Object.assign(other.source, { live: vi.fn(other.source.live), history: vi.fn(other.source.history) });
   const serve = (news?: number) => {
     const facts = (when: Date) => {
       const { data, details } = checksDone(fixture(when));
@@ -296,12 +301,15 @@ export async function both({ config = {}, state = { hosts: { [HOST]: { changes: 
     };
     h.github.live.mockImplementation(async (_config, when) => facts(when));
     h.github.history.mockImplementation(async (_config, when) => facts(when).data);
-    source.live.mockImplementation(async ({ now: when }) => ({ data: onHost(HOST, liveData(facts(when).data, facts(when).details)) }));
-    source.history.mockImplementation(async (_config, when) => onHost(HOST, historyData(facts(when).data)));
+    const { data, details } = facts(new Date(START));
+    const { viewer: _, ...live } = onHost(HOST, liveData(data, details));
+    const { viewer: __, ...history } = onHost(HOST, historyData(data));
+    Object.assign(other.has, { live, history });
   };
-  // Something new at each: a PR of mine in Doing, and one merged in History.
+  // Something new at each: a PR of mine in Doing, and one merged in History. The other's refreshes held, it answers again.
   let published = 900;
-  const publish = () => serve(++published);
+  const held: { release(): void }[] = [];
+  const publish = () => (serve(++published), held.splice(0).forEach((one) => one.release()));
   // Whose latest news shows.
   async function news(feed: "live" | "history" = "live") {
     const view = await now(h.service);
@@ -309,19 +317,18 @@ export async function both({ config = {}, state = { hosts: { [HOST]: { changes: 
     return [...(keys.includes(key) ? ["github"] : []), ...(keys.includes(ours(key)) ? ["other"] : [])];
   }
   // That one's next live fetch fails.
-  const fail = (side: "github" | "other") => {
-    (side === "github" ? h.github.live : source.live).mockRejectedValueOnce(new Error("down"));
-  };
+  const fail = (side: "github" | "other") => (side === "github" ? void h.github.live.mockRejectedValueOnce(new Error("down")) : other.fail("down"));
   serve();
   if (start) await h.start();
-  return { ...h, source, publish, news, fail };
+  return { ...h, other, source, held, publish, news, fail };
 }
 export type Both = Awaited<ReturnType<typeof both>>;
 
-// The server started again from what was saved, while no fetch answers.
+// The server started again from what was saved, while no fetch answers, until something's published.
 export async function restarted(h: Pick<Both, "saved">) {
   const again = await both({ state: JSON.parse(JSON.stringify(h.saved.at(-1))), start: false });
-  for (const mock of [again.github.live, again.github.history, again.source.live, again.source.history]) mock.mockImplementation(never);
+  for (const mock of [again.github.live, again.github.history]) mock.mockImplementation(never);
+  for (const feed of ["live", "history"] as const) again.held.push(again.other.hold(feed));
   await again.start();
   return again;
 }

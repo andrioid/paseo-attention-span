@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { changeText } from "../shared/changes";
 import { changeModel, endedModel, issueModel, personAt } from "../shared/test-builders";
 import { REPO } from "./fixture";
-import { at, both, type Both, deferred, doing, found, HOST, MINUTE, never, notes, now, ours, restarted, settle, START } from "./test-harness";
+import { at, both, type Both, doing, finds, HOST, MINUTE, notes, now, ours, restarted, settle, START } from "./test-harness";
 import type { Change, Hands, Reopening } from "./model";
 import type { LiveFound } from "./source";
 
@@ -22,16 +22,16 @@ describe("what a source reports of others", () => {
   // with the notes shown.
   async function refreshes() {
     const h = await both({ state: {} });
-    const answers =
-      <T>(known: Record<string, T>) =>
-      async (ids: string[]) =>
-        new Map(ids.flatMap((id) => (id in known ? [[id, known[id]] as const] : [])));
+    const there = <T>(known: Record<string, T | null> = {}) => Object.fromEntries(Object.entries(known).filter((entry): entry is [string, T] => entry[1] !== null));
     return {
       ...h,
       async refresh(facts: Partial<LiveFound["data"]>, known: { hands?: Record<string, Hands | null>; reopenings?: Record<string, Reopening | null> } = {}) {
-        h.source.live.mockImplementationOnce(async ({ now: when }) => found(when, () => facts));
-        h.source.hands = answers(known.hands ?? {});
-        h.source.reopenings = answers(known.reopenings ?? {});
+        finds(h.other, () => facts);
+        Object.assign(h.other.has, {
+          hands: there(known.hands),
+          reopenings: there(known.reopenings),
+          unreadable: [P, I].filter((id) => !(id in (known.hands ?? {})) && !(id in (known.reopenings ?? {}))),
+        });
         return notes(await h.service.get("live")).map((note) => changeText(note.change!, new Date(START)));
       },
     };
@@ -66,14 +66,13 @@ describe("what a source reports of others", () => {
   });
 
   it("HIS-07: a Got it tapped while a refresh looks things up counts", async () => {
-    const { refresh, service, source } = await refreshes();
+    const { refresh, service, other } = await refreshes();
     await refresh(closed);
-    const held = deferred<Map<string, Hands | null>>();
-    source.hands = () => held.promise;
+    const held = other.hold("lookups");
     const refreshing = service.get("live");
     await settle();
     await service.gotIt([notes(await now(service))[0].change!.id], true);
-    held.resolve(new Map());
+    held.release();
     expect(notes(await refreshing)).toEqual([]);
   });
 });
@@ -86,7 +85,7 @@ describe("pushes a source doesn't date", () => {
   const change = (headCommit: string, fields: Partial<Change> = {}) => changeModel(P, mine, { headCommit, lastCommitAt: at(-MINUTE), decision: "changes_requested", ...asked(0), ...fields });
   // Where it's shown after a refresh of the other host, a minute after the last, finding it so.
   async function section(h: Both, seen: Change | null, viewer = mine) {
-    h.source.live.mockImplementationOnce(async ({ now: when }) => found(when, (data) => ({ viewer: { ...data.viewer, login: viewer.login }, mine: seen ? [seen] : [] })));
+    finds(h.other, (data) => ({ viewer: { ...data.viewer, login: viewer.login }, mine: seen ? [seen] : [] }));
     h.jump(MINUTE);
     const { doing, waiting } = await h.service.get("live");
     return [...doing, ...waiting].flatMap(({ items }) => items).find((item) => item.key === P)?.section;
@@ -140,7 +139,7 @@ describe("pushes a source doesn't date", () => {
     await section(h, null);
     expect(await section(h, change("b"))).toBe("wait_reviewer");
     const someone = personAt("someone", HOST);
-    other.source.history.mockImplementation(never); // not to say who I am
+    other.other.hold("history"); // not to say who I am
     await section(other, null, someone);
     expect(await section(other, { ...change("b"), author: someone }, someone)).toBe("changes");
   });
@@ -148,7 +147,7 @@ describe("pushes a source doesn't date", () => {
   it("ATT-08: a new head on a change asking for my review brings it back after I dismissed it", async () => {
     const h = await both();
     const shown = async (headCommit: string) => {
-      h.source.live.mockImplementationOnce(async ({ now: when }) => found(when, () => ({ mine: [], reviews: [changeModel(P, bob, { headCommit, lastCommitAt: at(0) })] })));
+      finds(h.other, () => ({ mine: [], reviews: [changeModel(P, bob, { headCommit, lastCommitAt: at(0) })] }));
       h.jump(MINUTE);
       return doing(await h.service.get("live")).includes(P);
     };
@@ -163,7 +162,7 @@ describe("pushes a source doesn't date", () => {
     await section(h, change("a"));
     const again = await restarted(h);
     again.publish(); // both answer again
-    again.source.history.mockImplementation(never); // not to say who I am first
+    again.other.hold("history"); // not to say who I am first
     expect(await section(again, change("b"))).toBe("wait_reviewer");
     const someone = personAt("someone", HOST);
     expect(await section(again, { ...change("c"), author: someone }, someone)).toBe("changes");

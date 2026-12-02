@@ -6,10 +6,11 @@ import type { HistoryResult } from "./github/types";
 import { PARENT_AGENT_LABEL } from "../shared/linked-sessions";
 import { paseoAgent, paseoWorkspace, startedAgent } from "../shared/test-builders";
 import { builders, fixture, REPO } from "./fixture";
+import { mockHost } from "./mock/source";
 import type { Port } from "./port";
 import type { AttentionService } from "./service";
 import { SETTLE_MS } from "./view";
-import { adapterOf, at, checksDone, deferred, finished, fixtureSource, harness, MINUTE, never, notedOn, notes, now, settle, START, stateBefore } from "./test-harness";
+import { at, checksDone, deferred, finished, fixtureHost, harness, MINUTE, never, notedOn, notes, now, settle, START, stateBefore } from "./test-harness";
 
 const KEY = `${REPO}#101`; // a PR of mine in Doing
 
@@ -786,11 +787,11 @@ describe("load on GitHub", () => {
     expect(requests).toBeLessThanOrEqual(refreshes * (9 + 9) + 10);
   });
 
-  const other = fixtureSource("git.example.com", 5_000);
+  const OTHER = "git.example.com";
   it.each([
-    ["always listed", { others: [other] }],
-    ["found by its adapter", { adapters: [adapterOf(async () => [other])] }],
-    ["of an adapter signed in nowhere", { adapters: [adapterOf(async () => [])] }],
+    ["always listed", { others: [fixtureHost(OTHER, () => START).source] }],
+    ["found by its adapter", { mocks: (clock: () => number) => [fixtureHost(OTHER, clock)] }],
+    ["of an adapter signed in nowhere", { mocks: (clock: () => number) => [mockHost("gitlab", OTHER, clock, { has: { login: null } })] }],
   ])("GH-01: another source, %s, costs GitHub nothing more", async (_how, beside) => {
     expect((await anHour(beside)).requests).toBeLessThanOrEqual((await anHour()).requests);
   });

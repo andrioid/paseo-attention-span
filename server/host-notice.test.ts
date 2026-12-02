@@ -1,14 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { hostNotice } from "../shared/hosts";
-import type { Source } from "./source";
-import { adapterOf, fixtureSource, harness, MINUTE, now, SETTLES } from "./test-harness";
+import { fixtureHost, harness, MINUTE, now } from "./test-harness";
 
-// GitHub, with another host signed in to as a test says.
+// GitHub, with GitLab hosts signed in to as a test says.
 async function screen(first: string[] = [], { state = {}, config = {} } = {}) {
   let hosts = first;
-  const sources = new Map<string, Source>();
-  const source = (host: string) => sources.get(host) ?? sources.set(host, fixtureSource(host, SETTLES)).get(host)!;
-  const h = harness(Object.assign(config, { refreshMinutes: 60 }), undefined, { adapters: [adapterOf(async () => hosts.map(source))], state });
+  const h = harness(Object.assign(config, { refreshMinutes: 60 }), undefined, {
+    gitHub: false,
+    mocks: (clock) => [fixtureHost("github.com", clock, { provider: "github" }), ...["gitlab.com", "git.example.com"].map((host) => fixtureHost(host, clock))],
+    state,
+  });
+  // Signed in to those, and only those, from the next look on.
+  const sign = () => h.mocks.slice(1).forEach((mock) => (mock.has.login = hosts.includes(mock.host) ? "me" : null));
+  sign();
   await h.start();
   const notice = async () => {
     const { newHost } = await now(h.service);
@@ -20,6 +24,7 @@ async function screen(first: string[] = [], { state = {}, config = {} } = {}) {
     // Signed in to these from the next look on.
     async signIn(...next: string[]) {
       hosts = next;
+      sign();
       await h.advance(61 * MINUTE);
       return notice();
     },
@@ -36,7 +41,7 @@ describe("the notice of another host", () => {
   it("SRC-07: GitHub alone has none; a newly listed host is named", async () => {
     const h = await screen();
     expect(await h.notice()).toBeNull();
-    expect(await h.signIn("gitlab.com")).toBe("Attention Span now shows your work on gitlab.com too, with the sign-in forge has.");
+    expect(await h.signIn("gitlab.com")).toBe("Attention Span now shows your work on gitlab.com too, with the sign-in glab has.");
   });
 
   it("SRC-07: Got it is for good, also after a restart and signing out and in again; only a host that's new since is said", async () => {

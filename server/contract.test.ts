@@ -434,7 +434,7 @@ function mockSite(provider: ProviderId, host: string, path: string): Site {
     port(clock) {
       const mock = mockHost(provider, host, clock);
       Object.defineProperty(mock, "has", { get: () => of(site) });
-      return { gitHub: false, adapters: [mockAdapter(provider, clock, mock)] };
+      return { gitHub: false, adapters: [mockAdapter(provider, clock, { hosts: [mock] })] };
     },
   };
   return site;

@@ -6,10 +6,11 @@ import type { AttentionView, Target } from "../shared/attention";
 import { blocks, hostLines } from "../shared/hosts";
 import type { HostSwitched, SetupStatus } from "../shared/setup";
 import { historyClear, isClear, nextUpClear, waitingClear } from "../shared/still";
+import { type MockAdapter, mockAdapter, mockHost } from "./mock/source";
 import type * as Ports from "./port";
-import type { Source } from "./source";
+import type { Adapter, Source } from "./source";
 import type { Store } from "./store";
-import { adapterOf, fixtureSource, never, only, settle } from "./test-harness";
+import { fixtureHas, never, only, settle } from "./test-harness";
 
 // What the server does with the app's requests, as index.server.ts handles them.
 
@@ -26,9 +27,15 @@ class NoGh extends Error {}
 
 type Handler = (input: unknown, context: unknown) => unknown;
 
+const FORGE = "git.example.com";
+// A GitLab of mine there, with the whole fixture as it is now, signed in to.
+const forgeHost = () => mockHost("gitlab", FORGE, Date.now, { settleMs: 5_000, has: fixtureHas(FORGE, new Date()) });
+// GitLab's adapter, listing these.
+const gitLab = (...hosts: ReturnType<typeof forgeHost>[]): MockAdapter => mockAdapter("gitlab", Date.now, { hosts });
+
 // The plugin on an empty settings folder, in a preview or not; without one, gh is the mock above. Other hosts are the ones
-// `signedIn` answers with.
-async function plugin(fixture: boolean, config = {}, signedIn: () => Promise<Source[]> = async () => []) {
+// `other` lists.
+async function plugin(fixture: boolean, config = {}, other: Adapter = gitLab()) {
   vi.resetModules();
   const dir = mkdtempSync(join(tmpdir(), "attention-span-"));
   dirs.push(dir);
@@ -42,7 +49,7 @@ async function plugin(fixture: boolean, config = {}, signedIn: () => Promise<Sou
     // GitHub's own, through the gh made up here, and another for the rest.
     const realPort = (store: Store) => {
       const real = port.realPort(store);
-      return { ...real, adapters: [...real.adapters.filter(({ provider }) => provider === "github"), adapterOf(signedIn)] };
+      return { ...real, adapters: [...real.adapters.filter(({ provider }) => provider === "github"), other] };
     };
     return { ...port, realPort };
   });
@@ -152,18 +159,27 @@ describe("setup and settings", () => {
   });
 
   it("SET-01: hosts that couldn't be told are said with the setup", async () => {
-    const ask = await plugin(false, {}, () => Promise.reject(new Error("down")));
-    expect(hostLines((await ask("setup.status", {})) as SetupStatus).map(({ title }) => title)).toContain("GitLab couldn't be checked: down");
+    const other = gitLab();
+    other.unsure = "fails";
+    const ask = await plugin(false, {}, other);
+    expect(hostLines((await ask("setup.status", {})) as SetupStatus).map(({ title }) => title)).toContain("GitLab couldn't be checked: GitLab couldn't tell where it's signed in.");
   });
 
-  it.each<[string, (forge: Source) => () => Promise<Source[]>, RegExp]>([
-    ["its sign-in", (forge) => async () => [{ ...forge, cliStatus: never }], /^Forge couldn't be checked/],
-    ["which hosts there are", () => never, /^GitLab couldn't be checked/],
-  ])("SET-01: while %s can't be told, GitHub's row isn't held up for longer than 10 s, and nothing says to sign in", async (_what, signedIn, says) => {
+  it.each<[string, () => Adapter, RegExp]>([
+    [
+      "its sign-in",
+      () => {
+        const other = gitLab(forgeHost());
+        return { ...other, source: (host) => ({ ...other.source(host), cliStatus: never }) };
+      },
+      /^git\.example\.com couldn't be checked/,
+    ],
+    ["which hosts there are", () => Object.assign(gitLab(), { unsure: "hangs" as const }), /^GitLab couldn't be checked/],
+  ])("SET-01: while %s can't be told, GitHub's row isn't held up for longer than 10 s, and nothing says to sign in", async (_what, other, says) => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       gh.runGh.mockResolvedValue({ code: 0, stdout: "me\n", stderr: "" });
-      const ask = await plugin(false, {}, signedIn(fixtureSource("git.example.com", 5_000)));
+      const ask = await plugin(false, {}, other());
       await ask("attention.get", { cached: true }); // started
       const asked = ask("setup.status", {}) as Promise<SetupStatus>;
       for (let second = 0; second < 10; second++) {
@@ -180,11 +196,12 @@ describe("setup and settings", () => {
   });
 
   it("SRC-01: a host signed in to since the start shows once Settings opens", async () => {
-    const signedIn: Source[] = [];
-    const ask = await plugin(false, {}, async () => [...signedIn]);
+    const forge = forgeHost();
+    forge.has.login = null;
+    const ask = await plugin(false, {}, gitLab(forge));
     const shown = async () => JSON.stringify(await ask("attention.get", { cached: true })).includes("git.example.com");
     await ask("attention.get", { cached: true });
-    signedIn.push(fixtureSource("git.example.com", 5_000));
+    forge.has.login = "me";
     expect(await shown()).toBe(false);
     await ask("setup.status", {});
     await vi.waitFor(async () => expect(await shown()).toBe(true));
@@ -192,14 +209,13 @@ describe("setup and settings", () => {
 });
 
 describe("switching a host", () => {
-  const FORGE = "git.example.com";
-  const forge = fixtureSource(FORGE, 5_000);
   const saved = () => JSON.parse(readFileSync(join(process.env.PASEO_ATTENTION_SPAN_DIR!, "config.json"), "utf8"));
   const shown = (view: unknown) => JSON.stringify(view).includes(`${FORGE}/`);
 
   it("SRC-07, FRESH-04: off, it's gone with the answer and not fetched, the rest of config.json is kept, and on again it's back", async () => {
-    const live = vi.fn(forge.live);
-    const ask = await plugin(false, { hostsOff: [" Other.example"], orgs: ["acme"], extra: { mine: 1 } }, async () => [{ ...forge, live }]);
+    const forge = forgeHost();
+    const live = vi.spyOn(forge.source, "live");
+    const ask = await plugin(false, { hostsOff: [" Other.example"], orgs: ["acme"], extra: { mine: 1 } }, gitLab(forge));
     await vi.waitFor(async () => expect(shown(await ask("attention.get", { cached: true }))).toBe(true));
     const off = (await ask("config.set-host", { host: FORGE, on: false })) as HostSwitched;
     expect(shown(off.view)).toBe(false);
@@ -215,7 +231,7 @@ describe("switching a host", () => {
   });
 
   it("SRC-07, ATT-18: with every host off nothing is calm and the checklist is due; its button brings one back, and neither is lost to quick taps", async () => {
-    const ask = await plugin(false, {}, async () => [forge]);
+    const ask = await plugin(false, {}, gitLab(forgeHost()));
     await Promise.all(["github.com", FORGE].map((host) => ask("config.set-host", { host, on: false })));
     expect(saved().hostsOff.sort()).toEqual([FORGE, "github.com"]);
     const view = (await ask("attention.get", {})) as AttentionView;
@@ -232,7 +248,7 @@ describe("switching a host", () => {
   });
 
   it("SRC-07: when saving fails it says why and the host stays as it was, and one that isn't here is refused", async () => {
-    const ask = await plugin(false, { refreshMinutes: "soon" }, async () => [forge]);
+    const ask = await plugin(false, { refreshMinutes: "soon" }, gitLab(forgeHost()));
     await expect(ask("config.set-host", { host: FORGE, on: false })).rejects.toThrow("config.json is invalid");
     expect(saved()).toEqual({ refreshMinutes: "soon" });
     expect(((await ask("setup.status", {})) as SetupStatus).hosts).toMatchObject([{ off: false }, { host: FORGE, off: false }]);
@@ -288,11 +304,16 @@ describe("a target's source", () => {
   });
 
   it("SAFE-01: a change its host can't make is refused by name before the host is asked, and the rest still works there", async () => {
-    const FORGE = "git.example.com";
-    const made = fixtureSource(FORGE, 5_000);
+    // Bitbucket's, where an update is done once it answers: GitLab's is left to a fetch, which a refused one asks for too.
+    const other = mockAdapter("bitbucket", Date.now, { hosts: [mockHost("bitbucket", FORGE, Date.now, { has: fixtureHas(FORGE, new Date()) })] });
     const sent: string[] = [];
-    const spied = Object.entries(made).map(([name, does]) => [name, typeof does === "function" ? (...args: never[]) => (sent.push(name), (does as (...args: never[]) => unknown)(...args)) : does]);
-    const ask = await plugin(false, {}, async () => [{ ...(Object.fromEntries(spied) as Source), ...only() }]);
+    // What's asked of it; hearing whose cards show asks it nothing.
+    const spied = Object.entries(other.source(FORGE)).map(([name, does]) => [
+      name,
+      typeof does === "function" && name !== "cardsOf" ? (...args: never[]) => (sent.push(name), (does as (...args: never[]) => unknown)(...args)) : does,
+    ]);
+    const source = { ...(Object.fromEntries(spied) as Source), ...only() };
+    const ask = await plugin(false, {}, { ...other, source: () => source });
     await ask("attention.get", { refresh: "live" });
     const there = requests({ ...pr, repo: `${FORGE}/acme/shop` });
     const changes = there.slice(0, 13);
