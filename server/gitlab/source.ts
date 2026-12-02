@@ -22,7 +22,7 @@ import {
   scopesRanked,
 } from "./adapter";
 import { gitLabActions } from "./actions";
-import { type Ask, contextOf, gitLabAsk, otherAccount, signIn } from "./ask";
+import { type Ask, contextOf, gitLabAsk, signIn } from "./ask";
 import { gitLabContext, gitLabDefaultBranch, gitLabDetails } from "./context";
 import { gitLabCoverage, labelScopes } from "./coverage";
 import { closers as closersOf, gitLabHistory, lookUpHands, lookUpIssues, lookUpReopenings, present, refsOf, stillOpen } from "./lookups";
@@ -30,7 +30,7 @@ import { covering, type LastRead, unclaimedIssues, unclaimedPlaces } from "./unc
 import { failedStatus, parsed } from "../cli";
 import { glabError, NoGlab, patient, type RunGlab } from "./glab";
 import type { EndedChange, Person } from "../model";
-import type { Adapter, LiveAsk, LiveFound, Source } from "../source";
+import { type Adapter, type LiveAsk, type LiveFound, otherAccount, type Source } from "../source";
 
 // GitLab on the host glab is for, gitlab.com or a self-managed one: its requests (queries.ts) made into models (adapter.ts).
 

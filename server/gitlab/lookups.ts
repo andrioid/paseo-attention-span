@@ -17,14 +17,14 @@ import {
   stateOf,
   VERDICTS,
 } from "./adapter";
-import { type Ask, contextOf, fatal, otherAccount } from "./ask";
+import { type Ask, contextOf, fatal } from "./ask";
 import { covering } from "./unclaimed";
 import { HANDS, ISSUES, STATE } from "./queries";
 import { log } from "../log";
 import type { Hands, Person, ReferencedIssue, Reopening } from "../model";
 import { historySince } from "../time-zone";
 import { type IssueRef, refKey } from "../references";
-import type { Partly, Source } from "../source";
+import { otherAccount, type Partly, type Source } from "../source";
 
 // What GitLab is asked beside the live lists: who has what now, what reopened, History, and issues by number.
 

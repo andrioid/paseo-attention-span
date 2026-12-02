@@ -5,7 +5,7 @@ import { isHidden, nameOfList, weigh } from "./left-out";
 import { parsed } from "../cli";
 import { type GitLabError, gitLabQuery, type RunGlab } from "./glab";
 import { log } from "../log";
-import { OtherAccount, type Partly, Waiting } from "../source";
+import { OtherAccount, otherAccount, type Partly, Waiting } from "../source";
 
 // One host's GitLab, asked as glab's account there. Everything here only reads; what's done there is in actions.ts.
 
@@ -50,8 +50,6 @@ export interface Ask {
   // The same for what a tap waits for, which gives up sooner.
   tapped: Ask;
 }
-
-export const otherAccount = (host: string, done = false) => new OtherAccount(`Another account signed in to ${host} meanwhile.`, done);
 
 export const contextOf = (host: string, me: Me): Context => ({ host, me: me.username, origin: new URL(me.webUrl).origin });
 

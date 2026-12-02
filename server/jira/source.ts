@@ -7,7 +7,7 @@ import { closedIssue, FIELDS, iso, issue, type JiraUser, type Priority, PROJECT_
 import { log } from "../log";
 import type { Person } from "../model";
 import type { SessionContext } from "../session-context";
-import { type Adapter, OtherAccount, type Source, Waiting } from "../source";
+import { type Adapter, OtherAccount, otherAccount, type Source, Waiting } from "../source";
 import { historySince } from "../time-zone";
 import { asking, type AskTwg, NoTwg, notFound, type RunTwg, signedOut, type TwgAnswer } from "./twg";
 
@@ -68,7 +68,6 @@ function jiraSource(ask: AskTwg, host: string): Source {
   let priorities: { list: Priority[]; at: number } | null = null;
   // Whose cards show.
   let account: string | null = null;
-  const otherAccount = (done = false) => new OtherAccount(`Another account signed in to ${host} meanwhile.`, done);
 
   async function login(): Promise<Profile> {
     const profile = await signedIn(ask);
@@ -81,7 +80,7 @@ function jiraSource(ask: AskTwg, host: string): Source {
   const as = ({ name }: Profile) => {
     async function command<T>(args: string[], timeoutMs = TIMEOUT_MS): Promise<TwgAnswer<T>> {
       const answer = await ask<T>(["--profile", name, "--site", host, ...args], timeoutMs);
-      if (answer.site && answer.site !== host) throw otherAccount();
+      if (answer.site && answer.site !== host) throw otherAccount(host);
       return answer;
     }
     async function search(jql: string, after?: string): Promise<{ items: WorkItem[]; more?: string }> {
@@ -117,7 +116,7 @@ function jiraSource(ask: AskTwg, host: string): Source {
 
   // The login can be another's by the end, under the same name.
   async function still(me: Profile, done = false): Promise<void> {
-    if ((await login()).userId !== me.userId) throw otherAccount(done);
+    if ((await login()).userId !== me.userId) throw otherAccount(host, done);
   }
   const viewerOf = ({ userId }: Profile): Person => ({ host, login: userId, kind: "person" });
 
@@ -163,7 +162,7 @@ function jiraSource(ask: AskTwg, host: string): Source {
   async function assign(repo: string, number: number, on: boolean): Promise<void> {
     const name = nameOf(repo, number);
     const me = await login();
-    if (account && !sameName(account, me.userId)) throw otherAccount();
+    if (account && !sameName(account, me.userId)) throw otherAccount(host);
     const { command } = as(me);
     // It has one assignee: whoever took it since the card was made keeps it.
     const { data: found } = await command<WorkItem[]>(["jira", "workitem", "get", name, "--fields", "assignee"], TAPPED_MS);
@@ -208,7 +207,7 @@ function jiraSource(ask: AskTwg, host: string): Source {
         priorityList(command, now.getTime(), partly),
         unseen(command, keys, partly),
       ]);
-      if (assigned.items.some(({ assignee }) => assignee && !sameName(assignee.accountId, me.userId))) throw otherAccount();
+      if (assigned.items.some(({ assignee }) => assignee && !sameName(assignee.accountId, me.userId))) throw otherAccount(host);
       await still(me);
       const issues = (items: WorkItem[]) => items.flatMap((item) => issue(item, host, ranks) ?? []);
       const none = { mine: [], reviews: [], mentions: [], involved: [], ended: [], endedIssues: [], issues: {} };
@@ -217,10 +216,6 @@ function jiraSource(ask: AskTwg, host: string): Source {
         unclaimedFrom: keys.length ? "config" : "none",
       };
     },
-    // Nothing of it is followed into others' hands.
-    hands: async () => new Map(),
-    reopenings: async () => new Map(),
-    issues: async () => ({}),
 
     // Jira reads a day by my time zone there, so one more is asked for.
     async history(config, now, timeZone, partly) {

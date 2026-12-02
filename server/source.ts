@@ -22,7 +22,7 @@ import type { SessionContext } from "./session-context";
 // pending changes, notes and schedule (source-feeds.ts), so one that fails or answers late affects no other.
 
 // Answered for someone else than the rest of its refresh, or than a tap's cards are: it fails [PRIV-01]. `done` is a change that
-// was made all the same.
+// was made all the same. `otherAccount` in the words most systems use.
 export class OtherAccount extends Error {
   constructor(
     message: string,
@@ -31,6 +31,7 @@ export class OtherAccount extends Error {
     super(message);
   }
 }
+export const otherAccount = (host: string, done = false) => new OtherAccount(`Another account signed in to ${host} meanwhile.`, done);
 
 // The host wants to be asked nothing until `until`: it said so now (`sent`), or before, and nothing was sent.
 export class Waiting extends Error {
@@ -164,14 +165,15 @@ export interface Source extends Partial<Changes>, Partial<Coverage>, Asks {
   // How long a change takes to show: a fetch begun this long after one shows it [FRESH-02].
   readonly settleMs: number;
   live(ask: LiveAsk): Promise<LiveFound>;
-  // Who has these now and who changed hands, and which closed changes are open again, by the provider's own ids, for what
-  // others did to my work [HIS-07]. Null when it's gone or hidden; what couldn't be looked up is left out, to be asked again; `missed` hears each.
-  hands(ids: string[], missed: (id: string) => void): Promise<Map<string, Hands | null>>;
-  reopenings(ids: string[], missed: (id: string) => void): Promise<Map<string, Reopening | null>>;
+  // Who has these now and who changed hands, and which closed changes are open again, by the provider's own ids, for what others
+  // did to my work [HIS-07], where it follows that. Null when it's gone or hidden; what couldn't be looked up is left out, to be
+  // asked again; `missed` hears each.
+  hands?(ids: string[], missed: (id: string) => void): Promise<Map<string, Hands | null>>;
+  reopenings?(ids: string[], missed: (id: string) => void): Promise<Map<string, Reopening | null>>;
   // From the oldest week's Monday in the device's `timeZone` [HIS-01].
   history(config: AttentionConfig, now: Date, timeZone: string, partly: Partly): Promise<HistoryData>;
   // The issues Wrap up asks to close, by key; what couldn't be looked up is left out [ATT-24].
-  issues(refs: IssueRef[], partly: Partly): Promise<Record<string, ReferencedIssue>>;
+  issues?(refs: IssueRef[], partly: Partly): Promise<Record<string, ReferencedIssue>>;
   // Settings' Next up fields: whether the login may read projects, GitHub's only [NXT-12], and the fields there are, merged by
   // name [NXT-04], of these orgs or where Next up looks.
   projectsAccess?(force: boolean): Promise<ProjectsAccess>;
