@@ -16,15 +16,15 @@ const DESCRIBED = 65_536;
 
 // What a description calls issues kept apart from the code ("OPS-87", or a link to it), in order, as it's said [ATT-03]. Only
 // its first 64 KiB, cut at a line's end, so no name is cut short, and what's open there stays left out.
-export function describedNames(body: string | null | undefined): string[] {
+export function describedNames(body: string | null | undefined, gitLab = false): string[] {
   let text = (body ?? "").replace(/\r/g, "");
   if (text.length > DESCRIBED) text = text.slice(0, text.lastIndexOf("\n", DESCRIBED) + 1);
-  return issueNames(prose(text));
+  return issueNames(prose(text, gitLab));
 }
 
 // What counts as said: not code (fenced, indented or inline), quoted replies (> or GitLab's >>>) or template comments. Once
 // over its lines, so a long description costs as long as it is.
-function prose(body: string): string {
+function prose(body: string, gitLab: boolean): string {
   const text = body.replace(/\r/g, "");
   const said: string[] = [];
   let fence: string | null = null;
@@ -45,8 +45,8 @@ function prose(body: string): string {
       continue;
     }
     const trimmed = line.trimStart();
-    // GitLab quotes between lines of only >>>; on a line with more, it's a quote of a quote.
-    if (trimmed.trimEnd() === ">>>") quote = !quote;
+    // GitLab quotes between lines of only >>>. Elsewhere, and on a line with more, it's a quote of a quote.
+    if (gitLab && trimmed.trimEnd() === ">>>") quote = !quote;
     else if (!quote && !trimmed.startsWith(">")) {
       // Indented code starts after a blank line, and goes on while lines stay indented.
       indented = /^( {4}|\t)/.test(line) && (blank || indented);
@@ -103,7 +103,7 @@ function withoutCodeOrComments(text: string): string {
 // The issues a description closes with a keyword ("Closes #12"); plain mentions don't count.
 export function closingRefs(body: string | undefined, repo: string): IssueRef[] {
   const found = new Map<string, IssueRef>();
-  for (const match of prose(body ?? "").matchAll(CLOSING)) {
+  for (const match of prose(body ?? "", false).matchAll(CLOSING)) {
     const ref = { repo: match[1] ?? match[3] ?? repo, number: Number(match[2] ?? match[4]) };
     found.set(refKey(ref), ref);
   }
@@ -126,7 +126,7 @@ export function gitLabClosingRefs(body: string | undefined, repo: string): Issue
     found.set(refKey(ref), ref);
   };
   // GitLab also quotes between lines of >>>.
-  for (const [, refs] of prose(body ?? "").matchAll(GITLAB_CLOSING)) {
+  for (const [, refs] of prose(body ?? "", true).matchAll(GITLAB_CLOSING)) {
     for (const [ref] of refs.matchAll(new RegExp(GITLAB_REF, "g"))) {
       const link = /^https?:\/\/([^/:]+)(?::\d+)?\/([\w./-]+?)(?:\/-)?\/(?:issues|work_items)\/(\d+)(?![\w/])/.exec(ref);
       if (link && link[1].toLowerCase() === host) add(link[2], link[3]);

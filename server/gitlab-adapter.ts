@@ -378,7 +378,7 @@ export function change(mr: MergeRequest, at: Context): Change | null {
     comments,
     linkedIssues: listed(mr.workItemRelations).flatMap(({ workItem: issue }) => (issue?.project && issue.state === "OPEN" ? [ref(issue, issue.project.fullPath, "#", at)] : [])),
     closing: closing(mr.description, mr.project.fullPath, at),
-    describes: describedNames(mr.description),
+    describes: describedNames(mr.description, true),
   };
 }
 
