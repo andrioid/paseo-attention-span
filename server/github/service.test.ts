@@ -1,13 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AttentionView } from "../../shared/attention";
-import { builders, fixture, fixtureActions, REPO } from "../fixture";
+import { builders, fixture, REPO } from "./builders";
 import { mockHost } from "../mock/source";
 import { alwaysListed } from "../source";
 import { at, fixtureHost, harness, type HarnessOptions, MINUTE, never, notedOn, notes, now, START } from "../test-harness";
 import { type GitHub, type Gh, gitHub, type ProbeResult } from "./fetch";
-import { gitHubSource } from "./source";
+import { gitHubActions, gitHubSource } from "./source";
+import { graphql, graphqlResult, runGh } from "./gh";
 
-// GitHub through the service, with what gh fetches made up of server/fixture.ts's payloads, or from `history`.
+// GitHub through the service, with what gh fetches made up of builders.ts's payloads, or from `history`.
 
 // The service on that GitHub, beside `options`' sources.
 function onGitHub(config: Record<string, unknown> = {}, history?: GitHub["history"], options: Omit<HarnessOptions, "gitHub" | "adapters"> = {}) {
@@ -22,7 +23,7 @@ function onGitHub(config: Record<string, unknown> = {}, history?: GitHub["histor
     issueFields: vi.fn<GitHub["issueFields"]>(async () => []),
     issues: vi.fn<GitHub["issues"]>(async () => ({})),
   } satisfies GitHub;
-  const h = harness(config, { ...options, gitHub: false, adapters: (clock) => [alwaysListed(gitHubSource(github, fixtureActions, clock))] });
+  const h = harness(config, { ...options, gitHub: false, adapters: (clock) => [alwaysListed(gitHubSource(github, gitHubActions({ runGh, graphql, graphqlResult }), clock))] });
   return { ...h, github };
 }
 

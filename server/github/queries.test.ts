@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AttentionConfig, nextUpSources } from "../../shared/config";
-import { builders } from "../fixture";
+import { builders } from "./builders";
 import { detailsQuery, HISTORY_SEARCHES, requiredChecks, searchQuery, searchVariables, unclaimedSearches } from "./queries";
 
 // What Attention Span asks GitHub.

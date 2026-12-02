@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AttentionView } from "../../shared/attention";
-import { bob, builders, REPO } from "../fixture";
+import { bob, builders, REPO } from "./builders";
 import { gitHubOnGh } from "./source";
 import { historyClear, isClear } from "../../shared/still";
 import { at, harness, MINUTE, notes, now, settle, START } from "../test-harness";

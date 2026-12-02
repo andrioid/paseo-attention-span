@@ -1,5 +1,5 @@
 // Made-up domain objects for tests: the shapes the server hands the screen, with defaults that don't matter to a test.
-// GitHub's own shapes, as searches return them, are built by `builders` in server/fixture.ts.
+// GitHub's own shapes, as searches return them, are built by `builders` in server/github/builders.ts.
 import type { AgentSummary, FeedStatus, Item, NextUpIssue } from "./attention";
 import type { OthersChange } from "./changes";
 import { AttentionConfig } from "./config";

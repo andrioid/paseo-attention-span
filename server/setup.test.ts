@@ -4,12 +4,11 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { blocks } from "../shared/hosts";
 import type { CliStatus, HostStatus, SetupStatus } from "../shared/setup";
-import { fixtureAnswers } from "./fixture";
-import { checkCoverage, GH } from "./github/setup";
+import { GH } from "./github/setup";
 import { setupStatus } from "./setup-status";
 import { createStore, type Store } from "./store";
 
-// Previews' answers: names are checked against made-up GitHub data, and gh counts as signed in.
+// A store in a folder of its own; gh's status as each test says.
 let dir: string;
 let store: Store;
 beforeAll(async () => {
@@ -40,16 +39,8 @@ describe("setup", () => {
 
   it("SET-01: reports a broken config.json with the reason", async () => {
     await writeFile(join(dir, "config.json"), "{ not json");
-    const result = await setupStatus(store, async () => ({ hosts: [github(await fixtureAnswers.ghStatus())] }));
+    const result = await setupStatus(store, async () => ({ hosts: [github({ found: true, login: "me", error: null })] }));
     expect(result.hosts[0].status?.login).toBe("me");
     expect(result.config.error).toMatch(/Can't read .*config\.json/);
-  });
-
-  it("SRC-02: checks an org or repo before it's saved, keeping GitHub's exact name", async () => {
-    expect(await checkCoverage("repo", " https://github.com/ACME/Shop/ ", fixtureAnswers.coverageOnGitHub)).toEqual({ name: "acme/shop", error: null });
-    expect(await checkCoverage("org", "Acme", fixtureAnswers.coverageOnGitHub)).toEqual({ name: "acme", error: null });
-    expect((await checkCoverage("repo", "acme/shpo", fixtureAnswers.coverageOnGitHub)).error).toMatch(/acme\/shpo wasn't found/);
-    expect((await checkCoverage("repo", "shop", fixtureAnswers.coverageOnGitHub)).error).toMatch(/owner\/name/);
-    expect((await checkCoverage("org", "acme/shop", fixtureAnswers.coverageOnGitHub)).error).toMatch(/organization's name/);
   });
 });

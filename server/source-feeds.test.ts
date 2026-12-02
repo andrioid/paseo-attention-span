@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { changeText } from "../shared/changes";
 import { changeModel, endedModel, issueModel, personAt } from "../shared/test-builders";
-import { REPO } from "./fixture";
+import { REPO } from "./mock/preview-github";
 import { at, both, type Both, doing, finds, HOST, MINUTE, notes, now, ours, restarted, settle, START } from "./test-harness";
 import type { Change, Hands, Reopening } from "./model";
 import type { LiveFound } from "./source";

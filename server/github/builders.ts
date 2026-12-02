@@ -1,19 +1,12 @@
-import type { GithubColor } from "../shared/attention";
-import type { CliStatus, CoverageCheck, CoverageKind } from "../shared/setup";
-import { sameName } from "../shared/names";
-import type { Actor, Comment, Details, IssueNode, MentionNode, PickableNode, PullRequestNode, SearchResult } from "./github/types";
-import type { GitHubActions } from "./github/source";
-import { checkCoverage } from "./github/setup";
-import { gitHub } from "./mock/preview-github";
+import type { GithubColor } from "../../shared/attention";
+import type { Actor, Comment, Details, IssueNode, MentionNode, PickableNode, PullRequestNode, SearchResult } from "./types";
 
-// Made-up GitHub, as its searches answer, for tests that read GitHub's own shapes; previews have their own, in Attention
-// Span's models (mock/preview-github.ts).
+// Made-up GitHub, as its searches answer, for tests of GitHub's own shapes; everything else is in Attention Span's models
+// (mock/preview-github.ts).
 
 export const REPO = "acme/shop";
 // Issues kept apart from the code, as some orgs do; its code lives in REPO [SES-07].
-export const ISSUES_REPO = "acme/issues";
-// What settings can add [SRC-02]; anything else isn't found.
-export const FIXTURE_REPOS = [REPO, ISSUES_REPO, "acme/web", "me/tool"];
+const ISSUES_REPO = "acme/issues";
 // The org's colors for its priorities [NXT-10]; P3 is left gray, which shows untinted.
 const PRIORITY_COLORS: Record<string, GithubColor> = { "🌋 P0 Urgent": "RED", "🏔 P1 High": "ORANGE", "🏕P2 Medium": "YELLOW", "🏝 P3 Low": "GRAY" };
 // Two org projects with the board's built-in Status field, its options as the details request reads them [NXT-12].
@@ -369,38 +362,3 @@ export function fixture(now: Date): { data: SearchResult; details: Details } {
     },
   };
 }
-
-// Setup's and settings' asks, answered from made-up data; gh counts as signed in.
-export const fixtureAnswers = {
-  ghStatus: async (): Promise<CliStatus> => ({ found: true, login: "me", error: null }),
-  coverageOnGitHub: async (kind: CoverageKind, name: string): Promise<CoverageCheck> => {
-    const known = (kind === "org" ? ["acme"] : FIXTURE_REPOS).find((candidate) => sameName(candidate, name));
-    return known ? { name: known, error: null } : { name: null, error: `${name} wasn't found on GitHub` };
-  },
-};
-
-// A source's changes, which do nothing and succeed, and what's fetched on demand, as the made-up GitHub of previews has it
-// (mock/preview-github.ts). Nothing here runs a CLI.
-const did = async () => {};
-const { itemDetails, reviewerChoices, myOrgs, sessionContext } = gitHub.answers as Required<typeof gitHub.answers>;
-export const fixtureActions: GitHubActions = {
-  itemDetails,
-  defaultBranch: async () => "main",
-  sessionContext,
-  cliStatus: fixtureAnswers.ghStatus,
-  updateBranch: did,
-  merge: did,
-  close: did,
-  claim: did,
-  unclaim: did,
-  closeIssue: did,
-  reopenIssue: did,
-  setReady: did,
-  setAutoMerge: did,
-  react: did,
-  requestReviewers: did,
-  rerunFailed: did,
-  reviewerChoices,
-  myOrgs,
-  checkCoverage: (kind, input) => checkCoverage(kind, input, fixtureAnswers.coverageOnGitHub),
-};

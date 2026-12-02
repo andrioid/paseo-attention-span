@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { projectFilterIds } from "../../shared/attention";
 import { AttentionConfig } from "../../shared/config";
 import * as classifier from "../classify";
-import { alice, bob, bot, builders, me, REPO } from "../fixture";
+import { alice, bob, bot, builders, me, REPO } from "./builders";
 import { hands, historyData, liveData, reopening } from "./adapter";
 import { mergeUnclaimed } from "./queries";
 import type { AssignmentSubject, ClosedIssue, Details, EndedPullRequest, HistoryResult } from "./types";
