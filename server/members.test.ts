@@ -279,6 +279,18 @@ describe("taking a dismissal back", () => {
     expect(shown(await h.service.undismiss(key(I)))).toEqual([I]);
   });
 
+  it("ATT-08: dismissed from Waiting, it leaves whom it waits on and counts there alone; Waiting's show them again brings back only Waiting's", async () => {
+    const asked = pr(A, { requested: [personAt("bob")], decision: "undecided" });
+    const h = await onMock({ mine: [asked, failing(B)] });
+    const waitsOnBob = (view: AttentionView) => view.waiting.filter(({ who }) => who?.login === "bob").flatMap(({ items }) => items.map((item) => item.number));
+    expect(waitsOnBob(await now(h.service))).toEqual([A]);
+    await h.service.dismiss(key(B));
+    const dismissed = await h.service.dismiss(key(A));
+    expect([waitsOnBob(dismissed), dismissed.dismissed]).toEqual([[], { doing: 1, waiting: 1 }]);
+    const back = await h.service.restoreDismissed("waiting");
+    expect([waitsOnBob(back), shown(back), back.dismissed]).toEqual([[A], [], { doing: 1, waiting: 0 }]);
+  });
+
   it("ATT-08: dismissed from a screen that shows its old leader, only what it showed is, and Undo takes it back", async () => {
     const h = await onMock({ mine: [pr(A, closes(I)), pr(B, closes(I))] });
     expect(shown(await h.service.dismiss(key(A)))).toEqual([I]);

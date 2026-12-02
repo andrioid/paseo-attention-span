@@ -203,6 +203,9 @@ describe("a card", () => {
     expect(waitChips(waiting, false, 3, now)).toEqual([]);
     const stale = item("o/r#5", "wait_answer", { wait: { reason: "question", since: daysAgo(4), tooLong: true } });
     expect(waitChips(stale, true, 1, now)[1]).toEqual({ text: "4d", tone: "warn", icon: "hourglass", hint: "Waited too long: 4d since you asked, more than 1 day" });
+    // A review counts from my last push or reply.
+    const review = item("o/r#6", "wait_review", { wait: { reason: "review", since: daysAgo(9), tooLong: true } });
+    expect(waitChips(review, true, 3, now)[1]?.hint).toBe("Waited too long: 9d since your last push or reply, more than 3 days");
   });
 
   it("WAI-03: a nudge line leads with why and how long", () => {

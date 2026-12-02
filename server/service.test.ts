@@ -11,7 +11,7 @@ import { mockHost } from "./mock/source";
 import type { Port } from "./port";
 import type { AttentionService } from "./service";
 import { SETTLE_MS } from "./view";
-import { at, deferred, finished, fixtureHas, fixtureHost, harness, MINUTE, never, notedOn, notes, now, settle, START, stateBefore } from "./test-harness";
+import { at, deferred, finished, fixtureHas, fixtureHost, harness, MINUTE, never, notedOn, notes, now, onMock, settle, START, stateBefore } from "./test-harness";
 
 const KEY = `${REPO}#101`; // a PR of mine in Doing
 
@@ -459,6 +459,12 @@ describe("saving", () => {
     await expect(service.dismiss(KEY)).rejects.toThrow("disk full");
     await service.setScopes(["Backend"]);
     expect(saved.at(-1)!).toMatchObject({ scopes: ["Backend"], dismissed: { [KEY]: expect.anything() } });
+  });
+
+  it("HIS-07: History's filter answers with Reviewed and Changed by others shown, and they stay shown after a restart", async () => {
+    const h = await onMock({});
+    expect((await h.service.setHistoryFilter(["reviewed", "changed", "reviewed"])).historyFilter).toEqual(["reviewed", "changed"]);
+    expect((await h.again()).historyFilter).toEqual(["reviewed", "changed"]);
   });
 });
 
