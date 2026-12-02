@@ -27,7 +27,7 @@ import { WORDS } from "../shared/words";
 import { type Change, SourceFeeds } from "./source-feeds";
 import { type Dismissed, type Memory, SourceState, State, toMemory, toSaved } from "./store";
 import { buildView, dismissedIn, dismissing } from "./view";
-import { GITHUB_HOST, hostOfKey, ownIds, type ProviderId, repoPlace } from "../shared/identity";
+import { hostOfKey, ownIds, type ProviderId, repoPlace } from "../shared/identity";
 import { keySet, uniqueKeys } from "../shared/names";
 import { itemOfSession } from "../shared/item-sessions";
 import { closedBranches } from "../shared/linked-sessions";
@@ -307,8 +307,8 @@ export class AttentionService {
     return { view: this.view(), host: status };
   }
 
-  // The one at a host; GitHub's where none is named.
-  sourceAt(host = GITHUB_HOST): Source {
+  // The one at a host.
+  sourceAt(host: string): Source {
     return this.listed(host).source;
   }
 
@@ -466,7 +466,7 @@ export class AttentionService {
   }
 
   // Orgs and repos chosen in settings [SRC-02], of this host's provider. Its lists follow right away; History catches up behind them.
-  async setCoverage(orgs: string[], repos: string[], host = GITHUB_HOST): Promise<void> {
+  async setCoverage(orgs: string[], repos: string[], host: string): Promise<void> {
     this.configure(await this.port.store.saveCoverage(orgs, repos, this.providerAt(host)));
     void this.at(host)
       ?.refresh("history", true)
@@ -475,13 +475,13 @@ export class AttentionService {
   }
 
   // Where Next up looks, chosen in settings [NXT-04]. Only the live feed has Next up.
-  async setNextUpSources(sources: Pick<AttentionConfig["nextUp"], "mine" | "orgs" | "repos">, host = GITHUB_HOST): Promise<void> {
+  async setNextUpSources(sources: Pick<AttentionConfig["nextUp"], "mine" | "orgs" | "repos">, host: string): Promise<void> {
     this.configure(await this.port.store.saveNextUpSources(sources, this.providerAt(host)));
     await this.refreshed(host);
   }
 
   // Which fields Next up uses, chosen in settings [NXT-04]. Only the live feed has Next up.
-  async setNextUpFields(fields: Partial<Record<FieldRole, string | null>>, host = GITHUB_HOST): Promise<void> {
+  async setNextUpFields(fields: Partial<Record<FieldRole, string | null>>, host: string): Promise<void> {
     this.configure(await this.port.store.saveNextUpFields(fields, this.providerAt(host)));
     await this.refreshed(host);
   }
@@ -504,15 +504,17 @@ export class AttentionService {
 
   // The fields Next up might use at a host, merged by name, for settings [NXT-04]. On GitHub the single-select fields of every
   // org it might pick from: the orgs chosen, the owners of the repos chosen and of my projects, and of the issues it last showed.
-  async issueFields(host = GITHUB_HOST): Promise<IssueField[]> {
+  async issueFields(host: string): Promise<IssueField[]> {
     await this.reloadConfig().catch(() => {});
-    const { orgs, repos, nextUp } = this.config;
     const feeds = this.at(host);
-    const live = feeds?.state.live?.attention;
+    if (!feeds?.source.issueFields) return [];
+    const config = { ...this.config, ...coverageOf(this.config, feeds.source.provider) };
+    const { orgs, repos, nextUp } = config;
+    const live = feeds.state.live?.attention;
     const shown = [...(live?.unclaimed ?? []), ...(live?.assigned ?? [])].map((issue) => issue.repo);
     const projectRepos = this.projectsOn(host);
-    const owners = host === GITHUB_HOST ? [...orgs, ...nextUp.orgs, ...[...repos, ...nextUp.repos, ...projectRepos, ...shown].map((repo) => repo.split("/")[0])] : [];
-    return feeds?.source.issueFields?.({ owners: uniqueKeys(owners), config: { ...this.config, ...coverageOf(this.config, feeds.source.provider) }, projectRepos }) ?? [];
+    const owners = [...orgs, ...nextUp.orgs, ...[...repos, ...nextUp.repos, ...projectRepos, ...shown].map((repo) => repoPlace(repo).path.split("/")[0])];
+    return feeds.source.issueFields({ owners: uniqueKeys(owners), config, projectRepos });
   }
 
   // Replies on others' threads without a tag [ATT-17]. Only the live feed has them.
@@ -631,9 +633,9 @@ export class AttentionService {
     }
   }
 
-  // Whether the gh login may read projects, for Settings [NXT-12].
+  // Whether the gh login may read projects, for Settings: GitHub's alone can say [NXT-12].
   async projectsAccess(force = false): Promise<ProjectsAccess> {
-    return (await this.at(GITHUB_HOST)?.source.projectsAccess?.(force)) ?? { state: "unknown", token: "gh" };
+    return (await this.sources.find(({ source }) => !!source.projectsAccess)?.source.projectsAccess?.(force)) ?? { state: "unknown", token: "gh" };
   }
 
   private async reloadConfig(): Promise<void> {
