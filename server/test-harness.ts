@@ -99,14 +99,7 @@ export async function onGitHub(
     // The server started again from what was saved, while no fetch answers.
     async again() {
       const silent = others.map((source) => ({ ...source, live: never, history: never }));
-      // The same hosts, with what they have, never answering a refresh.
-      const quiet = (clock: () => number) =>
-        h.mocks.map(({ provider, host, has }) => {
-          const mock = mockHost(provider, host, clock, { has });
-          for (const feed of ["live", "history"] as const) mock.hold(feed);
-          return mock;
-        });
-      const next = harness({}, never, { state: JSON.parse(JSON.stringify(h.saved.at(-1))), others: silent, mocks: quiet });
+      const next = harness({}, never, { state: JSON.parse(JSON.stringify(h.saved.at(-1))), others: silent, mocks: quietly(h.mocks) });
       next.github.live.mockImplementation(never);
       void next.service.start();
       await settle();
@@ -115,6 +108,40 @@ export async function onGitHub(
   };
 }
 export type OnGitHub = Awaited<ReturnType<typeof onGitHub>>;
+
+// The same hosts, with what they have, never answering a refresh.
+const quietly = (mocks: MockHost[]) => (clock: () => number) =>
+  mocks.map(({ provider, host, has }) => {
+    const mock = mockHost(provider, host, clock, { has });
+    for (const feed of ["live", "history"] as const) mock.hold(feed);
+    return mock;
+  });
+
+// A mock dressed as GitHub, alone, refreshed only as a test says with what it found.
+export async function onMock(first: MockHas["live"], { state = {}, config = {} }: { state?: unknown; config?: Record<string, unknown> } = {}) {
+  const h = harness(Object.assign(config, { refreshMinutes: 600 }), undefined, { gitHub: false, state, mocks: (clock) => [mockHost("github", GITHUB_HOST, clock, { has: { live: first } })] });
+  const [mock] = h.mocks;
+  const serve = (found: MockHas["live"]) => void (mock.has.live = found);
+  await h.start();
+  return {
+    ...h,
+    mock,
+    serve,
+    async refresh(found: MockHas["live"]) {
+      serve(found);
+      h.jump(1000);
+      return h.service.get("live");
+    },
+    // The server started again from what was saved, while no fetch answers.
+    async again() {
+      const next = harness({}, undefined, { gitHub: false, state: JSON.parse(JSON.stringify(h.saved.at(-1))), mocks: quietly(h.mocks) });
+      void next.service.start();
+      await settle();
+      return now(next.service);
+    },
+  };
+}
+export type OnMock = Awaited<ReturnType<typeof onMock>>;
 
 // What others did, as an earlier refresh saved it [HIS-07].
 export const noted: ChangeLedger = { ...EMPTY_LEDGER, events: fixtureChanges(new Date(START)) };
