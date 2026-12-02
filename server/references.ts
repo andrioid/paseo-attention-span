@@ -37,6 +37,18 @@ export function describedNames(body: string | null | undefined): string[] {
   let blank = true;
   let indented = false;
   for (let line of text.split("\n")) {
+    // A fenced block, first: what's in it is code, comment marks too, and only a fence line alone closes it.
+    if (fence) {
+      const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1];
+      if (close && close[0] === fence[0] && close.length >= fence.length) fence = null;
+      blank = false;
+      continue;
+    }
+    const open = comment ? undefined : /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    if (open) {
+      fence = open;
+      continue;
+    }
     // A template comment, over lines or not.
     let kept = "";
     while (line) {
@@ -51,19 +63,44 @@ export function describedNames(body: string | null | undefined): string[] {
       }
     }
     const trimmed = kept.trimStart();
-    const marker = /^(`{3,}|~{3,})/.exec(trimmed)?.[1];
-    if (fence) {
-      if (marker && marker[0] === fence[0] && marker.length >= fence.length) fence = null;
-    } else if (marker) fence = marker;
-    else if (trimmed.startsWith(">>>")) quote = !quote;
+    if (trimmed.startsWith(">>>")) quote = !quote;
     else if (!quote && !trimmed.startsWith(">")) {
       // Indented code starts after a blank line, and goes on while lines stay indented.
       indented = /^( {4}|\t)/.test(kept) && (blank || indented);
-      if (!indented) said.push(kept.replace(/`[^`]*`/g, ""));
+      if (!indented) said.push(kept);
     }
     blank = !trimmed;
   }
-  return issueNames(said.join("\n"));
+  return issueNames(withoutCodeSpans(said.join("\n")));
+}
+
+// Without inline code: a run of backticks to the next run as long, across lines too; a run with none as long after it is
+// just backticks. Each run is looked at once, by where the next one as long is.
+function withoutCodeSpans(text: string): string {
+  const runs = [...text.matchAll(/`+/g)].map((match) => ({ at: match.index, length: match[0].length }));
+  const byLength = new Map<number, number[]>();
+  for (const [index, run] of runs.entries()) {
+    const same = byLength.get(run.length);
+    if (same) same.push(index);
+    else byLength.set(run.length, [index]);
+  }
+  const next = new Map<number, number>();
+  let kept = "";
+  let from = 0;
+  for (let index = 0; index < runs.length; index++) {
+    const run = runs[index];
+    if (run.at < from) continue;
+    const same = byLength.get(run.length)!;
+    let at = next.get(run.length) ?? 0;
+    while (at < same.length && same[at] <= index) at++;
+    next.set(run.length, at);
+    if (at === same.length) continue;
+    const close = runs[same[at]];
+    kept += text.slice(from, run.at);
+    from = close.at + close.length;
+    index = same[at];
+  }
+  return kept + text.slice(from);
 }
 
 // The issues a description closes with a keyword ("Closes #12"); plain mentions don't count.

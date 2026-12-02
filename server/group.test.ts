@@ -63,6 +63,8 @@ describe("who leads", () => {
     ["its description links to", [pr(A, "import", { body: "See https://acme.atlassian.net/browse/OPS-87 for why." })]],
     ["its description names past indented code naming another", [pr(A, "import", { body: "Example:\n\n    OPS-88\n\nFor OPS-87" })]],
     ["its description names past a quote naming another", [pr(A, "import", { body: ">>>\nOPS-88\n>>>\n> OPS-88\nFor OPS-87" })]],
+    ["its description names past inline code naming another", [pr(A, "import", { body: "Run ``OPS-88 `x` here`` or `a\nOPS-88` first.\nFor OPS-87" })]],
+    ["its description names past fenced code with what looks like a comment", [pr(A, "import", { body: "```html\n<!-- OPS-88\n```OPS-88\n```\nFor OPS-87" })]],
     ["its title names, when the description names another", [pr(A, "import", { title: "OPS-87 import", body: "Fixes OPS-88" })]],
     ["its stack names above the bottom", [pr(A, "import"), pr(B, "OPS-87", { baseRefName: "feature/import" })]],
   ])("ATT-03: an issue elsewhere that %s", async (_what, mine) => {
