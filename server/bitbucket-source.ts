@@ -3,6 +3,7 @@ import { repoPlace } from "../shared/identity";
 import { keySet, named, sameName } from "../shared/names";
 import type { CliStatus, HostCli } from "../shared/setup";
 import { type Check, change, closedOn, type Comment, conversation, type Details, ended, HOST, isMe, type Me, merged, type PullRequest, type Status, type Task, type User } from "./bitbucket-adapter";
+import { bitbucketActions } from "./bitbucket-actions";
 import { asking, type AskBkt, NoBkt, notFound, type RunBkt, signedOut } from "./bkt";
 import { NoAnswer } from "./cli";
 import { log } from "./log";
@@ -329,6 +330,7 @@ function bitbucketSource(unlimited: AskBkt, now: () => number): Source {
   }
 
   return {
+    ...bitbucketActions(ask, () => account),
     host: HOST,
     provider: "bitbucket",
     cli,

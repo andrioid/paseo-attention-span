@@ -193,15 +193,19 @@ function checksOf(statuses: Status[] | undefined): Pick<Change, "checks" | "noth
   return { checks, nothingRan: checks === "none" };
 }
 
-// What Bitbucket's own checks before merging say: a conflict, and what else blocks it. Unknown where they weren't read, or one
-// couldn't be told.
-function verdict(checks: Check[] | undefined): Pick<Change, "conflicts" | "mergeBlocked"> & { approvalsWanted?: true } {
+// What Bitbucket's own checks before merging say: a conflict, whether I may, and what else blocks it. They're its verdict, so
+// being behind its base is up to them too: one that may not merge so says. Unknown where they weren't read, or one couldn't be told.
+function verdict(checks: Check[] | undefined): Pick<Change, "conflicts" | "mergeBlocked" | "behindBy" | "mergesBehind" | "cannot"> & { approvalsWanted?: true } {
   if (!checks || checks.some(({ status }) => status === "UNKNOWN")) return {};
   const git = checks.find(({ type }) => type === "git_mergeability_check");
   const others = checks.filter((check) => check !== git && check.blocking);
+  const may = !checks.some(({ type, blocking }) => type === "current_user_permission_check" && blocking);
   return {
     ...(git ? { conflicts: git.reason === "conflicts" } : {}),
     mergeBlocked: others.length > 0,
+    behindBy: 0,
+    mergesBehind: true,
+    ...(may ? {} : { cannot: ["merge"] }),
     ...(others.some(({ check }) => check?.kind === "minimum_approvals") ? { approvalsWanted: true as const } : {}),
   };
 }

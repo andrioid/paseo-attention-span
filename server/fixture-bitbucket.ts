@@ -8,6 +8,7 @@ const user = (name: string): User => ({ uuid: `{${name}}`, account_id: `557058:$
 const [me, bob, dana] = [user("kim"), user("bob"), user("dana")];
 const who: Me = { uuid: me.uuid!, account_id: me.account_id! };
 const REPO = "acme/payments";
+const did = async () => {};
 
 function on(now: Date) {
   const ago = (hours: number) => new Date(now.getTime() - hours * HOUR).toISOString();
@@ -46,7 +47,12 @@ function on(now: Date) {
     ],
     [
       pr(23, "Show payout fees", me, { reviewers: [bob], participants: [reviewer(bob, "approved", 2)] }),
-      { comments: [], statuses: [{ key: "build", state: "SUCCESSFUL" }], pushes: pushed(6, "head23"), checks: [] },
+      {
+        comments: [],
+        statuses: [{ key: "build", state: "SUCCESSFUL" }],
+        pushes: pushed(6, "head23"),
+        checks: [{ type: "git_mergeability_check", status: "PASSED", reason: "clean", blocking: false }],
+      },
     ],
     [
       pr(24, "Log declined cards", me, { reviewers: [bob, dana], participants: [reviewer(bob), reviewer(dana)] }),
@@ -76,6 +82,12 @@ export const fixtureBitbucket: Source = {
   cli: { name: "bkt", title: "Bitbucket CLI", site: "Bitbucket", signIn: "bkt auth login https://bitbucket.org --kind cloud --web", install: "https://github.com/avivsinai/bitbucket-cli" },
   settleMs: 3_000,
   covers: true,
+  // What can be done there, made up: each succeeds and changes nothing.
+  merge: did,
+  close: did,
+  setReady: did,
+  requestReviewers: did,
+  reviewerChoices: async (_target, recent) => ({ suggested: [], recent, teams: [], members: [bob, dana].map((user) => ({ login: user.account_id!, name: user.display_name, team: false })) }),
   live: async ({ now }) => {
     const { mine, theirs, ending } = on(now);
     const talks = [...mine, ...theirs].map(([pr, details]) => conversation(pr, details, who));
