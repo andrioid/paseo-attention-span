@@ -33,50 +33,37 @@ export function describedNames(body: string | null | undefined): string[] {
   const said: string[] = [];
   let fence: string | null = null;
   let quote = false;
-  let comment = false;
   let blank = true;
   let indented = false;
-  for (let line of text.split("\n")) {
-    // A fenced block, first: what's in it is code, comment marks too, and only a fence line alone closes it.
+  for (const line of text.split("\n")) {
+    // A fenced block: what's in it is code, comment marks too, and only a fence line alone closes it.
     if (fence) {
       const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1];
       if (close && close[0] === fence[0] && close.length >= fence.length) fence = null;
       blank = false;
       continue;
     }
-    const open = comment ? undefined : /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    const open = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
     if (open) {
       fence = open;
       continue;
     }
-    // A template comment, over lines or not.
-    let kept = "";
-    while (line) {
-      if (comment) {
-        const end = line.indexOf("-->");
-        if (end < 0) line = "";
-        else [comment, line] = [false, line.slice(end + 3)];
-      } else {
-        const start = line.indexOf("<!--");
-        if (start < 0) [kept, line] = [kept + line, ""];
-        else [kept, comment, line] = [kept + line.slice(0, start), true, line.slice(start + 4)];
-      }
-    }
-    const trimmed = kept.trimStart();
+    const trimmed = line.trimStart();
     if (trimmed.startsWith(">>>")) quote = !quote;
     else if (!quote && !trimmed.startsWith(">")) {
       // Indented code starts after a blank line, and goes on while lines stay indented.
-      indented = /^( {4}|\t)/.test(kept) && (blank || indented);
-      if (!indented) said.push(kept);
+      indented = /^( {4}|\t)/.test(line) && (blank || indented);
+      if (!indented) said.push(line);
     }
     blank = !trimmed;
   }
-  return issueNames(withoutCodeSpans(said.join("\n")));
+  return issueNames(withoutCodeOrComments(said.join("\n")));
 }
 
-// Without inline code: a run of backticks to the next run as long, across lines too; a run with none as long after it is
-// just backticks. Each run is looked at once, by where the next one as long is.
-function withoutCodeSpans(text: string): string {
+// Without inline code or template comments, whichever starts first, as Markdown reads them: a run of backticks goes to the
+// next run as long, across lines too (one with none as long after it is just backticks), and a comment to its end. Once
+// through: each run is paired by where the next one as long is, and each mark is looked for once past where the last ended.
+function withoutCodeOrComments(text: string): string {
   const runs = [...text.matchAll(/`+/g)].map((match) => ({ at: match.index, length: match[0].length }));
   const byLength = new Map<number, number[]>();
   for (const [index, run] of runs.entries()) {
@@ -87,18 +74,31 @@ function withoutCodeSpans(text: string): string {
   const next = new Map<number, number>();
   let kept = "";
   let from = 0;
-  for (let index = 0; index < runs.length; index++) {
+  let index = 0;
+  let comment = text.indexOf("<!--");
+  for (;;) {
+    while (index < runs.length && runs[index].at < from) index++;
+    if (comment >= 0 && comment < from) comment = text.indexOf("<!--", from);
     const run = runs[index];
-    if (run.at < from) continue;
+    if (!run && comment < 0) break;
+    if (comment >= 0 && (!run || comment < run.at)) {
+      const end = text.indexOf("-->", comment + 4);
+      kept += text.slice(from, comment);
+      from = end < 0 ? text.length : end + 3;
+      continue;
+    }
     const same = byLength.get(run.length)!;
     let at = next.get(run.length) ?? 0;
     while (at < same.length && same[at] <= index) at++;
     next.set(run.length, at);
-    if (at === same.length) continue;
+    if (at === same.length) {
+      kept += text.slice(from, run.at + run.length);
+      from = run.at + run.length;
+      continue;
+    }
     const close = runs[same[at]];
     kept += text.slice(from, run.at);
     from = close.at + close.length;
-    index = same[at];
   }
   return kept + text.slice(from);
 }
