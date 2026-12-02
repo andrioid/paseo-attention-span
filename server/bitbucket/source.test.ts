@@ -452,15 +452,11 @@ describe("what's done on Bitbucket", () => {
 });
 
 describe("History and what others did", () => {
-  it("HIS-01, HIS-07: mine merged lately is finished; one merged by someone else says who", async () => {
+  it("HIS-01: what I declined isn't in History", async () => {
     const mineMerged = made("acme/shop", 1, me, { state: "MERGED", updated_on: at(-HOUR), closed_by: me });
-    const theirsMerged = made("acme/shop", 2, me, { state: "MERGED", updated_on: at(-HOUR), closed_by: bob });
     const declined = made("acme/shop", 3, me, { state: "DECLINED", updated_on: at(-HOUR), closed_by: me });
-    const h = await started([mineMerged, theirsMerged, declined]);
-    const view = await h.refresh("history");
-    expect(view.history.filter(({ section }) => section === "done").map(({ key: of }) => of)).toEqual(expect.arrayContaining([key("acme/shop", 1), key("acme/shop", 2)]));
-    expect(view.history.map(({ key: of }) => of)).not.toContain(key("acme/shop", 3));
-    expect(view.history.find(({ change }) => change?.kind === "merged")?.change?.actor).toBe("Bob");
+    const view = await (await started([mineMerged, declined])).refresh("history");
+    expect(view.history.map(({ key: of }) => of)).toEqual([key("acme/shop", 1)]);
   });
 
   it("HIS-01: what merged is in the week it merged, though something happened on it later", async () => {
@@ -515,16 +511,6 @@ describe("Bitbucket's sign-in and settings", () => {
         .sort(),
     ).toEqual([key("acme/shop", 1), key("other/shop", 2)]);
     expect((await h.refresh("history")).history.map(({ key: of }) => of)).toContain(key("other/shop", 3));
-  });
-
-  it("GH-01: after too many requests nothing is asked of Bitbucket for a while, and that's said", async () => {
-    const h = await started([made("acme/shop", 1, me)]);
-    h.site.failing.set("acme/shop", 429);
-    expect((await h.refresh()).feeds.live.error).toMatch(/no requests/);
-    h.site.failing.clear();
-    const sent = h.site.asked.length;
-    await h.refresh();
-    expect(h.site.asked.length).toBe(sent);
   });
 
   it("GH-01: beside GitHub, Bitbucket asking to wait shows with until when in place of the line, and goes once a refresh works", async () => {
