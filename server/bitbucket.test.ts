@@ -91,6 +91,9 @@ function bitbucket() {
     merged: [] as { id: number; strategy?: string }[],
     moves: false,
     blocking: [] as { type: string; check?: { kind: string } }[],
+    // Its merge checks answered without the checks; a change answered with nothing and not made.
+    noChecks: false,
+    ignores: false,
     // How many requests ran at once, at most.
     running: 0,
     most: 0,
@@ -165,6 +168,7 @@ function bitbucket() {
     if (pr) {
       const part = one[3];
       if (!part && method === "PUT") {
+        if (site.ignores) return answer({});
         if (body.draft !== undefined) pr.pr.draft = body.draft;
         if (body.reviewers) pr.pr.reviewers = site.members.filter((user) => body.reviewers.some((one: User) => one.uuid === user.uuid));
         return answer(pr.pr);
@@ -186,6 +190,7 @@ function bitbucket() {
       if (part === "statuses") return answer({ values: pr.statuses });
       if (part === "activity") return answer({ values: pr.pushes.toReversed().map(({ at: date, head }) => ({ update: { date, source: { commit: { hash: head } } } })) });
       if (part === "diffstat") return answer({ values: [{ lines_added: 3, lines_removed: 1 }] });
+      if (part === "mergeability/checks" && site.noChecks) return answer({});
       if (part === "mergeability/checks")
         return answer({
           values: [
@@ -560,6 +565,63 @@ describe("what's done on Bitbucket", () => {
     await expect(source.requestReviewers(target, ["nobody"], true)).rejects.toThrow("nobody isn't someone in acme on Bitbucket.");
     const choices = await source.reviewerChoices(target, [], me.account_id!);
     expect([choices.suggested.map(({ name }) => name), choices.members?.map(({ name }) => name)]).toEqual([["Carol"], ["Bob", "Carol"]]);
+  });
+
+  it("SAFE-01: Merge refuses when Bitbucket doesn't say whether it can merge", async () => {
+    const h = await acting([approved()]);
+    h.site.noChecks = true;
+    await expect(h.source.merge(h.at(key("acme/shop", 1)).target)).rejects.toThrow("Bitbucket didn't say whether it can merge. Refresh and try again.");
+    expect(h.site.merged).toEqual([]);
+  });
+
+  it("PRIV-01, SAFE-01: with another account signed in meanwhile, nothing is done and that's said", async () => {
+    const pr = made("acme/shop", 1, me, { draft: true, reviewers: [bob], participants: [reviewer(bob, "approved", at(-HOUR))] });
+    const h = await acting([pr]);
+    const { target } = h.at(key("acme/shop", 1));
+    h.site.signedIn = carol;
+    const source = (action: "merge" | "close" | "setReady" | "requestReviewers") => h.service.source(`${HOST}/acme/shop`, action);
+    for (const attempt of [
+      () => source("merge").merge(target),
+      () => source("close").close(target, "Not needed"),
+      () => source("setReady").setReady(target, true),
+      () => source("requestReviewers").requestReviewers(target, [carol.account_id!], true),
+    ])
+      await expect(attempt()).rejects.toThrow("Another account signed in to bitbucket.org meanwhile.");
+    expect([pr.pr.state, pr.pr.draft, pr.pr.reviewers?.map(({ display_name }) => display_name), pr.comments, h.site.merged]).toEqual(["OPEN", true, ["Bob"], [], []]);
+  });
+
+  it("PRS-12: someone is asked by their account though another's name is the same, and a name two people share is refused", async () => {
+    const pr = made("acme/shop", 1, me);
+    const h = await acting([pr]);
+    const source = h.service.source(`${HOST}/acme/shop`, "requestReviewers");
+    const { target } = h.at(key("acme/shop", 1));
+    const dana = [user("dana"), { ...user("dana2"), display_name: "Dana" }];
+    h.site.members = [{ ...user("eve"), display_name: bob.account_id }, ...h.site.members, ...dana];
+    await source.requestReviewers(target, [bob.account_id!], true);
+    expect(pr.pr.reviewers?.map(({ display_name }) => display_name)).toEqual(["Bob"]);
+    await expect(source.requestReviewers(target, ["Dana"], true)).rejects.toThrow("Several people in acme are called Dana; pick them from the list.");
+    expect(pr.pr.reviewers?.map(({ display_name }) => display_name)).toEqual(["Bob"]);
+  });
+
+  it("PRS-12: a member past the first hundred can be picked and asked", async () => {
+    const pr = made("acme/shop", 1, me);
+    const h = await acting([pr]);
+    const { target } = h.at(key("acme/shop", 1));
+    const late = user("zoe");
+    h.site.members = [...Array.from({ length: 150 }, (_, n) => user(`member${n}`)), late];
+    const choices = await h.service.source(`${HOST}/acme/shop`, "requestReviewers").reviewerChoices(target, [], me.account_id!);
+    expect(choices.members?.map(({ name }) => name)).toContain("Zoe");
+    await h.service.source(`${HOST}/acme/shop`, "requestReviewers").requestReviewers(target, [late.account_id!], true);
+    expect(pr.pr.reviewers?.map(({ display_name }) => display_name)).toEqual(["Zoe"]);
+  });
+
+  it("PRS-11, PRS-12: a change Bitbucket doesn't confirm isn't said to be done", async () => {
+    const pr = made("acme/shop", 1, me, { draft: true });
+    const h = await acting([pr]);
+    const { target } = h.at(key("acme/shop", 1));
+    h.site.ignores = true;
+    await expect(h.service.source(`${HOST}/acme/shop`, "setReady").setReady(target, true)).rejects.toThrow("Bitbucket left it a draft.");
+    await expect(h.service.source(`${HOST}/acme/shop`, "requestReviewers").requestReviewers(target, [bob.account_id!], true)).rejects.toThrow("Bitbucket didn't ask Bob.");
   });
 
   it("SAFE-01: nothing else can be done on Bitbucket", async () => {
