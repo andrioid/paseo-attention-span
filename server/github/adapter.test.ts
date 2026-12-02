@@ -22,6 +22,11 @@ function run(parts: Parameters<typeof search>[0], { config: given, behind = {}, 
 const classifyHistory = (data: HistoryResult) => classifier.classifyHistory(historyData(data));
 
 describe("pull requests", () => {
+  it("REV-01, ATT-19: one asking for my review is its author's, with their picture", () => {
+    const [item] = run({ reviews: [pr(9, { author: alice })] }).items;
+    expect(item).toMatchObject({ section: "review", person: { login: "alice", avatarUrl: alice.avatarUrl, role: "author" } });
+  });
+
   it("PRS-01, PRS-03: a check that errored fails; with no checks at all, CI passed", () => {
     expect(chips(run({ mine: [pr(2, {}, "ERROR")] }).items[0])).toContain("CI failing");
     const bare = pr(1, { reviewDecision: "APPROVED" });
