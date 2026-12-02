@@ -282,7 +282,7 @@ export class SourceFeeds {
     const changes = await this.nextChanges(found.data, now, partly);
     if (!this.from(login, "live", accounts)) return;
     this.state.changes = changes;
-    const askOff = await this.askOff(partly);
+    const askOff = await this.askOff(partly, now);
     if (!this.from(login, "live", accounts)) return;
     const finished = ownClosed(found.data);
     const untold: string[] = [];
@@ -367,7 +367,8 @@ export class SourceFeeds {
     const items = classifyHistory(data);
     const asks = classifyCloseAsks(data);
     this.fetched({ history: { fetchedAt: now.toISOString(), items, asks, ...went() } });
-    // What it finds open, with no PR open for it, asks again though the live refresh found it closed before [ATT-24].
+    // What it finds open, with no PR open for it, asks again though a live refresh begun before found it closed; one begun
+    // since is newer, whichever ends last (askOff) [ATT-24].
     const { live } = this.state;
     if (live?.attention.askOff && live.fetchedAt <= now.toISOString()) {
       const asking = new Set(asks.map((ask) => ask.key.toLowerCase()));
@@ -429,7 +430,7 @@ export class SourceFeeds {
   // History is fetched daily, so the issues it asks about are looked up again with each live refresh: one closed since,
   // or with anyone's PR open for it, stops asking until History says otherwise [ATT-24, GH-01]. One that can't be looked
   // up keeps asking.
-  private async askOff(partly: Partly): Promise<string[]> {
+  private async askOff(partly: Partly, now: Date): Promise<string[]> {
     const { asks } = this;
     if (asks.length === 0 || !this.source.issues) return [];
     const found = await this.source
@@ -442,10 +443,13 @@ export class SourceFeeds {
         partly("Couldn't check the issues Wrap up asks to close.");
         return {};
       });
+    // What a History fetch begun since found open still asks, whichever ends last.
+    const { history } = this.state;
+    const newer = history && history.fetchedAt > now.toISOString() ? new Set(history.asks.map((ask) => ask.key.toLowerCase())) : new Set<string>();
     return asks
       .filter((ask) => {
         const issue = Object.entries(found).find(([key]) => key.toLowerCase() === ask.key.toLowerCase())?.[1];
-        return issue && (!issue.open || issue.openChange);
+        return issue && (!issue.open || issue.openChange) && !newer.has(ask.key.toLowerCase());
       })
       .map((ask) => ask.key);
   }
