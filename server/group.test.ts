@@ -1,12 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { type AttentionView, itemSessions } from "../shared/attention";
-import { GITHUB_HOST } from "../shared/identity";
 import { withInProgress } from "../shared/in-progress";
 import { agent, changeModel, conversationModel, endedModel, issueModel, mergedChangeModel, messageModel, paseoAgent, personAt, startedAgent } from "../shared/test-builders";
 import { wrapItems } from "../shared/wrap-up";
 import type { Change, LiveData, Message } from "./model";
-import { type MockHas, mockHost, type MockHost } from "./mock/source";
-import { at, doing, finished, harness, HOST, issuesHost, MINUTE, now, only, ours, settle, SETTLES, START } from "./test-harness";
+import type { MockHas, MockHost } from "./mock/source";
+import { at, doing, finished, HOST, issuesHost, MINUTE, now, type OnMock, onMock, only, ours, settle, SETTLES, START } from "./test-harness";
 import { SETTLE_MS } from "./view";
 
 // Issues at one source leading changes at another: GitHub's pull requests, and a made-up Jira's issues (#81). Where they've
@@ -43,42 +42,10 @@ const asking: Partial<LiveData> = { involved: [conversationModel(ops(87), me, [s
 
 type Found = MockHas["live"];
 type Options = { state?: unknown; config?: Record<string, unknown>; mocks?: (clock: () => number) => MockHost[] };
-// A mock GitHub with what it `first` found, and any other `mocks`, refreshed only as a test says.
-async function onGitHub(first: Found, { state = {}, config = {}, mocks }: Options = {}) {
-  const hosts = (clock: () => number, has: (host: MockHost | undefined) => Partial<MockHas>, others: MockHost[]) => [mockHost("github", GITHUB_HOST, clock, { has: has(undefined) }), ...others];
-  const h = harness(Object.assign(config, { refreshMinutes: 600 }), undefined, { gitHub: false, state, mocks: (clock) => hosts(clock, () => ({ live: first }), mocks?.(clock) ?? []) });
-  const [github] = h.mocks;
-  const serve = (found: Found) => void (github.has.live = found);
-  await h.start();
-  return {
-    ...h,
-    github,
-    serve,
-    async refresh(found: Found) {
-      serve(found);
-      h.jump(1000);
-      return h.service.get("live");
-    },
-    // The server started again from what was saved, while no fetch answers.
-    async again() {
-      const quiet = (clock: () => number) =>
-        h.mocks.map(({ provider, host, has }) => {
-          const mock = mockHost(provider, host, clock, { has });
-          for (const feed of ["live", "history"] as const) mock.hold(feed);
-          return mock;
-        });
-      const next = harness({}, undefined, { gitHub: false, state: JSON.parse(JSON.stringify(h.saved.at(-1))), mocks: quiet });
-      void next.service.start();
-      await settle();
-      return now(next.service);
-    },
-  };
-}
-type OnGitHub = Awaited<ReturnType<typeof onGitHub>>;
 async function grouped(mine: Change[], facts: Partial<LiveData> = assigned(87), options: Options & { found?: Found } = {}) {
   const provider = facts.mentions || facts.involved ? "gitlab" : "jira";
-  const h = await onGitHub({ mine, ...options.found }, { ...options, mocks: (clock) => [issuesHost(JIRA, facts, clock, provider), ...(options.mocks?.(clock) ?? [])] });
-  const [, jira] = h.mocks;
+  const h = await onMock({ mine, ...options.found }, { ...options, mocks: (clock) => [issuesHost(JIRA, facts, clock, provider), ...(options.mocks?.(clock) ?? [])] });
+  const [jira] = h.mocks;
   // Its refreshes from now on, to count no more than.
   const live = vi.spyOn(jira.source, "live");
   return { ...h, jira, live };
@@ -87,11 +54,11 @@ const cards = (view: AttentionView) => [...view.doing.flatMap(({ items }) => ite
 const card = (view: AttentionView, of: string) => cards(view).find((item) => item.key === of);
 const beneath = (view: AttentionView, of: string) => card(view, of)?.children.map((child) => child.key);
 const nextUp = (view: AttentionView) => [...view.assigned, ...view.unclaimed].map((issue) => issue.key).sort();
-const shown = async (h: Pick<OnGitHub, "service">) => doing(await now(h.service));
+const shown = async (h: Pick<OnMock, "service">) => doing(await now(h.service));
 
 describe("what a card led from elsewhere offers", () => {
   it("SAFE-01, ATT-03: is what can be done where its changes are, and to a mention where that is", async () => {
-    const h = await onGitHub(
+    const h = await onMock(
       { mine: [pr(A, "OPS-87")] },
       {
         mocks: (clock) =>
@@ -100,7 +67,7 @@ describe("what a card led from elsewhere offers", () => {
           ),
       },
     );
-    const [, jira] = h.mocks;
+    const [jira] = h.mocks;
     const offered = (view: AttentionView) => [87, 88].map((number) => card(view, ops(number))?.actions);
     const view = await now(h.service);
     expect(beneath(view, ops(88))).toEqual([ours(key(A))]);
@@ -249,7 +216,7 @@ describe("a source failing, starting or off", () => {
       jira.hold();
       return [jira];
     };
-    const silent = await onGitHub({ mine: [pr(A, "OPS-87")] }, { state, mocks: quiet });
+    const silent = await onMock({ mine: [pr(A, "OPS-87")] }, { state, mocks: quiet });
     expect(await shown(silent)).toEqual([key(A)]);
   });
 
@@ -381,9 +348,9 @@ describe("what I do to a card led from elsewhere", () => {
 describe("GitHub alone", () => {
   it("ATT-03: is shown as it is, whatever its branches and titles name, and with another source beside it that knows none of them", async () => {
     const found = [pr(A, "OPS-87", { title: "OPS-88", ...closes }), failing(B, "OPS-87", closes)];
-    const alone = await now((await onGitHub({ mine: found })).service);
+    const alone = await now((await onMock({ mine: found })).service);
     const beside = await now((await grouped(found, {})).service);
-    const plain = await now((await onGitHub({ mine: found.map((of) => ({ ...of, head: of.head.toLowerCase() })) })).service);
+    const plain = await now((await onMock({ mine: found.map((of) => ({ ...of, head: of.head.toLowerCase() })) })).service);
     expect(JSON.parse(JSON.stringify(alone.doing).replaceAll("OPS-87", "ops-87"))).toEqual(plain.doing);
     expect(beside.doing).toEqual(alone.doing);
   });

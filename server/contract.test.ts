@@ -494,7 +494,6 @@ function mockSite(provider: ProviderId, host: string, path: string): Site {
 async function shown(site: Pick<Site, "port">, config: object = {}) {
   const h = harness(
     { refreshMinutes: 600, nextUp: { repos: [] }, ...config },
-    undefined,
     site.port(() => h.clock()),
   );
   await h.start();

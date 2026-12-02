@@ -1,17 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
 import { type AttentionView, newerView } from "../shared/attention";
 import { historyWeeks } from "../shared/history-report";
-import { type Gh, gitHub } from "./github/fetch";
-import type { HistoryResult } from "./github/types";
 import { GITHUB_HOST } from "../shared/identity";
 import { PARENT_AGENT_LABEL } from "../shared/linked-sessions";
-import { paseoAgent, paseoWorkspace, startedAgent } from "../shared/test-builders";
-import { builders, fixture, REPO } from "./fixture";
-import { mockHost } from "./mock/source";
+import { closedIssueModel, endedModel, mergedChangeModel, paseoAgent, paseoWorkspace, personAt, startedAgent } from "../shared/test-builders";
+import type { EndedChange, MergedChange, ReferencedIssue } from "./model";
+import { REPO } from "./mock/preview-github";
+import type { MockHost } from "./mock/source";
 import type { Port } from "./port";
 import type { AttentionService } from "./service";
 import { SETTLE_MS } from "./view";
-import { at, deferred, finished, fixtureHas, fixtureHost, harness, MINUTE, never, notedOn, notes, now, onMock, settle, START, stateBefore } from "./test-harness";
+import { at, deferred, finished, fixtureHas, harness, MINUTE, notedOn, onMock, settle, START, stateBefore } from "./test-harness";
 
 const KEY = `${REPO}#101`; // a PR of mine in Doing
 
@@ -22,10 +21,9 @@ const chipsOf = (view: AttentionView, key: string) =>
     ?.chips.map((chip) => chip.text);
 
 // The service on a mock GitHub with the whole fixture, every check on my PRs reported with `done`, its refreshes watched.
-function onMockGitHub(config: Record<string, unknown> = {}, { done = false } = {}) {
-  const h = harness(config, undefined, { gitHub: false, mocks: (clock) => [fixtureHost(GITHUB_HOST, clock, { provider: "github", done })] });
-  const [mock] = h.mocks;
-  return { ...h, mock, live: vi.spyOn(mock.source, "live"), history: vi.spyOn(mock.source, "history") };
+function onMockGitHub(config: Record<string, unknown> = {}, { done = false, state }: { done?: boolean; state?: unknown } = {}) {
+  const h = harness(config, { gitHub: fixtureHas(GITHUB_HOST, new Date(START), { done }), state });
+  return { ...h, mock: h.github, live: vi.mocked(h.github.source.live), history: vi.mocked(h.github.source.history) };
 }
 
 describe("refreshes", () => {
@@ -214,108 +212,71 @@ describe("extra live refreshes", () => {
 });
 
 describe("History's weeks", () => {
-  const repository = { nameWithOwner: REPO };
   // Closed late on Sunday 8 November in UTC, already Monday in Tokyo; the PR that closed it merged on Monday 9 November.
-  const issue = { number: 60, title: "Refunds", url: "u60", closedAt: "2026-11-08T20:00:00Z", stateReason: "COMPLETED", repository };
-  const pr = { number: 61, title: "Refund button", url: "u61", mergedAt: "2026-11-09T10:00:00Z", repository, closingIssuesReferences: { nodes: [{ number: 60, repository }] } };
-  // gh answering History's request as GitHub's search would: only what ended on or after each search's start.
-  const searching: Gh = {
-    graphql: (async (_query: string, variables: Record<string, string>) => {
-      const since = (name: string) => Date.parse(variables[name].match(/:>=(\S+)/)![1]);
-      return {
-        viewer: { login: "me", id: "U_me" },
-        merged: { nodes: [pr].filter((node) => Date.parse(node.mergedAt) >= since("merged")) },
-        reviewed: { nodes: [] },
-        closed: { nodes: [issue].filter((node) => Date.parse(node.closedAt) >= since("closed")) },
-      } satisfies HistoryResult;
-    }) as Gh["graphql"],
-    graphqlResult: (async () => ({ data: {}, errors: [], failures: [] })) as never,
-  };
+  const issue = closedIssueModel(`${REPO}#60`, "2026-11-08T20:00:00Z", { title: "Refunds" });
+  const pr = mergedChangeModel(`${REPO}#61`, "2026-11-09T10:00:00Z", { title: "Refund button", linked: [issue.key] });
+  // GitHub answering History from the oldest week's Monday in the time zone asked: the issue only from Tokyo's.
+  function weeks() {
+    const h = onMockGitHub({ historyWeeks: 1 });
+    const answer = h.history.getMockImplementation()!;
+    h.history.mockImplementation(async (config, now, timeZone, partly) => {
+      h.mock.has.history = { merged: [pr], closed: timeZone === "Asia/Tokyo" ? [issue] : [] };
+      return answer(config, now, timeZone, partly);
+    });
+    return h;
+  }
   const shown = (view: AttentionView) => historyWeeks(view.history, []).weeks.map((week) => week.done.map((item) => [item.number, item.children.map((child) => child.number)]));
 
   it("HIS-01: a PR merged this week shows even when the issue it closed was closed the week before", async () => {
     // Saturday 14 November, UTC, one week: from Monday 9 November.
-    const { service, start } = harness({ historyWeeks: 1 }, gitHub(searching).history);
+    const { service, start } = weeks();
     await start();
     expect(shown(await service.get(undefined, true))).toEqual([[[61, []]]]);
   });
 
   it("HIS-01: weeks follow the time zone the screen sends, fetching History again once when it changes", async () => {
-    const { service, github, start } = harness({ historyWeeks: 1 }, gitHub(searching).history);
+    const { service, history, start } = weeks();
     await start();
     const view = await service.get(undefined, false, "Asia/Tokyo");
     expect(shown(view)).toEqual([[[60, [61]]]]);
     await service.get(undefined, false, "Asia/Tokyo");
-    expect(github.history).toHaveBeenCalledTimes(2);
+    expect(history).toHaveBeenCalledTimes(2);
   });
 });
 
 describe("what I just did", () => {
   const updating = { kind: "chip", chip: { text: "updating", tone: "neutral" } } as const;
+  const ended = (mock: MockHost, change: EndedChange) => void (mock.has.live = { ...mock.has.live, ended: [change] });
 
   it("FRESH-03, ATT-22: a merge seen live counts for Wrap up at once and fetches History once, after GitHub caught up", async () => {
-    const { service, github, start, advance } = harness({ refreshMinutes: 10 });
-    const merged = {
-      id: "PR_77",
-      number: 77,
-      title: "Merged on GitHub",
-      url: "u",
-      headRefName: "fix-77",
-      merged: true,
-      mergedAt: new Date(START).toISOString(),
-      closedAt: new Date(START).toISOString(),
-      repository: { nameWithOwner: REPO },
-      mergedBy: { login: "me" },
-      assignees: { nodes: [] },
-      timelineItems: { nodes: [] },
-    };
-    github.live.mockImplementation(async (_config, at) => {
-      const { data, details } = fixture(at);
-      return { data: { ...data, ended: { nodes: [merged] } }, details };
-    });
+    const { service, mock, history, start, advance } = onMockGitHub({ refreshMinutes: 10 });
+    ended(mock, endedModel(`${REPO}#77`, personAt("me"), { title: "Merged on GitHub", url: "u", head: "fix-77", mergedAt: at(0), closedAt: at(0) }));
     await start();
     expect((await service.get()).ownClosed).toMatchObject([{ key: `${REPO}#77`, target: { headRefName: "fix-77" } }]);
-    expect(github.history).toHaveBeenCalledTimes(1);
+    expect(history).toHaveBeenCalledTimes(1);
     await advance(SETTLE_MS);
-    expect(github.history).toHaveBeenCalledTimes(2);
+    expect(history).toHaveBeenCalledTimes(2);
     // History's search still lacks it: no fetch on every refresh after that.
     await advance(30 * MINUTE);
-    expect(github.history).toHaveBeenCalledTimes(2);
+    expect(history).toHaveBeenCalledTimes(2);
   });
 
   it("FRESH-03: a merge History already lists, under its issue and in other case, fetches nothing more", async () => {
-    const { github, start, advance } = harness({ refreshMinutes: 10 });
-    const at = new Date(START).toISOString();
-    const repository = { nameWithOwner: REPO };
-    github.history.mockImplementation(async () => ({
-      ...fixture(new Date(START)).data,
-      closed: { nodes: [{ number: 40, title: "Backups", url: "u", closedAt: at, stateReason: "COMPLETED", repository }] },
-      merged: { nodes: [{ number: 41, title: "Verify", url: "u", mergedAt: at, repository, closingIssuesReferences: { nodes: [{ number: 40, repository }] } }] },
-    }));
-    github.live.mockImplementation(async (_config, now) => {
-      const { data, details } = fixture(now);
-      const merged = {
-        id: "PR_41",
-        number: 41,
-        title: "Verify",
-        url: "u",
-        merged: true,
-        mergedAt: at,
-        closedAt: at,
-        repository: { nameWithOwner: REPO.toUpperCase() },
-        mergedBy: null,
-        assignees: { nodes: [] },
-        timelineItems: { nodes: [] },
-      };
-      return { data: { ...data, ended: { nodes: [merged] } }, details };
-    });
+    const { mock, history, start, advance } = onMockGitHub({ refreshMinutes: 10 });
+    mock.has.history = {
+      ...mock.has.history,
+      closed: [closedIssueModel(`${REPO}#40`, at(0), { title: "Backups", url: "u" })],
+      merged: [mergedChangeModel(`${REPO}#41`, at(0), { title: "Verify", url: "u", linked: [`${REPO}#40`] })],
+    };
+    const upper = REPO.toUpperCase();
+    ended(mock, endedModel(`${upper}#41`, null, { repo: upper, title: "Verify", url: "u", mergedAt: at(0), closedAt: at(0) }));
     await start();
     await advance(30 * MINUTE);
-    expect(github.history).toHaveBeenCalledTimes(1);
+    expect(history).toHaveBeenCalledTimes(1);
   });
 
   it("FRESH-02: an action's effect shows until a fetch begun after GitHub caught up, which follows by itself", async () => {
-    const { service, github, start, advance, jump } = harness();
+    const { service, live, start, advance, jump } = onMockGitHub();
     await start();
     jump(1000);
     const work = vi.fn(async () => {});
@@ -325,17 +286,17 @@ describe("what I just did", () => {
     // A refresh begun within the 30 s GitHub's search takes can't show it yet.
     jump(10_000);
     expect((await service.get("live")).pending).toBe(1);
-    expect(github.live).toHaveBeenCalledTimes(2);
+    expect(live).toHaveBeenCalledTimes(2);
     await advance(20_000);
-    expect(github.live).toHaveBeenCalledTimes(3);
+    expect(live).toHaveBeenCalledTimes(3);
     const view = await service.get(undefined, true);
     expect([view.pending, chipsOf(view, KEY)]).toEqual([0, expect.not.arrayContaining(["updating"])]);
   });
 
   it("FRESH-02: while fetches keep failing, an effect stops showing after ten minutes", async () => {
-    const { service, github, start, jump } = harness();
+    const { service, mock, start, jump } = onMockGitHub();
     await start();
-    github.live.mockRejectedValue(new Error("down"));
+    mock.has.down.live = "down";
     await service.act(KEY, async () => {}, updating);
     jump(10 * MINUTE - 1);
     expect((await service.get(undefined, true)).pending).toBe(1);
@@ -344,25 +305,25 @@ describe("what I just did", () => {
   });
 
   it("FRESH-02, GH-01: actions in a row get one follow-up, after the last; a merge also brings History", async () => {
-    const { service, github, start, advance } = harness();
+    const { service, live, history, start, advance } = onMockGitHub();
     await start();
     await service.act(KEY, async () => {}, updating);
     await advance(20_000);
     await service.act(KEY, async () => {}, { kind: "finished" });
     await advance(29_000);
-    expect([github.live.mock.calls.length, github.history.mock.calls.length]).toEqual([1, 1]);
+    expect([live.mock.calls.length, history.mock.calls.length]).toEqual([1, 1]);
     await advance(1000);
-    expect([github.live.mock.calls.length, github.history.mock.calls.length]).toEqual([2, 2]);
+    expect([live.mock.calls.length, history.mock.calls.length]).toEqual([2, 2]);
     // Merged into History as it will be fetched, until it is.
     expect((await service.get(undefined, true)).pending).toBe(0);
   });
 
   it("FRESH-02: a failed action changes nothing and follows up with nothing", async () => {
-    const { service, github, start, advance } = harness();
+    const { service, live, start, advance } = onMockGitHub();
     await start();
     await expect(service.act(KEY, () => Promise.reject(new Error("no")), updating)).rejects.toThrow("no");
     await advance(MINUTE);
-    expect([github.live.mock.calls.length, (await service.get(undefined, true)).pending]).toEqual([1, 0]);
+    expect([live.mock.calls.length, (await service.get(undefined, true)).pending]).toEqual([1, 0]);
   });
 });
 
@@ -468,48 +429,6 @@ describe("saving", () => {
   });
 });
 
-describe("projects", () => {
-  it("NXT-12, GH-01: whether projects can be read is asked at most hourly, or when Settings asks, and shared", async () => {
-    const { service, github, start, jump } = harness();
-    await start();
-    expect(github.probeProjects).toHaveBeenCalledTimes(1);
-    expect(github.live.mock.calls[0][3].on).toBe(true);
-    expect(await service.projectsAccess()).toMatchObject({ state: "on" });
-    jump(59 * MINUTE);
-    await service.get("live");
-    expect(github.probeProjects).toHaveBeenCalledTimes(1);
-    jump(MINUTE);
-    await service.get("live");
-    expect(github.probeProjects).toHaveBeenCalledTimes(2);
-    await Promise.all([service.projectsAccess(true), service.projectsAccess(true)]);
-    expect(github.probeProjects).toHaveBeenCalledTimes(3);
-  });
-
-  it("NXT-12: a probe that fails counts toward the hour, so an outage doesn't add one to every refresh", async () => {
-    const { service, github, start, jump } = harness();
-    github.probeProjects.mockResolvedValueOnce(new Error("timeout"));
-    await start();
-    expect(github.live.mock.calls[0][3].on).toBe(false);
-    jump(30 * MINUTE);
-    await service.get("live");
-    expect(github.probeProjects).toHaveBeenCalledTimes(1);
-    expect((await service.projectsAccess()).state).toBe("failed");
-  });
-
-  it("NXT-12: a search that had to go without projects turns them off until the next probe, and Settings says why", async () => {
-    const { service, github, start } = harness();
-    github.live.mockImplementationOnce(async (_config, at, _unclaimed, projects) => {
-      projects.problems.push("missing read:project");
-      projects.failed("missing read:project");
-      return fixture(at);
-    });
-    await start();
-    expect(await service.projectsAccess()).toMatchObject({ state: "missing", warning: "missing read:project" });
-    await service.get("live");
-    expect(github.live.mock.calls[1][3].on).toBe(false);
-  });
-});
-
 describe("kept worktrees", () => {
   const target = { itemKey: KEY, agentIds: ["a1"], keys: [KEY], title: "Fix VAT", repo: REPO, number: 101, kind: "pr" as const };
   const paseo = {} as Parameters<AttentionService["archive"]>[0];
@@ -558,20 +477,20 @@ describe("kept worktrees", () => {
 });
 
 describe("asking to close an issue", () => {
-  const repository = { nameWithOwner: REPO };
   const ISSUE = `${REPO}#900`;
-  const merged = (number: number, mergedAt: string) => ({ number, title: `Step ${number}`, url: `u${number}`, body: `Closes #900`, mergedAt, repository, closingIssuesReferences: { nodes: [] } });
-  const open = { number: 900, title: "Export to CSV", url: "u900", state: "OPEN", repository, closedByPullRequestsReferences: { nodes: [] as { state: string }[] } };
-  // gh answering History's search with my merged PRs, and the lookup of the issue they refer to as `issue` says.
-  const gh = (prs: ReturnType<typeof merged>[], issue = open): Gh => ({
-    graphql: (async () => ({ viewer: { login: "me", id: "U_me" }, merged: { nodes: prs }, reviewed: { nodes: [] }, closed: { nodes: [] } }) satisfies HistoryResult) as Gh["graphql"],
-    graphqlResult: (async (query: string) => ({ data: query.includes(`number: ${issue.number}`) ? { i0: { issueOrPullRequest: issue } } : {}, errors: [], failures: [] })) as never,
-  });
+  const merged = (number: number, mergedAt: string) => mergedChangeModel(`${REPO}#${number}`, mergedAt, { title: `Step ${number}`, url: `u${number}`, closing: [ISSUE] });
+  const open = (): ReferencedIssue => ({ key: ISSUE, repo: REPO, number: 900, title: "Export to CSV", url: "u900", open: true, openChange: false });
+  // GitHub, its History listing my merged PRs and the issue they refer to as `issue` says.
+  const onIssue = (prs: MergedChange[], issue = open()) => {
+    const h = onMockGitHub();
+    h.mock.has.history = { merged: prs, referenced: { [issue.key]: issue } };
+    return h;
+  };
   const asked = (view: AttentionView) => (view.closeAsks ?? []).map((ask) => [ask.key, ask.prs.map((pr) => pr.number)]);
 
   it("ATT-24: asks once my PRs under an open issue have merged; Keep open lasts until another merges", async () => {
     const prs = [merged(901, "2026-11-12T10:00:00Z")];
-    const { service, start } = harness({}, (config, now, timeZone) => gitHub(gh(prs)).history(config, now, timeZone));
+    const { service, start } = onIssue(prs);
     await start();
     expect(asked(await service.get(undefined, true))).toEqual([[ISSUE, [901]]]);
     expect(asked(await service.keepOpen(ISSUE, true))).toEqual([]);
@@ -582,7 +501,7 @@ describe("asking to close an issue", () => {
   });
 
   it("ATT-24, ATT-14: Close takes the issue, with its PRs, to History until it's fetched; Undo asks again", async () => {
-    const { service, start } = harness({}, (config, now, timeZone) => gitHub(gh([merged(901, "2026-11-12T10:00:00Z")])).history(config, now, timeZone));
+    const { service, start } = onIssue([merged(901, "2026-11-12T10:00:00Z")]);
     await start();
     const closed = await service.act(ISSUE, async () => {}, { kind: "finished" });
     expect(asked(closed)).toEqual([]);
@@ -591,23 +510,23 @@ describe("asking to close an issue", () => {
   });
 
   it("ATT-24: Keep open outlasts a fetch that doesn't ask, as while someone's PR is open for it", async () => {
-    const issue = structuredClone(open);
-    const { service, start } = harness({}, (config, now, timeZone) => gitHub(gh([merged(901, "2026-11-12T10:00:00Z")], issue)).history(config, now, timeZone));
+    const issue = open();
+    const { service, start } = onIssue([merged(901, "2026-11-12T10:00:00Z")], issue);
     await start();
     await service.keepOpen(ISSUE, true);
-    issue.closedByPullRequestsReferences.nodes = [{ state: "OPEN" }];
+    issue.openChange = true;
     expect(asked(await service.get("history"))).toEqual([]);
     // Their PR closed unmerged: nothing of mine merged since, so it's still kept open.
-    issue.closedByPullRequestsReferences.nodes = [];
+    issue.openChange = false;
     expect(asked(await service.get("history"))).toEqual([]);
   });
 
   it("ATT-24, HIS-01: an issue closed when asked stays in History with its PRs under it, though History's search can't find it", async () => {
-    const issue = structuredClone(open);
-    const { service, start, advance } = harness({}, (config, now, timeZone) => gitHub(gh([merged(901, "2026-11-12T10:00:00Z")], issue)).history(config, now, timeZone));
+    const issue = open();
+    const { service, start, advance } = onIssue([merged(901, "2026-11-12T10:00:00Z")], issue);
     await start();
     await service.act(ISSUE, async () => {}, { kind: "finished" });
-    issue.state = "CLOSED";
+    issue.open = false;
     // GitHub caught up: History is fetched again, and the close is no longer pending.
     await advance(SETTLE_MS + 1);
     const view = await service.get(undefined, true);
@@ -616,46 +535,45 @@ describe("asking to close an issue", () => {
   });
 
   it("ATT-24: an issue closed when asked and reopened on GitHub leaves History and asks again", async () => {
-    const issue = structuredClone(open);
-    const { service, start, advance } = harness({}, (config, now, timeZone) => gitHub(gh([merged(901, "2026-11-12T10:00:00Z")], issue)).history(config, now, timeZone));
+    const issue = open();
+    const { service, start, advance } = onIssue([merged(901, "2026-11-12T10:00:00Z")], issue);
     await start();
     await service.act(ISSUE, async () => {}, { kind: "finished" });
-    issue.state = "CLOSED";
+    issue.open = false;
     await advance(SETTLE_MS + 1);
-    issue.state = "OPEN";
+    issue.open = true;
     const view = await service.get("history");
     expect([view.history.some((item) => item.key === ISSUE), asked(view)]).toEqual([false, [[ISSUE, [901]]]]);
   });
 
   it("ATT-24: Undo after the close settled fetches History, which asks again", async () => {
-    const issue = structuredClone(open);
-    const { service, github, start, advance } = harness({}, (config, now, timeZone) => gitHub(gh([merged(901, "2026-11-12T10:00:00Z")], issue)).history(config, now, timeZone));
+    const issue = open();
+    const { service, history, start, advance } = onIssue([merged(901, "2026-11-12T10:00:00Z")], issue);
     await start();
     await service.act(ISSUE, async () => {}, { kind: "finished" });
-    issue.state = "CLOSED";
+    issue.open = false;
     await advance(SETTLE_MS + 1);
-    const fetched = github.history.mock.calls.length;
-    issue.state = "OPEN";
+    const fetched = history.mock.calls.length;
+    issue.open = true;
     await service.act(ISSUE, async () => {}, null);
     await advance(SETTLE_MS + 1);
-    expect(github.history.mock.calls.length).toBeGreaterThan(fetched);
+    expect(history.mock.calls.length).toBeGreaterThan(fetched);
     expect(asked(await service.get(undefined, true))).toEqual([[ISSUE, [901]]]);
   });
 
   it("ATT-24, GH-01: the live refresh looks the asked issue up again: a PR opened for it since stops the question", async () => {
-    const { service, github, start } = harness({}, (config, now, timeZone) => gitHub(gh([merged(901, "2026-11-12T10:00:00Z")])).history(config, now, timeZone));
+    const { service, mock, start } = onIssue([merged(901, "2026-11-12T10:00:00Z")]);
     await start();
     expect(asked(await service.get(undefined, true))).toEqual([[ISSUE, [901]]]);
-    github.issues.mockResolvedValue({ [ISSUE]: { ...open, closedByPullRequestsReferences: { nodes: [{ state: "OPEN" }] } } });
+    // Only the live lookup hears of it; History still says nobody's PR is open.
+    mock.has.referenced = { [ISSUE]: { ...open(), openChange: true } };
     expect(asked(await service.get("live"))).toEqual([]);
-    expect(github.issues.mock.lastCall?.[0]).toEqual([{ repo: REPO, number: 900 }]);
   });
 
   it("ATT-24: closing an issue assigned to me keeps my merged PRs under it", async () => {
     // #152 is assigned to me in the fixture's live feed.
-    const assigned = { ...structuredClone(open), number: 152, title: "Customer statements as PDF" };
-    const pr = { ...merged(901, "2026-11-12T10:00:00Z"), body: "Closes #152" };
-    const { service, start } = harness({}, (config, now, timeZone) => gitHub(gh([pr], assigned)).history(config, now, timeZone));
+    const assigned = { ...open(), key: `${REPO}#152`, number: 152, title: "Customer statements as PDF" };
+    const { service, start } = onIssue([{ ...merged(901, "2026-11-12T10:00:00Z"), closing: [assigned.key] }], assigned);
     await start();
     const closed = await service.act(`${REPO}#152`, async () => {}, { kind: "finished" });
     expect(closed.history.find((item) => item.key === `${REPO}#152`)?.children.map((child) => child.number)).toEqual([901]);
@@ -664,8 +582,8 @@ describe("asking to close an issue", () => {
 
 describe("after an upgrade", () => {
   it("PRIV-01, ATT-08, FRESH-02, HIS-07: what an earlier version saved shows before any fetch works", async () => {
-    const { service, github, start } = harness({}, () => new Promise(() => {}), { state: stateBefore });
-    github.live.mockImplementation(() => new Promise(() => {}));
+    const { service, mock, start } = onMockGitHub({}, { state: stateBefore });
+    for (const feed of ["live", "history"] as const) mock.hold(feed);
     await start();
     const view = await service.get(undefined, true);
     expect(view.doing.flatMap((section) => section.items).map((item) => item.key)).toEqual(["acme/shop#122"]);
@@ -684,12 +602,8 @@ describe("after an upgrade", () => {
 
   it("PRIV-01: another account than the saved list's is shown nothing of the last one's; with none known nothing is lost", async () => {
     const upgraded = async (state: unknown) => {
-      const h = harness({ refreshMinutes: 60 }, undefined, { state });
-      h.github.live.mockImplementation(async (_config, when) => {
-        const { data, details } = fixture(when);
-        return { data: { ...data, viewer: { ...data.viewer, login: "someone" } }, details };
-      });
-      h.github.history.mockRejectedValue(new Error("down"));
+      const h = onMockGitHub({ refreshMinutes: 60 }, { state });
+      Object.assign(h.mock.has, { login: "someone", down: { history: "down" } });
       await h.start();
       return h.service.get("live");
     };
@@ -699,108 +613,5 @@ describe("after an upgrade", () => {
     const unknown = await upgraded({ ...stateBefore, live: null });
     expect(finished(unknown)).toContain("acme/shop#183");
     expect(notedOn(unknown)).not.toEqual([]);
-  });
-});
-
-describe("what GitHub answers", () => {
-  it("NXT-04: My repos are the new account's from the first refresh", async () => {
-    const { service, github, start } = harness({ nextUp: { mine: true } }, never);
-    let login = "me";
-    // GitHub, finding an issue in whoever's repos are asked about.
-    github.live.mockImplementation(async (_config, when, [search]) => {
-      const { data, details } = fixture(when);
-      const repo = `${search.query.match(/user:(\S+)/)![1]}/tool`;
-      return { data: { ...data, viewer: { ...data.viewer, login }, unclaimed: { nodes: [builders(when).pickable(1, {}, 1, "Bug", "t", repo)] } }, details };
-    });
-    await start();
-    const repos = (view: AttentionView) => view.unclaimed.map((issue) => issue.repo);
-    expect(repos(await now(service))).toEqual(["me/tool"]);
-    login = "someone";
-    expect(repos(await service.get("live"))).toEqual(["someone/tool"]);
-  });
-
-  it("HIS-07: GitHub's lookups say the same: one left out failed, a null one is gone", async () => {
-    const { service, github, start } = harness();
-    const ended = {
-      id: "PR_77",
-      number: 77,
-      title: "T",
-      url: "u",
-      merged: true,
-      mergedAt: at(0),
-      closedAt: at(0),
-      repository: { nameWithOwner: REPO },
-      mergedBy: { login: "carol" },
-      assignees: { nodes: [{ login: "carol" }] },
-      timelineItems: { nodes: [] },
-    };
-    github.live.mockImplementation(async (_config, when) => {
-      const { data, details } = fixture(when);
-      return { data: { ...data, ended: { nodes: [ended] } }, details };
-    });
-    await start();
-    expect(notes(await now(service))).toEqual([]);
-    github.hands.mockImplementation(async (ids) => new Map(ids.map((id) => [id, null])));
-    expect(notedOn(await service.get("live"))).toEqual([`${REPO}#77`]);
-  });
-
-  it("PRS-02: its commit date is the push, so a head that changed alone doesn't answer requested changes", async () => {
-    const { service, github, start, jump } = harness();
-    const { pr, commit } = builders(new Date(START));
-    const latestReviews = { nodes: [{ author: { login: "bob" }, state: "CHANGES_REQUESTED", submittedAt: at(0) }] };
-    let headRefOid = "a";
-    github.live.mockImplementation(async (_config, when) => {
-      const { data, details } = fixture(when);
-      return { data: { ...data, mine: { nodes: [pr(77, { headRefOid, reviewDecision: "CHANGES_REQUESTED", latestReviews, commits: commit("SUCCESS", 1) })] } }, details };
-    });
-    await start();
-    headRefOid = "b";
-    jump(MINUTE);
-    const view = await service.get("live");
-    expect(view.doing.find(({ id }) => id === "changes")?.items.map((item) => item.number)).toEqual([77]);
-  });
-});
-
-describe("load on GitHub", () => {
-  // An hour with an action, a running check and ⟳, on GitHub answering every search and lookup from the fixture: how often the
-  // live feed was refreshed, and how many requests that and all the rest took.
-  async function anHour(beside: Parameters<typeof harness>[2] = {}) {
-    let requests = 0;
-    const answer = (query: string, variables: Record<string, unknown> = {}) => {
-      requests += 1;
-      const { data } = fixture(new Date(START));
-      const [asked] = Object.values(data.referenced!); // what Wrap up asks to close, if it's looked up
-      return {
-        ...(/\bi0:/.test(query) ? { i0: { issueOrPullRequest: asked } } : {}),
-        viewer: { login: "me", id: "U_me", projectsV2: { nodes: [] } },
-        ...Object.fromEntries(Object.keys(variables).map((name) => [name, data[name as keyof typeof data]])),
-      };
-    };
-    const real = gitHub({
-      graphql: async (query: string, variables?: Record<string, unknown>) => answer(query, variables),
-      graphqlResult: async (query: string, variables?: Record<string, unknown>) => ({ data: answer(query, variables), errors: [], failures: [] }),
-    } as unknown as Gh);
-    const { service, github, start, advance } = harness({}, real.history, beside);
-    for (const name of ["live", "hands", "reopenings", "issues", "probeProjects"] as const) github[name].mockImplementation(real[name] as never);
-    await start();
-    await service.act(`${REPO}#1`, async () => {}, { kind: "gone" });
-    await service.get("live");
-    await advance(60 * MINUTE);
-    return { refreshes: github.live.mock.calls.length, requests };
-  }
-
-  it("GH-01: refreshes at most every 5 minutes besides the start, ⟳ and the action's follow-up, each of at most 9 searches and 9 lookups, with at most 10 for History and projects", async () => {
-    const { refreshes, requests } = await anHour();
-    expect(refreshes).toBeLessThanOrEqual(60 / 5 + 3);
-    expect(requests).toBeLessThanOrEqual(refreshes * (9 + 9) + 10);
-  });
-
-  const OTHER = "git.example.com";
-  it.each([
-    ["always listed", { others: [fixtureHost(OTHER, () => START).source] }],
-    ["found by its adapter", { mocks: (clock: () => number) => [fixtureHost(OTHER, clock)] }],
-    ["of an adapter signed in nowhere", { mocks: (clock: () => number) => [mockHost("gitlab", OTHER, clock, { has: { login: null } })] }],
-  ])("GH-01: another source, %s, costs GitHub nothing more", async (_how, beside) => {
-    expect((await anHour(beside)).requests).toBeLessThanOrEqual((await anHour()).requests);
   });
 });

@@ -147,10 +147,13 @@ function gitLab() {
 type Site = ReturnType<typeof gitLab>;
 
 async function shown(site: Site, gitlab?: object, { projects = [] as string[], config = {}, state = {} } = {}) {
-  const h = harness({ refreshMinutes: 600, hostsOff: ["github.com"], ...config, ...(gitlab ? { gitlab } : {}) }, undefined, {
-    adapters: [gitLabHost(site.run, () => site.now)],
-    state: { projectRepos: projects, ...state },
-  });
+  const h = harness(
+    { refreshMinutes: 600, hostsOff: ["github.com"], ...config, ...(gitlab ? { gitlab } : {}) },
+    {
+      adapters: [gitLabHost(site.run, () => site.now)],
+      state: { projectRepos: projects, ...state },
+    },
+  );
   await h.start();
   const refresh = async (ms = MINUTE) => (h.jump(ms), (site.now += ms), h.service.get("live"));
   return { ...h, refresh, view: await now(h.service) };

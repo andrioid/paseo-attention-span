@@ -41,7 +41,7 @@ function machine(...hosts: Host[]) {
 }
 
 async function started({ run }: { run: RunGlab }, options: { state?: unknown; config?: Record<string, unknown> } = {}) {
-  const h = harness(options.config, undefined, { adapters: [gitLabHost(run)], state: options.state });
+  const h = harness(options.config, { adapters: [gitLabHost(run)], state: options.state });
   await h.start();
   return h;
 }

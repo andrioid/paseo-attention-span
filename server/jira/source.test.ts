@@ -5,9 +5,7 @@ import { renderPrompt } from "../../shared/prompts";
 import { isClear } from "../../shared/still";
 import { AttentionConfig } from "../../shared/config";
 import { contextText } from "../session-context";
-import { GITHUB_HOST } from "../../shared/identity";
 import { changeModel, personAt } from "../../shared/test-builders";
-import { mockHost } from "../mock/source";
 import { jiraSite } from "./source";
 import type { Adf } from "./adf";
 import { at, harness, MINUTE, now, START } from "../test-harness";
@@ -17,7 +15,7 @@ import { DAY, DOING, DONE, EMAIL, HOST, type Item, ME, item, jira, jiraTime, key
 
 async function started(items: Item[], config: Record<string, unknown> = {}, state?: unknown) {
   const { site, run } = jira(items);
-  const h = harness({ refreshMinutes: 600, ...config }, undefined, { gitHub: false, adapters: [jiraSite(run, () => START)], state });
+  const h = harness({ refreshMinutes: 600, ...config }, { gitHub: false, adapters: [jiraSite(run, () => START)], state });
   await h.start();
   const refresh = async (feed: "live" | "history" = "live") => (h.jump(MINUTE), h.service.get(feed));
   return { ...h, site, refresh };
@@ -67,7 +65,7 @@ describe("Jira in Next up", () => {
     errors();
     const { site, run } = jira([item("OPS-3", { priority: { id: "1", name: "Highest" }, created: jiraTime(-DAY) }), item("OPS-4")]);
     site.failing = { when: "priorities", error: { message: "Down", statusCode: 500 } };
-    const h = harness({ refreshMinutes: 600, ...OPS }, undefined, { gitHub: false, adapters: [jiraSite(run, () => START)] });
+    const h = harness({ refreshMinutes: 600, ...OPS }, { gitHub: false, adapters: [jiraSite(run, () => START)] });
     await h.start();
     const view = await now(h.service);
     expect(keys(view.unclaimed)).toEqual(["OPS-4", "OPS-3"].map(key));
@@ -155,8 +153,7 @@ describe("Jira in Next up", () => {
     const { site, run } = jira([mine("OPS-87")]);
     const adapter = jiraSite(run, () => START);
     const found = changeModel("acme/shop#101", personAt("me"), { head: "OPS-87-fix-login", checks: "failing" });
-    const github = (clock: () => number) => [mockHost("github", GITHUB_HOST, clock, { has: { live: { mine: [found] } } })];
-    const h = harness({ refreshMinutes: 600 }, undefined, { gitHub: false, others: [adapter.source(HOST)], mocks: github });
+    const h = harness({ refreshMinutes: 600 }, { gitHub: { live: { mine: [found] } }, others: [adapter.source(HOST)] });
     await h.start();
     const card = (await now(h.service)).doing.flatMap(({ items }) => items).find((of) => of.key === key("OPS-87"));
     expect(card?.children.map((child) => child.key)).toEqual(["acme/shop#101"]);
@@ -199,7 +196,7 @@ describe("Jira's sign-in", () => {
     for (const change of [{ missing: true }, { profiles: [] }, { failing: { when: "space query", error: { message: "No access", statusCode: 403 } } }]) {
       const { site, run } = jira([]);
       Object.assign(site, change);
-      const h = harness({ refreshMinutes: 600 }, undefined, { gitHub: false, adapters: [jiraSite(run, () => START)] });
+      const h = harness({ refreshMinutes: 600 }, { gitHub: false, adapters: [jiraSite(run, () => START)] });
       await h.start();
       expect([(await h.service.setup()).hosts, h.service.unchecked]).toEqual([[], []]);
     }

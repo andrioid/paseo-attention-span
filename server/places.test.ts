@@ -7,10 +7,13 @@ import { fixtureHost, harness, HOST, MINUTE, now, ours } from "./test-harness";
 
 // What the service shows with these hosts beside GitHub, each with the whole fixture.
 async function shown(...hosts: string[]) {
-  const h = harness({ refreshMinutes: 600 }, undefined, {
-    gitHub: false,
-    mocks: (clock) => ["github.com", ...hosts].map((host) => fixtureHost(host, clock, { provider: host === "github.com" ? "github" : "gitlab" })),
-  });
+  const h = harness(
+    { refreshMinutes: 600 },
+    {
+      gitHub: false,
+      mocks: (clock) => ["github.com", ...hosts].map((host) => fixtureHost(host, clock, { provider: host === "github.com" ? "github" : "gitlab" })),
+    },
+  );
   await h.start();
   await h.service.get("live");
   await h.service.get("history");
@@ -36,7 +39,7 @@ describe("telling hosts apart", () => {
     const [me, kim, other] = [personAt("id-me", HOST), { ...personAt("id-1", HOST), name: "Kim Lee" }, { ...personAt("id-2", HOST), name: "Kim Lee" }];
     const asked = (number: number, ...requested: (typeof kim)[]) => changeModel(ours(`acme/shop#${number}`), me, { decision: "undecided", requested });
     const facts = { mine: [asked(1, kim, other), asked(2, kim)] };
-    const h = harness({ refreshMinutes: 600 }, undefined, { gitHub: false, mocks: (clock) => [mockHost("gitlab", HOST, clock, { has: { login: me.login, live: facts } })] });
+    const h = harness({ refreshMinutes: 600 }, { gitHub: false, mocks: (clock) => [mockHost("gitlab", HOST, clock, { has: { login: me.login, live: facts } })] });
     await h.start();
     const groups = async () => {
       const { waiting } = await now(h.service);
