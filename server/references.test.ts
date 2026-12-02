@@ -17,6 +17,13 @@ describe("references", () => {
     expect(keys(closingRefs(body, REPO))).toEqual(["acme/shop#12"]);
   });
 
+  it("ATT-03: finds closing keywords past indented code, inline code over lines, a quote of a quote, and a long description", () => {
+    const body = "Example:\n\n    Fixes #1\n\n``Fixes #2 ` and\nFixes #3``\n>>> Fixes #4\nCloses #12";
+    expect(keys(closingRefs(body, REPO))).toEqual(["acme/shop#12"]);
+    expect(keys(closingRefs(`${"\n".repeat(65_000)}Closes #13`, REPO))).toEqual(["acme/shop#13"]);
+    expect(keys(gitLabClosingRefs(`${"x\n".repeat(100_000)}Closes #9`, "gitlab.com/group/app"))).toEqual(["gitlab.com/group/app#9"]);
+  });
+
   it.each<[string, string[]]>([
     ["Closes #12", ["group/sub/app#12"]],
     ["closing: #1. Fixed #2. Resolving #3. Implements #4, implementing #5", ["group/sub/app#1", "group/sub/app#2", "group/sub/app#3", "group/sub/app#4", "group/sub/app#5"]],

@@ -66,6 +66,7 @@ describe("who leads", () => {
     ["its description names past inline code naming another", [pr(A, "import", { body: "Run ``OPS-88 `x` here`` or `a\nOPS-88` first.\nFor OPS-87" })]],
     ["its description names past fenced code with what looks like a comment", [pr(A, "import", { body: "```html\n<!-- OPS-88\n```OPS-88\n```\nFor OPS-87" })]],
     ["its description names past a comment mark in inline code", [pr(A, "import", { body: "The token `<!--` opens a comment.\n\nFor OPS-87 <!-- OPS-88 -->" })]],
+    ["its description names after a quote of a quote", [pr(A, "import", { body: ">>> OPS-88 said\nFor OPS-87" })]],
     ["its title names, when the description names another", [pr(A, "import", { title: "OPS-87 import", body: "Fixes OPS-88" })]],
     ["its stack names above the bottom", [pr(A, "import"), pr(B, "OPS-87", { baseRefName: "feature/import" })]],
   ])("ATT-03: an issue elsewhere that %s", async (_what, mine) => {

@@ -12,24 +12,20 @@ const REF = String.raw`(?:https://github\.com/([\w.-]+/[\w.-]+)/issues/(\d+)|(?<
 // GitHub's closing keywords [docs: linking a pull request to an issue].
 const CLOSING = new RegExp(String.raw`\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?\s+${REF}`, "gi");
 
-// What counts as said: not code, quoted replies or template comments.
-function prose(body: string): string {
-  return body
-    .replace(/\r/g, "")
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/^\s*(```|~~~)[\s\S]*?^\s*\1.*$/gm, "")
-    .replace(/`[^`\n]*`/g, "")
-    .replace(/^\s*>.*$/gm, "");
-}
-
 const DESCRIBED = 65_536;
 
-// What a description calls issues kept apart from the code ("OPS-87", or a link to it), in order, as it's said [ATT-03]. One
-// pass over its lines, leaving out what prose() does, and indented code and GitLab's >>> quotes. Only its first 64 KiB, cut
-// at a line's end, so no name is cut short, and what's open there stays left out.
+// What a description calls issues kept apart from the code ("OPS-87", or a link to it), in order, as it's said [ATT-03]. Only
+// its first 64 KiB, cut at a line's end, so no name is cut short, and what's open there stays left out.
 export function describedNames(body: string | null | undefined): string[] {
   let text = (body ?? "").replace(/\r/g, "");
   if (text.length > DESCRIBED) text = text.slice(0, text.lastIndexOf("\n", DESCRIBED) + 1);
+  return issueNames(prose(text));
+}
+
+// What counts as said: not code (fenced, indented or inline), quoted replies (> or GitLab's >>>) or template comments. Once
+// over its lines, so a long description costs as long as it is.
+function prose(body: string): string {
+  const text = body.replace(/\r/g, "");
   const said: string[] = [];
   let fence: string | null = null;
   let quote = false;
@@ -49,7 +45,8 @@ export function describedNames(body: string | null | undefined): string[] {
       continue;
     }
     const trimmed = line.trimStart();
-    if (trimmed.startsWith(">>>")) quote = !quote;
+    // GitLab quotes between lines of only >>>; on a line with more, it's a quote of a quote.
+    if (trimmed.trimEnd() === ">>>") quote = !quote;
     else if (!quote && !trimmed.startsWith(">")) {
       // Indented code starts after a blank line, and goes on while lines stay indented.
       indented = /^( {4}|\t)/.test(line) && (blank || indented);
@@ -57,7 +54,7 @@ export function describedNames(body: string | null | undefined): string[] {
     }
     blank = !trimmed;
   }
-  return issueNames(withoutCodeOrComments(said.join("\n")));
+  return withoutCodeOrComments(said.join("\n"));
 }
 
 // Without inline code or template comments, whichever starts first, as Markdown reads them: a run of backticks goes to the
@@ -129,7 +126,7 @@ export function gitLabClosingRefs(body: string | undefined, repo: string): Issue
     found.set(refKey(ref), ref);
   };
   // GitLab also quotes between lines of >>>.
-  for (const [, refs] of prose((body ?? "").replace(/^>>>.*$[\s\S]*?^>>>.*$/gm, "")).matchAll(GITLAB_CLOSING)) {
+  for (const [, refs] of prose(body ?? "").matchAll(GITLAB_CLOSING)) {
     for (const [ref] of refs.matchAll(new RegExp(GITLAB_REF, "g"))) {
       const link = /^https?:\/\/([^/:]+)(?::\d+)?\/([\w./-]+?)(?:\/-)?\/(?:issues|work_items)\/(\d+)(?![\w/])/.exec(ref);
       if (link && link[1].toLowerCase() === host) add(link[2], link[3]);
