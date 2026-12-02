@@ -4,10 +4,12 @@ import { closedBranches, linkedSessions } from "../shared/linked-sessions";
 import { AttentionConfig, nextUpSources } from "../shared/config";
 import { changeItems, EMPTY_LEDGER } from "./changes";
 import * as classifier from "./classify";
-import { alice, bob, bot, builders, fixture, fixtureChanges, fixtureGotIt, me, REPO } from "./fixture";
+import { alice, bob, bot, builders, me, REPO } from "./fixture";
+import { fixtureChanges, fixtureGotIt } from "./mock/preview";
+import { gitHub } from "./mock/preview-github";
 import { historyData, liveData } from "./github/adapter";
 import type { Details, HistoryResult } from "./github/types";
-import { item } from "../shared/test-builders";
+import { item, liveModel, personAt } from "../shared/test-builders";
 import { detailsQuery, HISTORY_SEARCHES, mergeUnclaimed, requiredChecks, searchQuery, searchVariables, unclaimedSearches } from "./github/queries";
 
 const NOW = new Date("2026-10-28T12:00:00Z"); // a Wednesday
@@ -1313,13 +1315,14 @@ describe("GitHub requests", () => {
     expect(item.othersActivityAt).toBe(daysAgo(0.25));
   });
 
-  it("covers every section with the preview fixture", () => {
-    const { data, details } = fixture(NOW);
-    const attention = classifier.classify({ data: liveData(data, details), config, now: NOW });
+  it("covers every section with the preview's made-up GitHub", () => {
+    const viewer = personAt("me");
+    const attention = classifier.classify({ data: { ...liveModel(viewer), ...gitHub.live(NOW, config) }, config, now: NOW });
+    const history = classifier.classifyHistory({ viewer, merged: [], reviewed: [], closed: [], referenced: {}, ...gitHub.history(NOW) });
     // Changed by others comes from the ledger, not the searches [HIS-06, HIS-07].
     const changes = changeItems({ ...EMPTY_LEDGER, events: fixtureChanges(NOW), gotIt: fixtureGotIt(NOW) }, NOW, 30, "2000-01-01T00:00:00Z");
     // Every section but Wrap up, which the screen builds from its sessions [ATT-22].
-    const shown = new Set([...attention.items, ...classifyHistory(data), ...changes.notes, ...changes.history].map((item) => item.section));
+    const shown = new Set([...attention.items, ...history, ...changes.notes, ...changes.history].map((item) => item.section));
     expect([...shown].sort()).toEqual(
       Object.keys(SECTIONS)
         .filter((id) => id !== "wrap")

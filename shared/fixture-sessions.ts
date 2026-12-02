@@ -4,7 +4,7 @@ import type { SessionKind } from "./config";
 import { ITEM_LABEL, KIND_LABEL, LABEL, type SessionWorkspaceEntry } from "./item-sessions";
 import { PARENT_AGENT_LABEL, type PaseoAgentEntry } from "./linked-sessions";
 
-// The fixture's repo, as in server/fixture.ts.
+// The made-up GitHub's repo, as in server/mock/preview-github.ts.
 const REPO = "acme/shop";
 
 interface Session {

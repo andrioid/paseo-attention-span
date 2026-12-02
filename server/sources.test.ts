@@ -7,7 +7,8 @@ import { historyClear, isClear, nextUpClear, waitingClear } from "../shared/stil
 import { agent, changeModel, endedModel, issueModel, paseoAgent, personAt, startedAgent } from "../shared/test-builders";
 import { EMPTY_LEDGER } from "./changes";
 import type { AttentionService } from "./service";
-import { builders, fixture, fixtureChanges, REPO } from "./fixture";
+import { builders, fixture, REPO } from "./fixture";
+import { fixtureChanges } from "./mock/preview";
 import {
   at,
   both,
