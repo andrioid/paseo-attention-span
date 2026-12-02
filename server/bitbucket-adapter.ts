@@ -1,6 +1,7 @@
 import { itemKey, repoOf } from "../shared/identity";
 import { plainText } from "./markdown";
 import type { Change, Conversation, EndedChange, ItemRef, MergedChange, Message, Person, Review, Thread } from "./model";
+import { describedNames } from "./references";
 
 // Bitbucket Cloud's answers as Attention Span's models. Where Bitbucket says nothing, the fact is left out. Pure.
 
@@ -273,6 +274,7 @@ export function change(pr: PullRequest, details: Details, me: Me): Change {
     comments,
     linkedIssues: [],
     closing: [],
+    describes: describedNames(pr.description),
   };
 }
 

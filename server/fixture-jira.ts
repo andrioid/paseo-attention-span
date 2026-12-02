@@ -32,7 +32,13 @@ const on = (now: Date) => {
     project: { key: key.split("-")[0], name: key.startsWith("OPS") ? "Operations" : "Payments" },
   });
   return {
-    assigned: [item("PAY-311", "Refunds skip the ledger", "Bug", 1, "review", 6), item("OPS-90", "Move the cron jobs to the new cluster", "Epic", 2, "todo", 30)],
+    assigned: [
+      item("PAY-311", "Refunds skip the ledger", "Bug", 1, "review", 6),
+      item("OPS-90", "Move the cron jobs to the new cluster", "Epic", 2, "todo", 30),
+      // Led by what's made for them elsewhere: a branch on Bitbucket, a description on GitHub [ATT-03].
+      item("PAY-312", "Settlement webhooks get lost on timeouts", "Bug", 1, "review", 4),
+      item("OPS-93", "Find what slows the order pages", "Task", 2, "review", 8),
+    ],
     unclaimed: [item("OPS-87", "Alerts page the wrong team", "Bug", 0, "todo", 3), item("OPS-88", "Rotate the backup keys", "Sub-task", 3, "todo", 12)],
     done: [item("PAY-300", "Settle in euros", "Story", 2, "done", 20)],
   };

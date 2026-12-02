@@ -39,6 +39,8 @@ export const SCENARIOS = [
   { name: "bitbucket", shots: ["bitbucket-settings", "bitbucket-doing", "bitbucket-review", "bitbucket-merge-confirm", "bitbucket-sheet", "bitbucket-waiting", "bitbucket-history"] },
   // With Jira beside GitHub: Settings, Next up, a sheet, where its code lives, and History.
   { name: "jira", shots: ["jira-settings", "jira-next-up", "jira-next-up-sheet", "jira-next-up-filter", "jira-code-repo", "jira-history"] },
+  // With Jira, Bitbucket and GitHub together: Jira's issues leading what's made for them on Bitbucket and on GitHub.
+  { name: "jira-links", shots: ["jira-links-bitbucket", "jira-links-github"] },
   // With GitLab beside GitHub: the notice, then every tab and a sheet.
   {
     name: "gitlab",

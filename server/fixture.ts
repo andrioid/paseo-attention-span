@@ -228,7 +228,8 @@ export function fixture(now: Date): { data: SearchResult; details: Details } {
       pr(123, { title: "Archive offers older than a year", reviewDecision: "APPROVED", autoMergeRequest: { enabledAt: daysAgo(0.1) } }, "PENDING"),
       // Nobody asked yet: green, so Merge too; and one still in CI [PRS-12].
       pr(124, { title: "Export invoices as CSV", commits: commit("SUCCESS", 0.5) }),
-      pr(125, { title: "Log slow database queries" }, "PENDING"),
+      // Made for a Jira issue, which its description names [ATT-03].
+      pr(125, { title: "Log slow database queries", body: "Jira: OPS-93" }, "PENDING"),
       // A review that only commented, and nobody asked again: GitHub says nobody owes a look, so it's mine to re-request [PRS-12].
       pr(126, { title: "Tidy the admin menu", latestReviews: { nodes: [{ author: alice, state: "COMMENTED", submittedAt: daysAgo(0.8) }] } }),
       // Approved and green, yet a repo rule blocks it, so it waits [PRS-13].

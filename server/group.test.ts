@@ -59,6 +59,9 @@ describe("who leads", () => {
     ["its branch names first, not a later one or the title's", [pr(A, "OPS-87-OPS-88", { title: "OPS-88 import" })]],
     ["its branch names, when the title names another", [pr(A, "x/OPS-87", { title: "OPS-88 import" })]],
     ["it names first of those that are known", [pr(A, "UTF-8-OPS-87")]],
+    ["its description names", [pr(A, "import", { body: "Jira: OPS-87" })]],
+    ["its description links to", [pr(A, "import", { body: "See https://acme.atlassian.net/browse/OPS-87 for why." })]],
+    ["its title names, when the description names another", [pr(A, "import", { title: "OPS-87 import", body: "Fixes OPS-88" })]],
     ["its stack names above the bottom", [pr(A, "import"), pr(B, "OPS-87", { baseRefName: "feature/import" })]],
   ])("ATT-03: an issue elsewhere that %s", async (_what, mine) => {
     const view = await now((await grouped(mine, assigned(87, 88))).service);
@@ -68,7 +71,7 @@ describe("who leads", () => {
 
   it.each([
     ["in lower case", pr(A, "ops-87", { title: "Ops-87 import" })],
-    ["in its description", pr(A, "import", { body: "Closes OPS-87" })],
+    ["in its description's code, quotes or template comments", pr(A, "import", { body: "`OPS-87`\n\n```\nOPS-87\n```\n> OPS-87\n<!-- OPS-87 -->" })],
     ["by a name its source doesn't know", pr(A, "OPS-99")],
     ["on someone else's change that asks for my review", pr(A, "OPS-87", { author: bob })],
   ])("ATT-03: none that's only named %s", async (_what, found) => {
@@ -92,10 +95,10 @@ describe("who leads", () => {
     expect(withInProgress(view, [session], []).started.map((started) => started.key)).toEqual([ops(87)]);
   });
 
-  it("ATT-03: what else a branch or title names shows beneath as related", async () => {
-    const view = await now((await grouped([pr(A, "OPS-87-OPS-88", { title: "OPS-89 OPS-87" })], assigned(87, 88, 89))).service);
-    expect(card(view, ops(87))!.related?.map((row) => row.key)).toEqual([ops(88), ops(89)]);
-    expect(nextUp(view)).toEqual([ops(88), ops(89)]);
+  it("ATT-03: what else a branch, title or description names shows beneath as related", async () => {
+    const view = await now((await grouped([pr(A, "OPS-87-OPS-88", { title: "OPS-89 OPS-87", body: "Before OPS-90" })], assigned(87, 88, 89, 90))).service);
+    expect(card(view, ops(87))!.related?.map((row) => row.key)).toEqual([ops(88), ops(89), ops(90)]);
+    expect(nextUp(view)).toEqual([ops(88), ops(89), ops(90)]);
   });
 
   it("ATT-03: an issue its source only looked up leads; one another source called the same makes neither lead", async () => {

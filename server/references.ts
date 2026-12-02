@@ -1,6 +1,6 @@
 // Which issue a PR or stack works on, from what its provider links and what its descriptions say [ATT-03, HIS-01].
 
-import { itemKey, repoOf, repoPlace } from "../shared/identity";
+import { issueNames, itemKey, repoOf, repoPlace } from "../shared/identity";
 
 export interface IssueRef {
   repo: string;
@@ -21,6 +21,9 @@ function prose(body: string): string {
     .replace(/`[^`\n]*`/g, "")
     .replace(/^\s*>.*$/gm, "");
 }
+
+// What a description calls issues kept apart from the code ("OPS-87", or a link to it), in order, as it's said [ATT-03].
+export const describedNames = (body: string | null | undefined): string[] => issueNames(prose((body ?? "").slice(0, 65_536)));
 
 // The issues a description closes with a keyword ("Closes #12"); plain mentions don't count.
 export function closingRefs(body: string | undefined, repo: string): IssueRef[] {

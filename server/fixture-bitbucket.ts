@@ -35,7 +35,10 @@ function on(now: Date) {
   });
   const pushed = (hours: number, head: string): Details["pushes"] => [{ at: ago(hours), head }];
   const mine: [PullRequest, Details][] = [
-    [pr(21, "Retry settlement webhooks", me), { comments: [], statuses: [{ key: "build", name: "Pipeline", state: "FAILED", url: "https://example.com" }], pushes: pushed(8, "head21") }],
+    [
+      pr(21, "Retry settlement webhooks", me, { source: { branch: { name: "PAY-312-retry-webhooks" }, commit: { hash: "head21" }, repository: { full_name: REPO } } }),
+      { comments: [], statuses: [{ key: "build", name: "Pipeline", state: "FAILED", url: "https://example.com" }], pushes: pushed(8, "head21") },
+    ],
     [
       pr(22, "Split refunds by currency", me, { reviewers: [dana], participants: [reviewer(dana, "changes_requested", 3)] }),
       {
