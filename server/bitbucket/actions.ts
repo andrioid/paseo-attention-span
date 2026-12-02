@@ -3,7 +3,7 @@ import { itemKey, repoPlace } from "../../shared/identity";
 import { sameName } from "../../shared/names";
 import { type Check, HOST, type PullRequest, type User } from "./adapter";
 import { type AskBkt, BktError } from "./bkt";
-import { OtherAccount, type Changes } from "../source";
+import { type Changes, otherAccount } from "../source";
 
 // What's done on Bitbucket, each from an explicit tap [SAFE-01]: merge, decline, ready or back to draft, and who's asked to review.
 // What Bitbucket answers is checked: only what it says happened has.
@@ -48,7 +48,7 @@ export function bitbucketActions(ask: AskBkt, account: () => string | null): Pic
   async function asMe(): Promise<void> {
     const mine = account();
     const now = await ask<User>("/user", { params: { fields: "account_id" }, timeoutMs: WRITE_MS });
-    if (!mine || !now?.account_id || !sameName(now.account_id, mine)) throw new OtherAccount(`Another account signed in to ${HOST} meanwhile.`);
+    if (!mine || !now?.account_id || !sameName(now.account_id, mine)) throw otherAccount(HOST);
   }
   // Every page of a list, up to a few, and whether that was all of it.
   async function every<T>(path: string, params: Record<string, string>, pages = 10): Promise<{ values: T[]; whole: boolean }> {
@@ -63,7 +63,7 @@ export function bitbucketActions(ask: AskBkt, account: () => string | null): Pic
   // Done as another account than the cards are of, it's done all the same.
   const byMe = (by: User | null | undefined) => {
     const mine = account();
-    if (by?.account_id && mine && !sameName(by.account_id, mine)) throw new OtherAccount(`Another account signed in to ${HOST} meanwhile.`, true);
+    if (by?.account_id && mine && !sameName(by.account_id, mine)) throw otherAccount(HOST, true);
   };
 
   return {

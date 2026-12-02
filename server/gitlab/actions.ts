@@ -3,11 +3,11 @@ import { itemKey, repoPlace } from "../../shared/identity";
 import { sameName } from "../../shared/names";
 import type { CliStatus } from "../../shared/setup";
 import { type Activity, DID, listed, type Nodes, owes } from "./adapter";
-import { type Ask, otherAccount, signIn } from "./ask";
+import { type Ask, signIn } from "./ask";
 import { ACTIVITY } from "./queries";
 import { type GitLabError, glabError, type RunGlab } from "./glab";
 import { type CliAnswer, parsed } from "../cli";
-import type { Changes } from "../source";
+import { type Changes, otherAccount } from "../source";
 
 // What's done on GitLab, each from an explicit tap [SAFE-01]. Every write is one `glab api` call naming the host, with what's
 // asked in its JSON. What GitLab answers is checked: only what it says happened has.

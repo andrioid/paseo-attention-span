@@ -3,11 +3,11 @@ import type { Coverage } from "../../shared/config";
 import { repoPlace, within } from "../../shared/identity";
 import { named, sameName } from "../../shared/names";
 import { type AssignedIssue, assigned, listed, type Nodes } from "./adapter";
-import { type Ask, contextOf, fatal, type Me, otherAccount } from "./ask";
+import { type Ask, contextOf, fatal, type Me } from "./ask";
 import { UNCLAIMED } from "./queries";
 import { log } from "../log";
 import type { Issue, ItemRef } from "../model";
-import type { Partly } from "../source";
+import { otherAccount, type Partly } from "../source";
 
 // Where Next up looks on GitLab [NXT-04, NXT-08], and what's covered there [SRC-01].
 

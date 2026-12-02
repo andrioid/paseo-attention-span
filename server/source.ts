@@ -22,7 +22,7 @@ import type { SessionContext } from "./session-context";
 // pending changes, notes and schedule (source-feeds.ts), so one that fails or answers late affects no other.
 
 // Answered for someone else than the rest of its refresh, or than a tap's cards are: it fails [PRIV-01]. `done` is a change that
-// was made all the same.
+// was made all the same. `otherAccount` in the words most systems use.
 export class OtherAccount extends Error {
   constructor(
     message: string,
@@ -31,6 +31,7 @@ export class OtherAccount extends Error {
     super(message);
   }
 }
+export const otherAccount = (host: string, done = false) => new OtherAccount(`Another account signed in to ${host} meanwhile.`, done);
 
 // The host wants to be asked nothing until `until`: it said so now (`sent`), or before, and nothing was sent.
 export class Waiting extends Error {

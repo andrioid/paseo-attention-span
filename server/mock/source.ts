@@ -9,7 +9,7 @@ import { gitHubOnGh } from "../github/source";
 import { gitLabHost } from "../gitlab/source";
 import { jiraSite } from "../jira/source";
 import type { Change, EndedChange, Hands, HistoryData, Issue, LiveData, Person, ReferencedIssue, Reopening } from "../model";
-import { type Adapter, type Changes, OtherAccount, type Partly, type Source } from "../source";
+import { type Adapter, type Changes, otherAccount, type Partly, type Source } from "../source";
 
 // A made-up host of any system, for tests and previews: it answers in Attention Span's own models what a test says it has,
 // and runs no CLI. Dressed as a system, it has that system's words, capabilities and lists only, so it can't show what no
@@ -156,7 +156,7 @@ export function mockHost(provider: ProviderId, host: string, now: () => number, 
     const { switching } = mock.has;
     if (switching && !sameName(switching, viewer.login)) {
       Object.assign(mock.has, { login: switching, switching: null });
-      throw new OtherAccount(`Another account signed in to ${host} meanwhile.`);
+      throw otherAccount(host);
     }
     for (const one of partly) heard(...one);
     return found;
@@ -262,7 +262,7 @@ export function mockHost(provider: ProviderId, host: string, now: () => number, 
     await once.lookups.held;
     const unreadable = ids.filter((id) => mock.has.unreadable.includes(id));
     unreadable.forEach(missed);
-    if (mock.has.switching) throw new OtherAccount(`Another account signed in to ${host} meanwhile.`);
+    if (mock.has.switching) throw otherAccount(host);
     return new Map(ids.filter((id) => !unreadable.includes(id)).map((id) => [id, found[id] ?? null]));
   };
 
@@ -271,7 +271,7 @@ export function mockHost(provider: ProviderId, host: string, now: () => number, 
   const asMe = (does: (...args: unknown[]) => Promise<unknown>) =>
     patient(async (...args: unknown[]) => {
       const { login } = me();
-      if (!like.tapsAsWhoever && account && !sameName(login, account)) throw new OtherAccount(`Another account signed in to ${host} meanwhile.`);
+      if (!like.tapsAsWhoever && account && !sameName(login, account)) throw otherAccount(host);
       return does(...args);
     });
   // Only the changes its system can make.
