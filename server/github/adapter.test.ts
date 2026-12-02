@@ -27,6 +27,12 @@ describe("pull requests", () => {
     expect(item).toMatchObject({ section: "review", person: { login: "alice", avatarUrl: alice.avatarUrl, role: "author" } });
   });
 
+  it("WAI-01, PRS-12: a team asked to review, which GitHub names by its org and slug, is waited on by that name and its picture", () => {
+    const team = { __typename: "Team", combinedSlug: "acme/frontend", avatarUrl: "https://avatars.githubusercontent.com/t/9919?v=4" };
+    const [item] = run({ mine: [pr(1, { reviewRequests: { nodes: [{ requestedReviewer: team }] } })] }).items;
+    expect(item).toMatchObject({ section: "wait_review", waitingOn: [{ login: "acme/frontend", avatarUrl: team.avatarUrl, team: true }] });
+  });
+
   it("PRS-01, PRS-03: a check that errored fails; with no checks at all, CI passed", () => {
     expect(chips(run({ mine: [pr(2, {}, "ERROR")] }).items[0])).toContain("CI failing");
     const bare = pr(1, { reviewDecision: "APPROVED" });
