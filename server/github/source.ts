@@ -41,7 +41,7 @@ export function gitHubSource(github: GitHub, actions: GitHubActions, now: () => 
   let projects: { access: ProjectsAccess; checkedAt: number } = { access: { state: "unknown", token: tokenSource() }, checkedAt: 0 };
   let probing: Promise<ProjectsAccess> | null = null;
   let warning: string | undefined;
-  // Whose the last live answer was, still signed in while GitHub only asks to wait.
+  // Who gh last said it's signed in as, or whose the cards are, still signed in while GitHub only asks to wait.
   let account: string | null = null;
 
   // Whether the gh login may read projects, asked at most hourly, or now when Settings asks [NXT-12]. On only when GitHub
@@ -116,7 +116,12 @@ export function gitHubSource(github: GitHub, actions: GitHubActions, now: () => 
       });
       return warning ? { ...access, warning } : access;
     },
-    cliStatus: (justLooked) => actions.cliStatus(justLooked).catch((error: Error) => failedStatus(error, NoGh, account)),
+    cardsOf: (login) => void (account = login),
+    async cliStatus(justLooked) {
+      const status = await actions.cliStatus(justLooked).catch((error: Error) => failedStatus(error, NoGh, account));
+      if (status.login) account = status.login;
+      return status;
+    },
   };
 }
 

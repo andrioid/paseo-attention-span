@@ -653,3 +653,17 @@ it("GH-01: a tap's next request waits too, when GitHub asked to wait while its f
   await expect(closing).rejects.toThrow(/takes no requests/);
   expect([asked.some((input) => input.includes("addComment")), asked.some((input) => input.includes("closePullRequest"))]).toEqual([true, false]);
 });
+
+it("GH-01, SET-01: who gh said it's signed in as stays signed in while GitHub asks to wait", async () => {
+  const site = gitHubSite();
+  const answers = cli;
+  // No list ever came, so only gh's status says who.
+  cli = (args, input) => (args.includes("user") ? { code: 0, stdout: "me\n" } : args.includes("graphql") ? { code: 1, stdout: "", stderr: "gh: Bad gateway\n" } : answers(args, input));
+  const h = await shown(site);
+  const signedIn = async () => (await h.service.hosts()).map(({ status }) => [status?.login, status?.error]);
+  expect(await signedIn()).toEqual([["me", null]]);
+  cli = answers;
+  site.limited = true;
+  expect((await h.refresh()).feeds.live.error).toMatch(/takes no requests/);
+  expect(await signedIn()).toEqual([["me", null]]);
+});
