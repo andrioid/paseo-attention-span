@@ -383,6 +383,35 @@ describe("others' pull requests asking for my review", () => {
     expect(shown).toContain(true);
   });
 
+  it("REV-01: one that asks for my review stays asked once its repository is no longer among the recently active", async () => {
+    const { site, run } = bitbucket();
+    site.repositories = ["acme/far"];
+    site.prs = [asking({ destination: { ...asking().pr.destination, repository: { full_name: "acme/far", uuid: "{far}" } } })];
+    let clock = START;
+    const h = harness({ refreshMinutes: 600 }, undefined, { sources: [], adapters: [bitbucketCloud(run, () => clock)] });
+    await h.start();
+    expect(card(await now(h.service), key("acme/far", 7))).toBeDefined();
+    site.repositories = Array.from({ length: 40 }, (_, n) => `acme/new${n}`);
+    const shown = [];
+    for (let refresh = 0; refresh < 12; refresh++) {
+      clock += 61 * MINUTE;
+      h.jump(61 * MINUTE);
+      shown.push(!!card(await h.service.get("live"), key("acme/far", 7)));
+    }
+    expect(shown).not.toContain(false);
+  });
+
+  it("REV-01, GH-01: past a page of recently active repositories, the rest are asked in turn too", async () => {
+    const { site, run } = bitbucket();
+    site.repositories = Array.from({ length: 60 }, (_, n) => `acme/r${n}`);
+    site.prs = [asking({ destination: { ...asking().pr.destination, repository: { full_name: "acme/r55", uuid: "{r55}" } } })];
+    const h = harness({ refreshMinutes: 600 }, undefined, { sources: [], adapters: [bitbucketCloud(run, () => START)] });
+    await h.start();
+    let found = false;
+    for (let refresh = 0; refresh < 16 && !found; refresh++) found = !!card((h.jump(MINUTE), await h.service.get("live")), key("acme/r55", 7));
+    expect(found).toBe(true);
+  });
+
   it("PRIV-01: another account signed in doesn't see what the last one was asked, even where a repository can't be asked", async () => {
     const h = await started([made("acme/shop", 1, me), asking()]);
     expect(card(await now(h.service), key("acme/shop", 7))).toBeDefined();
@@ -429,6 +458,12 @@ describe("History and what others did", () => {
     expect(view.history.filter(({ section }) => section === "done").map(({ key: of }) => of)).toEqual(expect.arrayContaining([key("acme/shop", 1), key("acme/shop", 2)]));
     expect(view.history.map(({ key: of }) => of)).not.toContain(key("acme/shop", 3));
     expect(view.history.find(({ change }) => change?.kind === "merged")?.change?.actor).toBe("Bob");
+  });
+
+  it("HIS-01: what merged is in the week it merged, though something happened on it later", async () => {
+    const late = made("acme/shop", 5, me, { state: "MERGED", closed_on: at(-10 * 24 * HOUR), updated_on: at(-HOUR), closed_by: me });
+    const view = await (await started([late])).refresh("history");
+    expect(view.history.find(({ key: of }) => of === key("acme/shop", 5))?.closedAt).toBe(at(-10 * 24 * HOUR));
   });
 
   it("ATT-22: a finished pull request from a fork names its branch with the fork, so no session on a same-named branch is taken for it", async () => {

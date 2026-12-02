@@ -41,6 +41,8 @@ export interface PullRequest {
   participants?: Participant[];
   reviewers?: User[];
   closed_by?: User | null;
+  // When it was merged or declined, which later updates, like a thread resolved, don't move.
+  closed_on?: string | null;
 }
 export interface Comment {
   id: number;
@@ -284,6 +286,8 @@ export function conversation(pr: PullRequest, details: Details, me: Me): Convers
   };
 }
 
+export const closedOn = (pr: Pick<PullRequest, "closed_on" | "updated_on">): string => new Date(pr.closed_on ?? pr.updated_on).toISOString();
+
 // Mine that ended lately. Bitbucket says who closed it, which is who merged it too.
 export function ended(pr: PullRequest): EndedChange {
   const merged = pr.state === "MERGED";
@@ -293,13 +297,13 @@ export function ended(pr: PullRequest): EndedChange {
     id: idOf(pr),
     head: headOf(pr),
     merged,
-    mergedAt: merged ? pr.updated_on : null,
-    closedAt: pr.updated_on,
+    mergedAt: merged ? closedOn(pr) : null,
+    closedAt: closedOn(pr),
     ...(pr.closed_by !== undefined ? { by } : {}),
     assignees: [],
   };
 }
 
 export function merged(pr: PullRequest): MergedChange {
-  return { ...ref(pr), head: headOf(pr), mergedAt: pr.updated_on, mergedBy: person(pr.closed_by), labels: [], linked: [], closing: [] };
+  return { ...ref(pr), head: headOf(pr), mergedAt: closedOn(pr), mergedBy: person(pr.closed_by), labels: [], linked: [], closing: [] };
 }

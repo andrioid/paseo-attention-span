@@ -2,7 +2,7 @@ import { reviewAgain, type Target } from "../shared/attention";
 import { repoPlace } from "../shared/identity";
 import { keySet, named, sameName } from "../shared/names";
 import type { CliStatus, HostCli } from "../shared/setup";
-import { type Check, change, type Comment, conversation, type Details, ended, HOST, isMe, type Me, merged, type PullRequest, type Status, type Task, type User } from "./bitbucket-adapter";
+import { type Check, change, closedOn, type Comment, conversation, type Details, ended, HOST, isMe, type Me, merged, type PullRequest, type Status, type Task, type User } from "./bitbucket-adapter";
 import { asking, type AskBkt, NoBkt, notFound, type RunBkt, signedOut } from "./bkt";
 import { NoAnswer } from "./cli";
 import { log } from "./log";
@@ -26,7 +26,9 @@ const PAGE = 50;
 // projects' and my pull requests' every time, and of each workspace's recently active ones a few more in turn, so all are
 // within an hour or so [GH-01].
 const TURN = 4;
-const RECENT = 30;
+// Of 30 days, at most this many pages of a workspace's repositories.
+const RECENT_DAYS = 30;
+const RECENT_PAGES = 4;
 const RECENT_MS = 60 * 60_000;
 const REPOSITORIES = 30;
 // Bitbucket's own checks before merging cost it something, so they're asked of a few at a time, and kept a while.
@@ -57,6 +59,7 @@ const FIELDS = [
   "participants",
   "reviewers",
   "closed_by",
+  "closed_on",
 ]
   .map((field) => `values.${field}`)
   .concat("next")
@@ -146,11 +149,9 @@ function bitbucketSource(unlimited: AskBkt, now: () => number): Source {
     const known = recent.get(workspace);
     if (known && now() - known.at < RECENT_MS) return known.repositories;
     try {
-      const found = await ask<Listed<{ full_name: string }>>(`/repositories/${workspace}`, {
-        params: { q: `updated_on > ${since.slice(0, 10)}`, sort: "-updated_on", pagelen: String(RECENT), fields: "values.full_name" },
-        timeoutMs: READ_MS,
-      });
-      const repositories = (found.values ?? []).map(({ full_name }) => full_name);
+      const found = await all<{ full_name: string }>(`/repositories/${workspace}`, { q: `updated_on > ${since.slice(0, 10)}`, sort: "-updated_on", fields: "values.full_name,next" }, RECENT_PAGES);
+      if (found.more) partly(`Only ${workspace}'s ${RECENT_PAGES * PAGE} most recently active repositories on Bitbucket are asked what asks for your review.`, true);
+      const repositories = found.values.map(({ full_name }) => full_name);
       recent.set(workspace, { at: now(), repositories });
       return repositories;
     } catch (error) {
@@ -235,11 +236,14 @@ function bitbucketSource(unlimited: AskBkt, now: () => number): Source {
     // Where my review may be asked for: some every time, the recently active in turn; what each said last stays until it's
     // asked again, while it's one of them.
     const known = [...config.repos, ...projectRepos.filter((repo) => repoPlace(repo).host === HOST).map((repo) => repoPlace(repo).path), ...open.map(repository)];
-    const active = (await Promise.all(spaces.map((space) => recentlyActive(space, since, partly)))).flat();
+    const activeSince = new Date(at.getTime() - RECENT_DAYS * DAY_MS).toISOString();
+    const active = (await Promise.all(spaces.map((space) => recentlyActive(space, activeSince, partly)))).flat();
     const unique = (repos: string[]) => [...new Map(repos.filter(covered).map((repo) => [repo.toLowerCase(), repo])).values()];
     // Past what's asked every time, the rest of those known take their turn with the recently active.
     const always = unique(known).slice(0, REPOSITORIES - TURN);
-    const others = unique([...known, ...active]).filter((repo) => !always.some((one) => sameName(one, repo)));
+    // And those whose last answer asked for my review, until they answer that nothing does, active or not.
+    const asking = [...lastAsked].flatMap(([, { values }]) => (values.length ? [repository(values[0])] : []));
+    const others = unique([...known, ...active, ...asking]).filter((repo) => !always.some((one) => sameName(one, repo)));
     const inTurn = others.length ? Array.from({ length: Math.min(TURN, others.length) }, (_, at) => others[(turn + at) % others.length]) : [];
     turn += TURN;
     const asked = unique([...always, ...inTurn]);
@@ -312,7 +316,7 @@ function bitbucketSource(unlimited: AskBkt, now: () => number): Source {
         involved: talks.filter(({ key }) => mineRead.some(({ pr }) => sameName(ref(pr), key))),
         assigned: [],
         unclaimed: [],
-        ended: ofMine.filter(({ state }) => state !== "OPEN").map(ended),
+        ended: ofMine.filter((pr) => pr.state !== "OPEN" && closedOn(pr) >= since).map(ended),
         endedIssues: [],
         issues: {},
         boardStatuses: {},
@@ -347,7 +351,7 @@ function bitbucketSource(unlimited: AskBkt, now: () => number): Source {
         viewer: { host: HOST, login: me.account_id ?? "", kind: "person" },
         merged: lists
           .flatMap(({ values }) => values)
-          .filter((pr) => covered(repository(pr)))
+          .filter((pr) => covered(repository(pr)) && closedOn(pr) >= since)
           .map(merged),
         reviewed: [],
         closed: [],
