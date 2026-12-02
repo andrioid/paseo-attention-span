@@ -4,7 +4,7 @@ import { type ChangeLedger, EMPTY_LEDGER } from "./changes";
 import { compareIssues, compareItems } from "./classify";
 import { groupAcross } from "./group";
 
-// Every source's lists as one, in the order one source's are in. Pure. One source alone comes through as it is.
+// Every source's lists as one, in the order one source's are in. Pure.
 
 // What one source has to show (source-feeds.ts).
 export interface Part {
@@ -41,17 +41,17 @@ function qualified({ host, attention }: Part): Attention | null {
   return { ...attention, assigned: attention.assigned.map(issue), unclaimed: attention.unclaimed.map(issue), ...(attention.projects ? { projects: attention.projects.map(board) } : {}) };
 }
 
-// Null until a source has been fetched; with none listed, there's nowhere to look. The login is GitHub's, empty while it's unknown; the others' are in `logins`.
+// Null until a source has been fetched; with none listed, there's nowhere to look. Who I am is in `logins`, by host.
 function combineAttention(parts: Part[]): Attention | null {
   const all = parts.map(qualified).filter((attention): attention is Attention => !!attention);
   if (parts.length === 0) return { login: "", items: [], assigned: [], unclaimed: [], unclaimedFrom: "none" };
-  if (all.length === 0 || (parts.length === 1 && parts[0].host === GITHUB_HOST)) return all[0] ?? null;
+  if (all.length === 0) return null;
   const effort = (issue: NextUpIssue) => all.map(({ effortRanks }) => effortRanks?.[issue.key]).find((rank) => rank !== undefined);
   const byRank = (a: NextUpIssue, b: NextUpIssue) => compareIssues({ ...a, effortRank: effort(a) }, { ...b, effortRank: effort(b) });
   // A source that doesn't look for unclaimed issues doesn't say.
   const from = all.flatMap(({ unclaimedFrom }) => unclaimedFrom ?? []);
   const combined: Attention = {
-    login: parts.find(({ host }) => host === GITHUB_HOST)?.attention?.login ?? "",
+    login: "",
     items: interleave(
       all.map(({ items }) => items),
       compareItems,
@@ -83,7 +83,6 @@ function combineAttention(parts: Part[]): Attention | null {
 
 // Each source's notes, newest first, under ids no other source's have [HIS-07].
 function combineLedgers(parts: Part[]): ChangeLedger {
-  if (parts.length === 1 && parts[0].host === GITHUB_HOST) return parts[0].ledger;
   return {
     ...EMPTY_LEDGER,
     events: interleave(
@@ -94,11 +93,8 @@ function combineLedgers(parts: Part[]): ChangeLedger {
   };
 }
 
-// Who I am on each host besides GitHub; nothing with GitHub alone.
-function combineLogins(parts: Part[]): { logins?: Record<string, string> } {
-  const others = parts.flatMap(({ host, attention }) => (host !== GITHUB_HOST && attention ? [[host, attention.login]] : []));
-  return others.length ? { logins: Object.fromEntries(others) } : {};
-}
+// Who I am on each host fetched; none while it's unknown.
+const combineLogins = (parts: Part[]): Record<string, string> => Object.fromEntries(parts.flatMap(({ host, attention }) => (attention?.login ? [[host, attention.login]] : [])));
 
 export function combineParts(parts: Part[]) {
   return {
@@ -109,7 +105,7 @@ export function combineParts(parts: Part[]) {
     ),
     closeAsks: parts.flatMap(({ closeAsks }) => closeAsks),
     ledger: combineLedgers(parts),
-    ...combineLogins(parts),
+    logins: combineLogins(parts),
   };
 }
 

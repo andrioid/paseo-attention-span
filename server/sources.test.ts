@@ -488,7 +488,7 @@ describe("another account on a host", () => {
     source.history.mockResolvedValue({ ...noHistory, viewer: personAt(login, HOST), merged: [mergedModel(78)] });
   }
   const isTheirs = (view: AttentionView) => {
-    expect(view.logins).toEqual({ [HOST]: "someone" });
+    expect(view.logins).toEqual({ "github.com": "me", [HOST]: "someone" });
     expect(theirs(doing(view))).toEqual([THEIRS]);
     expect(theirs(finished(view))).toEqual([DONE]);
     expect(theirs(notedOn(view))).toEqual([]);

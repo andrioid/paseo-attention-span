@@ -515,7 +515,7 @@ describe("the rest of a refresh", () => {
     // Signed in as someone else since, theirs.
     site.me = "other";
     expect(assigned(await h.refresh())).toEqual([`${REPO}#8`]);
-    expect((await now(h.service)).logins).toEqual({ "gitlab.com": "other" });
+    expect((await now(h.service)).logins).toMatchObject({ "gitlab.com": "other" });
   });
 
   it("HIS-07, GH-01: who merged or closed mine is said, looked up once per close, and nobody is named while GitLab doesn't say", async () => {

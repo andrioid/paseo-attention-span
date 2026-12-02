@@ -732,7 +732,7 @@ export class AttentionService {
         closeAsks: shown.closeAsks,
         hosts: Object.fromEntries(this.sources.map(({ host, source }) => [host, { provider: source.provider, supports: supportsOf(source) }])),
         ...(news ? { newHost: { host: news.host, cli: news.source.cli.name } } : {}),
-        ...(shown.logins ? { logins: shown.logins } : {}),
+        logins: shown.logins,
         ...(this.sources.length ? {} : { everyHostOff: true }),
         revision: this.revision,
       },
