@@ -281,6 +281,18 @@ describe("a long conversation, and many at once", () => {
     expect(feedLine(view.feeds.live)?.problems.join()).toMatch(/Only the last 500 comments/);
   });
 
+  it("SES-04: an Address session on a conversation that's cut says so, and not that nothing is left", async () => {
+    const pr = made("acme/shop", 1, me, { reviewers: [bob], participants: [reviewer(bob, "changes_requested", at(-HOUR))] });
+    pr.comments = [comment(bob, "An old thread", at(-2000 * MINUTE), { inline: { path: "a.ts", to: 1 } })];
+    pr.comments.push(...Array.from({ length: 520 }, (_, n) => comment(bob, `Resolved ${n}`, at(-1000 * MINUTE + n * MINUTE), { inline: { path: "b.ts", to: 1 }, resolution: { created_on: at(0) } })));
+    pr.pr.comment_count = pr.comments.length;
+    const h = await started([pr]);
+    const target = card(await now(h.service), key("acme/shop", 1))!.target;
+    const prompt = contextText(await h.service.source(target.repo).sessionContext("address", target));
+    expect(prompt).toMatch(/Only the last 500 comments/);
+    expect(prompt).not.toMatch(/No unresolved review threads/);
+  });
+
   it("GH-01: no more than six requests to Bitbucket run at once", async () => {
     const prs = Array.from({ length: 12 }, (_, n) => made("acme/shop", n + 1, me, { task_count: 1 }));
     const h = await started(prs);
@@ -339,11 +351,36 @@ describe("others' pull requests asking for my review", () => {
     for (const said of ["you asked for changes", "head-7..head-7b", "Round per currency"]) expect(prompt).toContain(said);
   });
 
+  it("REV-02: in a stack, each asking again is told by its own last review", async () => {
+    const bottom = asking();
+    const top = made("acme/shop", 8, bob, { reviewers: [me], participants: [reviewer(me, "changes_requested", at(-3 * HOUR))], comment_count: 1 });
+    top.pr.destination = { ...top.pr.destination, branch: { name: "branch-7" } };
+    top.comments = [comment(me, "Name the field", at(-3 * HOUR), { inline: { path: "b.ts", to: 2 } })];
+    top.pushes.push({ at: at(-HOUR), head: "head-8b" });
+    top.pr.source.commit = { hash: "head-8b" };
+    const h = await started([made("acme/shop", 1, me), bottom, top]);
+    const item = cards(await now(h.service)).find(({ target }) => target.stack?.some(({ number }) => number === 8))!;
+    const prompt = contextText(await h.service.source(item.target.repo).sessionContext("review", item.target));
+    for (const said of ["Your last review of #8", "you asked for changes", "head-8..head-8b", "Name the field"]) expect(prompt).toContain(said);
+  });
+
   it("REV-02: a push after my approval alone doesn't ask again", async () => {
     const theirs = asking({ participants: [reviewer(me, "approved", at(-3 * HOUR))] });
     theirs.pushes.push({ at: at(-HOUR), head: "head-7b" });
     const view = await now((await started([made("acme/shop", 1, me), theirs])).service);
     expect(card(view, key("acme/shop", 7))).toBeUndefined();
+  });
+
+  it("REV-01, GH-01: past the repositories asked every time, the rest of those chosen are asked in turn", async () => {
+    const chosen = Array.from({ length: 31 }, (_, n) => `acme/c${n}`);
+    const { site, run } = bitbucket();
+    site.repositories = chosen;
+    site.prs = [asking({ destination: { ...asking().pr.destination, repository: { full_name: "acme/c30", uuid: "{c30}" } } })];
+    const service = harness({ refreshMinutes: 600, bitbucket: { repositories: chosen } }, undefined, { sources: [], adapters: [bitbucketCloud(run, () => START)] });
+    await service.start();
+    const shown = [];
+    for (let refresh = 0; refresh < 3; refresh++) shown.push(!!card((service.jump(MINUTE), await service.service.get("live")), key("acme/c30", 7)));
+    expect(shown).toContain(true);
   });
 
   it("PRIV-01: another account signed in doesn't see what the last one was asked, even where a repository can't be asked", async () => {
@@ -392,6 +429,13 @@ describe("History and what others did", () => {
     expect(view.history.filter(({ section }) => section === "done").map(({ key: of }) => of)).toEqual(expect.arrayContaining([key("acme/shop", 1), key("acme/shop", 2)]));
     expect(view.history.map(({ key: of }) => of)).not.toContain(key("acme/shop", 3));
     expect(view.history.find(({ change }) => change?.kind === "merged")?.change?.actor).toBe("Bob");
+  });
+
+  it("ATT-22: a finished pull request from a fork names its branch with the fork, so no session on a same-named branch is taken for it", async () => {
+    const forked = made("acme/shop", 4, me, { state: "MERGED", updated_on: at(-HOUR) });
+    forked.pr.source = { ...forked.pr.source, repository: { full_name: "me/shop" } };
+    const view = await (await started([forked])).refresh("history");
+    expect(view.history.find(({ key: of }) => of === key("acme/shop", 4))?.target.headRefName).toBe("me/shop:branch-4");
   });
 });
 

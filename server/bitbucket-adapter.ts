@@ -230,6 +230,8 @@ function againSince(pr: PullRequest, details: Details, me: Me): string | null {
 }
 
 const fromFork = (pr: PullRequest) => pr.source.repository.full_name.toLowerCase() !== pr.destination.repository.full_name.toLowerCase();
+// A fork's branch is named with its repository, as it's no branch of this one, open or finished.
+const headOf = (pr: PullRequest) => (fromFork(pr) ? `${pr.source.repository.full_name}:${pr.source.branch.name}` : pr.source.branch.name);
 
 export function change(pr: PullRequest, details: Details, me: Me): Change {
   const { threads, comments } = talk(pr, details, me);
@@ -243,8 +245,7 @@ export function change(pr: PullRequest, details: Details, me: Me): Change {
     updatedAt: pr.updated_on,
     author: person(pr.author),
     assignees: [],
-    // A fork's branch is named with its repository, as it's no branch of this one.
-    head: fromFork(pr) ? `${pr.source.repository.full_name}:${pr.source.branch.name}` : pr.source.branch.name,
+    head: headOf(pr),
     headCommit: pr.source.commit?.hash ?? "",
     base: pr.destination.branch.name,
     fromFork: fromFork(pr),
@@ -290,7 +291,7 @@ export function ended(pr: PullRequest): EndedChange {
   return {
     ...ref(pr),
     id: idOf(pr),
-    head: pr.source.branch.name,
+    head: headOf(pr),
     merged,
     mergedAt: merged ? pr.updated_on : null,
     closedAt: pr.updated_on,
@@ -300,5 +301,5 @@ export function ended(pr: PullRequest): EndedChange {
 }
 
 export function merged(pr: PullRequest): MergedChange {
-  return { ...ref(pr), head: pr.source.branch.name, mergedAt: pr.updated_on, mergedBy: person(pr.closed_by), labels: [], linked: [], closing: [] };
+  return { ...ref(pr), head: headOf(pr), mergedAt: pr.updated_on, mergedBy: person(pr.closed_by), labels: [], linked: [], closing: [] };
 }

@@ -164,6 +164,8 @@ function bitbucketSource(unlimited: AskBkt, now: () => number): Source {
   // What changes with what's read: kept until one of them moves.
   const keyOf = (pr: PullRequest) => [pr.updated_on, pr.comment_count ?? 0, pr.task_count ?? 0, pr.source.commit?.hash ?? ""].join(" ");
 
+  const readOf = (pr: PullRequest): Promise<Details> => read(pr);
+
   async function read(pr: PullRequest): Promise<Kept["details"]> {
     const id = `${repository(pr)}#${pr.id}`.toLowerCase();
     const before = kept.get(id);
@@ -234,11 +236,13 @@ function bitbucketSource(unlimited: AskBkt, now: () => number): Source {
     // asked again, while it's one of them.
     const known = [...config.repos, ...projectRepos.filter((repo) => repoPlace(repo).host === HOST).map((repo) => repoPlace(repo).path), ...open.map(repository)];
     const active = (await Promise.all(spaces.map((space) => recentlyActive(space, since, partly)))).flat();
-    const others = active.filter((repo) => !known.some((one) => sameName(one, repo)));
+    const unique = (repos: string[]) => [...new Map(repos.filter(covered).map((repo) => [repo.toLowerCase(), repo])).values()];
+    // Past what's asked every time, the rest of those known take their turn with the recently active.
+    const always = unique(known).slice(0, REPOSITORIES - TURN);
+    const others = unique([...known, ...active]).filter((repo) => !always.some((one) => sameName(one, repo)));
     const inTurn = others.length ? Array.from({ length: Math.min(TURN, others.length) }, (_, at) => others[(turn + at) % others.length]) : [];
     turn += TURN;
-    const unique = (repos: string[]) => [...new Map(repos.filter(covered).map((repo) => [repo.toLowerCase(), repo])).values()];
-    const asked = unique([...known, ...inTurn]).slice(0, REPOSITORIES);
+    const asked = unique([...always, ...inTurn]);
     const watched = new Set(unique([...known, ...others]).map((repo) => repo.toLowerCase()));
     for (const repo of lastAsked.keys()) if (!watched.has(repo)) lastAsked.delete(repo);
     const unasked: string[] = [];
@@ -381,26 +385,35 @@ function bitbucketSource(unlimited: AskBkt, now: () => number): Source {
               : "No failing builds on its last commit.",
           };
         }
-        const details = await read(pr);
+        const details = await readOf(pr);
         const me = await signedIn();
         const whoAmI = { uuid: me.uuid ?? "", account_id: me.account_id ?? "" };
         const said = change(pr, details, whoAmI);
-        const again = kind === "review" && reviewAgain(target).length ? [lastReview(pr, details, said, whoAmI, me.display_name ?? "you", target)] : [];
+        // Each of a stack's asking again, by its own review.
+        const again = await Promise.all(
+          (kind === "review" ? reviewAgain(target) : []).map(async ({ number }) => {
+            const one = number === pr.id ? pr : await ask<PullRequest>(`${path(full)}/pullrequests/${number}`, { timeoutMs: READ_MS });
+            const read = number === pr.id ? details : await readOf(one);
+            return { ...lastReview(one, read, change(one, read, whoAmI), whoAmI, me.display_name ?? "you", target), ...((target.stack ?? []).length > 1 ? { number } : {}) };
+          }),
+        );
+        const cut = details.cut ? [`Only the last 500 comments were read; the rest are at ${target.url}.`] : [];
         const name = (user: { name?: string; login: string } | null) => (user ? (user.name ?? user.login) : null);
         const remark = (message: Change["comments"][number]) => ({ by: name(message.author), body: message.body ?? "" });
         const open = said.threads.filter(({ resolved }) => !resolved);
         return {
           ...context,
           first: [where],
-          talk: { description: clip(pr.description ?? "", 65_536), comments: said.comments.slice(-5).map(remark), more: said.comments.length > 5, total: said.comments.length },
+          talk: { description: clip(pr.description ?? "", 65_536), comments: said.comments.slice(-5).map(remark), more: said.comments.length > 5 || !!details.cut, total: said.comments.length },
+          ...((target.stack ?? []).length > 1 ? { stack: (target.stack ?? []).map((one) => ({ ...one, ...(one.review ? { asks: `${target.url.replace(/\/\d+$/, "")}/${one.number}` } : {}) })) } : {}),
           ...(again.length ? { again } : {}),
           ...(kind === "address"
             ? {
                 feedback: {
                   reviews: said.reviews.filter(({ state }) => state === "changes_requested").map(({ by }) => ({ by: name(by), state: "changes requested" })),
                   threads: open.map((thread) => ({ place: thread.messages[0]?.url ?? "a task", resolved: false, remarks: thread.messages.map(remark), more: 0 })),
-                  moreThreads: false,
-                  unread: [],
+                  moreThreads: !!details.cut,
+                  unread: cut,
                 },
               }
             : {}),
