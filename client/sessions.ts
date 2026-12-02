@@ -289,6 +289,17 @@ function slug(text: string): string {
     .slice(0, 40);
 }
 
+// Paseo checks out a change request of GitHub and GitLab; of Bitbucket its branch, which in its own repository is the same.
+function byBranch(target: Target, { kind, hosts }: Pick<StartSession, "kind" | "hosts">) {
+  const pr = checkoutPr(kind, target);
+  const forge = providerOf(target.repo, hosts);
+  if (forge === "bitbucket" && pr.head) {
+    if (pr.head.includes(":")) throw new Error(`A session can't check out ${pr.head} yet: it's a branch of a fork.`);
+    return { refName: pr.head };
+  }
+  return { checkoutSource: { kind: "change_request" as const, forge, number: pr.number } };
+}
+
 export interface StartSession {
   itemKey: string;
   kind: SessionKind;
@@ -330,7 +341,7 @@ export async function startSession(paseo: Paseo, source: SessionSource, input: S
                 cwd: project.rootPath,
                 projectId: project.projectId,
                 action: "checkout",
-                checkoutSource: { kind: "change_request", forge: providerOf(target.repo, input.hosts), number: checkoutPr(input.kind, target).number },
+                ...byBranch(target, input),
               }
             : {
                 kind: "worktree",

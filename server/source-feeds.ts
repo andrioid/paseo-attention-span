@@ -292,7 +292,8 @@ export class SourceFeeds {
       ...(finished.length ? { ownClosed: finished } : {}),
       ...(askOff.length ? { askOff } : {}),
     };
-    if (untold.length) partly(cantTellMerge(untold));
+    // Only where Merge is offered at all.
+    if (untold.length && canDo(this.source, "merge")) partly(cantTellMerge(untold));
     this.fetched({ live: { fetchedAt: now.toISOString(), attention, ...went() } });
     // With the issues leading them from elsewhere, each member where it's from.
     const across = this.service.grouped().filter((item) => memberKeys(item).some((key) => hostOfKey(key) === this.host) && memberKeys(item).some((key) => hostOfKey(key) !== this.host));

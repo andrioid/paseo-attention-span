@@ -8,6 +8,8 @@ import { archiveSessions } from "./archive";
 import type { ChangeLedger } from "./changes";
 import { gitLabHost } from "./gitlab-source";
 import { gitHubOnGh } from "./github-source";
+import { bitbucketCloud } from "./bitbucket-source";
+import { runBkt } from "./bkt";
 import { runGlab } from "./glab";
 import { jiraSite } from "./jira-source";
 import type { Adapter, Source } from "./source";
@@ -51,7 +53,7 @@ export function setTimer(run: () => void, ms: number): () => void {
 export function realPort(store: Store): Port {
   return {
     sources: [gitHubOnGh(Date.now)],
-    adapters: [gitLabHost(runGlab), jiraSite(runTwg)],
+    adapters: [gitLabHost(runGlab), jiraSite(runTwg), bitbucketCloud(runBkt)],
     paseo: {
       projectRepos: async (paseo) => {
         const { projects } = await paseo.projects.list();

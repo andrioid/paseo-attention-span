@@ -34,6 +34,8 @@ const signedOutPath = `${process.env.HOME}/.config/paseo-attention-span/fixture-
 // While one exists, the last refresh went without something, or failed.
 const [partlyPath, failingPath] = ["partly", "failing"].map((name) => `${process.env.HOME}/.config/paseo-attention-span/fixture-${name}`);
 // While this exists, glab is signed in to gitlab.com with work there, or with "down" in it, GitLab doesn't answer.
+// While this exists, bkt is signed in to Bitbucket.
+const bitbucketPath = `${process.env.HOME}/.config/paseo-attention-span/fixture-bitbucket`;
 // While this exists, twg is signed in to a Jira site.
 const jiraPath = `${process.env.HOME}/.config/paseo-attention-span/fixture-jira`;
 const gitLabPath = `${process.env.HOME}/.config/paseo-attention-span/fixture-gitlab`;
@@ -150,7 +152,7 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
   const start = async () => {
     await writeFile(configPath, originalConfig);
     await rm(quietPath, { force: true });
-    for (const path of [noStartedPath, signedOutPath, gitLabPath, jiraPath, partlyPath, failingPath]) await rm(path, { force: true });
+    for (const path of [noStartedPath, signedOutPath, gitLabPath, jiraPath, bitbucketPath, partlyPath, failingPath]) await rm(path, { force: true });
     // The container's daemon serves the web app and is the only host it knows.
     await page.goto("http://127.0.0.1:6767/", { waitUntil: "domcontentloaded" });
     await openAttention();
@@ -214,7 +216,7 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
     if ((await card.getByRole("button", { name: /, more$/ }).count()) !== 1) throw new Error(`"${title}" has no ${label}`);
     return card.getByRole("button", { name: label, exact: true }).first();
   };
-  const sheetOpen = () => page.getByText(/^Open (issue|PR|MR)( on (GitHub|GitLab|Jira))?$/).last();
+  const sheetOpen = () => page.getByText(/^Open (issue|PR|MR)( on (GitHub|GitLab|Jira|Bitbucket))?$/).last();
   const openSheet = async (title) => {
     await page
       .getByRole("button", { name: `${title}, more` })
@@ -753,6 +755,59 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
           if (await add.isEditable()) throw new Error("something can be added while signed out");
         await top("settings-signed-out");
       } finally {
+        await start();
+      }
+    },
+    // Bitbucket beside GitHub: a repository chosen in Settings, then its pull requests [SRC-06].
+    bitbucket: async () => {
+      const look = async (shown) => {
+        await tab("Doing");
+        await page.getByRole("button", { name: "Attention Span settings" }).click();
+        await page
+          .getByText(/Signed in as me with gh/)
+          .first()
+          .waitFor({ timeout: 15000 });
+        await page.getByRole("switch", { name: "bitbucket.org" }).waitFor({ state: shown ? "visible" : "detached", timeout: 15000 });
+        await settled();
+      };
+      const before = await config();
+      try {
+        await writeFile(bitbucketPath, "");
+        await look(true);
+        await page.getByRole("button", { name: "Open bitbucket.org" }).click();
+        const add = page.getByRole("textbox", { name: "Add a repository" }).last();
+        await add.fill("acme/payment");
+        await add.press("Enter");
+        await page.getByText(/acme\/payment wasn't found on Bitbucket/).waitFor({ timeout: 10000 });
+        await add.fill("acme/payments");
+        await add.press("Enter");
+        await until(async () => (await config()).bitbucket?.repositories?.[0] === "acme/payments", "config.json to save Bitbucket's repository");
+        const saved = await config();
+        if (saved.orgs?.[0] !== "acme" || "nextUp" in saved.bitbucket) throw new Error(`config.json after Bitbucket's settings: ${JSON.stringify(saved)}`);
+        if (await page.getByText("Next up", { exact: true }).last().isVisible()) {
+          const box = await page.getByText("bitbucket.org", { exact: true }).last().boundingBox();
+          const next = await page.getByText("Next up", { exact: true }).last().boundingBox();
+          if (next.y > box.y) throw new Error("Bitbucket's row has Next up");
+        }
+        await settled();
+        await capture("bitbucket-settings", async () => ({ ...fold(), y: Math.max(0, (await page.getByText("bitbucket.org", { exact: true }).last().boundingBox()).y - 24), height: 460 }));
+        await page.goto("http://127.0.0.1:6767/", { waitUntil: "domcontentloaded" });
+        await openAttention();
+        await tab("Doing");
+        await page.getByRole("button", { name: "Retry settlement webhooks, more" }).first().waitFor({ timeout: 15000 });
+        await bandShot("bitbucket-doing", "CI failing", "Ready to merge");
+        await bandShot("bitbucket-review", "Review requested", "CI failing");
+        await sheet("Doing", "Split refunds by currency", "bitbucket-sheet")();
+        await tab("Waiting");
+        await page.getByRole("button", { name: "Log declined cards, more" }).first().waitFor({ timeout: 15000 });
+        await shot("bitbucket-waiting");
+        await tab("History");
+        await page.getByRole("button", { name: "Pay out on weekends, more" }).first().waitFor({ timeout: 15000 });
+        await shot("bitbucket-history");
+      } finally {
+        await rm(bitbucketPath, { force: true });
+        await writeFile(configPath, JSON.stringify(before, null, 2));
+        await look(false);
         await start();
       }
     },

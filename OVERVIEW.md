@@ -50,7 +50,7 @@ Sessions start in a worktree with the item's context already in the prompt. Once
 
 ## Setup
 
-- `gh` installed and signed in on the machine running the Paseo daemon, `glab` for GitLab, or both, and Atlassian's `twg` if your issues are in Jira. The plugin borrows those sign-ins and keeps no token of its own.
+- `gh` installed and signed in on the machine running the Paseo daemon, `glab` for GitLab, or both, Atlassian's `twg` if your issues are in Jira, and `bkt` for Bitbucket. The plugin borrows those sign-ins and keeps no token of its own.
 - Your repos registered as Paseo projects with their GitHub or GitLab remote, so it can start sessions in them. Items from other repos still show up; you just open them where they live.
 - Paseo 0.13.0 or later. I've only tested it on Linux, so other platforms are either a pleasant surprise or a bug report.
 
@@ -62,9 +62,10 @@ It doesn't read your GitHub notifications or mark GitLab to-dos done. It looks f
 
 - **GitHub:** it reads through `gh`, limited to what you've configured. The default 15-minute refresh uses about 7% of the hourly API allowance, and at most about 28% with the extra refreshes after your sessions' turns, while your CI runs and when you open it. I checked.
 - **GitLab:** it reads through `glab`, on the one host it uses. A refresh sends at most 15 requests, and waits when GitLab asks it to.
+- **Bitbucket:** it reads through `bkt`, a few dozen requests a refresh, and changes nothing there yet.
 - **Jira:** it reads issues through `twg`, on the site it's signed in to, and only Claim and Unclaim change anything there.
 - **Local:** a cache and your dismissals live in `~/.config/paseo-attention-span/state.json`. That's it.
 - **Updates:** about twice a day it asks Paseo whether there's a newer version. Nothing installs until you tap Update.
 - **Agent providers:** a session's prompt carries the item's context (comments, review threads, CI logs) to whichever provider your agent profile uses.
 
-It's github.com, the one GitLab your `glab` uses and the one Jira Cloud site of your `twg`. I've only checked gitlab.com; a self-managed one may work, and I'd like to hear either way. If your setup breaks it, I'd honestly like to hear about it.
+It's github.com, the one GitLab your `glab` uses and the one Jira Cloud site of your `twg`, and Bitbucket Cloud. I've only checked gitlab.com; a self-managed one may work, and I'd like to hear either way. If your setup breaks it, I'd honestly like to hear about it.

@@ -14,6 +14,7 @@ functional:
       SRC-01: choose, per provider, which organizations or groups and repositories Attention Span covers; so that it works for any project.
       SRC-02: choose those in the app, each checked where it lives as I add it; so that I don't edit files on the daemon's machine and a typo shows right away.
       SRC-07: see each provider my CLIs are signed in to, with its host and what it covers, and switch one off and on again in the app, with nothing from it shown or fetched meanwhile, everything chosen there kept, and a way to switch one on when all are off; so that I decide which hosts get my attention without signing out or losing settings.
+      SRC-06: see my Bitbucket Cloud pull requests and those asking for my review, in the workspaces and repositories I choose or every one I'm in, in Doing, Waiting and History, with sessions on their branches; so that a team on Bitbucket has the same lists.
       SRC-08: see the Jira issues of the site my Atlassian CLI is signed in to, those assigned to me and the unclaimed ones of the projects I choose, in Next up and those I finished in History, with Claim, Unclaim and sessions on a branch named after the issue; so that issues kept apart from the code are in the same lists.
   setup:
     As a developer, I can:
@@ -160,8 +161,7 @@ deferred:
     "[deferred] SRC-03": cover my Gitea repositories; so that their work is in the same lists.
     "[deferred] SRC-04": cover my Tangled repositories; so that their work is in the same lists.
     "[deferred] SRC-05": cover GitHub Enterprise hosts; so that work there is in the same lists.
-    "[deferred] SRC-06": cover Bitbucket pull requests; so that their work is in the same lists.
-  own_pull_requests:
+      own_pull_requests:
     "[deferred] PRS-16": turn on solo mode in settings for every host, so my pull requests don't ask for reviewers; so that working alone isn't a list of reviews nobody will do.
   feedback:
     "[deferred] FB-02": see replies to discussions I started, the way I see replies on my own issues; so that an answer in a discussion doesn't get lost.

@@ -42,7 +42,7 @@ export function repoPlace(repo: string): RepoPlace {
 
 // The provider a repository's host runs, for what's said without its source: its words in prompts and Paseo's name for it.
 // A host's name doesn't say, as GitLab runs on anyone's, so it's what the view says of the hosts listed; github.com needs none.
-export const PROVIDERS = ["github", "gitlab", "jira"] as const;
+export const PROVIDERS = ["github", "gitlab", "jira", "bitbucket"] as const;
 export type ProviderId = (typeof PROVIDERS)[number];
 export type OtherProvider = Exclude<ProviderId, "github">;
 
@@ -57,6 +57,8 @@ const ISSUE_PATHS: Record<ProviderId, (path: string, number: number) => string> 
   github: (path, number) => `${path}/issues/${number}`,
   gitlab: (path, number) => `${path}/-/issues/${number}`,
   jira: (path, number) => `browse/${path}-${number}`,
+  // Bitbucket has no issues of its own any more.
+  bitbucket: (path, number) => `${path}/issues/${number}`,
 };
 
 // An issue's page, for one known only by its key; none where the provider isn't known.
@@ -124,6 +126,8 @@ export function repoOfRemote(url: string | null | undefined): string | null {
 export function changeKeyOfUrl(url: string): string | null {
   const match = /^https?:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/i.exec(url);
   if (match) return itemKey(match[1], Number(match[2]));
+  const bitbucket = /^https?:\/\/bitbucket\.org\/([\w.-]+\/[\w.-]+)\/pull-requests\/(\d+)(?![^/?#])/i.exec(url);
+  if (bitbucket) return itemKey(repoOf({ host: "bitbucket.org", path: bitbucket[1] }), Number(bitbucket[2]));
   const merge = /^https?:\/\/([^/:@\s]+)(?::\d+)?\/([\w.-]+(?:\/(?!-\/)[\w.-]+)+)\/-\/merge_requests\/(\d+)(?![^/?#])/i.exec(url);
   return merge && merge[1].toLowerCase() !== GITHUB_HOST ? itemKey(repoOf({ host: merge[1], path: merge[2] }), Number(merge[3]), "!") : null;
 }

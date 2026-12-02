@@ -128,8 +128,8 @@ function gitLab(repo: string): ReturnType<typeof gitHub> {
   };
 }
 
-// None on Jira yet.
-const FILING: Record<ProviderId, typeof gitHub | null> = { github: gitHub, gitlab: gitLab, jira: null };
+// None on Jira, and Bitbucket has no issues.
+const FILING: Record<ProviderId, typeof gitHub | null> = { github: gitHub, gitlab: gitLab, jira: null, bitbucket: null };
 export const files = (provider: ProviderId): boolean => !!FILING[provider];
 
 function sourceText(source: SourceSession | null): string {

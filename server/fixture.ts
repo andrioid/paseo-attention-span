@@ -10,6 +10,7 @@ import { GITHUB_HOST } from "../shared/identity";
 import { cantTellBehind, sameName } from "../shared/names";
 import type { Actor, Comment, Details, IssueNode, MentionNode, PickableNode, PullRequestNode, SearchResult } from "./github-types";
 import { fixtureGitLab } from "./fixture-gitlab";
+import { fixtureBitbucket } from "./fixture-bitbucket";
 import { fixtureJira } from "./fixture-jira";
 import { type GitHubActions, gitHubSource } from "./github-source";
 import type { Port } from "./port";
@@ -494,8 +495,11 @@ export function fixturePort(store: Store, dir: string): Port {
   );
   // Signed in to Jira too while this exists.
   const twg = join(dir, "fixture-jira");
+  // And to Bitbucket while this exists.
+  const bkt = join(dir, "fixture-bitbucket");
   return {
     adapters: [
+      { provider: "bitbucket", source: () => fixtureBitbucket, hosts: async () => (existsSync(bkt) ? [fixtureBitbucket.host] : []) },
       { provider: "jira", source: () => fixtureJira, hosts: async () => (existsSync(twg) ? [fixtureJira.host] : []) },
       {
         provider: "gitlab",
