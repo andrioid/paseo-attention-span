@@ -1,7 +1,7 @@
 {
   "name": "@andrioid/paseo-attention-span",
   "version": "0.0.0-development",
-  "description": "For when your attention is spread thin: the GitHub and GitLab issues, pull requests and merge requests waiting on you, grouped by why, with one-tap Paseo sessions.",
+  "description": "For when your attention is spread thin: the issues and pull requests waiting on you on GitHub, GitLab, Bitbucket and Jira, grouped by why, with one-tap Paseo sessions.",
   "license": "MIT",
   "repository": {
     "type": "git",
