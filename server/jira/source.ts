@@ -2,7 +2,7 @@ import { GITHUB_HOST, repoPlace } from "../../shared/identity";
 import { named, sameName } from "../../shared/names";
 import type { CliStatus, HostCli } from "../../shared/setup";
 import { type Adf, markdown, opening } from "./adf";
-import { NoAnswer } from "../cli";
+import { failedStatus } from "../cli";
 import { closedIssue, FIELDS, iso, issue, type JiraUser, type Priority, PROJECT_KEY, statuses, type WorkItem } from "./adapter";
 import { log } from "../log";
 import type { Person } from "../model";
@@ -272,8 +272,7 @@ function jiraSource(ask: AskTwg, host: string): Source {
         const { data } = await as(me).command<{ accountId?: string; name?: string }>(["whoami"], TAPPED_MS);
         return { found: true, login: data.accountId ?? me.userId, ...(data.name ? { name: data.name } : {}), error: null };
       } catch (error) {
-        if (error instanceof Waiting && account) return { found: true, login: account, error: null };
-        return { found: !(error instanceof NoTwg), login: null, error: (error as Error).message, ...(error instanceof NoAnswer ? { unanswered: true } : {}) };
+        return failedStatus(error, NoTwg, account);
       }
     },
   };
