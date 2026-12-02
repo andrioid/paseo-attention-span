@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { closingRefs, gitLabClosingRefs, issueFor, mergedToLookUp, refKey, toLookUp } from "./references";
+import { closingRefs, describedNames, gitLabClosingRefs, issueFor, mergedToLookUp, refKey, toLookUp } from "./references";
 
 const REPO = "acme/shop";
 const keys = (refs: { repo: string; number: number }[]) => refs.map((ref) => `${ref.repo}#${ref.number}`);
@@ -15,6 +15,16 @@ describe("references", () => {
   it("ATT-03: finds closing keywords, but not in code, quotes, template comments, links to PRs or anchors", () => {
     const body = "Closes #12.\n\n> Fixes #1\n\n<!-- Closes #2 -->\n`Fixes #3`\n```\nFixes #4\n```\nFixes https://github.com/acme/shop/pull/5, fixes x.html#6, fixes a&#7;";
     expect(keys(closingRefs(body, REPO))).toEqual(["acme/shop#12"]);
+  });
+
+  it("ATT-03: finds closing keywords past indented code, inline code over lines, a quote of a quote, and a long description", () => {
+    const body = "Example:\n\n    Fixes #1\n\n``Fixes #2 ` and\nFixes #3``\n>>> Fixes #4\nCloses #12";
+    expect(keys(closingRefs(body, REPO))).toEqual(["acme/shop#12"]);
+    expect(keys(closingRefs(`${"\n".repeat(65_000)}Closes #13`, REPO))).toEqual(["acme/shop#13"]);
+    // GitLab's quote between lines of >>> isn't GitHub's or Bitbucket's: there it's an empty quote of a quote.
+    expect([describedNames(">>>\nOPS-88\n>>>\nFor OPS-87", true), describedNames(">>>\nOPS-88\n>>>\nFor OPS-87")]).toEqual([["OPS-87"], ["OPS-88", "OPS-87"]]);
+    expect(keys(closingRefs(">>>\n\nCloses #14\n>>>", REPO))).toEqual(["acme/shop#14"]);
+    expect(keys(gitLabClosingRefs(`${"x\n".repeat(100_000)}Closes #9`, "gitlab.com/group/app"))).toEqual(["gitlab.com/group/app#9"]);
   });
 
   it.each<[string, string[]]>([
