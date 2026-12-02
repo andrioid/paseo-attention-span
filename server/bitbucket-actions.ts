@@ -50,15 +50,15 @@ export function bitbucketActions(ask: AskBkt, account: () => string | null): Pic
     const now = await ask<User>("/user", { params: { fields: "account_id" }, timeoutMs: WRITE_MS });
     if (!mine || !now?.account_id || !sameName(now.account_id, mine)) throw new OtherAccount(`Another account signed in to ${HOST} meanwhile.`);
   }
-  // Every page of a list, up to a few.
-  async function every<T>(path: string, params: Record<string, string>, pages = 10): Promise<T[]> {
+  // Every page of a list, up to a few, and whether that was all of it.
+  async function every<T>(path: string, params: Record<string, string>, pages = 10): Promise<{ values: T[]; whole: boolean }> {
     const values: T[] = [];
     for (let page = 1; page <= pages; page++) {
       const found = await ask<{ values?: T[]; next?: string }>(path, { params: { ...params, pagelen: "100", page: String(page) }, timeoutMs: WRITE_MS });
       values.push(...(found?.values ?? []));
-      if (!found?.next) break;
+      if (!found?.next) return { values, whole: true };
     }
-    return values;
+    return { values, whole: false };
   }
   // Done as another account than the cards are of, it's done all the same.
   const byMe = (by: User | null | undefined) => {
@@ -144,13 +144,14 @@ export function bitbucketActions(ask: AskBkt, account: () => string | null): Pic
           fields: "values.user.account_id,values.user.display_name,values.user.links.avatar.href,next",
         }).catch(() => null),
       ]);
-      const people = (found: { user: User }[] | null) => (found ?? []).map(({ user }) => user).filter((user) => user.account_id && user.type !== "app_user" && !sameName(user.account_id, login));
+      const people = (found: { values: { user: User }[] } | null) =>
+        (found?.values ?? []).map(({ user }) => user).filter((user) => user.account_id && user.type !== "app_user" && !sameName(user.account_id, login));
       return {
         suggested: people(defaults).map(person),
         recent,
         teams: [],
         members: people(members).map(person),
-        ...(members ? {} : { teamsNote: "The workspace's members couldn't be read" }),
+        ...(!members ? { teamsNote: "The workspace's members couldn't be read" } : members.whole ? {} : { teamsNote: `Only the first ${members.values.length} of the workspace's members are listed` }),
       };
     },
 
@@ -162,14 +163,15 @@ export function bitbucketActions(ask: AskBkt, account: () => string | null): Pic
       const before = await read(path);
       open(before);
       const workspace = path.split("/")[2];
-      const users = (await every<{ user: User }>(`/workspaces/${workspace}/members`, { fields: "values.user.uuid,values.user.account_id,values.user.display_name,values.user.nickname,next" })).map(
-        ({ user }) => user as User & { nickname?: string },
-      );
+      const members = await every<{ user: User }>(`/workspaces/${workspace}/members`, { fields: "values.user.uuid,values.user.account_id,values.user.display_name,values.user.nickname,next" });
+      const users = members.values.map(({ user }) => user as User & { nickname?: string });
       const asked = before.reviewers ?? [];
       // By account first, which is what the picker sends; by a typed name only where it's one member's.
       const whom = reviewers.map((name) => {
         const byAccount = [...users, ...asked].find((user) => sameName(user.account_id, name));
         if (byAccount?.uuid) return byAccount;
+        // A name is only known to be one member's among all of them.
+        if (!members.whole) throw new Error(`${workspace} has too many members to find ${name} by name; pick them from the list.`);
         const named = users.filter((user) => sameName(user.nickname, name) || sameName(user.display_name, name));
         if (named.length > 1) throw new Error(`Several people in ${workspace} are called ${name}; pick them from the list.`);
         if (!named[0]?.uuid) throw new Error(`${name} isn't someone in ${workspace} on Bitbucket.`);

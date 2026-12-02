@@ -615,6 +615,19 @@ describe("what's done on Bitbucket", () => {
     expect(pr.pr.reviewers?.map(({ display_name }) => display_name)).toEqual(["Zoe"]);
   });
 
+  it("PRS-12: in a workspace too big to read whole, a name isn't taken for one member's, and the list says it's cut", async () => {
+    const pr = made("acme/shop", 1, me);
+    const h = await acting([pr]);
+    const { target } = h.at(key("acme/shop", 1));
+    h.site.members = [user("dana"), ...Array.from({ length: 1100 }, (_, n) => user(`member${n}`)), { ...user("dana2"), display_name: "Dana" }];
+    await expect(h.service.source(`${HOST}/acme/shop`, "requestReviewers").requestReviewers(target, ["Dana"], true)).rejects.toThrow(
+      "acme has too many members to find Dana by name; pick them from the list.",
+    );
+    expect(pr.pr.reviewers ?? []).toEqual([]);
+    const choices = await h.service.source(`${HOST}/acme/shop`, "requestReviewers").reviewerChoices(target, [], me.account_id!);
+    expect(choices.teamsNote).toBe("Only the first 1000 of the workspace's members are listed");
+  });
+
   it("PRS-11, PRS-12: a change Bitbucket doesn't confirm isn't said to be done", async () => {
     const pr = made("acme/shop", 1, me, { draft: true });
     const h = await acting([pr]);
