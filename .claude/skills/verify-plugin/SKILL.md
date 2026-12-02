@@ -53,7 +53,7 @@ Never connect a browser, SDK client or script to the Paseo daemon that runs you 
    | `<layout>-doing-review-sheet.png` | The sheet of "Add a status page": Continue session (working), Review…, Open PR on GitHub |
    | `<layout>-doing-reviewers.png` | The reviewer picker: Suggested by GitHub (carol ticked), Recent, Teams, the login field, Request 1 reviewer [PRS-12] |
    | `<layout>-doing-options.png` | The Options modal from "Address comments…": workspace, profile, prompt [SES-02] |
-   | `<layout>-doing-merge-confirm.png` | The Merge confirmation on the first Ready card |
+   | `<layout>-doing-merge-confirm.png` | The Merge confirmation on the first Ready card (Bitbucket's "Show payout fees"), clipped to a band around it |
    | `<layout>-doing-feedback.png` | Feedback from the bottom of the tab: its three lines [FB-01] |
    | `<layout>-history-filter.png` | History's Filter sheet: Finished always ticked and disabled, Reviewed and Changed by others [HIS-07] |
    | `<layout>-next-up-sheet.png` | The sheet of "Price list import skips quoted rows": Start…, Open issue, Unclaim and Close issue apart |

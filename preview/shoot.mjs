@@ -348,8 +348,16 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
     "merge-confirm": async () => {
       await tab("Doing");
       await page.getByRole("button", { name: "Merge", exact: true }).first().click();
+      const cancel = page.getByRole("button", { name: "Cancel" });
+      await cancel.scrollIntoViewIfNeeded();
       await settled();
-      await shot("doing-merge-confirm");
+      // A band around the card and its confirmation, wherever Ready falls among every system's cards.
+      await capture("doing-merge-confirm", async () => {
+        const box = await cancel.boundingBox();
+        const sidebar = layout.isMobile ? 0 : 320;
+        const y = Math.max(0, Math.floor(box.y) - 260);
+        return { x: sidebar, y, width: layout.viewport.width - sidebar, height: 360 };
+      });
       await page.getByRole("button", { name: "Cancel" }).click();
       await settled();
     },
