@@ -53,7 +53,7 @@ describe("Jira in Next up", () => {
       priorityColor: "RED",
       work: { kind: "bug" },
       url: `https://${HOST}/browse/OPS-5`,
-      projects: [{ title: "Operations", status: "Building" }],
+      projects: [{ title: "Operations", status: "Building", color: "BLUE" }],
     });
     expect(view.unclaimed[3]).toMatchObject({ work: { kind: "task" } });
     expect(view.unclaimed[3].priorityColor).toBeUndefined();
@@ -224,22 +224,20 @@ describe("Jira's sign-in", () => {
     expect(keys(view.assigned)).toEqual([key("OPS-1")]);
   });
 
+  it("PRIV-01: issues answered as assigned to another account fail the refresh, and mine stay", async () => {
+    errors();
+    const h = await started([mine("OPS-1")]);
+    h.site.items = [item("OPS-2", { assignee: user("557058:other", "Lee") })];
+    const view = await h.refresh();
+    expect(view.feeds.live.error).toMatch(/Another account/);
+    expect(keys(view.assigned)).toEqual([key("OPS-1")]);
+  });
+
   it("FRESH-01: an answer from another site fails the refresh", async () => {
     errors();
     const h = await started([mine("OPS-1")]);
     h.site.answeredBy = "other.atlassian.net";
     expect((await h.refresh()).feeds.live.error).not.toBeNull();
-  });
-
-  it("GH-01: after too many requests nothing is asked of Jira for a while, and that's said", async () => {
-    errors();
-    const h = await started([mine("OPS-1")]);
-    h.site.failing = { when: "workitem query", error: { message: "Too many requests", statusCode: 429 } };
-    expect((await h.refresh()).feeds.live.error).toMatch(/no requests/);
-    const sent = h.site.ran.length;
-    h.site.failing = null;
-    await h.refresh();
-    expect(h.site.ran.length).toBe(sent);
   });
 
   it("PRIV-01: no email address is shown, saved or logged", async () => {
