@@ -14,12 +14,16 @@ import { at, harness, MINUTE, notes, now, settle, START } from "./test-harness";
 
 // What every source keeps to, GitHub's and GitLab's alike, and one with only changes or only issues in its part, from what their CLIs answer to what the view then shows.
 
-type Answer = { code: number; stdout: string };
-// What gh and glab answer; one that never does answers null.
+type Answer = { code: number; stdout: string; stderr?: string };
+// What gh and glab answer; one that never does answers null. `sent` has every command that ran.
 let cli: (args: string[], input: string) => Answer | null = () => null;
+const sent: string[][] = [];
+// What was asked of a site since `from`; glab reading its own config asks nothing of GitLab.
+const askedSince = (from: number) => sent.slice(from).filter(([command]) => command !== "config");
 vi.mock("node:child_process", async (original) => ({
   ...(await original<object>()),
   spawn: (_command: string, args: string[]) => {
+    sent.push(args);
     const child = Object.assign(new EventEmitter(), {
       stdout: new EventEmitter(),
       stderr: new EventEmitter(),
@@ -31,6 +35,7 @@ vi.mock("node:child_process", async (original) => ({
       if (!answer) return;
       // In pieces, which may end halfway through a character.
       for (const byte of Buffer.from(answer.stdout)) child.stdout.emit("data", Buffer.of(byte));
+      if (answer.stderr) child.stderr.emit("data", Buffer.from(answer.stderr));
       child.emit("close", answer.code);
     };
     return child;
@@ -61,6 +66,8 @@ const has = () => ({
   broken: [] as number[],
   pathless: false,
   hangs: false,
+  // Too many requests, said as the site says it, to anything asked.
+  limited: false,
 });
 type Facts = ReturnType<typeof has>;
 // Someone else's lists.
@@ -68,7 +75,8 @@ const THEIRS = { ...has(), mine: [51], reviews: [61], assigned: [71], merged: [8
 
 interface Site extends Facts {
   key(number: number, kind?: "pr" | "issue"): string;
-  port: Pick<Port, "sources" | "adapters">;
+  // Its sources on the port's clock.
+  port(now: () => number): Pick<Port, "sources" | "adapters">;
 }
 
 // `item` as a site answers it for `list`, or what an error leaves of it, with the error.
@@ -83,7 +91,7 @@ function listOf<T>(site: Facts, list: List, numbers: number[], item: (number: nu
 const answered = (body: object): Answer => ({ code: "errors" in body ? 1 : 0, stdout: JSON.stringify(body) });
 
 function gitHubSite(): Site {
-  const site: Site = { ...has(), key: (number) => `${SHOP}#${number}`, port: { sources: [gitHubOnGh(() => START)] } };
+  const site: Site = { ...has(), key: (number) => `${SHOP}#${number}`, port: (clock) => ({ sources: [gitHubOnGh(clock)] }) };
   const { pr, pickable } = builders(new Date(START));
   const repository = { nameWithOwner: SHOP };
   const node = (number: number) => ({ id: `PR_${number}`, number, title: `Change ${number}`, url: `https://github.com/${SHOP}/pull/${number}`, repository });
@@ -92,6 +100,8 @@ function gitHubSite(): Site {
   const users = (...logins: string[]) => nodes(...logins.map((login) => ({ login })));
   cli = (args, input) => {
     if (site.hangs) return null;
+    // As GitHub says it of a query, and gh then.
+    if (site.limited) return { ...answered({ errors: [{ type: "RATE_LIMITED", message: "API rate limit exceeded for user ID 1." }] }), stderr: "gh: API rate limit exceeded for user ID 1.\n" };
     if (!args.includes("graphql")) return { code: 1, stdout: "" };
     const { query, variables = {} } = JSON.parse(input) as { query: string; variables?: Record<string, string> };
     if (query.includes("ProjectsProbe")) return answered({ errors: [{ message: "Your token has not been granted the required scopes: read:project" }] });
@@ -184,7 +194,7 @@ function gitHubSite(): Site {
 
 function gitLabSite(): Site {
   const [host, path] = ["gitlab.com", "group/app"];
-  const site: Site = { ...has(), key: (number, kind = "pr") => `${host}/${path}${kind === "pr" ? "!" : "#"}${number}`, port: { sources: [], adapters: [gitLabHost(runGlab)] } };
+  const site: Site = { ...has(), key: (number, kind = "pr") => `${host}/${path}${kind === "pr" ? "!" : "#"}${number}`, port: (clock) => ({ sources: [], adapters: [gitLabHost(runGlab, clock)] }) };
   const who = (username: string) => ({ username, avatarUrl: null, bot: false });
   const project = { fullPath: path, repository: { rootRef: "main" } };
   const brief = (iid: number, kind = "MergeRequest") => ({ id: `gid://gitlab/${kind}/${iid}`, iid: String(iid), title: `Café ${iid}`, webUrl: `https://${host}/${path}/-/${iid}`, project });
@@ -195,6 +205,7 @@ function gitLabSite(): Site {
   cli = (args, input) => {
     if (site.hangs) return null;
     if (args[0] === "config") return { code: 0, stdout: `${host}\n` };
+    if (site.limited) return { code: 1, stdout: "", stderr: "glab: HTTP 429 Too Many Requests\n" };
     if (args[0] === "auth") return answered({ hosts: [{ host, state: "success", user: "me" }] });
     const closed = site.ended.find(({ number }) => args.at(-1)!.endsWith(`merge_requests/${number}`));
     // An account that's gone has given its work to the Ghost User.
@@ -326,9 +337,10 @@ function gitLabSite(): Site {
 // Jira answers a whole list or none, and leaves out what's hidden without a word.
 function jiraSiteMade(): Site {
   const host = "acme.atlassian.net";
-  const site: Site = { ...has(), key: (number) => `${host}/OPS-${number}`, port: { sources: [], adapters: [jiraSite(runTwg)] } };
+  const site: Site = { ...has(), key: (number) => `${host}/OPS-${number}`, port: (clock) => ({ sources: [], adapters: [jiraSite(runTwg, clock)] }) };
   cli = (args) => {
     if (site.hangs) return null;
+    if (site.limited) return answered({ ok: false, error: { message: "Too many requests", statusCode: 429 }, errors: [] });
     const ok = (data: object | unknown[]) => answered({ request: { site: host }, data });
     if (args[0] === "auth") return ok({ profiles: [{ id: "p", name: "work", site: host, userId: site.me("lookup") }], defaults: { prod: "p" }, activeEnvironment: "prod" });
     if (args.includes("space")) return ok({ projects: [{ key: "OPS" }], isLast: true });
@@ -344,9 +356,13 @@ function jiraSiteMade(): Site {
 }
 
 async function shown(site: Site, config: object = {}) {
-  const h = harness({ refreshMinutes: 600, nextUp: { repos: [] }, ...config }, undefined, site.port);
+  const h = harness(
+    { refreshMinutes: 600, nextUp: { repos: [] }, ...config },
+    undefined,
+    site.port(() => h.clock()),
+  );
   await h.start();
-  const refresh = (feed: "live" | "history" = "live") => (h.jump(MINUTE), h.service.get(feed));
+  const refresh = (feed: "live" | "history" = "live", after = MINUTE) => (h.jump(after), h.service.get(feed));
   return { ...h, refresh, view: await now(h.service) };
 }
 // The numbers a view lists, of each list.
@@ -360,6 +376,7 @@ const listed = (view: AttentionView): Record<List, number[]> => {
     merged: numbers(view.history.filter(({ section }) => section === "done")),
   };
 };
+const cardOf = (view: AttentionView, key: string) => view.doing.flatMap(({ items }) => items).find((item) => item.key === key)!;
 const chips = (view: AttentionView, key: string) =>
   view.doing
     .flatMap(({ items }) => items)
@@ -406,6 +423,26 @@ describe.each(SITES)("%s", (_name, made, lists) => {
     expect(feedLine(view.feeds[feedOf(list)])).toBeNull();
   });
 
+  it("GH-01, FRESH-01: after too many requests nothing is asked for a minute, that's said, and the lists are refreshed right after", async () => {
+    const site = made();
+    const live = lists.find((list) => feedOf(list) === "live")!;
+    const h = await shown(site);
+    site.limited = true;
+    const view = await h.refresh();
+    expect(feedLine(view.feeds.live)?.text).toMatch(/waiting/i);
+    expect(view.feeds.live.error).toMatch(/takes no requests/);
+    expect(listed(view)[live]).toEqual(site[live]);
+    Object.assign(site, { limited: false, [live]: [3] });
+    const before = sent.length;
+    await h.refresh("live", 30_000);
+    // Still signed in, as far as anyone can tell.
+    expect((await h.service.hosts()).map(({ status }) => [status?.login, status?.error])).toEqual([["me", null]]);
+    expect(askedSince(before)).toEqual([]);
+    await h.advance(MINUTE);
+    const after = await now(h.service);
+    expect([listed(after)[live], after.feeds.live.error]).toEqual([[3], null]);
+  });
+
   describe("a CLI that never answers", () => {
     beforeEach(() => void vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }));
     afterEach(() => void vi.useRealTimers());
@@ -446,6 +483,18 @@ describe.each(SITES.filter(([, , lists]) => CHANGES.every((list) => lists.includ
     const view = await h.refresh();
     expect(view.feeds.live.error).not.toBeNull();
     expect(chips(view, site.key(1))).toContain("CI failing");
+  });
+
+  it("GH-01: after too many requests a tap asks nothing either, and says why", async () => {
+    const site = made();
+    const h = await shown(site);
+    site.limited = true;
+    await h.refresh();
+    site.limited = false;
+    const before = sent.length;
+    const { target } = cardOf(h.view, site.key(1));
+    await expect(h.service.source(target.repo, "close").close(target)).rejects.toThrow(/takes no requests/);
+    expect(askedSince(before)).toEqual([]);
   });
 
   it("HIS-07: who merged or closed mine is said", async () => {
@@ -560,4 +609,22 @@ it.each(["mine", "reviews", "assigned", "ended", "todos", "lookup"])("PRIV-01: o
   const view = await h.refresh();
   expect(view.feeds.live.error).not.toBeNull();
   expect(listed(view)).toEqual(before);
+});
+
+it("GH-01: GitHub's secondary limit, a 403, is waited out too, after a tap as after a refresh", async () => {
+  const site = gitHubSite();
+  const h = await shown(site);
+  const { target } = cardOf(h.view, site.key(1));
+  const answers = cli;
+  cli = () => ({
+    code: 1,
+    stdout: JSON.stringify({ message: "You have exceeded a secondary rate limit. Please wait a few minutes before you try again." }),
+    stderr: "gh: You have exceeded a secondary rate limit. Please wait a few minutes before you try again. (HTTP 403)\n",
+  });
+  await expect(h.service.source(target.repo, "close").close(target)).rejects.toThrow(/takes no requests/);
+  cli = answers;
+  const before = sent.length;
+  const view = await h.refresh("live", 1000);
+  expect(feedLine(view.feeds.live)?.text).toMatch(/waiting/i);
+  expect(askedSince(before)).toEqual([]);
 });

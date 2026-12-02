@@ -5,13 +5,14 @@ import * as actions from "./actions";
 import { defaultBranch, sessionContext } from "./context";
 import { itemDetails } from "./details";
 import { type GitHub, gitHub } from "./fetch";
-import { graphql, graphqlResult } from "./gh";
+import { graphql, graphqlResult, NoGh } from "./gh";
 import { hands, historyData, liveData, referencedIssues, reopening } from "./adapter";
 import type { Details, LiveResult } from "./types";
 import { probeAnswer, projectsFailure, projectsWarning } from "./projects";
 import { unclaimedSearches, type UnclaimedSearch } from "./queries";
 import { checkCoverage, coverageOnGitHub, GH, ghStatus, myOrgs } from "./setup";
-import { type Asks, type Changes, type Coverage, type LiveAsk, OtherAccount, type Partly, type Source } from "../source";
+import { backOff, failedStatus } from "../cli";
+import { type Asks, type Changes, type Coverage, type LiveAsk, OtherAccount, type Partly, type Source, Waiting } from "../source";
 import { SETTLE_MS } from "../view";
 
 // Whether projects can be read is asked again at most this often, unless Settings asks [NXT-12].
@@ -40,6 +41,8 @@ export function gitHubSource(github: GitHub, actions: GitHubActions, now: () => 
   let projects: { access: ProjectsAccess; checkedAt: number } = { access: { state: "unknown", token: tokenSource() }, checkedAt: 0 };
   let probing: Promise<ProjectsAccess> | null = null;
   let warning: string | undefined;
+  // Whose the last live answer was, still signed in while GitHub only asks to wait.
+  let account: string | null = null;
 
   // Whether the gh login may read projects, asked at most hourly, or now when Settings asks [NXT-12]. On only when GitHub
   // actually returns the viewer's projects, as a partial answer with errors isn't a yes. Any attempt counts toward the
@@ -49,7 +52,10 @@ export function gitHubSource(github: GitHub, actions: GitHubActions, now: () => 
     if (probing) return probing;
     if (!force && now() - projects.checkedAt < PROJECTS_CHECK_MS) return projects.access;
     probing = (async () => {
-      const answer = probeAnswer(await github.probeProjects(), projects.access.state);
+      const result = await github.probeProjects();
+      // Asked again once GitHub may be.
+      if (result instanceof Waiting) throw result;
+      const answer = probeAnswer(result, projects.access.state);
       if (answer.error) console.error("Couldn't read projects:", answer.error);
       projects = { access: { ...answer, token: tokenSource() }, checkedAt: now() };
       return projects.access;
@@ -92,6 +98,7 @@ export function gitHubSource(github: GitHub, actions: GitHubActions, now: () => 
       if (login && !sameName(login, me)) ({ data, details, said } = await search(ask, unclaimedSearches(ask.config, ask.projectRepos, me).searches));
       if (login && !sameName(data.viewer.login, me)) throw new OtherAccount("gh changed accounts during the refresh.");
       for (const one of said) ask.partly(...one);
+      account = data.viewer.login;
       return { data: liveData(data, details), unclaimedFrom: unclaimed.from };
     },
     hands: async (ids, missed) => each(await github.hands(ids, missed), hands),
@@ -100,13 +107,22 @@ export function gitHubSource(github: GitHub, actions: GitHubActions, now: () => 
     issues: async (refs, partly) => referencedIssues(await github.issues(refs, partly)),
     issueFields: ({ owners }) => github.issueFields(owners),
     // What went wrong reading projects on the last refresh, while they're on, like boards an org's SSO hides, rides along for
-    // Settings; a later probe that works doesn't clear it, only a refresh that reads them cleanly.
+    // Settings; a later probe that works doesn't clear it, only a refresh that reads them cleanly. While GitHub asks to
+    // wait, what was known.
     async projectsAccess(force) {
-      const access = await probe(force);
+      const access = await probe(force).catch((error: Error) => {
+        if (error instanceof Waiting) return projects.access;
+        throw error;
+      });
       return warning ? { ...access, warning } : access;
     },
+    cliStatus: (justLooked) => actions.cliStatus(justLooked).catch((error: Error) => failedStatus(error, NoGh, account)),
   };
 }
 
-// The real one, through gh.
-export const gitHubOnGh = (now: () => number): Source => gitHubSource(gitHub({ graphql, graphqlResult }), gitHubActions, now);
+// The real one, through gh, which asks GitHub nothing while it asked to wait, for whomever, a tap too [GH-01].
+export function gitHubOnGh(now: () => number): Source {
+  const { patient } = backOff("GitHub", now);
+  const actions = Object.fromEntries(Object.entries(gitHubActions).map(([name, ask]) => [name, patient(ask)])) as GitHubActions;
+  return gitHubSource(gitHub({ graphql: patient(graphql), graphqlResult: patient(graphqlResult) }), actions, now);
+}

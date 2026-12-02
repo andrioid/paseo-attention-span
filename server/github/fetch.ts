@@ -35,7 +35,7 @@ import {
   type UnclaimedSearch,
 } from "./queries";
 import { type IssueRef, mergedToLookUp, toLookUp } from "../references";
-import { OtherAccount, type Partly } from "../source";
+import { OtherAccount, type Partly, Waiting } from "../source";
 
 // What the service asks GitHub, one request shape each [GH-01]. Previews answer from made-up data instead (fixture.ts).
 
@@ -457,7 +457,7 @@ export async function lookupBatches<T, N>(
         return [];
       });
     } catch (error) {
-      if (error instanceof OtherAccount) throw error;
+      if (error instanceof OtherAccount || error instanceof Waiting) throw error;
       hear((error as Error).message);
       if (missed) batch.forEach(missed);
       return [];

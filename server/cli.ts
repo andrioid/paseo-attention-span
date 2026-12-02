@@ -60,11 +60,21 @@ export function parsed<T>(text: string): T | null {
 // How long a host that asked to wait without saying how long is left alone.
 export const WAIT_MS = 60_000;
 
+// A host said there were too many requests, where what asked can't wait it out itself; `patient` does.
+export class TooMany extends Error {
+  constructor(
+    message: string,
+    readonly ms = WAIT_MS,
+  ) {
+    super(message);
+  }
+}
+
 // After too many requests a host is asked nothing until it may be, for whomever, a tap too [GH-01]: one source's, or one
 // CLI's, by host where it reaches several.
 export function backOff(site: string, now: () => number) {
   const until = new Map<string, number>();
-  return {
+  const limits = {
     // Fails while `host` is to be asked nothing; nothing was sent.
     check(host = ""): void {
       const at = until.get(host) ?? 0;
@@ -77,6 +87,17 @@ export function backOff(site: string, now: () => number) {
       return new Waiting(site, at, true, now());
     },
   };
+  // `ask`, sent only while `host` may be asked, and waited out once it fails with TooMany.
+  const patient = <F extends (...args: never[]) => Promise<unknown>>(ask: F, host = ""): F =>
+    (async (...args: Parameters<F>) => {
+      limits.check(host);
+      try {
+        return await ask(...args);
+      } catch (error) {
+        throw error instanceof TooMany ? limits.limited(error.ms, host) : error;
+      }
+    }) as F;
+  return { ...limits, patient };
 }
 
 // A CLI's words with no email address in them, as some name the account [PRIV-01].

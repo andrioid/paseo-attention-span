@@ -1,4 +1,4 @@
-import { type CliAnswer, runCli } from "../cli";
+import { type CliAnswer, runCli, TooMany } from "../cli";
 
 // Everything goes through the host's existing gh login; no token is stored [SEC-01].
 
@@ -8,8 +8,16 @@ export class NoGh extends Error {
   }
 }
 
-// `timeoutMs` is for asks that mustn't hold anything else up; without it gh is waited for.
-export const runGh = (args: string[], input?: string, { timeoutMs }: { timeoutMs?: number } = {}): Promise<CliAnswer> => runCli("gh", args, { site: "GitHub", missing: NoGh, input, timeoutMs });
+// GitHub's limits as gh says them, at the start of a line: the hourly one, the secondary one, which comes as a 403, or a 429.
+const TOO_MANY = /^(?:gh: )?(?:GraphQL: )?(?:API rate limit (?:already )?exceeded\b|You have exceeded a secondary rate limit\b)|\(HTTP 429\)\s*$/im;
+
+// `timeoutMs` is for asks that mustn't hold anything else up; without it gh is waited for. Fails with TooMany where GitHub
+// said there were too many requests.
+export async function runGh(args: string[], input?: string, { timeoutMs }: { timeoutMs?: number } = {}): Promise<CliAnswer> {
+  const answer = await runCli("gh", args, { site: "GitHub", missing: NoGh, input, timeoutMs });
+  if (answer.code !== 0 && TOO_MANY.test(answer.stderr)) throw new TooMany(answer.stderr.trim());
+  return answer;
+}
 
 // GitHub's answer with its errors kept beside whatever data resolved, for callers that must tell a partial answer from a
 // whole one. Throws only when nothing came back at all.
@@ -34,6 +42,7 @@ export async function graphqlResult<T>(
   }
   const failures = parsed?.errors ?? [];
   const errors = failures.map((error) => error.message);
+  if (failures.some(({ type }) => type === "RATE_LIMITED")) throw new TooMany(errors.join("; "));
   if (parsed?.data) return { data: parsed.data, errors, failures };
   throw new Error(errors.join("; ") || stderr.trim() || `gh exited with ${code}`);
 }

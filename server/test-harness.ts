@@ -191,6 +191,8 @@ export function harness(
       }
       now = until;
     },
+    // The port's clock.
+    clock: () => now,
     // Moves the clock on without running any timer, as if the app asked between them.
     jump(ms: number) {
       now += ms;

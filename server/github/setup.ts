@@ -1,6 +1,5 @@
 import type { CliStatus, CoverageCheck, CoverageKind, HostCli } from "../../shared/setup";
-import { failedStatus } from "../cli";
-import { graphql, NoGh, runGh } from "./gh";
+import { graphql, runGh } from "./gh";
 
 // What the setup checklist and settings ask of GitHub, for its adapter (source.ts); made up in previews (server/fixture.ts).
 
@@ -9,15 +8,12 @@ export const GH: HostCli = { name: "gh", title: "GitHub CLI", site: "GitHub", si
 // Settings and the checklist wait on it, so a stuck gh mustn't keep them waiting.
 const STATUS_TIMEOUT_MS = 10_000;
 
-// `gh api user` answers both questions at once: is gh there, and who is it signed in as.
+// `gh api user` answers both questions at once: is gh there, and who is it signed in as. Fails where gh couldn't be asked,
+// which the source says as `failedStatus`.
 export async function ghStatus(): Promise<CliStatus> {
-  try {
-    const { code, stdout, stderr } = await runGh(["api", "user", "--jq", ".login"], undefined, { timeoutMs: STATUS_TIMEOUT_MS });
-    const login = stdout.trim();
-    return code === 0 && login ? { found: true, login, error: null } : { found: true, login: null, error: stderr.trim() || `gh exited with ${code}` };
-  } catch (error) {
-    return failedStatus(error, NoGh, null);
-  }
+  const { code, stdout, stderr } = await runGh(["api", "user", "--jq", ".login"], undefined, { timeoutMs: STATUS_TIMEOUT_MS });
+  const login = stdout.trim();
+  return code === 0 && login ? { found: true, login, error: null } : { found: true, login: null, error: stderr.trim() || `gh exited with ${code}` };
 }
 
 // The orgs I belong to, for Next up's org picker [NXT-04]. Only these can be picked.

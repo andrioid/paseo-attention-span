@@ -1,7 +1,7 @@
 import type { ProjectsAccess } from "../../shared/attention";
 import type { GraphqlFailure } from "./gh";
 import { missingProjectScope } from "./queries";
-import { OtherAccount } from "../source";
+import { OtherAccount, Waiting } from "../source";
 
 // Projects are extra on Next up's issues [NXT-12]: these decide, from what GitHub answered, whether they can be read, and
 // keep anything that goes wrong with them from costing the search they ride on.
@@ -43,7 +43,7 @@ export async function searchWithProjects<T>(
     if (data && hasResults(data, failures)) return errors.length ? { data, partly: errors.join("; ") } : { data };
     failure = errors.join("; ") || "GitHub returned no results";
   } catch (error) {
-    if (error instanceof OtherAccount) throw error;
+    if (error instanceof OtherAccount || error instanceof Waiting) throw error;
     failure = (error as Error).message;
   }
   return { data: await without(), failure };
