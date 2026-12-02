@@ -60,6 +60,9 @@ export const ICONS = {
   gitlab: {
     svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m21 14l-9 7l-9-7L6 3l3 7h6l3-7z"/></svg>',
   },
+  bitbucket: {
+    svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3.6 4h16.8a.6.6 0 0 1 .6.7l-2.7 15.4a.6.6 0 0 1-.6.5H6.3a.6.6 0 0 1-.6-.5L3 4.7a.6.6 0 0 1 .6-.7m10.5 10.5h-4.2L9 9.5h6z"/></svg>',
+  },
   jira: {
     svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M12 3l9 9l-9 9l-9-9z"/><path d="M12 9l3 3l-3 3l-3-3z"/></g></svg>',
   },

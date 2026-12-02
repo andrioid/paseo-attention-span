@@ -23,7 +23,7 @@ There's more in [OVERVIEW.md](OVERVIEW.md): each tab, what the buttons do, setti
 paseo plugin add andrioid/attention-span
 ```
 
-Then open Attention in the sidebar. If something's missing, like `gh` not being signed in, it'll tell you what and how to fix it. GitLab joins in when `glab` is signed in on that machine, and Jira's issues when `twg` is.
+Then open Attention in the sidebar. If something's missing, like `gh` not being signed in, it'll tell you what and how to fix it. GitLab joins in when `glab` is signed in on that machine, Jira's issues when `twg` is, and Bitbucket's pull requests when `bkt` is.
 
 ## Develop
 

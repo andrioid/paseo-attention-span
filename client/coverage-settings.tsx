@@ -115,10 +115,13 @@ function Coverage() {
         </Group>
       );
     }
+    const issues = provider !== "bitbucket";
     const persist = (next: Pick<Chosen, "orgs" | "repos">) => keep(next, () => save({ host, ...next }));
     const only = gitHub
       ? `${several ? "From GitHub, " : ""}Attention Span only shows pull requests and issues from the organizations and repositories above.`
-      : `From ${host}, Attention Span only shows ${words.changes} and issues from the groups and projects above. A group has its subgroups in it.`;
+      : issues
+        ? `From ${host}, Attention Span only shows ${words.changes} and issues from the groups and projects above. A group has its subgroups in it.`
+        : `From ${host}, Attention Span only shows ${words.changes} from the ${words.covers.orgs} and ${words.covers.repos} above.`;
     return (
       <>
         <Group title="Covers" caption={orgs.length || repos.length ? only : `With none chosen, Attention Span shows everything on ${gitHub ? "GitHub" : host} that involves you.`}>
@@ -131,21 +134,30 @@ function Coverage() {
           ))}
           <AddRow at={{ host, provider }} kind="repo" existing={repos} disabled={saving || !canAdd} onAdd={(name) => persist({ orgs, repos: [...repos, name] })} />
         </Group>
-        <NextUpSources
-          at={{ host, provider }}
-          value={nextUp}
-          disabled={saving}
-          canAdd={canAdd}
-          onChange={(next) => keep({ nextUp: next }, () => saveNextUp({ host, ...next }))}
-          caption={
-            nextUp.mine || nextUp.orgs.length || nextUp.repos.length
-              ? "Next up suggests unclaimed issues from these."
-              : orgs.length || repos.length
-                ? `None chosen: using the ${gitHub ? "orgs and repos" : "groups and projects"} above.`
-                : `None chosen: using your Paseo projects${gitHub ? "" : ` on ${host}`}.`
-          }
-        />
-        <NextUpFields at={{ host, provider }} value={fields} disabled={saving} onChange={(role, field) => keep({ fields: { ...fields, [role]: field } }, () => saveFields({ host, [role]: field }))} />
+        {issues ? (
+          <>
+            <NextUpSources
+              at={{ host, provider }}
+              value={nextUp}
+              disabled={saving}
+              canAdd={canAdd}
+              onChange={(next) => keep({ nextUp: next }, () => saveNextUp({ host, ...next }))}
+              caption={
+                nextUp.mine || nextUp.orgs.length || nextUp.repos.length
+                  ? "Next up suggests unclaimed issues from these."
+                  : orgs.length || repos.length
+                    ? `None chosen: using the ${gitHub ? "orgs and repos" : "groups and projects"} above.`
+                    : `None chosen: using your Paseo projects${gitHub ? "" : ` on ${host}`}.`
+              }
+            />
+            <NextUpFields
+              at={{ host, provider }}
+              value={fields}
+              disabled={saving}
+              onChange={(role, field) => keep({ fields: { ...fields, [role]: field } }, () => saveFields({ host, [role]: field }))}
+            />
+          </>
+        ) : null}
       </>
     );
   };
@@ -479,7 +491,7 @@ function AddRow({
             setText(value);
             setError(null);
           }}
-          placeholder={placeholder ?? (kind === "org" ? (provider === "github" ? "acme" : "acme/platform") : "acme/shop")}
+          placeholder={placeholder ?? (kind === "org" ? (provider === "gitlab" ? "acme/platform" : "acme") : "acme/shop")}
           placeholderTextColor={styles.c.foregroundMuted}
           autoCapitalize="none"
           autoCorrect={false}

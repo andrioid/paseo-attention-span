@@ -62,6 +62,18 @@ export const WORDS: Record<ProviderId, Words> = {
     ci: { name: "CI", none: "none that can be retried", not: "not one to retry" },
     covers: { org: "project", anOrg: "a project", orgs: "projects", repo: "project", aRepo: "a project", repos: "projects", mine: "Assigned to me" },
   },
+  bitbucket: {
+    provider: "Bitbucket",
+    change: "pull request",
+    Change: "Pull request",
+    changes: "pull requests",
+    pr: "PR",
+    aPr: "a PR",
+    prs: "PRs",
+    sigil: { pr: "#", issue: "#" },
+    ci: { name: "Bitbucket Pipelines", none: "none that can be rerun", not: "not one to rerun" },
+    covers: { org: "workspace", anOrg: "a workspace", orgs: "workspaces", repo: "repository", aRepo: "a repository", repos: "repositories", mine: "My repositories" },
+  },
 };
 
 // A host that isn't listed, like an old session's, may run anything.

@@ -76,6 +76,8 @@ export const AttentionConfig = z.object({
         .default({ mine: false, groups: [], projects: [] }),
     })
     .optional(),
+  // Bitbucket's: the workspaces and "workspace/name" repositories covered; none is every one I'm in.
+  bitbucket: z.object({ workspaces: z.array(z.string()).default([]), repositories: z.array(z.string()).default([]) }).optional(),
   // Jira's: the projects, by key, whose unclaimed issues Next up has. What's assigned to me is there from all of them.
   jira: z.object({ nextUp: z.object({ projects: z.array(z.string()).default([]) }).default({ projects: [] }) }).optional(),
 });
@@ -83,13 +85,14 @@ export type AttentionConfig = z.infer<typeof AttentionConfig>;
 
 // What a provider's hosts cover, in one shape: on GitLab an org is a group and a repo a project.
 export type Coverage = Pick<AttentionConfig, "orgs" | "repos" | "nextUp">;
-type Covering = Coverage & Pick<AttentionConfig, "gitlab" | "jira">;
+type Covering = Coverage & Pick<AttentionConfig, "gitlab" | "jira" | "bitbucket">;
 const COVERAGE: Record<ProviderId, (config: Covering) => Coverage> = {
   github: ({ orgs, repos, nextUp }) => ({ orgs, repos, nextUp }),
   gitlab: ({ gitlab }) => {
     const { groups = [], projects = [], nextUp: { groups: from = [], projects: single = [], mine = false, ...fields } = {} } = gitlab ?? {};
     return { orgs: groups, repos: projects, nextUp: { mine, orgs: from, repos: single, ...fields } };
   },
+  bitbucket: ({ bitbucket }) => ({ orgs: bitbucket?.workspaces ?? [], repos: bitbucket?.repositories ?? [], nextUp: { mine: false, orgs: [], repos: [] } }),
   jira: ({ jira }) => ({ orgs: [], repos: [], nextUp: { mine: false, orgs: [], repos: jira?.nextUp.projects ?? [] } }),
 };
 export const coverageOf = (config: Covering, provider: ProviderId): Coverage => COVERAGE[provider](config);
@@ -99,6 +102,7 @@ export const COVERAGE_KEYS: Record<ProviderId, { under?: string; orgs?: string; 
   github: { orgs: "orgs", repos: "repos" },
   gitlab: { under: "gitlab", orgs: "groups", repos: "projects" },
   jira: { under: "jira", repos: "projects" },
+  bitbucket: { under: "bitbucket", orgs: "workspaces", repos: "repositories" },
 };
 
 // The hosts switched off, for looking up [SRC-07].

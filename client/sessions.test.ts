@@ -62,6 +62,11 @@ describe("a start's checkout", () => {
     expect(await checkedOut("acme/shop", "remote:github.com/acme/shop")).toMatchObject({ action: "checkout", checkoutSource: { kind: "change_request", forge: "github", number: 7 } });
     const listed = { "git.example.com": { provider: "gitlab" as const, supports: [] } };
     expect(await checkedOut("git.example.com/group/app", "remote:git.example.com/group/app", listed)).toMatchObject({ checkoutSource: { kind: "change_request", forge: "gitlab", number: 7 } });
+    // Bitbucket's by its branch, which Paseo checks out of any host.
+    const bitbucket = { "bitbucket.org": { provider: "bitbucket" as const, supports: [] } };
+    const byBranch = await checkedOut("bitbucket.org/acme/shop", "remote:bitbucket.org/acme/shop", bitbucket);
+    expect(byBranch).toMatchObject({ action: "checkout", refName: "feature" });
+    expect(byBranch).not.toHaveProperty("checkoutSource");
   });
 
   it("SES-09: names the session and its workspace as its provider does", async () => {

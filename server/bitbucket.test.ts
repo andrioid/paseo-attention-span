@@ -1,0 +1,374 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AttentionView, Item } from "../shared/attention";
+import { feedLine } from "../shared/hosts";
+import { changeKeyOfUrl } from "../shared/identity";
+import { AttentionConfig } from "../shared/config";
+import { renderPrompt } from "../shared/prompts";
+import type { Comment, Participant, PullRequest, Status, Task, User } from "./bitbucket-adapter";
+import { bitbucketCloud } from "./bitbucket-source";
+import type { CliAnswer } from "./cli";
+import { contextText } from "./session-context";
+import { at, harness, MINUTE, now, START } from "./test-harness";
+import type { RunBkt } from "./bkt";
+
+// Bitbucket Cloud, from what it answers to what the screen shows. Bitbucket and bkt are made up, and answer as the real ones did
+// in a test repository.
+
+const HOST = "bitbucket.org";
+const HOUR = 60 * MINUTE;
+const user = (name: string): User => ({
+  uuid: `{${name}}`,
+  account_id: `557058:${name}`,
+  display_name: name[0].toUpperCase() + name.slice(1),
+  links: { avatar: { href: `https://avatars.example/${name}` } },
+});
+const [me, bob, carol] = [user("me"), user("bob"), user("carol")];
+const key = (repo: string, id: number) => `${HOST}/${repo}#${id}`;
+
+interface Made {
+  pr: PullRequest;
+  comments: Comment[];
+  tasks: Task[];
+  statuses: Status[];
+  // When each head was pushed, oldest first.
+  pushes: { at: string; head: string }[];
+  conflict?: boolean;
+}
+
+// A pull request in `repo`, opened by `author` two days ago, with nothing on it unless `fields` says otherwise.
+function made(repo: string, id: number, author: User, fields: Partial<PullRequest> = {}): Made {
+  const head = `head-${id}`;
+  return {
+    pr: {
+      id,
+      title: `Change ${id}`,
+      description: `About change ${id}.`,
+      state: "OPEN",
+      draft: false,
+      created_on: at(-48 * HOUR),
+      updated_on: at(-24 * HOUR),
+      comment_count: 0,
+      task_count: 0,
+      author,
+      source: { branch: { name: `branch-${id}` }, commit: { hash: head }, repository: { full_name: repo } },
+      destination: { branch: { name: "main" }, commit: { hash: "main" }, repository: { full_name: repo, uuid: `{${repo}}` } },
+      links: { html: { href: `https://${HOST}/${repo}/pull-requests/${id}` } },
+      participants: [],
+      reviewers: [],
+      ...fields,
+    },
+    comments: [],
+    tasks: [],
+    statuses: [],
+    pushes: [{ at: at(-48 * HOUR), head }],
+  };
+}
+const reviewer = (who: User, state: Participant["state"] = null, when: string | null = null): Participant => ({ user: who, role: "REVIEWER", state, participated_on: when });
+let ids = 0;
+const comment = (by: User, raw: string, when: string, fields: Partial<Comment> = {}): Comment => ({
+  id: ++ids,
+  created_on: when,
+  content: { raw },
+  user: by,
+  links: { html: { href: `https://${HOST}/c/${ids}` } },
+  ...fields,
+});
+
+// Bitbucket as bkt reaches it, by path; every request is kept.
+function bitbucket() {
+  const site = {
+    signedIn: me as User | null,
+    workspaces: ["acme"],
+    repositories: ["acme/shop", "acme/tools"],
+    prs: [] as Made[],
+    // Repositories that answer with this status.
+    failing: new Map<string, number>(),
+    asked: [] as string[],
+    missing: false,
+  };
+  const answer = (body: unknown): CliAnswer => ({ code: 0, stdout: JSON.stringify(body), stderr: "" });
+  const error = (status: number, said: string): CliAnswer => ({ code: 1, stdout: "", stderr: `Error: ${status} ${said}` });
+  const run: RunBkt = async (args) => {
+    if (site.missing) throw new (await import("./bkt")).NoBkt();
+    const path = args[1];
+    const param = (name: string) => {
+      const at = args.findIndex((arg, index) => args[index - 1] === "--param" && arg.startsWith(`${name}=`));
+      return at < 0 ? undefined : args[at].slice(name.length + 1);
+    };
+    site.asked.push(path);
+    if (!site.signedIn) return { code: 1, stdout: "", stderr: "Error: no active context; run `bkt context use <name>`" };
+    if (path === "/user") return answer(site.signedIn);
+    if (path === "/user/workspaces") return answer({ values: site.workspaces.map((slug) => ({ workspace: { slug } })) });
+    for (const [repo, status] of site.failing) if (path.startsWith(`/repositories/${repo}/`)) return error(status, "Something went wrong");
+    const q = param("q") ?? "";
+    const mine = /^\/workspaces\/([^/]+)\/pullrequests\/(.+)$/.exec(path);
+    if (mine) {
+      const states = [...q.matchAll(/state = "(\w+)"/g)].map(([, state]) => state);
+      const since = /updated_on > (\S+?)\)*$/.exec(q)?.[1];
+      return answer({
+        values: site.prs
+          .map(({ pr }) => pr)
+          .filter(
+            (pr) =>
+              pr.author?.uuid === mine[2] && pr.destination.repository.full_name.startsWith(`${mine[1]}/`) && states.includes(pr.state) && (pr.state === "OPEN" || !since || pr.updated_on > since),
+          ),
+      });
+    }
+    const recent = /^\/repositories\/([^/]+)$/.exec(path);
+    if (recent) return answer({ values: site.repositories.filter((repo) => repo.startsWith(`${recent[1]}/`)).map((full_name) => ({ full_name })) });
+    const repository = /^\/repositories\/([^/]+\/[^/]+)$/.exec(path);
+    if (repository) return site.repositories.includes(repository[1]) ? answer({ full_name: repository[1], mainbranch: { name: "main" } }) : error(404, "Not Found");
+    const list = /^\/repositories\/([^/]+\/[^/]+)\/pullrequests$/.exec(path);
+    if (list) {
+      const uuid = /reviewers\.uuid = "([^"]+)"/.exec(q)?.[1];
+      return answer({
+        values: site.prs.map(({ pr }) => pr).filter((pr) => pr.destination.repository.full_name === list[1] && pr.state === "OPEN" && (pr.reviewers ?? []).some((one) => one.uuid === uuid)),
+      });
+    }
+    const one = /^\/repositories\/([^/]+\/[^/]+)\/pullrequests\/(\d+)(?:\/([\w/]+))?$/.exec(path);
+    const pr = one && site.prs.find(({ pr }) => pr.destination.repository.full_name === one[1] && pr.id === Number(one[2]));
+    if (one && !pr) return error(404, "Not Found");
+    if (pr) {
+      const part = one[3];
+      if (!part) return answer(pr.pr);
+      if (part === "comments") return answer({ values: pr.comments });
+      if (part === "tasks") return answer({ values: pr.tasks });
+      if (part === "statuses") return answer({ values: pr.statuses });
+      if (part === "activity") return answer({ values: pr.pushes.toReversed().map(({ at: date, head }) => ({ update: { date, source: { commit: { hash: head } } } })) });
+      if (part === "diffstat") return answer({ values: [{ lines_added: 3, lines_removed: 1 }] });
+      if (part === "mergeability/checks")
+        return answer({
+          values: [
+            { type: "pullrequest_state_check", status: "PASSED", blocking: false },
+            { type: "git_mergeability_check", status: pr.conflict ? "FAILED" : "PASSED", reason: pr.conflict ? "conflicts" : "clean", blocking: !!pr.conflict },
+          ],
+        });
+    }
+    return error(404, `Not Found: ${path}`);
+  };
+  return { site, run };
+}
+
+async function started(prs: Made[], config: Record<string, unknown> = {}) {
+  const { site, run } = bitbucket();
+  site.prs = prs;
+  const h = harness({ refreshMinutes: 600, ...config }, undefined, { sources: [], adapters: [bitbucketCloud(run, () => START)] });
+  await h.start();
+  const refresh = async (feed: "live" | "history" = "live") => (h.jump(MINUTE), h.service.get(feed));
+  return { ...h, site, refresh };
+}
+const cards = (view: AttentionView): Item[] => view.doing.flatMap(({ items }) => items);
+const card = (view: AttentionView, of: string) => [...cards(view), ...view.waiting.flatMap(({ items }) => items)].find((item) => item.key === of);
+const sectionOf = (view: AttentionView, of: string) => card(view, of)?.section;
+
+beforeEach(() => void vi.spyOn(console, "error").mockImplementation(() => {}));
+afterEach(() => void vi.restoreAllMocks());
+
+describe("my pull requests on Bitbucket", () => {
+  it("SRC-01, PRS-01, PRS-12: failing builds, nobody asked, and asked, each where GitHub's would be", async () => {
+    const failing = made("acme/shop", 1, me);
+    failing.statuses = [
+      { key: "build", name: "Build", state: "FAILED", url: "https://ci.example/1" },
+      { key: "lint", state: "SUCCESSFUL" },
+    ];
+    const asked = made("acme/shop", 2, me, { reviewers: [bob], participants: [reviewer(bob)] });
+    const alone = made("acme/tools", 3, me);
+    const view = await now((await started([failing, asked, alone])).service);
+    expect([sectionOf(view, key("acme/shop", 1)), sectionOf(view, key("acme/shop", 2)), sectionOf(view, key("acme/tools", 3))]).toEqual(["ci", "wait_review", "needs_reviewer"]);
+    expect(card(view, key("acme/shop", 1))?.chips.map(({ text }) => text)).toContain("CI failing");
+    expect(card(view, key("acme/shop", 2))?.waitingOn?.map(({ login, name }) => [login, name])).toEqual([[bob.account_id, "Bob"]]);
+    // Nothing on Bitbucket can be changed from here yet.
+    expect(cards(view).flatMap(({ actions }) => actions)).not.toContain("merge");
+  });
+
+  it("PRS-02: an open thread in the code or an open task is left to address; a resolved one isn't", async () => {
+    const pr = made("acme/shop", 1, me, { reviewers: [bob], participants: [reviewer(bob, null, at(-HOUR))], comment_count: 1 });
+    pr.comments = [comment(bob, "Rename this", at(-HOUR), { inline: { path: "a.ts", to: 3 } })];
+    const h = await started([pr]);
+    let view = await now(h.service);
+    expect([sectionOf(view, key("acme/shop", 1)), card(view, key("acme/shop", 1))?.chips.map(({ text }) => text)]).toEqual(["changes", expect.arrayContaining(["1 unresolved"])]);
+    // Resolving moves only its time, which is enough to read it again.
+    pr.comments[0].resolution = { created_on: at(0) };
+    pr.pr.updated_on = at(0);
+    pr.tasks = [{ id: 1, created_on: at(0), state: "UNRESOLVED", content: { raw: "Add a test" }, creator: bob }];
+    pr.pr.task_count = 1;
+    view = await h.refresh();
+    expect(card(view, key("acme/shop", 1))?.chips.map(({ text }) => text)).toContain("1 unresolved");
+    pr.tasks[0].state = "RESOLVED";
+    pr.pr.task_count = 0;
+    pr.pr.updated_on = at(MINUTE);
+    view = await h.refresh();
+    expect(sectionOf(view, key("acme/shop", 1))).toBe("wait_review");
+  });
+
+  it("PRS-02: changes asked for are mine until I push after them, as Bitbucket noted the push", async () => {
+    const pr = made("acme/shop", 1, me, { reviewers: [bob], participants: [reviewer(bob, "changes_requested", at(-2 * HOUR))] });
+    const h = await started([pr]);
+    expect(sectionOf(await now(h.service), key("acme/shop", 1))).toBe("changes");
+    pr.pushes.push({ at: at(-HOUR), head: "head-1b" });
+    pr.pr.source.commit = { hash: "head-1b" };
+    pr.pr.updated_on = at(-HOUR);
+    const view = await h.refresh();
+    expect(sectionOf(view, key("acme/shop", 1))).toBe("wait_reviewer");
+    expect(card(view, key("acme/shop", 1))?.waitingOn?.map(({ name }) => name)).toEqual(["Bob"]);
+  });
+
+  it("MEN-01, MEN-02: someone who tags me is waiting, by name, until I reply", async () => {
+    const pr = made("acme/shop", 1, me, { comment_count: 1 });
+    pr.comments = [comment(carol, `@{${me.account_id}} can you check the numbers?`, at(-HOUR))];
+    const h = await started([pr]);
+    let view = await now(h.service);
+    expect(card(view, key("acme/shop", 1))?.person).toMatchObject({ login: carol.account_id, name: "Carol", snippet: expect.stringContaining("@Me can you check") });
+    expect(sectionOf(view, key("acme/shop", 1))).toBe("reply");
+    pr.comments.push(comment(me, "Done", at(0)));
+    pr.pr.comment_count = 2;
+    view = await h.refresh();
+    expect(sectionOf(view, key("acme/shop", 1))).not.toBe("reply");
+  });
+
+  it("UPS-01: a conflict Bitbucket found is said, once it's near merging", async () => {
+    const pr = made("acme/shop", 1, me, { reviewers: [bob], participants: [reviewer(bob, "approved", at(-HOUR))] });
+    pr.conflict = true;
+    const view = await now((await started([pr])).service);
+    expect(card(view, key("acme/shop", 1))?.chips.map(({ text }) => text)).toContain("conflicts");
+  });
+
+  it("GH-01: what hasn't changed isn't read again, and a new comment, which moves only their count, is", async () => {
+    const pr = made("acme/shop", 1, me);
+    const h = await started([pr]);
+    const comments = () => h.site.asked.filter((path) => path.endsWith("/comments")).length;
+    const before = comments();
+    await h.refresh();
+    expect(comments()).toBe(before);
+    pr.comments = [comment(carol, `@{${me.account_id}} ping`, at(0))];
+    pr.pr.comment_count = 1;
+    const view = await h.refresh();
+    expect(comments()).toBe(before + 1);
+    expect(sectionOf(view, key("acme/shop", 1))).toBe("reply");
+  });
+});
+
+describe("others' pull requests asking for my review", () => {
+  const asking = (fields: Partial<PullRequest> = {}) => made("acme/shop", 7, bob, { reviewers: [me], participants: [reviewer(me)], ...fields });
+
+  it("REV-01: one in a repository of mine or of my pull requests shows, and once I've decided, it's gone", async () => {
+    const theirs = asking();
+    const h = await started([made("acme/shop", 1, me), theirs]);
+    expect(sectionOf(await now(h.service), key("acme/shop", 7))).toBe("review");
+    theirs.pr.participants = [reviewer(me, "approved", at(0))];
+    theirs.pr.updated_on = at(0);
+    expect(card(await h.refresh(), key("acme/shop", 7))).toBeUndefined();
+  });
+
+  it("REV-01, GH-01: one in another recently active repository shows within a few refreshes, as those are asked in turn", async () => {
+    const { site, run } = bitbucket();
+    site.prs = [asking({ destination: { ...asking().pr.destination, repository: { full_name: "acme/far", uuid: "{far}" } } })];
+    site.repositories = [...Array.from({ length: 9 }, (_, n) => `acme/r${n}`), "acme/far"];
+    const started = harness({ refreshMinutes: 600 }, undefined, { sources: [], adapters: [bitbucketCloud(run, () => START)] });
+    await started.start();
+    const h = { site, refresh: async () => (started.jump(MINUTE), started.service.get("live")) };
+    const shown = [];
+    for (let refresh = 0; refresh < 4; refresh++) shown.push(!!card(await h.refresh(), key("acme/far", 7)));
+    expect(shown).toContain(true);
+    // No refresh asks more than a few repositories beyond those it knows.
+    expect(new Set(h.site.asked.filter((path) => /^\/repositories\/acme\/r\d\/pullrequests$/.test(path))).size).toBeLessThanOrEqual(9);
+  });
+
+  it("REV-02: pushed to after I asked for changes, it's Review again, from the commits since", async () => {
+    const theirs = asking({ participants: [reviewer(me, "changes_requested", at(-3 * HOUR))] });
+    const h = await started([made("acme/shop", 1, me), theirs]);
+    expect(card(await now(h.service), key("acme/shop", 7))).toBeUndefined();
+    theirs.pushes.push({ at: at(-HOUR), head: "head-7b" });
+    theirs.pr.source.commit = { hash: "head-7b" };
+    theirs.pr.updated_on = at(-HOUR);
+    const again = card(await h.refresh(), key("acme/shop", 7));
+    expect(again?.section).toBe("review");
+    expect(again?.chips.map(({ text }) => text)).toContain("review again");
+  });
+
+  it("REV-02: a push after my approval alone doesn't ask again", async () => {
+    const theirs = asking({ participants: [reviewer(me, "approved", at(-3 * HOUR))] });
+    theirs.pushes.push({ at: at(-HOUR), head: "head-7b" });
+    const view = await now((await started([made("acme/shop", 1, me), theirs])).service);
+    expect(card(view, key("acme/shop", 7))).toBeUndefined();
+  });
+
+  it("FRESH-01: a repository that can't be asked keeps what it said before, and that's said", async () => {
+    const h = await started([made("acme/shop", 1, me), asking()]);
+    h.site.failing.set("acme/shop", 500);
+    const view = await h.refresh();
+    expect(sectionOf(view, key("acme/shop", 7))).toBe("review");
+    expect(feedLine(view.feeds.live)?.problems.join()).toMatch(/acme\/shop/);
+  });
+});
+
+describe("History and what others did", () => {
+  it("HIS-01, HIS-07: mine merged lately is finished; one merged by someone else says who", async () => {
+    const mineMerged = made("acme/shop", 1, me, { state: "MERGED", updated_on: at(-HOUR), closed_by: me });
+    const theirsMerged = made("acme/shop", 2, me, { state: "MERGED", updated_on: at(-HOUR), closed_by: bob });
+    const declined = made("acme/shop", 3, me, { state: "DECLINED", updated_on: at(-HOUR), closed_by: me });
+    const h = await started([mineMerged, theirsMerged, declined]);
+    const view = await h.refresh("history");
+    expect(view.history.filter(({ section }) => section === "done").map(({ key: of }) => of)).toEqual(expect.arrayContaining([key("acme/shop", 1), key("acme/shop", 2)]));
+    expect(view.history.map(({ key: of }) => of)).not.toContain(key("acme/shop", 3));
+    expect(view.history.find(({ change }) => change?.kind === "merged")?.change?.actor).toBe("Bob");
+  });
+});
+
+describe("Bitbucket's sign-in and settings", () => {
+  it("SRC-07: it's there where bkt is signed in, by name; without bkt or a sign-in, it isn't mentioned", async () => {
+    const h = await started([]);
+    expect((await h.service.setup()).hosts.map(({ host, status }) => [host, status?.name])).toEqual([[HOST, "Me"]]);
+    for (const change of [{ missing: true }, { signedIn: null }]) {
+      const { site, run } = bitbucket();
+      Object.assign(site, change);
+      const fresh = harness({ refreshMinutes: 600 }, undefined, { sources: [], adapters: [bitbucketCloud(run, () => START)] });
+      await fresh.start();
+      expect([(await fresh.service.setup()).hosts, fresh.service.unchecked]).toEqual([[], []]);
+    }
+  });
+
+  it("SRC-07, FRESH-01: signed out later, its cards stay and that's said", async () => {
+    const h = await started([made("acme/shop", 1, me)]);
+    h.site.signedIn = null;
+    const view = await h.refresh();
+    expect(card(view, key("acme/shop", 1))).toBeDefined();
+    expect(view.feeds.live.error).toMatch(/no active context/);
+  });
+
+  it("SRC-01, SRC-02: a workspace or repository chosen is checked as it's added, and only those are covered", async () => {
+    const h = await started([made("acme/shop", 1, me), made("acme/tools", 2, me)], { bitbucket: { repositories: ["acme/tools"] } });
+    expect(cards(await now(h.service)).map(({ key: of }) => of)).toEqual([key("acme/tools", 2)]);
+    const check = h.service.sourceAt(HOST).checkCoverage!;
+    expect(await check("repo", `https://${HOST}/acme/shop/src/main/`)).toEqual({ name: "acme/shop", error: null });
+  });
+
+  it("GH-01: after too many requests nothing is asked of Bitbucket for a while, and that's said", async () => {
+    const h = await started([made("acme/shop", 1, me)]);
+    h.site.failing.set("acme/shop", 429);
+    expect((await h.refresh()).feeds.live.error).toMatch(/no requests/);
+    h.site.failing.clear();
+    const sent = h.site.asked.length;
+    await h.refresh();
+    expect(h.site.asked.length).toBe(sent);
+  });
+
+  it("SES-08: a pull request's page on Bitbucket names its card", () => {
+    expect(changeKeyOfUrl(`https://${HOST}/acme/shop/pull-requests/12/diff`)).toBe(key("acme/shop", 12));
+    expect(changeKeyOfUrl(`https://${HOST}/acme/shop/src/main/`)).toBeNull();
+  });
+});
+
+describe("a session on a Bitbucket pull request", () => {
+  it("SES-04: Address is told who asked for changes and what's left to address, by name", async () => {
+    const pr = made("acme/shop", 1, me, { reviewers: [bob], participants: [reviewer(bob, "changes_requested", at(-HOUR))], comment_count: 1, task_count: 1 });
+    pr.comments = [comment(bob, `Rename this, @{${me.account_id}}`, at(-HOUR), { inline: { path: "a.ts", to: 3 } })];
+    pr.tasks = [{ id: 1, created_on: at(-HOUR), state: "UNRESOLVED", content: { raw: "Add a test" }, creator: bob }];
+    const h = await started([pr]);
+    const target = card(await now(h.service), key("acme/shop", 1))!.target;
+    const hosts = { [HOST]: { provider: "bitbucket" as const, supports: [] } };
+    const prompt = renderPrompt("address", target, contextText(await h.service.source(target.repo).sessionContext("address", target)), AttentionConfig.parse({}), hosts);
+    for (const said of ["Bob", "changes requested", "Rename this, @Me", "Add a test", "Bitbucket"]) expect(prompt).toContain(said);
+    expect(prompt).not.toContain(me.account_id);
+  });
+});
