@@ -1,0 +1,381 @@
+{
+  "cacheVersion": 1,
+  "dismissed": {
+    "acme/shop#90": {
+      "at": "1970-01-01T00:00:00Z",
+      "section": "needs_reviewer",
+      "mine": "2026-11-13T12:00:00.000Z"
+    }
+  },
+  "pending": {
+    "acme/shop#91": {
+      "at": "2026-11-14T12:00:00.000Z",
+      "effect": {
+        "kind": "chip",
+        "chip": {
+          "text": "updating",
+          "tone": "neutral"
+        }
+      }
+    },
+    "acme/shop#92": {
+      "at": "2026-11-14T12:00:00.000Z",
+      "effect": {
+        "kind": "chip",
+        "chip": {
+          "text": "updating",
+          "tone": "neutral"
+        }
+      },
+      "on": "acme/shop#105"
+    },
+    "acme/shop#93": {
+      "at": "2026-11-14T12:00:00.000Z",
+      "effect": {
+        "kind": "claimed"
+      }
+    }
+  },
+  "live": {
+    "fetchedAt": "2026-11-14T12:00:00.000Z",
+    "attention": {
+      "login": "me",
+      "items": [
+        {
+          "key": "acme/shop#90",
+          "section": "needs_reviewer",
+          "kind": "issue",
+          "draft": false,
+          "repo": "acme/shop",
+          "number": 90,
+          "title": "Issue 90",
+          "url": "https://github.com/acme/shop/issues/90",
+          "chips": [
+            {
+              "text": "PR #101",
+              "tone": "neutral"
+            }
+          ],
+          "actions": [
+            "request_review",
+            "merge"
+          ],
+          "children": [
+            {
+              "key": "acme/shop#101",
+              "number": 101,
+              "title": "PR 101",
+              "url": "https://github.com/acme/shop/pull/101",
+              "draft": false,
+              "state": "OPEN",
+              "chips": [
+                {
+                  "text": "no reviewer",
+                  "tone": "warn"
+                }
+              ],
+              "attention": false
+            },
+            {
+              "key": "acme/shop#102",
+              "number": 102,
+              "title": "PR 102",
+              "url": "https://github.com/acme/shop/pull/102",
+              "draft": false,
+              "state": "OPEN",
+              "chips": [
+                {
+                  "text": "no reviewer",
+                  "tone": "warn"
+                }
+              ],
+              "attention": false
+            }
+          ],
+          "target": {
+            "kind": "pr",
+            "repo": "acme/shop",
+            "number": 101,
+            "title": "PR 101",
+            "url": "https://github.com/acme/shop/pull/101",
+            "id": "PR_101",
+            "headRefName": "branch-101",
+            "baseRefName": "main",
+            "headRefOid": "oid101",
+            "mergeMethod": "squash",
+            "stack": [
+              {
+                "number": 101,
+                "head": "branch-101",
+                "base": "main"
+              }
+            ]
+          },
+          "othersActivityAt": "1970-01-01T00:00:00Z",
+          "mineAt": "2026-11-13T12:00:00.000Z",
+          "changes": [
+            {
+              "key": "acme/shop#101",
+              "section": "needs_reviewer",
+              "othersActivityAt": "1970-01-01T00:00:00Z",
+              "mineAt": "2026-11-13T12:00:00.000Z"
+            },
+            {
+              "key": "acme/shop#102",
+              "section": "needs_reviewer",
+              "othersActivityAt": "1970-01-01T00:00:00Z",
+              "mineAt": "2026-11-13T12:00:00.000Z"
+            }
+          ]
+        },
+        {
+          "key": "acme/shop#91",
+          "section": "needs_reviewer",
+          "kind": "issue",
+          "draft": false,
+          "repo": "acme/shop",
+          "number": 91,
+          "title": "Issue 91",
+          "url": "https://github.com/acme/shop/issues/91",
+          "chips": [
+            {
+              "text": "PR #103",
+              "tone": "neutral"
+            }
+          ],
+          "actions": [
+            "request_review",
+            "merge"
+          ],
+          "children": [
+            {
+              "key": "acme/shop#103",
+              "number": 103,
+              "title": "PR 103",
+              "url": "https://github.com/acme/shop/pull/103",
+              "draft": false,
+              "state": "OPEN",
+              "chips": [
+                {
+                  "text": "no reviewer",
+                  "tone": "warn"
+                }
+              ],
+              "attention": false
+            },
+            {
+              "key": "acme/shop#104",
+              "number": 104,
+              "title": "PR 104",
+              "url": "https://github.com/acme/shop/pull/104",
+              "draft": false,
+              "state": "OPEN",
+              "chips": [
+                {
+                  "text": "no reviewer",
+                  "tone": "warn"
+                }
+              ],
+              "attention": false
+            }
+          ],
+          "target": {
+            "kind": "pr",
+            "repo": "acme/shop",
+            "number": 103,
+            "title": "PR 103",
+            "url": "https://github.com/acme/shop/pull/103",
+            "id": "PR_103",
+            "headRefName": "branch-103",
+            "baseRefName": "main",
+            "headRefOid": "oid103",
+            "mergeMethod": "squash",
+            "stack": [
+              {
+                "number": 103,
+                "head": "branch-103",
+                "base": "main"
+              }
+            ]
+          },
+          "othersActivityAt": "1970-01-01T00:00:00Z",
+          "mineAt": "2026-11-13T12:00:00.000Z",
+          "changes": [
+            {
+              "key": "acme/shop#103",
+              "section": "needs_reviewer",
+              "othersActivityAt": "1970-01-01T00:00:00Z",
+              "mineAt": "2026-11-13T12:00:00.000Z"
+            },
+            {
+              "key": "acme/shop#104",
+              "section": "needs_reviewer",
+              "othersActivityAt": "1970-01-01T00:00:00Z",
+              "mineAt": "2026-11-13T12:00:00.000Z"
+            }
+          ]
+        },
+        {
+          "key": "acme/shop#92",
+          "section": "needs_reviewer",
+          "kind": "issue",
+          "draft": false,
+          "repo": "acme/shop",
+          "number": 92,
+          "title": "Issue 92",
+          "url": "https://github.com/acme/shop/issues/92",
+          "chips": [
+            {
+              "text": "PR #105",
+              "tone": "neutral"
+            }
+          ],
+          "actions": [
+            "request_review",
+            "merge"
+          ],
+          "children": [
+            {
+              "key": "acme/shop#105",
+              "number": 105,
+              "title": "PR 105",
+              "url": "https://github.com/acme/shop/pull/105",
+              "draft": false,
+              "state": "OPEN",
+              "chips": [
+                {
+                  "text": "no reviewer",
+                  "tone": "warn"
+                }
+              ],
+              "attention": false
+            },
+            {
+              "key": "acme/shop#106",
+              "number": 106,
+              "title": "PR 106",
+              "url": "https://github.com/acme/shop/pull/106",
+              "draft": false,
+              "state": "OPEN",
+              "chips": [
+                {
+                  "text": "no reviewer",
+                  "tone": "warn"
+                }
+              ],
+              "attention": false
+            }
+          ],
+          "target": {
+            "kind": "pr",
+            "repo": "acme/shop",
+            "number": 105,
+            "title": "PR 105",
+            "url": "https://github.com/acme/shop/pull/105",
+            "id": "PR_105",
+            "headRefName": "branch-105",
+            "baseRefName": "main",
+            "headRefOid": "oid105",
+            "mergeMethod": "squash",
+            "stack": [
+              {
+                "number": 105,
+                "head": "branch-105",
+                "base": "main"
+              }
+            ]
+          },
+          "othersActivityAt": "1970-01-01T00:00:00Z",
+          "mineAt": "2026-11-13T12:00:00.000Z",
+          "changes": [
+            {
+              "key": "acme/shop#105",
+              "section": "needs_reviewer",
+              "othersActivityAt": "1970-01-01T00:00:00Z",
+              "mineAt": "2026-11-13T12:00:00.000Z"
+            },
+            {
+              "key": "acme/shop#106",
+              "section": "needs_reviewer",
+              "othersActivityAt": "1970-01-01T00:00:00Z",
+              "mineAt": "2026-11-13T12:00:00.000Z"
+            }
+          ]
+        },
+        {
+          "key": "acme/shop#93",
+          "section": "needs_reviewer",
+          "kind": "issue",
+          "draft": false,
+          "repo": "acme/shop",
+          "number": 93,
+          "title": "Issue 93",
+          "url": "https://github.com/acme/shop/issues/93",
+          "chips": [
+            {
+              "text": "PR #107",
+              "tone": "neutral"
+            }
+          ],
+          "actions": [
+            "request_review",
+            "merge"
+          ],
+          "children": [
+            {
+              "key": "acme/shop#107",
+              "number": 107,
+              "title": "PR 107",
+              "url": "https://github.com/acme/shop/pull/107",
+              "draft": false,
+              "state": "OPEN",
+              "chips": [
+                {
+                  "text": "no reviewer",
+                  "tone": "warn"
+                }
+              ],
+              "attention": false
+            }
+          ],
+          "target": {
+            "kind": "pr",
+            "repo": "acme/shop",
+            "number": 107,
+            "title": "PR 107",
+            "url": "https://github.com/acme/shop/pull/107",
+            "id": "PR_107",
+            "headRefName": "branch-107",
+            "baseRefName": "main",
+            "headRefOid": "oid107",
+            "mergeMethod": "squash",
+            "stack": [
+              {
+                "number": 107,
+                "head": "branch-107",
+                "base": "main"
+              }
+            ]
+          },
+          "othersActivityAt": "1970-01-01T00:00:00Z",
+          "mineAt": "2026-11-13T12:00:00.000Z"
+        }
+      ],
+      "reviewers": {},
+      "assigned": [],
+      "unclaimed": [
+        {
+          "key": "acme/shop#93",
+          "repo": "acme/shop",
+          "number": 93,
+          "title": "acme/shop#93",
+          "url": "https://github.com/acme/shop/issues/93",
+          "createdAt": "2026-10-01T00:00:00Z",
+          "sources": [],
+          "openPrs": []
+        }
+      ],
+      "projects": []
+    }
+  }
+}

@@ -10,7 +10,7 @@ import type { MockHost } from "./mock/source";
 import type { Port } from "./port";
 import type { AttentionService } from "./service";
 import { SETTLE_MS } from "./view";
-import { at, deferred, finished, fixtureHas, harness, MINUTE, notedOn, onMock, settle, START, stateBefore } from "./test-harness";
+import { at, deferred, fixtureHas, harness, MINUTE, onMock, settle, START } from "./test-harness";
 
 const KEY = `${REPO}#101`; // a PR of mine in Doing
 
@@ -671,41 +671,5 @@ describe("asking to close an issue", () => {
     await start();
     const closed = await service.act(`${REPO}#152`, async () => {}, { kind: "finished" });
     expect(closed.history.find((item) => item.key === `${REPO}#152`)?.children.map((child) => child.number)).toEqual([901]);
-  });
-});
-
-describe("after an upgrade", () => {
-  it("PRIV-01, ATT-08, FRESH-02, HIS-07: what an earlier version saved shows before any fetch works", async () => {
-    const { service, mock, start } = onMockGitHub({}, { state: stateBefore });
-    for (const feed of ["live", "history"] as const) mock.hold(feed);
-    await start();
-    const view = await service.get(undefined, true);
-    expect(view.doing.flatMap((section) => section.items).map((item) => item.key)).toEqual(["acme/shop#122"]);
-    expect(view.dismissed.doing).toBe(1);
-    const keys = view.history.map((item) => item.key);
-    // Merged a moment ago, closed when asked, fetched; #179's handover is cleared, so it's in its week.
-    for (const key of ["acme/shop#109", "acme/shop#153", "acme/shop#183"]) expect(keys).toContain(key);
-    expect(view.history.filter((item) => item.change).map((item) => item.section)).toContain("handed_off");
-    expect(view.closeAsks?.map((ask) => ask.key)).toEqual(["acme/shop#154"]);
-    expect(view.assigned.map((issue) => issue.key)).toEqual(["acme/shop#201"]);
-    expect(view.unclaimed.map((issue) => issue.key)).toEqual(["acme/shop#202"]);
-    expect(view.kept?.map((row) => row.name)).toEqual(["tax-tables"]);
-    expect(view).toMatchObject({ scopes: ["Mobile app"], sources: ["repo:acme/shop"], historyFilter: ["reviewed"], unclaimedByRepo: true, newIssue: { repo: "acme/shop", profileId: "profile" } });
-    expect(service.groupKeysOf("acme/shop#103")).toContain("acme/shop#90");
-  });
-
-  it("PRIV-01: another account than the saved list's is shown nothing of the last one's; with none known nothing is lost", async () => {
-    const upgraded = async (state: unknown) => {
-      const h = onMockGitHub({ refreshMinutes: 60 }, { state });
-      Object.assign(h.mock.has, { login: "someone", down: { history: "down" } });
-      await h.start();
-      return h.service.get("live");
-    };
-    const changed = await upgraded(stateBefore);
-    expect(changed).toMatchObject({ login: "someone", pending: 0, history: [] });
-    expect(changed.kept).toHaveLength(1);
-    const unknown = await upgraded({ ...stateBefore, live: null });
-    expect(finished(unknown)).toContain("acme/shop#183");
-    expect(notedOn(unknown)).not.toEqual([]);
   });
 });

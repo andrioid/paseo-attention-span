@@ -24,6 +24,7 @@
     "!shared/test-builders.ts",
     "!server/test-harness.ts",
     "!server/github/fake.ts",
+    "!server/fixtures/",
     "assets/",
     "requirements.yaml",
     "docs/architecture.md",

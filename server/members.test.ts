@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AttentionView } from "../shared/attention";
-import { changeModel, conversationModel, issue, personAt } from "../shared/test-builders";
+import { changeModel, conversationModel, personAt } from "../shared/test-builders";
 import type { Change as ChangeModel, Message } from "./model";
 import { doing, finished, MINUTE, now, type OnMock, onMock, START } from "./test-harness";
 import type { Change } from "./source-feeds";
@@ -198,64 +198,13 @@ describe("a dismissed change", () => {
     expect(shown(await as("me", A))).toEqual([]);
   });
 
-  it.each([
-    ["an issue leads", [pr(A), pr(B)], [A, B], [pr(A, closes(I)), pr(B, closes(I))]],
-    ["are a stack", [pr(A, commented(1)), failing(B, commented(0.5))], [A, B], [pr(A, commented(1)), failing(B, { ...above(A), ...commented(0.5) })]],
-  ])("ATT-08: those %s since stay dismissed in an earlier version, and here after it, unless taken back before", async (_what, apart, dismissed, together) => {
-    // It knows each card by its leader, and reads and saves these of an entry only.
-    const leader = together[0].linkedIssues.length ? I : A;
-    const earlier = async (h: OnMock) => {
-      const saved = JSON.parse(JSON.stringify(h.saved.at(-1)));
-      const { at, section, mine } = saved.dismissed[key(leader)] ?? {};
-      return onMock({ mine: together }, { state: { ...saved, dismissed: at ? { [key(leader)]: { at, section, mine } } : {} } });
-    };
-    const h = await onMock({ mine: apart });
-    for (const number of dismissed) await h.service.dismiss(key(number));
-    expect(shown(await h.refresh({ mine: together }))).toEqual([]);
-    const after = await earlier(h);
-    expect(shown(await now(after.service))).toEqual([]);
-    expect(shown(await after.refresh({ mine: together }))).toEqual([]);
-    // Here each is only what it was, after a restart too: news since its own brings it back, and taken back it's gone.
-    const restarted = () => onMock({ mine: together }, { state: JSON.parse(JSON.stringify(h.saved.at(-1))) });
-    expect(shown(await (await restarted()).refresh({ mine: [{ ...together[0], ...commented(0.7) }, together[1]] }))).toEqual([leader]);
-    const again = await restarted();
-    for (const number of dismissed) await again.service.undismiss(key(number));
-    expect(shown(await now(again.service))).toEqual([leader]);
-    expect(shown(await now((await earlier(again)).service))).toEqual([leader]);
-  });
-
-  it("ATT-08: a stack shown again because one of it was taken back shows in an earlier version too, and here after it", async () => {
+  it("ATT-08: a stack shown again because one of it was taken back keeps the other dismissed by itself, also after a restart", async () => {
     const stack = [pr(A), pr(B, above(A))];
     const h = await onMock({ mine: [pr(A), pr(B)] });
     for (const number of [A, B]) await h.service.dismiss(key(number));
     expect(shown(await h.refresh({ mine: stack }))).toEqual([]);
     expect(shown(await h.service.undismiss(key(B)))).toEqual([A]);
-    const saved = JSON.parse(JSON.stringify(h.saved.at(-1)));
-    // What it goes by there: others' activity since, on the card its leader's entry is for.
-    const [card] = saved.live.attention.items;
-    const { at, section, mine } = saved.dismissed[key(A)];
-    expect(card.othersActivityAt > at).toBe(true);
-    expect(shown(await now((await onMock({ mine: stack }, { state: { ...saved, dismissed: { [key(A)]: { at, section, mine } } } })).service))).toEqual([A]);
-    // Here A is still dismissed by itself.
-    expect(shown(await (await onMock({ mine: stack }, { state: saved })).refresh({ mine: [pr(A), pr(B)] }))).toEqual([B]);
-  });
-
-  it("ATT-08: one an earlier version dismissed, by its leader alone, is dismissed with every change it had", async () => {
-    const card = [pr(A, closes(I)), pr(B, closes(I))];
-    const first = await onMock({ mine: card });
-    await first.service.dismiss(key(I));
-    const { hosts: _, ...saved } = JSON.parse(JSON.stringify(first.saved.at(-1))) as Record<string, unknown>;
-    const { at, section, mine } = (saved.dismissed as Record<string, { at: string; section: string; mine: string }>)[key(A)];
-    const state = { ...saved, dismissed: { [key(I)]: { at, section, mine } } };
-    for (const from of [state, { ...state, live: null }]) {
-      const h = await onMock({ mine: card }, { state: from });
-      expect(shown(await now(h.service))).toEqual([]);
-      expect(shown(await h.refresh({ mine: card.map((of) => ({ ...of, ...closes(J) })) }))).toEqual([]);
-      expect(shown(await h.service.undismiss(key(I)))).toEqual([J]);
-      const again = await onMock({ mine: card }, { state: from });
-      await again.service.restoreDismissed("doing");
-      expect(shown(await again.refresh({ mine: card }))).toEqual([I]);
-    }
+    expect(shown(await (await onMock({ mine: stack }, { state: JSON.parse(JSON.stringify(h.saved.at(-1))) })).refresh({ mine: [pr(A), pr(B)] }))).toEqual([B]);
   });
 });
 
@@ -356,51 +305,6 @@ describe("what I just did", () => {
     expect(chips(await h.refresh({ mine: [pr(A, closes(J)), pr(B, closes(I))] }), J)).toContain("updating");
     const view = await did(h, J, A, null);
     expect([chips(view, J)?.includes("updating"), view.pending]).toEqual([false, 0]);
-  });
-
-  it.each([
-    ["by its card", (entry: object) => ({ [key(I)]: entry })],
-    ["by its card, with the change", (entry: object) => ({ [key(I)]: { ...entry, on: key(A) } })],
-  ])("FRESH-02: an earlier version's, kept %s, shows, moves with its change and can be taken back", async (_what, pending) => {
-    const first = await onMock({ mine: [pr(A, closes(I)), pr(B, closes(I))] });
-    await did(first, I, A, updating);
-    const saved = JSON.parse(JSON.stringify(first.saved.at(-1)));
-    for (const { target: of } of saved.live.attention.items) delete of.key;
-    const { at, effect } = saved.pending[key(I)];
-    const h = await onMock({ mine: [pr(A, closes(I)), pr(B, closes(I))] }, { state: { ...saved, pending: pending({ at, effect }) } });
-    expect(chips(await now(h.service), I)).toContain("updating");
-    expect(chips(await h.refresh({ mine: [pr(A, closes(J)), pr(B, closes(I))] }), J)).toContain("updating");
-    expect((await did(h, J, A, null)).pending).toBe(0);
-  });
-
-  it("FRESH-02: in an earlier version, what I just did shows on the card its change is on now, and a merge takes no other card off", async () => {
-    const [before, after] = [
-      [pr(A, closes(I)), pr(B, closes(I))],
-      [pr(A, closes(J)), pr(B, closes(I))],
-    ];
-    // It looks by a card's key alone.
-    const there = async (change: Change) => {
-      const h = await onMock({ mine: before });
-      await did(h, I, A, change);
-      await h.refresh({ mine: after });
-      const { pending } = JSON.parse(JSON.stringify(h.saved.at(-1))) as { pending: object };
-      return [I, J].map((number) => key(number) in pending);
-    };
-    expect([await there(updating), await there({ kind: "finished" })]).toEqual([
-      [false, true],
-      [false, false],
-    ]);
-  });
-
-  it("FRESH-02: an issue an earlier version claimed stays mine, though a pull request is grouped under it", async () => {
-    const first = await onMock({ mine: [pr(A, closes(I))] });
-    await did(first, I, A, updating);
-    const saved = JSON.parse(JSON.stringify(first.saved.at(-1)));
-    for (const { target: of } of saved.live.attention.items) delete of.key;
-    saved.live.attention.unclaimed = [issue(key(I))];
-    const h = await onMock({ mine: [pr(A, closes(I))] }, { state: { ...saved, pending: { [key(I)]: { at: saved.pending[key(I)].at, effect: { kind: "claimed" } } } } });
-    const { assigned, unclaimed } = await now(h.service);
-    expect([assigned.map((one) => one.number), unclaimed.map((one) => one.number)]).toEqual([[I], []]);
   });
 
   it("FRESH-02, HIS-01: merged from a screen that shows its old leader, only it is finished", async () => {
