@@ -1,261 +1,205 @@
 import { describe, expect, it } from "vitest";
-import { type Attention, type Item, liftActive, type NextUpIssue, type WaitingOn } from "../shared/attention";
-import { AttentionConfig } from "../shared/config";
+import { type AttentionView, type Item, liftActive } from "../shared/attention";
 import { cardWhen } from "../shared/item-view";
-import { agent, issue, item, viewMeta } from "../shared/test-builders";
-import { applyPending, buildView, dismissedIn, doneItem, isPending, type Pending, SETTLE_MS } from "./view";
+import { agent, changeModel, closedIssueModel, conversationModel, issueModel, messageModel, personAt } from "../shared/test-builders";
+import type { Change, Message, Person } from "./model";
+import type { Change as Did } from "./source-feeds";
+import { SETTLE_MS } from "./view";
+import type { MockHas } from "./mock/source";
+import { doing, finished, now, type OnMock, onMock, START } from "./test-harness";
 
-const meta = viewMeta({ feed: { fetchedAt: null, refreshing: false, error: null } });
+// The screen as the service shows it after taps and refreshes of the mock GitHub: what's dismissed, how Waiting is grouped,
+// what I just did until GitHub has it, and History's weeks.
 
-const attention = (items: Item[]): Attention => ({ login: "me", items, assigned: [], unclaimed: [] });
+const REPO = "acme/shop";
+const key = (number: number) => `${REPO}#${number}`;
+const daysAgo = (days: number) => new Date(START - days * 86_400_000).toISOString();
+const [me, alice, bob] = [personAt("me"), personAt("alice"), personAt("bob")];
+const team: Person = { ...personAt("acme/frontend"), kind: "team" };
+const copilot: Person = { ...personAt("copilot"), kind: "bot" };
 
-describe("dismiss", () => {
-  it("ATT-08: hides a dismissed item until someone else acts on it or its reason changes", () => {
-    const dismissed = { a: { at: "2026-10-01T00:00:00Z", section: "reply" as const } };
-    const hidden = buildView(attention([item("a", "reply", { othersActivityAt: "2026-10-01T00:00:00Z" })]), [], dismissed, meta);
-    expect(hidden).toMatchObject({ count: 0, dismissed: { doing: 1, waiting: 0 }, doing: [] });
+const pushed = (days: number) => ({ lastCommitAt: daysAgo(days), pushedAt: daysAgo(days) });
+// A PR of mine, nobody asked, pushed a day ago, passing unless `checks` says, unless `fields` says otherwise.
+const pr = (number: number, fields: Partial<Change> = {}, checks: Change["checks"] = "passing"): Change =>
+  changeModel(key(number), me, {
+    id: `PR_${number}`,
+    title: `PR ${number}`,
+    createdAt: daysAgo(2),
+    updatedAt: daysAgo(1),
+    headCommit: `oid${number}`,
+    decision: "undecided",
+    ...pushed(1),
+    checks,
+    ...fields,
+  });
+const asking = (...who: Person[]) => ({ requested: who });
+let comments = 0;
+const comment = (author: Person, body: string, days: number, fields: Partial<Message> = {}) => messageModel(author, body, daysAgo(days), { id: `IC_${++comments}`, ...fields });
+// alice's issue, where these are the last comments.
+const thread = (number: number, messages: Message[]) =>
+  conversationModel(key(number), alice, messages, { title: `Issue ${number}`, opening: { author: alice, body: "", createdAt: daysAgo(20), mention: null } });
+// My question there tagging `who`, `days` ago.
+const asked = (number: number, days: number, ...who: Person[]) => thread(number, [comment(me, "which one?", days, { tags: who })]);
+const issue = (number: number, fields = {}) => issueModel(key(number), { id: `I_${number}`, title: `Issue ${number}`, ...fields });
 
-    const newActivity = buildView(attention([item("a", "reply", { othersActivityAt: "2026-10-02T00:00:00Z" })]), [], dismissed, meta);
-    expect(newActivity.count).toBe(1);
+const numbers = (items: { number: number }[]) => items.map((item) => item.number);
+const cards = (view: AttentionView) => view.doing.flatMap((section) => section.items);
+const card = (view: AttentionView, number: number) => cards(view).find((item) => item.number === number)!;
+const groups = (view: AttentionView) => view.waiting.map((group) => [group.who?.login ?? null, numbers(group.items)]);
+// The screen once GitHub has `live`.
+const shown = async (live: MockHas["live"]) => now((await onMock(live)).service);
+const done = (view: AttentionView, number: number) => view.history.find((item) => item.section === "done" && item.number === number);
 
-    const newReason = buildView(attention([item("a", "ci", { othersActivityAt: "2026-10-01T00:00:00Z" })]), [], dismissed, meta);
-    expect(newReason.doing.map((section) => section.id)).toEqual(["ci"]);
+describe("dismissed", () => {
+  it("ATT-08: a card stays hidden, counted as dismissed, until someone else acts on it or its reason changes", async () => {
+    const failing = (fields = {}) => pr(1, fields, "failing");
+    const h = await onMock({ mine: [failing()] });
+    await h.service.dismiss(key(1));
+    expect(await h.refresh({ mine: [failing()] })).toMatchObject({ count: 0, doing: [], dismissed: { doing: 1, waiting: 0 } });
+    expect(doing(await h.refresh({ mine: [failing({ comments: [comment(alice, "flaky?", 0.1)] })] }))).toEqual([key(1)]);
+    await h.service.dismiss(key(1));
+    expect((await h.refresh({ mine: [pr(1, { decision: "approved" })] })).doing.map((section) => section.id)).toEqual(["ready"]);
   });
 
-  it("ATT-08, WAI-01: a dismissed wait stays hidden until I add words or push to it", () => {
-    const at = "2026-10-01T00:00:00Z";
-    const dismissed = { q: { at: "1970-01-01T00:00:00Z", section: "wait_answer" as const, mine: at } };
-    const asked = (mineAt: string) => item("q", "wait_answer", { othersActivityAt: "1970-01-01T00:00:00Z", mineAt, wait: { reason: "tagged", since: mineAt } });
-    expect(buildView(attention([asked(at)]), [], dismissed, meta)).toMatchObject({ waiting: [], dismissed: { doing: 0, waiting: 1 } });
-    expect(buildView(attention([asked("2026-10-03T00:00:00Z")]), [], dismissed, meta).waiting.flatMap((group) => group.items.map((i) => i.key))).toEqual(["q"]);
+  it("ATT-08, WAI-01: a dismissed wait stays hidden until I push to it", async () => {
+    const h = await onMock({ mine: [pr(1, { ...asking(bob), ...pushed(2) })] });
+    await h.service.dismiss(key(1));
+    expect(await h.refresh({ mine: [pr(1, { ...asking(bob), ...pushed(2) })] })).toMatchObject({ waiting: [], dismissed: { doing: 0, waiting: 1 } });
+    expect(groups(await h.refresh({ mine: [pr(1, { ...asking(bob), ...pushed(0.5) })] }))).toEqual([["bob", [1]]]);
   });
 
-  it("ATT-08, PRS-15: each tab counts its own dismissed items; my Doing PR that waits on others counts in both", () => {
-    const at = "2026-10-01T00:00:00Z";
-    const items = [
-      item("d", "ci", { othersActivityAt: at }),
-      item("w", "wait_answer", { othersActivityAt: at }),
-      item("both", "ready", { othersActivityAt: at, wait: { reason: "review", since: at }, waitingOn: [{ login: "bob", team: false, since: at }] }),
-    ];
-    const dismissed = Object.fromEntries(items.map((i) => [i.key, { at, section: i.section }]));
-    expect(buildView(attention(items), [], dismissed, meta).dismissed).toEqual({ doing: 2, waiting: 2 });
-    expect(
-      dismissedIn(items, dismissed, "waiting")
-        .map((i) => i.key)
-        .sort(),
-    ).toEqual(["both", "w"]);
+  it("ATT-08, PRS-15: each tab counts its own; my Doing PR that waits on whom I asked counts in both and leaves both; Waiting's Show again brings back Waiting's", async () => {
+    const h = await onMock({ mine: [pr(1, {}, "failing"), pr(2, { decision: "approved", ...asking(bob) })], involved: [asked(70, 1)] });
+    for (const number of [1, 2, 70]) await h.service.dismiss(key(number));
+    const view = await h.refresh({ mine: [pr(1, {}, "failing"), pr(2, { decision: "approved", ...asking(bob) })], involved: [asked(70, 1)] });
+    expect([view.dismissed, doing(view), view.waiting]).toEqual([{ doing: 2, waiting: 2 }, [], []]);
+    const back = await h.service.restoreDismissed("waiting");
+    expect([back.dismissed, doing(back), groups(back)]).toEqual([
+      { doing: 1, waiting: 0 },
+      [key(2)],
+      [
+        ["bob", [2]],
+        [null, [70]],
+      ],
+    ]);
   });
 
-  it("ATT-09: counts what is visible in Doing; other tabs get their own lists", () => {
-    const view = buildView(attention([item("a", "reply"), item("b", "drafts"), item("c", "wait_ci")]), [item("d", "done")], {}, meta);
+  it("ATT-09: Doing counts what it shows; Waiting and History have their own lists", async () => {
+    const mention = thread(80, [comment(alice, "@me which one?", 0.5)]);
+    const h = await onMock({ mine: [pr(1, { draft: true }), pr(2, asking(bob), "pending")], mentions: [mention] });
+    h.mock.has.history = { closed: [closedIssueModel(key(90), daysAgo(1))] };
+    const view = await h.service.get("history");
     expect(view.count).toBe(2);
     expect(view.doing.map((section) => section.title)).toEqual(["Waiting for your reply", "In progress"]);
-    expect(view.waiting.map((group) => group.items.map((i) => i.key))).toEqual([["c"]]);
-    expect(view.history.map((h) => h.key)).toEqual(["d"]);
+    expect(groups(view)).toEqual([["bob", [2]]]);
+    expect(finished(view)).toEqual([key(90)]);
   });
 });
 
-describe("waiting", () => {
-  const who = (login: string, team = false): WaitingOn => ({ login, team, since: "x" });
-  const waiting = (key: string, section: Item["section"], since: string, people: WaitingOn[] = []): Item => ({
-    ...item(key, section),
-    waitingOn: people.length ? people : undefined,
-    wait: { reason: "review", since },
-  });
-  const waitingOf = (items: Item[]) => buildView(attention(items), [], {}, meta).waiting;
-  const groups = (items: Item[]) => waitingOf(items).map((group) => [group.who?.login ?? null, group.items.map((i) => i.key)]);
-
-  it("WAI-01: groups by who it waits on, whoever blocks the most first, ties by longest wait, each one's work oldest first, and the rest last", () => {
-    const items = [
-      waiting("a", "wait_review", "2026-10-03", [who("bob")]),
-      waiting("b", "wait_answer", "2026-10-02", [who("alice"), who("bob")]),
-      waiting("c", "wait_ci", "2026-10-01"),
-      waiting("d", "wait_review", "2026-10-04", [who("acme/frontend", true)]),
-    ];
-    expect(groups(items)).toEqual([
-      ["bob", ["b", "a"]],
-      ["alice", ["b"]],
-      ["acme/frontend", ["d"]],
-      [null, ["c"]],
+describe("Waiting", () => {
+  it("WAI-01: groups by whom it waits on, whoever blocks the most first, ties by longest wait, each one's work oldest first, the rest last", async () => {
+    const view = await shown({ mine: [pr(1, { ...asking(bob), ...pushed(2) }), pr(4, { ...asking(team), ...pushed(1) })], involved: [asked(70, 3, alice, bob), asked(71, 4)] });
+    expect(groups(view)).toEqual([
+      ["bob", [70, 1]],
+      ["alice", [70]],
+      ["acme/frontend", [4]],
+      [null, [71]],
     ]);
   });
 
-  it("WAI-03: a login that's a requested bot anywhere is a bot, even where it was only tagged first", () => {
-    const tagged = waiting("a", "wait_answer", "2026-10-01", [who("copilot")]);
-    const requested = waiting("b", "wait_review", "2026-10-02", [{ ...who("copilot"), bot: true }]);
-    expect(waitingOf([tagged, requested])[0].who).toMatchObject({ login: "copilot", bot: true });
-    expect(tagged.waitingOn![0].bot).toBeUndefined();
+  it("WAI-01, WAI-03: bots come after people, however much they block; a login requested as a bot anywhere is a bot, where only tagged too", async () => {
+    const view = await shown({ mine: [pr(1, { ...asking(copilot), ...pushed(2) }), pr(2, { ...asking(copilot), ...pushed(1.5) }), pr(3, asking(bob))], involved: [asked(70, 3, personAt("copilot"))] });
+    expect(groups(view)).toEqual([
+      ["bob", [3]],
+      ["copilot", [70, 1, 2]],
+    ]);
+    expect(view.waiting[1].who).toMatchObject({ login: "copilot", bot: true });
   });
 
-  it("WAI-01: bots come after people and teams, however much they block, as they can't be nudged", () => {
-    const copilot = { ...who("copilot"), bot: true };
-    const items = [waiting("a", "wait_review", "2026-10-01", [copilot]), waiting("b", "wait_review", "2026-10-02", [copilot]), waiting("c", "wait_review", "2026-10-03", [who("bob")])];
-    expect(groups(items)).toEqual([
-      ["bob", ["c"]],
-      ["copilot", ["a", "b"]],
+  it("WAI-01: someone tagged by another spelling of their name is one person; a team is apart from a person of its name", async () => {
+    const view = await shown({ mine: [pr(1, { ...asking(alice), ...pushed(2) }), pr(2, asking({ ...personAt("alice"), kind: "team" }))], involved: [asked(70, 3, personAt("Alice"))] });
+    expect(view.waiting.map((group) => [group.who?.login.toLowerCase(), group.who?.team, numbers(group.items)])).toEqual([
+      ["alice", false, [70, 1]],
+      ["alice", true, [2]],
     ]);
   });
 
-  it("WAI-01: work with a session that needs me leads, then one that's working; a seen, finished one stays put", () => {
-    const items = ["a", "b", "c", "d"].map((key) => waiting(key, "wait_review", "2026-10-01"));
-    const agents = [agent("b", "b"), agent("c", "c", { status: "running" }), agent("d", "d", { requiresAttention: true })];
-    expect(liftActive(items, agents).map((i) => i.key)).toEqual(["d", "c", "a", "b"]);
+  it("WAI-01, PRS-15: my PR in Doing that waits on whom I asked is in Waiting too, mixed in by wait, and counts once in Doing", async () => {
+    const view = await shown({ mine: [pr(1, { decision: "approved", ...asking(bob), ...pushed(5) }), pr(2, { ...asking(bob), ...pushed(1) })] });
+    expect([view.count, groups(view)]).toEqual([1, [["bob", [1, 2]]]]);
   });
 
-  it("PRS-15, ATT-08: dismissing my PR in Doing hides it from Waiting too", () => {
-    const ready = { ...waiting("a", "ready", "2026-10-01", [who("bob")]), othersActivityAt: "2026-10-01T00:00:00Z" };
-    const view = buildView(attention([ready]), [], { a: { at: "2026-10-02T00:00:00Z", section: "ready" } }, meta);
-    expect(view.waiting).toEqual([]);
-  });
-
-  it("WAI-01: someone tagged by another spelling of their name is one person; a team is apart from a person of its name", () => {
-    const items = [
-      waiting("a", "wait_answer", "2026-10-01", [who("Alice")]),
-      waiting("b", "wait_review", "2026-10-02", [who("alice")]),
-      waiting("c", "wait_review", "2026-10-03", [who("alice", true)]),
-    ];
-    expect(groups(items)).toEqual([
-      ["Alice", ["a", "b"]],
-      ["alice", ["c"]],
-    ]);
-  });
-
-  it("WAI-01, PRS-15: my PR in Doing that waits on whom I asked is in Waiting too, mixed in by wait, and counts once in Doing", () => {
-    const view = buildView(attention([waiting("a", "ready", "2026-10-01", [who("bob")]), waiting("b", "wait_review", "2026-10-05", [who("bob")])]), [], {}, meta);
-    expect(view.count).toBe(1);
-    expect(view.waiting.map((group) => group.items.map((i) => i.key))).toEqual([["a", "b"]]);
-  });
-
-  it("PRS-15: my PR in Doing that waits on nobody stays out of Waiting", () => {
-    const view = buildView(attention([{ ...item("a", "ready", { othersActivityAt: "2026-10-01T00:00:00Z" }) }, { ...waiting("b", "ci", "2026-10-01"), waitingOn: undefined }]), [], {}, meta);
-    expect(view.count).toBe(2);
-    expect(view.waiting).toEqual([]);
+  it("WAI-01: on screen, work with a session that needs me leads, then one that's working; a seen, finished one stays put", async () => {
+    const h = await onMock({ mine: [1, 2, 3, 4].map((number) => pr(number, { ...asking(bob), ...pushed(5 - number) })) });
+    const [group] = (await h.service.get(undefined, true)).waiting;
+    const agents = [agent("b", key(2)), agent("c", key(3), { status: "running" }), agent("d", key(4), { requiresAttention: true })];
+    expect(numbers(liftActive(group.items, agents))).toEqual([4, 3, 1, 2]);
   });
 });
 
-describe("pending changes", () => {
-  const at = "2026-10-30T12:00:00.000Z";
-  const time = new Date(at).getTime();
-  const after = (ms: number) => new Date(time + ms).toISOString();
-  const issue = (key: string): NextUpIssue => ({ key, repo: "o/r", number: 2, title: key, url: "https://x/2", createdAt: at, sources: [], openPrs: [] });
-  const pending = (effect: Pending["effect"]): Pending => ({ at, effect });
-  const lists = (items: Item[], assigned: NextUpIssue[] = [], unclaimed: NextUpIssue[] = []): Attention => ({ login: "me", items, assigned, unclaimed });
+describe("what I just did", () => {
+  // A tap on `number`'s card that the mock GitHub does, as the plugin's server would ask it.
+  const tap = async (h: OnMock, number: number, does: (target: Item["target"]) => Promise<void>, change: Did) => {
+    const shown = cards(await h.service.get(undefined, true)).find((item) => item.number === number);
+    return h.service.act(key(number), () => does(shown?.target ?? { repo: REPO, number, kind: "issue", title: `Issue ${number}`, url: "u" }), change);
+  };
+  const source = (h: OnMock) => h.mock.source as Required<typeof h.mock.source>;
 
-  it("FRESH-02: a merged PR leaves Doing and shows in History at once", () => {
-    const pr = item("a", "ready");
-    const { attention, history } = applyPending(lists([pr, item("b", "ci")]), [item("old", "done")], { a: pending({ kind: "done", item: doneItem(pr, at) }) });
-    expect(attention!.items.map((i) => i.key)).toEqual(["b"]);
-    expect(history.map((i) => [i.key, i.section, i.closedAt])).toEqual([
-      ["a", "done", at],
-      ["old", "done", undefined],
-    ]);
+  it("FRESH-02: a merge leaves Doing and shows in History at once, and once History has it, it isn't there twice", async () => {
+    const h = await onMock({ mine: [pr(1, { decision: "approved" }), pr(2, {}, "failing")] });
+    const merged = await tap(h, 1, (target) => source(h).merge(target), { kind: "finished" });
+    expect([doing(merged), done(merged, 1)?.closedAt]).toEqual([[key(2)], new Date(START).toISOString()]);
+    await h.advance(SETTLE_MS);
+    expect(finished(await h.service.get(undefined, true))).toEqual([key(1)]);
   });
 
-  it("FRESH-02: once History has it, the prediction isn't shown twice", () => {
-    const pr = item("a", "ready");
-    const { history } = applyPending(lists([]), [item("a", "done")], { a: pending({ kind: "done", item: doneItem(pr, at) }) });
-    expect(history).toHaveLength(1);
+  it("FRESH-02: a merge History already lists under its issue isn't shown twice", async () => {
+    const h = await onMock({ mine: [pr(1, { decision: "approved", linkedIssues: [{ key: key(50), repo: REPO, number: 50, title: "Issue 50", url: "u" }] })] });
+    await tap(h, 50, (target) => source(h).merge({ ...target, number: 1 }), { kind: "finished" });
+    h.mock.has.history = { ...h.mock.has.history, closed: [closedIssueModel(key(50), daysAgo(0))] };
+    const view = await h.service.get("history");
+    expect(view.history.map((item) => [item.number, numbers(item.children)])).toEqual([[50, [1]]]);
   });
 
-  it("FRESH-02: an issue closed as not planned says so in History, once, in its line", () => {
-    const done = doneItem(issue("i"), at, true);
-    expect(done).toMatchObject({ kind: "issue", section: "done", chips: [] });
-    expect(cardWhen(done, new Date(at))).toMatch(/ as not planned$/);
+  it("FRESH-02, HIS-04, NXT-15: until History is fetched, an issue keeps the kind Next up showed, a PR's title prefix tells, and not planned is said once, in its line", async () => {
+    const h = await onMock({ mine: [pr(1, { title: "feat: export", decision: "approved" })], assigned: [issue(8, { type: "Bug" }), issue(9)] });
+    const { assigned } = await h.service.get(undefined, true);
+    await tap(h, 1, (target) => source(h).merge(target), { kind: "finished" });
+    await tap(h, 8, (target) => source(h).closeIssue(target, "completed"), { kind: "finished" });
+    const view = await tap(h, 9, (target) => source(h).closeIssue(target, "not_planned"), { kind: "finished", notPlanned: true });
+    expect(done(view, 1)?.chips.map((chip) => chip.text)).toEqual(["feature"]);
+    expect(done(view, 8)?.work).toEqual(assigned.find((one) => one.number === 8)!.work);
+    expect(done(view, 9)?.chips).toEqual([]);
+    expect(cardWhen(done(view, 9)!, new Date(START))).toMatch(/ as not planned$/);
   });
 
-  it("FRESH-02, HIS-04, NXT-15: until History is fetched, an issue keeps the kind Next up showed, and a PR's title prefix tells", () => {
-    expect(doneItem({ ...issue("i"), work: { name: "bug", kind: "bug" } }, at)).toMatchObject({ work: { kind: "bug" }, chips: [{ text: "bug" }] });
-    expect(doneItem({ ...issue("i"), work: { name: "spike" } }, at)).toMatchObject({ work: { name: "spike" }, chips: [{ text: "spike" }] });
-    expect(doneItem({ ...item("a", "ready"), title: "feat: export" }, at)).toMatchObject({ work: { kind: "feature" }, chips: [{ text: "feature" }] });
-    expect(doneItem(issue("i"), at, true)).toMatchObject({ notPlanned: true });
-    expect(doneItem(item("a", "ready"), at).work).toBeUndefined();
+  it("FRESH-02: a closed item leaves every list; claim and unclaim move the issue", async () => {
+    const h = await onMock({ mine: [pr(1, { draft: true })], assigned: [issue(8)], unclaimed: [issue(9), issue(10)] });
+    await tap(h, 1, (target) => source(h).close(target), { kind: "gone" });
+    await tap(h, 8, (target) => source(h).unclaim(target), { kind: "unclaimed" });
+    await tap(h, 9, (target) => source(h).claim(target), { kind: "claimed" });
+    const view = await tap(h, 10, (target) => source(h).closeIssue(target, "completed"), { kind: "gone" });
+    expect([doing(view), numbers(view.assigned), numbers(view.unclaimed)]).toEqual([[], [9], [8]]);
   });
 
-  it("FRESH-02: a merged PR History already lists under its issue isn't shown twice", () => {
-    const pr = item("a", "ready");
-    const issueDone = { ...item("i", "done"), kind: "issue" as const, children: [{ key: "a", number: 1, title: "a", url: "u", draft: false, chips: [], attention: false }] };
-    const { history } = applyPending(lists([]), [issueDone], { a: pending({ kind: "done", item: doneItem(pr, at) }) });
-    expect(history.map((i) => i.key)).toEqual(["i"]);
-  });
-
-  it("FRESH-02: a closed item leaves every list; claim and unclaim move the issue", () => {
-    const shown = applyPending(lists([item("pr", "drafts")], [issue("mine"), issue("back")], [issue("take"), issue("shut")]), [], {
-      pr: pending({ kind: "gone" }),
-      take: pending({ kind: "claimed" }),
-      back: pending({ kind: "unclaimed" }),
-      shut: pending({ kind: "gone" }),
-    }).attention!;
-    expect(shown.items).toEqual([]);
-    expect(shown.assigned.map((i) => i.key)).toEqual(["mine", "take"]);
-    expect(shown.unclaimed.map((i) => i.key)).toEqual(["back"]);
-  });
-
-  it("FRESH-02: a change whose outcome is uncertain keeps the card in place, with a chip", () => {
-    const chip = { text: "rerunning", tone: "neutral" as const };
-    const shown = applyPending(lists([item("a", "ci")]), [], { a: pending({ kind: "chip", chip }) }).attention!;
-    expect(shown.items[0]).toMatchObject({ section: "ci", chips: [chip] });
-    const again = applyPending(shown, [], { a: pending({ kind: "chip", chip }) }).attention!;
-    expect(again.items[0].chips).toHaveLength(1);
-  });
-
-  it("FRESH-02: shown until a fetch begun after GitHub caught up, or ten minutes at most", () => {
-    const gone = pending({ kind: "gone" });
-    expect(isPending(gone, { live: after(1_000), history: null }, time + 5_000)).toBe(true);
-    expect(isPending(gone, { live: after(SETTLE_MS), history: null }, time + SETTLE_MS + 5_000)).toBe(false);
-    expect(isPending(gone, { live: null, history: null }, time + 10 * 60_000)).toBe(false);
-    const done = pending({ kind: "done", item: doneItem(item("a", "ready"), at) });
-    expect(isPending(done, { live: after(SETTLE_MS), history: after(1_000) }, time + SETTLE_MS + 5_000)).toBe(true);
-    expect(isPending(done, { live: after(SETTLE_MS), history: after(SETTLE_MS) }, time + SETTLE_MS + 5_000)).toBe(false);
+  it("FRESH-02: one whose outcome is uncertain keeps its card in place with a chip, once however often it's tapped", async () => {
+    const h = await onMock({ mine: [pr(1, {}, "failing")] });
+    const rerunning: Did = { kind: "chip", chip: { text: "rerunning", tone: "neutral" } };
+    await tap(h, 1, (target) => source(h).rerunFailed(target, []), rerunning);
+    const view = await tap(h, 1, (target) => source(h).rerunFailed(target, []), rerunning);
+    expect([card(view, 1).section, card(view, 1).chips.filter((chip) => chip.text === "rerunning")]).toEqual(["ci", [rerunning.chip]]);
   });
 });
 
 describe("History's weeks", () => {
-  it("HIS-01: a fetch from before a new week began shows only the weeks it is now, in the device's time zone", () => {
-    const now = new Date("2026-11-15T16:00:00Z"); // Monday 01:00 in Tokyo, a new week; still Sunday in UTC
-    const view = (timeZone: string) =>
-      buildView(
-        null,
-        [item("old", "done", { closedAt: "2026-11-09T02:00:00Z" }), item("new", "done", { closedAt: "2026-11-15T16:00:00Z" })],
-        {},
-        viewMeta({ config: AttentionConfig.parse({ historyWeeks: 1 }) }),
-        undefined,
-        now,
-        timeZone,
-      ).history.map((shown) => shown.key);
-    expect(view("Asia/Tokyo")).toEqual(["new"]);
-    expect(view("UTC")).toEqual(["old", "new"]);
-  });
-});
-
-describe("asking to close an issue", () => {
-  // A fixed clock, so merges stay within History's weeks whatever today is.
-  const now = new Date("2026-11-14T12:00:00Z");
-
-  it("ATT-24: doesn't ask while a PR is open for the issue, mine or anyone's, or once the live refresh found it closed; a mention alone doesn't stop it", () => {
-    const ask = { key: "acme/shop#12", repo: "acme/shop", number: 12, title: "Export", url: "u", prs: [], mergedAt: "2026-11-01T00:00:00Z" };
-    const asks = (live: Attention) => buildView(live, [], {}, { ...meta, closeAsks: [ask] }, undefined, now).closeAsks?.map((a) => a.number);
-    const pr = { key: "acme/shop#40", number: 40, title: "Step", url: "u", draft: false, chips: [], attention: false };
-    expect(asks(attention([item("ACME/shop#12", "ci", { kind: "issue", children: [pr] })]))).toEqual([]);
-    expect(asks({ ...attention([]), unclaimed: [issue("acme/shop#12", { openPrs: [{ number: 41, url: "u", author: "alice" }] })] })).toEqual([]);
-    expect(asks({ ...attention([]), askOff: ["acme/shop#12"] })).toEqual([]);
-    expect(asks(attention([item("acme/shop#12", "reply", { kind: "issue" })]))).toEqual([12]);
-  });
-
-  it("ATT-24, HIS-01: only what merged within History's weeks asks, as History shows it", () => {
-    const pr = (number: number, mergedAt: string) => ({ key: `acme/shop#${number}`, number, title: "t", url: "u", draft: false, chips: [], attention: false, mergedAt });
-    const ask = (number: number, ...prs: ReturnType<typeof pr>[]) => ({ key: `acme/shop#${number}`, repo: "acme/shop", number, title: "t", url: "u", prs, mergedAt: prs.at(-1)!.mergedAt });
-    // Four weeks from Monday 19 October.
-    const asks = [ask(12, pr(34, "2026-10-10T00:00:00Z")), ask(13, pr(35, "2026-10-10T00:00:00Z"), pr(36, "2026-11-10T00:00:00Z"))];
-    const view = buildView(attention([]), [], {}, { ...meta, closeAsks: asks }, undefined, now);
-    expect(view.closeAsks?.map((a) => [a.number, a.prs.map((p) => p.number)])).toEqual([[13, [36]]]);
-  });
-
-  it("ATT-24: Next up keeps an issue it asks about, saying its PRs merged", () => {
-    const ask = { key: "acme/shop#12", repo: "acme/shop", number: 12, title: "Export", url: "u", prs: [], mergedAt: "2026-11-01T00:00:00Z" };
-    const view = buildView({ ...attention([]), assigned: [issue("acme/shop#12"), issue("acme/shop#13")] }, [], {}, { ...meta, closeAsks: [ask] }, undefined, now);
-    expect(view.assigned.map((next) => [next.key, !!next.prsMerged])).toEqual([
-      ["acme/shop#12", true],
-      ["acme/shop#13", false],
-    ]);
+  it("HIS-01: a fetch from before a new week began shows only the weeks it is now, in the device's time zone", async () => {
+    const h = await onMock({}, { config: { historyWeeks: 1 } });
+    h.mock.has.history = { closed: [closedIssueModel(key(1), "2026-11-09T02:00:00Z"), closedIssueModel(key(2), "2026-11-15T16:00:00Z")] };
+    await h.service.get("history");
+    // Monday 01:00 in Tokyo, a new week; still Sunday in UTC.
+    h.jump(Date.parse("2026-11-15T16:00:00Z") - START);
+    const shown = async (timeZone: string) => numbers((await h.service.get(undefined, true, timeZone)).history);
+    expect(await shown("Asia/Tokyo")).toEqual([2]);
+    expect(await shown("UTC")).toEqual([2, 1]);
   });
 });

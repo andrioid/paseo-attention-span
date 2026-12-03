@@ -3,7 +3,7 @@ import { type AttentionView, newerView } from "../shared/attention";
 import { historyWeeks } from "../shared/history-report";
 import { GITHUB_HOST } from "../shared/identity";
 import { closedBranches, PARENT_AGENT_LABEL } from "../shared/linked-sessions";
-import { closedIssueModel, endedModel, mergedChangeModel, paseoAgent, paseoWorkspace, personAt, startedAgent } from "../shared/test-builders";
+import { changeModel, closedIssueModel, conversationModel, endedModel, issueModel, mergedChangeModel, paseoAgent, paseoWorkspace, personAt, startedAgent } from "../shared/test-builders";
 import type { EndedChange, MergedChange, ReferencedIssue } from "./model";
 import { REPO } from "./mock/preview-github";
 import type { MockHost } from "./mock/source";
@@ -533,6 +533,43 @@ describe("asking to close an issue", () => {
     };
     await start();
     expect(asked(await service.get(undefined, true))).toEqual([]);
+  });
+
+  it("ATT-24: doesn't ask while the live lists have a PR open for it, mine under its card or anyone's on Next up; a mention alone doesn't stop it", async () => {
+    const { service, mock, start } = onIssue([merged(901, "2026-11-12T10:00:00Z")]);
+    await start();
+    const live = mock.has.live;
+    const ref = { key: ISSUE, repo: REPO, number: 900, title: "Export to CSV", url: "u900" };
+    const said = { author: personAt("alice"), body: "@me which format?", createdAt: at(-MINUTE), url: "u", reacted: false, asks: true, tags: [], mention: { text: "@me which format?", at: 0 } };
+    const found = (more: Partial<typeof live>) => void (mock.has.live = { ...live, ...more });
+    found({ mine: [...live.mine!, changeModel(`${REPO}#905`, personAt("me"), { id: "PR_905", linkedIssues: [ref] })] });
+    expect(asked(await service.get("live"))).toEqual([]);
+    found({ unclaimed: [...live.unclaimed!, issueModel(ISSUE, { id: "I_900", title: "Export to CSV", openChanges: [{ number: 906, url: "u", author: personAt("alice") }] })] });
+    expect(asked(await service.get("live"))).toEqual([]);
+    found({ mentions: [...live.mentions!, conversationModel(ISSUE, personAt("alice"), [said], { title: "Export to CSV" })] });
+    expect(asked(await service.get("live"))).toEqual([[ISSUE, [901]]]);
+  });
+
+  it("ATT-24, HIS-01: only what merged within History's weeks asks, as History shows it", async () => {
+    // Four weeks from Monday 19 October.
+    const other = { ...open(), key: `${REPO}#899`, number: 899 };
+    const { service, mock, start } = onIssue([merged(901, "2026-10-10T00:00:00Z"), merged(902, "2026-11-10T00:00:00Z")]);
+    mock.has.history = {
+      merged: [{ ...merged(903, "2026-10-10T00:00:00Z"), closing: [other.key] }, merged(901, "2026-10-10T00:00:00Z"), merged(902, "2026-11-10T00:00:00Z")],
+      referenced: { [ISSUE]: open(), [other.key]: other },
+    };
+    await start();
+    expect(asked(await service.get(undefined, true))).toEqual([[ISSUE, [902]]]);
+  });
+
+  it("ATT-24: Next up keeps an issue it asks about, saying its PRs merged", async () => {
+    // #152 is assigned to me in the fixture's live feed, as is #160.
+    const assigned = { ...open(), key: `${REPO}#152`, number: 152 };
+    const { service, start } = onIssue([{ ...merged(901, "2026-11-12T10:00:00Z"), closing: [assigned.key] }], assigned);
+    await start();
+    const shown = (await service.get(undefined, true)).assigned.map((next) => [next.number, !!next.prsMerged]);
+    expect(shown).toContainEqual([152, true]);
+    expect(shown.filter(([, merged]) => merged)).toHaveLength(1);
   });
 
   it("ATT-24, ATT-14: Close takes the issue, with its PRs, to History until it's fetched; Undo asks again", async () => {
