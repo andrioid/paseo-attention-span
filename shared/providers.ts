@@ -44,7 +44,7 @@ export interface ChosenAgent<P extends Profile> {
   agent: { provider: string; modeId?: P["modeId"]; thinkingOptionId?: P["thinkingOptionId"]; featureValues?: P["featureValues"] };
 }
 
-export const NO_PROVIDER = "No agent provider is ready on this host.";
+const NO_PROVIDER = "No agent provider is ready on this host.";
 
 // The profile with its provider's default model when it names none; without a profile, the first ready provider that has a model.
 export function chooseAgent<P extends Profile>(profile: P | undefined, providers: ReadyProvider[]): ChosenAgent<P> {

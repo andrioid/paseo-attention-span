@@ -51,7 +51,7 @@ export interface SessionResult {
   archivedWorkspaces?: string[];
 }
 
-export const emptyEntries = (): SessionEntries => ({ agents: new Map(), workspaces: new Map() });
+const emptyEntries = (): SessionEntries => ({ agents: new Map(), workspaces: new Map() });
 
 // An update the app already knows better about is dropped: one older on the stream than the last for that ID, or one that
 // arrived before what's held was learned (an action's answer, while the update sat in its batch).

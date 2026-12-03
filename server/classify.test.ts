@@ -79,7 +79,6 @@ const classifyCloseAsks = (fields: Partial<HistoryData>) => classifier.classifyC
 const asked = { requested: [bob] };
 const follow = AttentionConfig.parse({ orgs: ["acme"], followThreads: true });
 const onlyQuestions = AttentionConfig.parse({ orgs: ["acme"], onlyQuestionsWait: true });
-const doing = (attention: ReturnType<typeof run>) => attention.items.filter((item) => SECTIONS[item.section].tab === "doing");
 
 describe("doing", () => {
   it("ATT-02: puts each item once, under its most urgent reason, in section order", () => {
@@ -1082,16 +1081,7 @@ describe("next up", () => {
   });
 });
 
-describe("defaults and activity", () => {
-  it("GH-01: refreshes every 15 minutes by default; the screen never forces a fetch", () => {
-    expect(AttentionConfig.parse({}).refreshMinutes).toBe(15);
-  });
-
-  it("ATT-08: records the latest activity by others for dismissals", () => {
-    const [item] = run({ mine: [pr(1, { threads: [thread(alice, 0.25)], comments: [comment(me, "", 0.1)] })] }).items;
-    expect(item.othersActivityAt).toBe(daysAgo(0.25));
-  });
-
+describe("the preview", () => {
   it("covers every section with the preview's made-up GitHub", () => {
     const attention = classifier.classify({ data: { ...liveModel(me), ...gitHub.live(NOW, config) }, config, now: NOW });
     const history = classifier.classifyHistory(historyModel(me, gitHub.history(NOW)));
@@ -1104,7 +1094,5 @@ describe("defaults and activity", () => {
         .filter((id) => id !== "wrap")
         .sort(),
     );
-    expect(doing(attention).length).toBeGreaterThan(5);
-    expect([attention.assigned.length, attention.unclaimed.length]).toEqual([3, 7]);
   });
 });

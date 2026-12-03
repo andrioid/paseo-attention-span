@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { HINT_GAP, hintPlacement } from "./hint";
+import { hintPlacement } from "./hint";
 
 describe("hint placement", () => {
   it("ATT-19: beside the content where there's room, up to the area's right edge", () => {
-    expect(hintPlacement(100, 80, 0, 600)).toEqual({ side: "beside", width: 600 - 180 - HINT_GAP });
+    // 180 wide up to the content's right, a gap, then the rest of the area.
+    expect(hintPlacement(100, 80, 0, 600)).toEqual({ side: "beside", width: 412 });
   });
 
   it("ATT-19: above where there's too little room beside, from the content's left edge", () => {

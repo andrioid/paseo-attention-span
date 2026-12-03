@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chooseAgent, NO_PROVIDER, readyProviders } from "./providers";
+import { chooseAgent, readyProviders } from "./providers";
 
 const claude = {
   provider: "claude",
@@ -40,7 +40,7 @@ describe("chooseAgent", () => {
   });
 
   it("SES-06: says no provider is ready when none is", () => {
-    expect(() => chooseAgent(undefined, [])).toThrow(NO_PROVIDER);
+    expect(() => chooseAgent(undefined, [])).toThrow("No agent provider is ready on this host.");
   });
 
   it("SES-01: gives a profile without a model its provider's default model", () => {

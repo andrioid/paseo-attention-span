@@ -4,13 +4,9 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { archiveSessions, type ArchiveSession, gitUnsaved } from "./archive";
+import { archiveSessions } from "./archive";
 
 type Paseo = PluginHandlerContext["paseo"];
-
-function session(fields: Partial<ArchiveSession> = {}): ArchiveSession {
-  return { agentId: "a1", workspaceId: "w1", title: "Fix CI", dirty: false, ahead: 0, ...fields };
-}
 
 interface FakeWorkspace {
   id: string;
@@ -89,8 +85,16 @@ function clone(): string {
 const commit = (work: string, file: string) => (writeFileSync(join(work, file), file), git(work, "add", "."), git(work, "commit", "-m", file));
 
 describe("what git says archiving would lose", () => {
+  // What archiving the session in this checkout asks about first, with Paseo's snapshot saying it's clean: nothing when git
+  // agrees.
+  async function asks(directory: string) {
+    const { paseo } = paseoFor([{ id: "a1", workspaceId: "w1" }], [{ id: "w1", workspaceKind: "worktree", workspaceDirectory: directory }]);
+    const outcome = await archiveSessions(paseo, ["a1"], false);
+    return outcome.ok ? null : outcome.reason === "unsaved" ? outcome.sessions[0] : outcome;
+  }
+
   it("ATT-22: a clean clone is clean", async () => {
-    expect(await gitUnsaved(session(), clone())).toEqual({ agentId: "a1", title: "Fix CI" });
+    expect(await asks(clone())).toBeNull();
   });
 
   it("ATT-22: uncommitted files and unpushed commits are counted", async () => {
@@ -98,20 +102,20 @@ describe("what git says archiving would lose", () => {
     commit(work, "d.txt");
     writeFileSync(join(work, "b.txt"), "b\n");
     writeFileSync(join(work, "a.txt"), "changed\n");
-    expect(await gitUnsaved(session(), work)).toMatchObject({ files: 2, commits: 1 });
-    expect(await gitUnsaved(session(), work)).not.toHaveProperty("unknown");
+    expect(await asks(work)).toMatchObject({ agentId: "a1", files: 2, commits: 1 });
+    expect(await asks(work)).not.toHaveProperty("unknown");
   });
 
   it("ATT-22: with no upstream, commits no remote has are counted, and none is clean", async () => {
     const work = clone();
     git(work, "switch", "-c", "local-only");
-    expect(await gitUnsaved(session(), work)).toEqual({ agentId: "a1", title: "Fix CI" });
+    expect(await asks(work)).toBeNull();
     commit(work, "e.txt");
-    expect(await gitUnsaved(session(), work)).toMatchObject({ commits: 1 });
+    expect(await asks(work)).toMatchObject({ commits: 1 });
   });
 
   it("ATT-22: a directory git can't read is unknown, never clean", async () => {
-    expect(await gitUnsaved(session(), join(root, "missing"))).toMatchObject({ unknown: true });
+    expect(await asks(join(root, "missing"))).toMatchObject({ unknown: true });
   });
 });
 

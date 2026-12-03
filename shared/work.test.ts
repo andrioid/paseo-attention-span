@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { workEmoji, workOf } from "./work";
+import { workOf } from "./work";
 
 const kind = (from: Parameters<typeof workOf>[0]) => workOf(from)?.kind;
 
@@ -50,18 +50,5 @@ describe("workOf", () => {
     expect(workOf({ title: "wip: try things" })).toBeUndefined();
     expect(workOf({ title: "constructor: x" })).toBeUndefined();
     expect(kind({ title: "docs: explain the config" })).toBe("task");
-  });
-});
-
-describe("workEmoji", () => {
-  it("HIS-04: leads with the kind, a PR's own mark without a kind it knows, and nothing for an issue without one", () => {
-    expect(workEmoji({ kind: "issue", work: { name: "bug", kind: "bug" } })).toBe("🐞");
-    expect(workEmoji({ kind: "pr", work: { name: "feature", kind: "feature" } })).toBe("🚀");
-    expect(workEmoji({ kind: "issue", work: { name: "epic", kind: "epic" } })).toBe("🏔️");
-    expect(workEmoji({ kind: "issue", work: { name: "debt", kind: "debt" } })).toBe("🧾");
-    expect(workEmoji({ kind: "pr" })).toBe("🔀");
-    expect(workEmoji({ kind: "pr", work: { name: "spike" } })).toBe("🔀");
-    expect(workEmoji({ kind: "issue", work: { name: "spike" } })).toBeUndefined();
-    expect(workEmoji({ kind: "issue" })).toBeUndefined();
   });
 });

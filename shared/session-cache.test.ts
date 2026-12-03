@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { AgentSummary } from "./attention";
-import { applySnapshot, applyUpdates, emptyEntries, type SessionEntries, sessionsOf, writeResult } from "./session-cache";
+import { applySnapshot, applyUpdates, type SessionEntries, sessionsOf, writeResult } from "./session-cache";
 import { paseoWorkspace, startedAgent } from "./test-builders";
 
 const ids = (entries: SessionEntries) => sessionsOf(entries).map((session) => session.id);
 const status = (entries: SessionEntries, id: string) => sessionsOf(entries).find((session: AgentSummary) => session.id === id)?.status;
 const a = startedAgent("a", "acme/shop#1");
 const b = startedAgent("b", "acme/shop#2");
+// Nothing known yet, as before anything was listed or done.
+const emptyEntries = () => writeResult(undefined, {}, 0);
 
 describe("the session cache", () => {
   it("FRESH-04: a list gives its sessions; a later list without one drops it", () => {

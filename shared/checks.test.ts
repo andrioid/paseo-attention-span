@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { failingList, groupChecks, groupLabel, rerunHistory, summarizeRerun } from "./checks";
+import { failingList, groupLabel, rerunHistory, summarizeRerun } from "./checks";
 
 const actions = (name: string) => ({ name, rerunnable: true });
 
-describe("groupChecks", () => {
+// The groups Rerun failed jobs names for one PR's failing checks.
+const groupChecks = (checks: { name: string; rerunnable: boolean }[]) => summarizeRerun([{ pr: 1, checks, runs: [] }]).prs[0].groups;
+
+describe("grouping failing checks", () => {
   it("PRS-09: groups a matrix's jobs by the name before the brackets, in the order they came", () => {
     const groups = groupChecks(["lint", "e2e (chromium)", "e2e (firefox)", "unit (node 20)", "e2e (webkit)", "unit (node 22)", "typecheck"].map(actions));
     expect(groups.map(groupLabel)).toEqual(["lint", "e2e ×3", "unit ×2", "typecheck"]);

@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { type AttentionView, loginAt, type SourceAction } from "../shared/attention";
-import { actionDetail, asksReviewers, issueOffers, sheetPlan } from "../shared/item-view";
+import { asksReviewers, issueOffers, sheetPlan } from "../shared/item-view";
 import { wrapItems } from "../shared/wrap-up";
 import { renderPrompt } from "../shared/prompts";
 import { historyClear, isClear, nextUpClear, waitingClear } from "../shared/still";
-import { agent, changeModel, endedModel, issueModel, mergedChangeModel, paseoAgent, personAt, startedAgent } from "../shared/test-builders";
+import { agent, changeModel, endedModel, issueModel, mergedChangeModel, paseoAgent, personAt, sheetDetail, startedAgent } from "../shared/test-builders";
 import { GITHUB_HOST } from "../shared/identity";
 import { EMPTY_LEDGER } from "./changes";
 import type { AttentionService } from "./service";
@@ -323,7 +323,7 @@ describe("what a source can't do", () => {
 
   it("PRS-11: a draft is made ready without asking who should review it, where nobody can be asked", async () => {
     const draft = `${REPO}#116`;
-    const says = ({ view, card }: Awaited<ReturnType<typeof doingOnly>>, key: string) => [asksReviewers(card(key), view), actionDetail("ready", card(key), view).includes("review")];
+    const says = ({ view, card }: Awaited<ReturnType<typeof doingOnly>>, key: string) => [asksReviewers(card(key), view), sheetDetail(card(key), "ready", view)!.includes("review")];
     const h = await doingOnly("setReady");
     expect(h.offered(116)).toEqual(["ready"]);
     expect([says(h, draft), says(h, ours(draft))]).toEqual([

@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type AttentionView, can, type FailingChecks, type Item, type ItemDetails, type ReviewerChoices, type Target } from "../../shared/attention";
-import { actionDetail, issueOffers, mergeQuestion, rerunState } from "../../shared/item-view";
+import { issueOffers, mergeQuestion, rerunState } from "../../shared/item-view";
+import { sheetDetail } from "../../shared/test-builders";
 import { closeReasons } from "../../shared/words";
 import { SYSTEMS } from "../../shared/systems";
 import { finishText, wrapItems } from "../../shared/wrap-up";
@@ -388,7 +389,7 @@ describe("Request review", () => {
     const { target } = card(await view())!;
     const choices = (await ask("pr.reviewer-choices", { target })) as unknown as ReviewerChoices;
     expect([choices.suggested, choices.teams, choices.members!.map(({ login }) => login)]).toEqual([[], [], ["bob"]]);
-    expect(actionDetail("request_review", card(await view())!, await view())).toBe("Pick people to review !1");
+    expect(sheetDetail(card(await view())!, "request_review", await view())).toBe("Pick people to review !1");
     expect([offered(await view(), 1).includes("request_review"), offered(await view(), 2).includes("request_review")]).toEqual([true, false]);
   });
 });

@@ -9,7 +9,7 @@ const PR_MARKS: Record<PrState, CardProps["mark"]> = {
   MERGED: { icon: "merge", tone: "good", color: "PURPLE" },
 };
 
-export const prStateMark = (state: PrState) => PR_MARKS[state];
+const prStateMark = (state: PrState) => PR_MARKS[state];
 
 // A parent issue's closure says nothing about the state of its individual PRs.
 export function stackMark(row: Pick<SubRow, "state" | "draft" | "mergedAt" | "issue">): CardProps["mark"] {

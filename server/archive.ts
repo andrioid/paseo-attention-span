@@ -37,7 +37,7 @@ const nameOf = (workspace: ListedWorkspace | undefined): string => workspace?.ti
 // How many files are uncommitted, with the lines added and deleted, and commits unpushed, from git itself, since Paseo's
 // snapshot counts neither and can lag. Commits are those ahead of the upstream, or, with no upstream, those no remote has.
 // Clean needs both answers: one git couldn't give makes the whole answer unknown, never zero [ATT-22].
-export async function gitUnsaved(session: ArchiveSession, directory: string): Promise<UnsavedSession> {
+async function gitUnsaved(session: ArchiveSession, directory: string): Promise<UnsavedSession> {
   const git = (args: string[]) => run("git", ["-C", directory, ...args], { timeout: 5000 }).then(({ stdout }) => stdout);
   const count = (args: string[]) =>
     git(["rev-list", "--count", ...args]).then((stdout) => {

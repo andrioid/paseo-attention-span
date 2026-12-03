@@ -1,9 +1,10 @@
 // Made-up domain objects for tests: the shapes the server hands the screen, with defaults that don't matter to a test.
 // GitHub's own shapes, as searches return them, are built by `builders` in server/github/builders.ts.
-import type { AgentSummary, FeedStatus, Item, NextUpIssue } from "./attention";
+import type { ActionId, AgentSummary, FeedStatus, Item, NextUpIssue, Viewer } from "./attention";
 import type { OthersChange } from "./changes";
 import { AttentionConfig } from "./config";
 import { parseKey } from "./identity";
+import { sheetPlan } from "./item-view";
 import { ITEM_LABEL, KIND_LABEL, LABEL, type SessionWorkspaceEntry } from "./item-sessions";
 import type { PaseoAgentEntry } from "./linked-sessions";
 import type { Change, ClosedIssue, Conversation, EndedChange, HistoryData, Issue, LiveData, MergedChange, Message, Person } from "../server/model";
@@ -181,4 +182,10 @@ export function closedIssueModel(key: string, closedAt: string, fields: Partial<
 // A History fetch for `viewer` that found nothing but what `fields` says.
 export function historyModel(viewer: Person, fields: Partial<HistoryData> = {}): HistoryData {
   return { viewer, merged: [], reviewed: [], closed: [], referenced: {}, ...fields };
+}
+
+// What an item's sheet says under an action's line, where it offers one.
+export function sheetDetail(item: Item, action: ActionId, viewer: Viewer | null = null): string | undefined {
+  const step = sheetPlan(item, [], viewer).find((step) => (step.kind === "ask" || step.kind === "action") && step.action === action);
+  return step && "detail" in step ? step.detail : undefined;
 }

@@ -92,7 +92,7 @@ export function issueOffers({ repo }: Pick<NextUpIssue, "repo">, unclaimed: bool
 }
 
 // What an action will do, in the sheet, so pressing it makes sense [ATT-06]. Rerun's comes from the fetched checks.
-export function actionDetail(action: Exclude<ActionId, "rerun">, item: Item, viewer: Viewer | null = null): string {
+function actionDetail(action: Exclude<ActionId, "rerun">, item: Item, viewer: Viewer | null = null): string {
   const { target } = item;
   const words = wordsAt(target.repo, viewer?.hosts);
   const { provider } = words;

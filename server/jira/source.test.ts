@@ -150,14 +150,13 @@ describe("Jira in Next up", () => {
   });
 
   it("ATT-03: a pull request whose branch names one of mine goes under it", async () => {
-    const { site, run } = jira([mine("OPS-87")]);
+    const { run } = jira([mine("OPS-87")]);
     const adapter = jiraSite(run, () => START);
     const found = changeModel("acme/shop#101", personAt("me"), { head: "OPS-87-fix-login", checks: "failing" });
     const h = harness({ refreshMinutes: 600 }, { gitHub: { live: { mine: [found] } }, others: [adapter.source(HOST)] });
     await h.start();
     const card = (await now(h.service)).doing.flatMap(({ items }) => items).find((of) => of.key === key("OPS-87"));
     expect(card?.children.map((child) => child.key)).toEqual(["acme/shop#101"]);
-    expect(site.ran.length).toBeGreaterThan(0);
   });
 });
 

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ActionId, FailingChecks, Item, LastReview, SubRow, WaitingOn } from "./attention";
 import {
-  actionDetail,
   actionLabel,
   alsoWaitingOn,
   cardStack,
@@ -18,8 +17,7 @@ import {
   tabCounts,
   waitChips,
 } from "./item-view";
-import { ACTION_SESSION } from "./prompts";
-import { agent, change, clock, issue, item, viewMeta } from "./test-builders";
+import { agent, change, clock, issue, item, sheetDetail, viewMeta } from "./test-builders";
 
 const { now, hoursAgo, daysAgo } = clock(new Date("2026-11-13T12:00:00Z"));
 
@@ -76,7 +74,7 @@ describe("an item's sheet", () => {
   });
 
   it("ATT-13, SES-02: every action that starts a session asks first; the rest act on GitHub", () => {
-    const all = Object.keys(ACTION_SESSION) as ActionId[];
+    const all: ActionId[] = ["review", "fix", "address", "rebase", "refresh", "start"];
     const others: ActionId[] = ["update", "ready", "merge", "automerge", "request_review", "acknowledge", "got_it", "reply", "start_job", "close"];
     const steps = sheetPlan(item("o/r#5", "ci", { actions: [...all, ...others] }), []);
     expect(steps.filter((step) => step.kind === "ask").map((step) => step.kind === "ask" && step.action)).toEqual(all);
@@ -86,10 +84,10 @@ describe("an item's sheet", () => {
   it("ATT-04: a stack is reviewed and rebased as one, naming the PRs that ask for my review", () => {
     const review = item("o/r#1", "review", { actions: ["review"], target: stackTarget("o/r#1", [{ number: 1, review: true }, { number: 2, review: true }, { number: 3 }]) });
     expect(lines(sheetPlan(review, []))[0]).toBe("Review stack…");
-    expect(actionDetail("review", review)).toBe("An agent reviews #1, #2 in a checkout of the stack's top and reports back. Nothing is posted");
+    expect(sheetDetail(review, "review")).toBe("An agent reviews #1, #2 in a checkout of the stack's top and reports back. Nothing is posted");
     const mine = item("o/r#1", "upstream", { actions: ["rebase"], target: stackTarget("o/r#1", [{ number: 1 }, { number: 2 }]) });
     expect(lines(sheetPlan(mine, []))[0]).toBe("Rebase stack…");
-    expect(actionDetail("rebase", mine)).toBe("An agent rebases the stack onto main. It pushes only if there were no conflicts");
+    expect(sheetDetail(mine, "rebase")).toBe("An agent rebases the stack onto main. It pushes only if there were no conflicts");
     const single = item("o/r#1", "upstream", { actions: ["rebase"], target: { ...stackTarget("o/r#1", []), stack: undefined } });
     expect(lines(sheetPlan(single, []))[0]).toBe("Rebase…");
   });
@@ -139,7 +137,7 @@ describe("review asked for again", () => {
   it("REV-02: its Review says so, and what the agent will look at", () => {
     expect(actionLabel("review", again)).toBe("Review again");
     expect(lines(sheetPlan(again, []))[0]).toBe("Review again…");
-    expect(actionDetail("review", again)).toBe("An agent reviews what changed since your last review and checks your earlier comments. Nothing is posted");
+    expect(sheetDetail(again, "review")).toBe("An agent reviews what changed since your last review and checks your earlier comments. Nothing is posted");
     const stack = item("o/r#1", "review", {
       actions: ["review"],
       target: stackTarget("o/r#1", [
