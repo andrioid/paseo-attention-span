@@ -8,7 +8,7 @@ import { fixtureChanges, fixtureGotIt } from "./mock/preview";
 import { gitHub } from "./mock/preview-github";
 import type { MockHas } from "./mock/source";
 import type { Change, Conversation, HistoryData, Issue, ItemRef, LiveData, MergedChange, Message, Person, Review } from "./model";
-import { harness, now, START } from "./test-harness";
+import { harness, now, onMock, START } from "./test-harness";
 import {
   changeModel,
   clock,
@@ -516,104 +516,102 @@ describe("issues", () => {
 const run = (parts: Partial<Omit<LiveData, "viewer">>, given = config) => classifier.classify({ data: liveModel(me, parts), config: given, now: NOW });
 const classifyHistory = (fields: Partial<HistoryData>) => classifier.classifyHistory(historyModel(me, fields));
 const classifyCloseAsks = (fields: Partial<HistoryData>) => classifier.classifyCloseAsks(historyModel(me, fields));
-const follow = AttentionConfig.parse({ orgs: ["acme"], followThreads: true });
-const onlyQuestions = AttentionConfig.parse({ orgs: ["acme"], onlyQuestionsWait: true });
 
-describe("waiting", () => {
-  it("WAI-01: groups my work by what it waits for, with who I'm waiting on", () => {
-    const attention = run({
+// Waiting's groups: whom each waits on, and the cards under them.
+const groups = (view: AttentionView) => view.waiting.map((group) => [group.who?.login, group.items.map((item) => [item.number, item.section])]);
+const follow = { followThreads: true };
+const onlyQuestions = { onlyQuestionsWait: true };
+
+describe("Waiting", () => {
+  it("WAI-01: groups my work by whom it waits on, saying why and since when", async () => {
+    const view = await shows({
       mine: [pr(1, asked), pr(2, asked, "pending")],
       involved: [issue(70, [comment(me, "which shops?", 1)]), issue(72, [comment(alice, "", 1)])],
     });
-    expect(sections(attention.items)).toEqual([
-      [1, "wait_review"],
-      [2, "wait_ci"],
-      [70, "wait_answer"],
+    expect(groups(view)).toEqual([
+      [
+        "bob",
+        [
+          [1, "wait_review"],
+          [2, "wait_ci"],
+        ],
+      ],
+      [undefined, [[70, "wait_answer"]]],
     ]);
-    expect(attention.items[0]).toMatchObject({ waitingOn: [{ login: "bob", avatarUrl: bob.avatarUrl, team: false, since: daysAgo(1) }], chips: [], wait: { reason: "review", since: daysAgo(1) } });
-    expect(attention.items[2].wait).toEqual({ reason: "question", since: daysAgo(1) });
+    expect(view.waiting[0].who).toEqual({ login: "bob", avatarUrl: bob.avatarUrl, team: false, since: daysAgo(1) });
+    expect(view.waiting[0].items[0]).toMatchObject({ chips: [], wait: { reason: "review", since: daysAgo(1) } });
+    expect(view.waiting[1].items[0].wait).toEqual({ reason: "question", since: daysAgo(1) });
   });
 
-  it("WAI-01: says why each waits: a review, a re-review after my reply, or a question", () => {
-    const replied = run({ mine: [pr(1, { decision: "changes_requested", reviews: [review(alice, "changes_requested", 2)] })] }).items[0];
-    expect(replied).toMatchObject({ section: "wait_reviewer", wait: { reason: "re-review" } });
-    const unseen = run({ mine: [pr(3, { requested: [null] })] }).items[0];
-    expect(unseen.wait?.reason).toBe("review");
+  it("WAI-01: says why each waits: a re-review after I pushed for changes asked, or a review nobody can see the reviewer of", async () => {
+    expect(await mine(1, { decision: "changes_requested", reviews: [review(alice, "changes_requested", 2)] })).toMatchObject({ section: "wait_reviewer", wait: { reason: "re-review" } });
+    expect((await mine(3, { requested: [null] })).wait?.reason).toBe("review");
   });
 
-  it("WAI-03: a requested bot is fetched and marked, so there's no list to send it", () => {
-    const [item] = run({ mine: [pr(1, { requested: [copilot] })] }).items;
-    expect(item.waitingOn).toEqual([{ login: "copilot", avatarUrl: "https://avatars/c", team: false, bot: true, since: daysAgo(1) }]);
+  it("WAI-03: a requested bot is fetched and marked, in a group of its own", async () => {
+    const view = await shows({ mine: [pr(1, { requested: [copilot] })] });
+    expect(view.waiting.map((group) => group.who)).toEqual([{ login: "copilot", avatarUrl: "https://avatars/c", team: false, bot: true, since: daysAgo(1) }]);
   });
 
-  it("WAI-02: a PR waits on everyone I asked, while CI runs too, and after my reply on whoever asked for changes", () => {
-    const [item] = run({ mine: [pr(1, { requested: [bob, alice] }, "pending")] }).items;
-    expect(item.section).toBe("wait_ci");
-    expect(item.waitingOn?.map((who) => who.login)).toEqual(["bob", "alice"]);
+  it("WAI-02: a PR waits on everyone I asked, while CI runs too, and after my reply on whoever asked for changes", async () => {
+    const waiting = (item: Item) => [item.section, item.waitingOn?.map((who) => who.login)];
+    expect(waiting(await mine(1, { requested: [bob, alice] }, "pending"))).toEqual(["wait_ci", ["bob", "alice"]]);
     const changes = { decision: "changes_requested" as const, reviews: [review(alice, "changes_requested", 2)], ...asked };
-    const replied = run({ mine: [pr(2, changes)] }).items[0];
-    expect(replied.section).toBe("wait_reviewer");
-    expect(replied.waitingOn?.map((who) => who.login)).toEqual(["alice", "bob"]);
-    const ci = run({ mine: [pr(3, changes, "pending")] }).items[0];
-    expect(ci.section).toBe("wait_ci");
-    expect(ci.waitingOn?.map((who) => who.login)).toEqual(["bob"]);
+    expect(waiting(await mine(2, changes))).toEqual(["wait_reviewer", ["alice", "bob"]]);
+    expect(waiting(await mine(3, changes, "pending"))).toEqual(["wait_ci", ["bob"]]);
   });
 
-  it("PRS-15: an approved PR stays ready to merge, showing whom I asked that hasn't reviewed yet", () => {
+  it("WAI-02: where one person in two spellings is one, both are waited on once", async () => {
+    const shown = await mine(1, { requested: [personAt("bob"), personAt("Bob")] });
+    expect(shown.waitingOn?.map((who) => who.login)).toEqual(["bob"]);
+  });
+
+  it("PRS-15: an approved PR stays ready to merge, and shows in Waiting under whom I asked that hasn't reviewed yet", async () => {
     const approvals = [review(alice, "approved", 1)];
-    const [item] = run({ mine: [pr(1, { decision: "approved", reviews: approvals, ...asked })] }).items;
-    expect(item).toMatchObject({ section: "ready", actions: ["merge"], wait: { reason: "review", since: daysAgo(1) } });
-    expect(item.waitingOn).toEqual([{ login: "bob", avatarUrl: bob.avatarUrl, team: false, since: daysAgo(1) }]);
-    const [nobody] = run({ mine: [pr(2, { decision: "approved", reviews: approvals })] }).items;
-    expect(nobody.waitingOn).toBeUndefined();
+    const view = await shows({ mine: [pr(1, { decision: "approved", reviews: approvals, ...asked })] });
+    const [shown] = cardsIn(view);
+    expect(shown).toMatchObject({ section: "ready", wait: { reason: "review", since: daysAgo(1) } });
+    expect(offers(shown)).toEqual(["Merge"]);
+    expect(groups(view)).toEqual([["bob", [[1, "ready"]]]]);
+    const nobody = await shows({ mine: [pr(2, { decision: "approved", reviews: approvals })] });
+    expect([cardsIn(nobody)[0].waitingOn, nobody.waiting]).toEqual([undefined, []]);
   });
 
-  it("PRS-15: any of my PRs in Doing shows whom I asked, people and teams but not bots, approved or not", () => {
-    const [item] = run({ mine: [pr(1, { requested: [alice, copilot, team] }, "failing")] }).items;
-    expect(item.section).toBe("ci");
-    expect(item.waitingOn?.map((who) => [who.login, who.team])).toEqual([
+  it("PRS-15: any of my PRs in Doing shows whom I asked, people and teams but not bots, approved or not", async () => {
+    const shown = await mine(1, { requested: [alice, copilot, team] }, "failing");
+    expect(shown.section).toBe("ci");
+    expect(shown.waitingOn?.map((who) => [who.login, who.team])).toEqual([
       ["alice", false],
       ["acme/frontend", true],
     ]);
   });
 
-  it("PRS-15, PRS-13: a PR the repo's rules block still waits on nobody, so it's under no reviewer in Waiting", () => {
-    const attention = run({ mine: [pr(1, { decision: "approved", mergeBlocked: true, ...asked })] });
-    const [item] = attention.items;
-    expect(item.section).toBe("wait_review");
-    expect(item.waitingOn).toBeUndefined();
+  it("PRS-15, PRS-13: a PR the repo's rules block waits on nobody, so it's under no reviewer in Waiting, even when a mention brings it to Doing", async () => {
+    const blocked = { decision: "approved" as const, mergeBlocked: true, ...asked };
+    expect(groups(await shows({ mine: [pr(1, blocked)] }))).toEqual([[undefined, [[1, "wait_review"]]]]);
+    const mentioned = await card({ mine: [pr(1, blocked)], mentions: [mention(1, [comment(alice, "@me ok?", 0.5)], { kind: "pr" })] });
+    expect([mentioned.section, mentioned.waitingOn, mentioned.wait]).toEqual(["reply", undefined, undefined]);
   });
 
-  it("PRS-15: whom my PR waits on survives grouping: under a stack I'm asked to review, and under an issue someone tagged me on", () => {
+  it("PRS-15: whom my PR waits on survives grouping: under a stack I'm asked to review, and under an issue someone tagged me on", async () => {
     const approved = { decision: "approved" as const, ...asked, ...pushed(5) };
-    const stacked = run({ reviews: [pr(1, { author: alice, head: "a-1" })], mine: [pr(2, { ...approved, base: "a-1", head: "a-2" })] }).items;
+    const stacked = await cards({ reviews: [pr(1, { author: alice, head: "a-1" })], mine: [pr(2, { ...approved, base: "a-1", head: "a-2" })] });
     expect(stacked).toHaveLength(1);
     expect(stacked[0]).toMatchObject({ section: "review", wait: { reason: "review", tooLong: true } });
     expect(stacked[0].waitingOn?.map((who) => who.login)).toEqual(["bob"]);
-    const [led] = run({ mine: [pr(3, { ...approved, ...closes })], mentions: [mention(50, [comment(alice, "@me which shops?", 0.5)])] }).items;
+    const led = await card({ mine: [pr(3, { ...approved, ...closes })], mentions: [mention(50, [comment(alice, "@me which shops?", 0.5)])] });
     expect(led).toMatchObject({ kind: "issue", section: "reply", wait: { reason: "review", since: daysAgo(5) } });
     expect(led.waitingOn?.map((who) => who.login)).toEqual(["bob"]);
     // I owe the reply first, so nudging bob isn't fair yet [ATT-11].
     expect(led.wait?.tooLong).toBeUndefined();
   });
 
-  it("PRS-15, PRS-13: a PR the repo's rules block waits on nobody, even when a mention brings it to Doing", () => {
-    const blocked = { decision: "approved" as const, mergeBlocked: true, ...asked };
-    const [item] = run({ mine: [pr(1, blocked)], mentions: [mention(1, [comment(alice, "@me ok?", 0.5)], { kind: "pr" })] }).items;
-    expect(item.section).toBe("reply");
-    expect([item.waitingOn, item.wait]).toEqual([undefined, undefined]);
+  it("PRS-15, ATT-04: on a stack, only the bottom PR's requests show", async () => {
+    const shown = await cards({ mine: [pr(1, { decision: "approved" }), pr(2, { base: "branch-1", head: "branch-2", ...asked })] });
+    expect(shown.map((item) => [item.number, item.section, item.waitingOn])).toEqual([[1, "ready", undefined]]);
   });
 
-  it("PRS-15, ATT-04: on a stack, only the bottom PR's requests show", () => {
-    const top = pr(2, { base: "branch-1", head: "branch-2", ...asked });
-    const { items } = run({ mine: [pr(1, { decision: "approved" }), top] });
-    expect(items).toHaveLength(1);
-    const [item] = items;
-    expect(item).toMatchObject({ number: 1, section: "ready" });
-    expect(item.waitingOn).toBeUndefined();
-  });
-
-  it("WAI-02: a question waits on who my comments tag since the last answer, outside quotes, from their first tag", () => {
+  it("WAI-02: a question waits on who my comments tag since the last answer, outside quotes, from their first tag", async () => {
     const thread = issue(70, [
       comment(me, "", 5, { tags: [tagged("carol")] }),
       comment(alice, "", 4),
@@ -621,76 +619,85 @@ describe("waiting", () => {
       comment(bot, "labelled", 2.5),
       comment(me, "", 2, { asks: true, tags: [tagged("Bob"), tagged("me"), tagged("dave")] }),
     ]);
-    const [item] = run({ involved: [thread] }).items;
-    expect(item.section).toBe("wait_answer");
-    expect(item.waitingOn).toEqual([
+    const shown = await card({ involved: [thread] });
+    expect(shown.section).toBe("wait_answer");
+    expect(shown.waitingOn).toEqual([
       { login: "bob", team: false, avatarUrl: "https://github.com/bob.png?size=64", since: daysAgo(3) },
       { login: "acme/frontend", team: true, avatarUrl: undefined, since: daysAgo(3) },
       { login: "dave", team: false, avatarUrl: "https://github.com/dave.png?size=64", since: daysAgo(2) },
     ]);
-    expect(item.person).toBeUndefined();
+    expect(shown.person).toBeUndefined();
   });
 
-  it("WAI-01, WAI-02: a statement that tags someone waits on them, unless only questions wait", () => {
+  it("WAI-02: a question that tags nobody waits on nobody", async () => {
+    expect(await card({ involved: [issue(70, [comment(me, "@bob which shops?", 1)])] })).toMatchObject({ section: "wait_answer", waitingOn: undefined });
+  });
+
+  it("WAI-01: a message whose question and tags weren't read waits on nobody", async () => {
+    const said = { author: me, createdAt: daysAgo(1) };
+    expect(await cards({ involved: [conversationModel(key(70), me, [said])] })).toEqual([]);
+    expect(await card({ involved: [conversationModel(key(70), me, [{ ...said, asks: true }])] })).toMatchObject({ section: "wait_answer" });
+  });
+
+  it("WAI-01, WAI-02: a statement that tags someone waits on them, unless only questions wait", async () => {
     const stated = issue(70, [comment(me, "@bob deployed to staging", 1, { tags: [tagged("bob")] })]);
-    expect(run({ involved: [stated] }).items[0]).toMatchObject({ section: "wait_answer", waitingOn: [{ login: "bob" }], wait: { reason: "tagged", since: daysAgo(1) } });
-    expect(run({ involved: [stated] }, onlyQuestions).items).toEqual([]);
-    expect(run({ involved: [issue(72, [comment(me, "deployed to staging", 1)])] }).items).toEqual([]);
+    expect(await card({ involved: [stated] })).toMatchObject({ section: "wait_answer", waitingOn: [{ login: "bob" }], wait: { reason: "tagged", since: daysAgo(1) } });
+    expect(await cards({ involved: [stated] }, onlyQuestions)).toEqual([]);
+    expect(await cards({ involved: [issue(72, [comment(me, "deployed to staging", 1)])] })).toEqual([]);
     const both = issue(71, [comment(me, "@bob which shops?", 2, { tags: [tagged("bob")] }), comment(me, "found the logs", 1)]);
-    expect(run({ involved: [both] }, onlyQuestions).items[0]).toMatchObject({ section: "wait_answer", waitingOn: [{ login: "bob" }], wait: { reason: "question" } });
+    expect(await card({ involved: [both] }, onlyQuestions)).toMatchObject({ section: "wait_answer", waitingOn: [{ login: "bob" }], wait: { reason: "question" } });
   });
 
-  it("WAI-01, WAI-02: an issue I opened waits on whom its opening tags, until someone comments", () => {
+  it("WAI-01, WAI-02: an issue I opened waits on whom its opening tags, until someone comments", async () => {
     const opened = (messages: Message[], body: string) => issue(70, messages, { title: "Mine", opening: { author: me, createdAt: daysAgo(2), asks: body.includes("?"), tags: [tagged("bob")] } }, me);
     const byTag = opened([], "@bob please take a look");
-    expect(run({ involved: [byTag] }).items[0]).toMatchObject({ section: "wait_answer", waitingOn: [{ login: "bob", since: daysAgo(2) }], wait: { reason: "tagged", since: daysAgo(2) } });
-    expect(run({ involved: [byTag] }, onlyQuestions).items).toEqual([]);
-    expect(run({ involved: [opened([], "@bob can you take a look?")] }, onlyQuestions).items[0]).toMatchObject({ wait: { reason: "question" } });
+    expect(await card({ involved: [byTag] })).toMatchObject({ section: "wait_answer", waitingOn: [{ login: "bob", since: daysAgo(2) }], wait: { reason: "tagged", since: daysAgo(2) } });
+    expect(await cards({ involved: [byTag] }, onlyQuestions)).toEqual([]);
+    expect(await card({ involved: [opened([], "@bob can you take a look?")] }, onlyQuestions)).toMatchObject({ wait: { reason: "question" } });
     // My comment after it keeps my words going; someone else's ends them.
-    expect(run({ involved: [opened([comment(me, "logs attached", 1)], "@bob please take a look")] }).items[0]).toMatchObject({ waitingOn: [{ login: "bob" }] });
-    expect(run({ involved: [opened([comment(bob, "on it", 1, { reacted: true })], "@bob please take a look")] }).items).toEqual([]);
+    expect(await card({ involved: [opened([comment(me, "logs attached", 1)], "@bob please take a look")] })).toMatchObject({ waitingOn: [{ login: "bob" }] });
+    expect(await cards({ involved: [opened([comment(bob, "on it", 1, { reacted: true })], "@bob please take a look")] })).toEqual([]);
     // When older comments weren't fetched, the opening isn't next to my last words.
-    expect(run({ involved: [{ ...opened([comment(me, "logs attached", 1)], "@bob please take a look"), complete: false }] }).items).toEqual([]);
+    expect(await cards({ involved: [{ ...opened([comment(me, "logs attached", 1)], "@bob please take a look"), complete: false }] })).toEqual([]);
   });
 
-  it("WAI-02: a question that tags nobody waits on nobody", () => {
-    const [item] = run({ involved: [issue(70, [comment(me, "@bob which shops?", 1)])] }).items;
-    expect(item).toMatchObject({ section: "wait_answer", waitingOn: undefined });
-  });
-
-  it("ATT-11: after 3 days work waits too long, and stays in Waiting, under whoever it waits on", () => {
-    const attention = run({ mine: [pr(1, { ...asked, ...pushed(4) })], involved: [issue(71, [comment(me, "any news?", 5)])] });
-    expect(sections(attention.items)).toEqual([
-      [1, "wait_review"],
-      [71, "wait_answer"],
+  it("ATT-11: after 3 days work waits too long, and stays in Waiting, under whoever it waits on", async () => {
+    const view = await shows({ mine: [pr(1, { ...asked, ...pushed(4) })], involved: [issue(71, [comment(me, "any news?", 5)])] });
+    expect(groups(view)).toEqual([
+      ["bob", [[1, "wait_review"]]],
+      [undefined, [[71, "wait_answer"]]],
     ]);
-    expect(attention.items.map((item) => item.wait)).toEqual([
+    expect(cardsIn(view).map((item) => item.wait)).toEqual([
       { reason: "review", since: daysAgo(4), tooLong: true },
       { reason: "question", since: daysAgo(5), tooLong: true },
     ]);
-    expect(attention.items[0].waitingOn?.map((who) => who.login)).toEqual(["bob"]);
-    const fresh = run({ mine: [pr(2, { ...asked, ...pushed(2) })] }).items[0];
-    expect(fresh.wait).toEqual({ reason: "review", since: daysAgo(2) });
+    expect((await mine(2, { ...asked, ...pushed(2) })).wait).toEqual({ reason: "review", since: daysAgo(2) });
   });
 
-  it("ATT-08, ATT-11: a nudge on my PR is my latest activity, which brings back a dismissal, but its wait still counts from my push", () => {
-    const nudged = { ...asked, ...pushed(4), comments: [comment(me, "@bob any update?", 1)] };
-    const [item] = run({ mine: [pr(1, nudged)] }).items;
-    expect(item).toMatchObject({ section: "wait_review", mineAt: daysAgo(1), wait: { since: daysAgo(4), tooLong: true } });
-    const [quiet] = run({ mine: [pr(1, { ...asked, ...pushed(4) })] }).items;
-    expect(quiet.mineAt).toBe(daysAgo(4));
-    const [thread] = run({ involved: [issue(70, [comment(me, "@bob which shops?", 2)])] }).items;
-    expect(thread.mineAt).toBe(daysAgo(2));
+  it("ATT-08, ATT-11: a nudge on my PR brings back its dismissal, but its wait still counts from my push", async () => {
+    const waiting = { ...asked, ...pushed(4) };
+    const h = await onMock({ mine: [pr(1, waiting)] });
+    await h.service.dismiss(key(1));
+    expect(cardsIn(await h.refresh({ mine: [pr(1, waiting)] }))).toEqual([]);
+    const [nudged] = cardsIn(await h.refresh({ mine: [pr(1, { ...waiting, comments: [comment(me, "@bob any update?", 1)] })] }));
+    expect(nudged).toMatchObject({ section: "wait_review", wait: { since: daysAgo(4), tooLong: true } });
   });
 
-  it("ATT-11, PRS-15: my PR in Doing waits too long on whom I asked only when nudging them is fair", () => {
+  it("ATT-08: my new question on a thread brings back its dismissal", async () => {
+    const asking = [comment(me, "@bob which shops?", 2)];
+    const h = await onMock({ involved: [issue(70, asking)] });
+    await h.service.dismiss(key(70));
+    expect(cardsIn(await h.refresh({ involved: [issue(70, asking)] }))).toEqual([]);
+    expect(sections(cardsIn(await h.refresh({ involved: [issue(70, [...asking, comment(me, "and which version?", 1)])] })))).toEqual([[70, "wait_answer"]]);
+  });
+
+  it("ATT-11, PRS-15: my PR in Doing waits too long on whom I asked only when nudging them is fair", async () => {
     const old = { ...asked, ...pushed(5) };
-    const approved = run({ mine: [pr(1, { ...old, decision: "approved" })] }).items[0];
-    expect(approved).toMatchObject({ section: "ready", wait: { reason: "review", since: daysAgo(5), tooLong: true } });
-    const unfair = run({
+    expect(await mine(1, { ...old, decision: "approved" })).toMatchObject({ section: "ready", wait: { reason: "review", since: daysAgo(5), tooLong: true } });
+    const unfair = await cards({
       mine: [pr(2, old, "failing"), pr(3, { ...old, conflicts: true }), pr(4, { ...old, decision: "approved" }, "pending"), pr(5, old, "pending"), pr(6, old)],
       mentions: [mention(6, [comment(alice, "@me which one?", 0.5)], { kind: "pr" })],
-    }).items;
+    });
     expect(unfair.map((item) => [item.number, item.section, item.wait?.tooLong])).toEqual([
       [6, "reply", undefined],
       [2, "ci", undefined],
@@ -702,79 +709,145 @@ describe("waiting", () => {
 });
 
 describe("answered", () => {
-  it("ATT-16: a recent comment after mine on my issue, without a mention, is mine, with Reply and 👍", () => {
-    const [item] = run({ involved: [issue(70, [comment(me, "which shops?", 2), comment(alice, "Only **the Danish** one", 0.5)], { title: "Mine" }, me)] }).items;
-    expect(item).toMatchObject({ section: "answered", actions: ["reply", "acknowledge"], person: { login: "alice", snippet: "Only the Danish one", since: daysAgo(0.5) }, chips: [] });
-    expect(item.person?.comments?.map((c) => c.body)).toEqual(["Only **the Danish** one"]);
-    expect(item.othersActivityAt).toBe(daysAgo(0.5));
+  it("ATT-16: a recent comment after mine on my issue, without a mention, is mine, with Reply and 👍 on it", async () => {
+    const shown = await card({ involved: [issue(70, [comment(me, "which shops?", 2), comment(alice, "Only **the Danish** one", 0.5)], { title: "Mine" }, me)] });
+    expect(shown).toMatchObject({ section: "answered", person: { login: "alice", snippet: "Only the Danish one", since: daysAgo(0.5) }, chips: [], othersActivityAt: daysAgo(0.5) });
+    expect(offers(shown)).toEqual(["Reply ↗", "Acknowledge"]);
+    expect(sheetDetail(shown, "acknowledge")).toBe("Reacts to alice's comment, which clears it");
+    expect(shown.person?.comments?.map((c) => c.body)).toEqual(["Only **the Danish** one"]);
   });
 
-  it("ATT-16, MEN-02, WAI-01: replying with a question makes it wait again, an untagged statement doesn't; a 👍 on the answer clears it", () => {
+  it("ATT-16, MEN-02, WAI-01: replying with a question makes it wait again, an untagged statement doesn't; a 👍 on the answer clears it", async () => {
     const replied = issue(70, [comment(me, "which shops?", 2), comment(alice, "Danish", 1), comment(me, "thanks, which version?", 0.5)]);
-    expect(sections(run({ involved: [replied] }).items)).toEqual([[70, "wait_answer"]]);
+    expect(sections(await cards({ involved: [replied] }))).toEqual([[70, "wait_answer"]]);
     const stated = issue(72, [comment(me, "which shops?", 2), comment(alice, "Danish", 1), comment(me, "thanks, looking", 0.5)]);
-    expect(run({ involved: [stated] }).items).toEqual([]);
+    expect(await cards({ involved: [stated] })).toEqual([]);
     const reacted = issue(71, [comment(me, "which shops?", 2), comment(alice, "Danish", 1, { reacted: true })]);
-    expect(run({ involved: [reacted] }).items).toEqual([]);
+    expect(await cards({ involved: [reacted] })).toEqual([]);
   });
 
-  it("ATT-16, MEN-05: a bot commenting after my question doesn't answer it", () => {
-    expect(sections(run({ involved: [issue(70, [comment(me, "?", 1), comment(bot, "labelled", 0.5)])] }).items)).toEqual([[70, "wait_answer"]]);
+  it("ATT-16, MEN-05: a bot commenting after my question doesn't answer it", async () => {
+    expect(sections(await cards({ involved: [issue(70, [comment(me, "?", 1), comment(bot, "labelled", 0.5)])] }))).toEqual([[70, "wait_answer"]]);
   });
 
-  it("ATT-17: replies on someone else's thread that don't tag me are left out, unless I allow it", () => {
+  it("ATT-17: replies on someone else's thread that don't tag me are left out, unless I allow it", async () => {
     const thread = issue(70, [comment(me, "which shops?", 2), comment(alice, "Danish", 0.5)]);
-    expect(run({ involved: [thread] }).items).toEqual([]);
-    expect(run({ involved: [thread] }, follow).items[0]).toMatchObject({ section: "answered", person: { login: "alice" } });
+    expect(await cards({ involved: [thread] })).toEqual([]);
+    expect(await card({ involved: [thread] }, follow)).toMatchObject({ section: "answered", person: { login: "alice" } });
   });
 
-  it("ATT-16, ATT-17: even when allowed, only comments from the last mentionDays count", () => {
-    expect(run({ involved: [issue(70, [comment(me, "same here", 400), comment(alice, "+1", 300), comment(bob, "+1", 40)])] }, follow).items).toEqual([]);
-    const [item] = run({ involved: [issue(70, [comment(me, "same here", 400), comment(alice, "+1", 300), comment(bob, "fixed in 2.4?", 2)])] }, follow).items;
-    expect(item).toMatchObject({ section: "answered", person: { login: "bob" } });
-    expect(item.person?.comments?.map((c) => c.author)).toEqual(["bob"]);
+  it("ATT-16, ATT-17: even when allowed, only comments from the last mentionDays count", async () => {
+    expect(await cards({ involved: [issue(70, [comment(me, "same here", 400), comment(alice, "+1", 300), comment(bob, "+1", 40)])] }, follow)).toEqual([]);
+    const shown = await card({ involved: [issue(70, [comment(me, "same here", 400), comment(alice, "+1", 300), comment(bob, "fixed in 2.4?", 2)])] }, follow);
+    expect(shown).toMatchObject({ section: "answered", person: { login: "bob" } });
+    expect(shown.person?.comments?.map((c) => c.author)).toEqual(["bob"]);
   });
 
-  it("ATT-16: on my own issue, any recent comment is an update, even if I never commented", () => {
-    const mine = issue(70, [comment(alice, "can't reproduce", 1)], { title: "Mine" }, me);
-    expect(run({ involved: [mine] }).items[0]).toMatchObject({ section: "answered", person: { login: "alice" } });
-    expect(run({ involved: [{ ...mine, comments: [comment(alice, "old", 60)] }] }).items).toEqual([]);
+  it("ATT-16: on my own issue, any recent comment is an update, even if I never commented", async () => {
+    const mineIssue = issue(70, [comment(alice, "can't reproduce", 1)], { title: "Mine" }, me);
+    expect(await card({ involved: [mineIssue] })).toMatchObject({ section: "answered", person: { login: "alice" } });
+    expect(await cards({ involved: [{ ...mineIssue, comments: [comment(alice, "old", 60)] }] })).toEqual([]);
   });
 
-  it("ATT-16: a conversation comment on my PR leads it, with Reply and 👍", () => {
+  it("ATT-16: a conversation comment on my PR leads it, with Reply and 👍", async () => {
     const thread = issue(1, [comment(bob, "could you split this?", 0.2)], { title: "PR 1", kind: "pr" }, me);
-    const [item] = run({ mine: [pr(1, asked)], involved: [thread] }).items;
-    expect(item).toMatchObject({ section: "answered", actions: ["reply", "acknowledge"], person: { login: "bob" } });
+    const shown = await card({ mine: [pr(1, asked)], involved: [thread] });
+    expect(shown).toMatchObject({ section: "answered", person: { login: "bob" } });
+    expect(offers(shown)).toEqual(["Reply ↗", "Acknowledge"]);
   });
 
-  it("PRS-08: a PR I handed over stays out, even with comments after mine", () => {
+  it("PRS-08: a PR I handed over stays out, even with comments after mine", async () => {
     const thread = issue(1, [comment(bob, "?", 0.2)], { title: "PR 1", kind: "pr" }, me);
-    expect(run({ mine: [pr(1, { assignees: [bob] })], involved: [thread] }).items).toEqual([]);
+    expect(await cards({ mine: [pr(1, { assignees: [bob] })], involved: [thread] })).toEqual([]);
   });
 
-  it("ATT-11: a question on my own issue stays however old; on someone else's, only while fresh", () => {
-    const [item] = run({ involved: [issue(70, [comment(me, "still needed?", 45)], { title: "Mine" }, me)] }).items;
-    expect(item).toMatchObject({ section: "wait_answer" });
-    expect(item.wait).toEqual({ reason: "question", since: daysAgo(45), tooLong: true });
-    expect(run({ involved: [issue(71, [comment(me, "still needed?", 45)])] }).items).toEqual([]);
+  it("PRS-08: a change assigned to my handle on another host was handed over; my handle in another case is mine", async () => {
+    expect(await cards({ mine: [pr(1, { assignees: [personAt("me", "gitlab.com")] })] })).toEqual([]);
+    expect(await cards({ mine: [pr(1, { assignees: [personAt("ME")] })] })).toHaveLength(1);
   });
 
-  it("ATT-16: once my comment is out of the last ones on someone else's thread, the conversation has moved on", () => {
-    expect(run({ involved: [issue(70, [comment(alice, "", 3), comment(bob, "", 2)])] }).items).toEqual([]);
+  it("ATT-11: a question on my own issue stays however old; on someone else's, only while fresh", async () => {
+    const shown = await card({ involved: [issue(70, [comment(me, "still needed?", 45)], { title: "Mine" }, me)] });
+    expect(shown).toMatchObject({ section: "wait_answer", wait: { reason: "question", since: daysAgo(45), tooLong: true } });
+    expect(await cards({ involved: [issue(71, [comment(me, "still needed?", 45)])] })).toEqual([]);
   });
 
-  it("ATT-16: a thread both searches found is listed once", () => {
-    const mine = issue(70, [comment(me, "still needed?", 5)], { title: "Mine" }, me);
-    expect(sections(run({ involved: [mine, mine] }).items)).toEqual([[70, "wait_answer"]]);
+  it("ATT-16: once my comment is out of the last ones on someone else's thread, the conversation has moved on", async () => {
+    expect(await cards({ involved: [issue(70, [comment(alice, "", 3), comment(bob, "", 2)])] })).toEqual([]);
   });
 
-  it("ATT-03, ATT-16: an answer on an issue my PR closes leads its item", () => {
-    const attention = run({
+  it("ATT-16: a thread both searches found is listed once", async () => {
+    const mineIssue = issue(70, [comment(me, "still needed?", 5)], { title: "Mine" }, me);
+    expect(sections(await cards({ involved: [mineIssue, mineIssue] }))).toEqual([[70, "wait_answer"]]);
+  });
+
+  it("ATT-03, ATT-16: an answer on an issue my PR closes leads its card", async () => {
+    const shown = await cards({
       mine: [pr(1, { ...closes, ...asked })],
       involved: [issue(50, [comment(me, "which shops?", 2), comment(alice, "Danish", 1)], { title: "Issue 50" }, me)],
     });
-    expect(attention.items).toHaveLength(1);
-    expect(attention.items[0]).toMatchObject({ kind: "issue", section: "answered", person: { login: "alice" }, actions: ["reply", "acknowledge"] });
+    expect(shown).toHaveLength(1);
+    expect(shown[0]).toMatchObject({ kind: "issue", section: "answered", person: { login: "alice" } });
+    expect(offers(shown[0])).toEqual(["Reply ↗", "Acknowledge"]);
+  });
+});
+
+describe("mentions", () => {
+  it("MEN-01: lists a thread where a person mentioned me and is waiting", async () => {
+    const shown = await card({ mentions: [mention(80, [comment(alice, "hey @me can you check the login flow?", 3)])] });
+    expect(shown).toMatchObject({ section: "reply", person: { login: "alice", avatarUrl: alice.avatarUrl, bot: false } });
+    expect(offers(shown)).toEqual(["Reply ↗", "Acknowledge"]);
+    expect(shown.person?.snippet).toContain("@me can you check");
+  });
+
+  it("MEN-01: a mention on my own PR makes it a reply", async () => {
+    const shown = await cards({ mine: [pr(1, {}, "failing")], mentions: [mention(1, [comment(alice, "@me why?", 1)], { kind: "pr" })] });
+    expect(shown.map((item) => [item.section, offers(item)])).toEqual([["reply", ["Reply ↗", "Acknowledge"]]]);
+  });
+
+  it.each([
+    ["replying", mention(80, [comment(alice, "@me ?", 3), comment(me, "done", 2)])],
+    ["reacting", mention(81, [comment(alice, "@me ?", 3, { reacted: true })])],
+    ["submitting a review", mention(82, [comment(alice, "@me anything harmful here?", 3)], { kind: "pr", reviews: [{ by: me, at: daysAgo(1) }] })],
+    ["a 👍 on the description", mention(86, [], { opening: messageModel(alice, "@me please look", daysAgo(5), { id: "I_86", reacted: true }) })],
+  ])("MEN-02, MEN-07: %s clears a mention", async (_name, conversation) => {
+    expect(await cards({ mentions: [conversation] })).toEqual([]);
+  });
+
+  it("MEN-02: a review before the mention doesn't clear it", async () => {
+    expect(await cards({ mentions: [mention(83, [comment(alice, "@me one more thing", 1)], { kind: "pr", reviews: [{ by: me, at: daysAgo(3) }] })] })).toHaveLength(1);
+  });
+
+  it("MEN-01, MEN-02: someone else's reply under my handle on another host doesn't clear a mention, and theirs may be one", async () => {
+    const otherMe = personAt("me", "gitlab.com");
+    const asking = comment(alice, "@me ?", 3);
+    expect(await cards({ mentions: [mention(80, [asking, comment(me, "", 2)])] })).toEqual([]);
+    expect((await card({ mentions: [mention(80, [asking, comment(otherMe, "", 2)])] })).person?.login).toBe("alice");
+    expect((await card({ mentions: [mention(80, [comment(otherMe, "@me ?", 2)])] })).section).toBe("reply");
+  });
+
+  it("MEN-05, MEN-06: a bot counts only when it opened an unresolved thread, marked as a bot", async () => {
+    const said = mention(84, [comment(bot, "@me deploy finished", 1)], { kind: "pr" });
+    expect(await cards({ mentions: [said] })).toEqual([]);
+    const opened = { ...said, threads: [{ resolved: false, openedBy: bot, messages: [comment(bot, "@me this leaks a token", 1)] }] };
+    const shown = await card({ mentions: [opened] });
+    expect(shown).toMatchObject({ number: 84, person: { bot: true, login: "reviewbot" } });
+    expect(shown.person?.snippet).toContain("leaks a token");
+  });
+
+  it("MEN-07: offers 👍 for every waiting comment, including a description that mentions me", async () => {
+    const node = mention(85, [comment(alice, "@me first", 2), comment(bob, "@me and this", 1)], { opening: messageModel(bob, "@me see below", daysAgo(3), { id: "I_85" }) });
+    const shown = await card({ mentions: [node] });
+    expect(sheetDetail(shown, "acknowledge")).toBe("Pick which of the 3 waiting comments to react to");
+    expect(shown.person?.comments?.map((c) => [c.id, c.author])).toEqual([
+      ["I_85", "bob"],
+      [node.comments[0].id, "alice"],
+      [node.comments[1].id, "bob"],
+    ]);
+  });
+
+  it("MEN-07: without comment ids there is nothing to react to, so only Reply", async () => {
+    expect(offers(await card({ mentions: [mention(87, [comment(alice, "@me ?", 1, { id: undefined })])] }))).toEqual(["Reply ↗"]);
   });
 });
 
@@ -889,63 +962,6 @@ describe("history", () => {
       [60, true, 0],
       [61, undefined, 0],
     ]);
-  });
-});
-
-describe("mentions", () => {
-  it("MEN-01: lists a thread where a person mentioned me and is waiting", () => {
-    const [item] = run({ mentions: [mention(80, [comment(alice, "hey @me can you check the login flow?", 3)])] }).items;
-    expect(item).toMatchObject({ section: "reply", actions: ["reply", "acknowledge"], person: { login: "alice", avatarUrl: alice.avatarUrl, bot: false } });
-    expect(item.person?.snippet).toContain("@me can you check");
-  });
-
-  it("MEN-02: replying, reacting or submitting a review clears a mention", () => {
-    const replied = mention(80, [comment(alice, "@me ?", 3), comment(me, "done", 2)]);
-    const reacted = mention(81, [comment(alice, "@me ?", 3, { reacted: true })]);
-    const reviewed = mention(82, [comment(alice, "@me anything harmful here?", 3)], { kind: "pr", reviews: [{ by: me, at: daysAgo(1) }] });
-    expect(run({ mentions: [replied, reacted, reviewed] }).items).toEqual([]);
-  });
-
-  it("MEN-02: a review before the mention doesn't clear it", () => {
-    const earlier = mention(83, [comment(alice, "@me one more thing", 1)], { kind: "pr", reviews: [{ by: me, at: daysAgo(3) }] });
-    expect(run({ mentions: [earlier] }).items).toHaveLength(1);
-  });
-
-  it("MEN-05, MEN-06: a bot counts only when it opened an unresolved thread, marked as a bot", () => {
-    const opened = mention(84, [comment(bot, "@me deploy finished", 1)], {
-      kind: "pr",
-      threads: [{ resolved: false, openedBy: bot, messages: [comment(bot, "@me this leaks a token", 1)] }],
-    });
-    const [item] = run({ mentions: [opened] }).items;
-    expect(item).toMatchObject({ number: 84, person: { bot: true, login: "reviewbot" } });
-    expect(item.person?.snippet).toContain("leaks a token");
-  });
-
-  it("MEN-01: a mention on my own PR makes it a reply", () => {
-    const attention = run({ mine: [pr(1, {}, "failing")], mentions: [mention(1, [comment(alice, "@me why?", 1)], { kind: "pr" })] });
-    expect(attention.items).toHaveLength(1);
-    expect(attention.items[0]).toMatchObject({ section: "reply", actions: ["reply", "acknowledge"] });
-  });
-
-  it("MEN-07: offers 👍 for every waiting comment, including a description that mentions me", () => {
-    const node = mention(85, [comment(alice, "@me first", 2), comment(bob, "@me and this", 1)], { opening: messageModel(bob, "@me see below", daysAgo(3), { id: "I_85" }) });
-    const [item] = run({ mentions: [node] }).items;
-    expect(item.actions).toEqual(["reply", "acknowledge"]);
-    expect(item.person?.comments?.map((c) => [c.id, c.author])).toEqual([
-      ["I_85", "bob"],
-      [node.comments[0].id, "alice"],
-      [node.comments[1].id, "bob"],
-    ]);
-  });
-
-  it("MEN-02, MEN-07: a 👍 on the description clears it like one on a comment", () => {
-    const node = mention(86, [], { opening: messageModel(alice, "@me please look", daysAgo(5), { id: "I_86", reacted: true }) });
-    expect(run({ mentions: [node] }).items).toEqual([]);
-  });
-
-  it("MEN-07: without comment ids there is nothing to react to, so only Reply", () => {
-    const [item] = run({ mentions: [mention(87, [comment(alice, "@me ?", 1, { id: undefined })])] }).items;
-    expect(item.actions).toEqual(["reply"]);
   });
 });
 
