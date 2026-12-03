@@ -7,6 +7,7 @@ import { runBkt } from "./bitbucket/bkt";
 import { bitbucketCloud } from "./bitbucket/source";
 import { gitHubOnGh } from "./github/source";
 import { runGlab } from "./gitlab/glab";
+import { asked as askedOf, did, fieldsOf, gitLab, type MergeRequest as GitLabChange, type Request as GitLabRequest, tooMany, user as gitLabUser } from "./gitlab/fake";
 import { gitLabHost } from "./gitlab/source";
 import { jiraSite } from "./jira/source";
 import { runTwg } from "./jira/twg";
@@ -205,145 +206,60 @@ function gitHubSite(): Site {
   return site;
 }
 
+// GitLab as the facts are each time it's asked: mine, and someone else's, answered as whoever the facts say it's for.
 function gitLabSite(): Site {
   const [host, path] = ["gitlab.com", "group/app"];
   const site: Site = { ...has(), key: (number, kind = "pr") => `${host}/${path}${kind === "pr" ? "!" : "#"}${number}`, port: (clock) => ({ gitHub: false, adapters: [gitLabHost(runGlab, clock)] }) };
-  const who = (username: string) => ({ username, avatarUrl: null, bot: false });
-  const project = { fullPath: path, repository: { rootRef: "main" } };
-  const brief = (iid: number, kind = "MergeRequest") => ({ id: `gid://gitlab/${kind}/${iid}`, iid: String(iid), title: `Café ${iid}`, webUrl: `https://${host}/${path}/-/${iid}`, project });
-  const error = (hidden: boolean, at: unknown[]) => ({
-    message: hidden ? "The resource that you are attempting to access does not exist or you don't have permission to perform this action" : "Request timed out",
-    path: at,
-  });
-  cli = (args, input) => {
-    if (site.hangs) return null;
-    if (args[0] === "config") return { code: 0, stdout: `${host}\n` };
-    if (site.limited) return { code: 1, stdout: "", stderr: "glab: HTTP 429 Too Many Requests\n" };
-    if (args[0] === "auth") return answered({ hosts: [{ host, state: "success", user: "me" }] });
-    const closed = site.ended.find(({ number }) => args.at(-1)!.endsWith(`merge_requests/${number}`));
-    // An account that's gone has given its work to the Ghost User.
-    if (!input) return closed ? answered({ closed_by: closed.by === undefined ? null : { username: closed.by ?? "ghost" } }) : { code: 1, stdout: "" };
-    const { query, variables = {} } = JSON.parse(input) as { query: string; variables?: { logins?: string[] } };
-    const asked = query.includes("a0: ")
-      ? "lookup"
-      : query.includes("mine:")
-        ? "mine"
-        : query.includes("mrs: authored")
-          ? "merged"
-          : query.includes("reviews:")
-            ? "reviews"
-            : query.includes("assigneeUsernames") && query.includes("opened")
-              ? "assigned"
-              : query.includes("state: closed, updatedAfter")
-                ? "ended"
-                : query.includes("todos(")
-                  ? "todos"
-                  : "other";
-    const login = site.me(asked);
-    const facts = login === "me" ? site : { ...THEIRS, me: site.me };
-    const data: Record<string, unknown> = { currentUser: { username: login, webUrl: `https://${host}/${login}` } };
-    const errors: object[] = [];
-    const mr = (iid: number, fields: object = {}) => ({
-      ...brief(iid),
-      state: "opened",
-      draft: false,
-      createdAt: at(-2 * DAY),
-      updatedAt: at(-DAY),
-      description: "",
-      descriptionHtml: "",
-      author: who(login),
-      notes: nodes(),
-      reviewers: nodes(),
-      sourceBranch: `b${iid}`,
-      targetBranch: "main",
-      diffHeadSha: `sha${iid}`,
-      sourceProjectId: 1,
-      targetProjectId: 1,
-      assignees: nodes(...(facts.taken[iid] ? [who(facts.taken[iid])] : [])),
-      commits: nodes(),
-      headPipeline: { status: "FAILED" } as object | null,
-      conflicts: false,
-      detailedMergeStatus: "CI_MUST_PASS",
-      divergedFromTargetBranch: false,
-      shouldBeRebased: false,
-      rebaseInProgress: false,
-      mergeError: null,
-      autoMergeEnabled: false,
-      approved: true,
-      approvedBy: nodes(),
-      userPermissions: { canMerge: true },
-      ...fields,
-    });
-    const lists: Record<string, () => { found: unknown[]; errors: object[] }> = {
-      mine: () => listOf(facts, "mine", facts.mine, mr, (found) => ({ ...found, headPipeline: null }), ["headPipeline"], error),
-      reviews: () =>
-        listOf(
-          facts,
-          "reviews",
-          facts.reviews,
-          (n) => mr(n, { author: who("bob"), reviewers: nodes({ ...who(login), mergeRequestInteraction: { reviewState: "UNREVIEWED" } }) }),
-          (found) => found,
-          [],
-          error,
-        ),
-      assigned: () =>
-        listOf(
-          facts,
-          "assigned",
-          variables.logins?.[0] === login ? facts.assigned : [],
-          (n) => ({ ...brief(n, "Issue"), createdAt: at(-DAY), reference: `${path}#${n}`, labels: nodes() }),
-          (found) => found,
-          [],
-          error,
-        ),
-      merged: () =>
-        listOf(
-          facts,
-          "merged",
-          facts.merged,
-          (n) => ({ ...brief(n), mergedAt: at(-DAY), author: who(login), mergeUser: who(login), labels: nodes() }),
-          (found) => found,
-          [],
-          error,
-        ),
-    };
-    const list = lists[asked]?.() ?? { found: [], errors: [] };
-    const within: Record<string, string[]> = { mine: ["mine"], reviews: ["reviews"], merged: ["mrs"] };
-    errors.push(...list.errors.map((of) => ({ ...of, path: ["list", ...(within[asked] ?? []), ...(of as { path: unknown[] }).path] })));
-    const ended = (merged: boolean) =>
-      nodes(
-        ...facts.ended
-          .filter((of) => of.merged === merged)
-          .map(({ number, by }) => ({
-            ...brief(number),
-            sourceBranch: "b",
-            mergedAt: merged ? at(-MINUTE) : null,
-            closedAt: at(-MINUTE),
-            mergeUser: merged && by !== undefined ? who(by ?? "ghost") : null,
-            assignees: nodes(),
-          })),
-      );
-    if (asked === "mine" || asked === "reviews") data.list = { [asked]: nodes(...list.found) };
-    else if (asked === "assigned") data.list = nodes(...list.found);
-    else if (asked === "ended") data.list = { merged: ended(true), closed: ended(false) };
-    else if (asked !== "lookup") data.list = query.includes("todos(") ? { todos: nodes() } : query.includes("mrs:") ? { mrs: nodes(...list.found) } : nodes();
-    for (const [, alias] of query.matchAll(/(a\d+): project/g)) data[alias] = null;
-    for (const [, alias, id] of query.matchAll(/(a\d+): mergeRequest\(id: "gid:\/\/gitlab\/MergeRequest\/(\d+)"\)/g)) {
-      const by = facts.taken[Number(id)];
-      const broken = site.broken.includes(Number(id));
-      data[alias] =
-        broken || !by
-          ? null
-          : {
-              ...brief(Number(id)),
-              state: "opened",
-              assignees: nodes(who(by)),
-              notes: nodes({ body: `assigned to @${by}`, createdAt: at(-MINUTE), author: who(by), systemNoteMetadata: { action: "assignee" } }),
-            };
-      if (broken) errors.push(site.pathless ? { message: "Timeout" } : { message: "Timeout", path: [alias] });
-    }
-    return answered({ data, ...(errors.length ? { errors } : {}) });
+  // Which of the facts a request asks for.
+  const kindOf = ({ query }: GitLabRequest): string => {
+    const fields = query ? fieldsOf(query.selections).map(({ field }) => field) : [];
+    const asks = (name: string, args: (asked: Record<string, unknown>) => boolean) => fields.some((field) => field.name === name && args(field.args));
+    if (query?.selections.some((field) => "name" in field && ["mergeRequest", "issue", "project", "group"].includes(field.name))) return "lookup";
+    if (asks("todos", () => true)) return "todos";
+    if (asks("authoredMergeRequests", (args) => "mergedAfter" in args)) return "merged";
+    if (asks("authoredMergeRequests", (args) => "updatedAfter" in args)) return "ended";
+    if (asks("authoredMergeRequests", (args) => args.state === "opened")) return "mine";
+    if (asks("reviewRequestedMergeRequests", (args) => args.state === "opened")) return "reviews";
+    return asks("issues", (args) => args.state === "opened") ? "assigned" : "other";
   };
+  const gitLabNow = () => {
+    const fake = gitLab({ path });
+    fake.account = (request) => site.me(kindOf(request));
+    const lists = (facts: Facts, login: string) => {
+      const me = gitLabUser(login);
+      const change = (n: number, fields: Partial<GitLabChange>) =>
+        fake.mr(n, { id: n, title: `Café ${n}`, author: me, createdAt: at(-2 * DAY), updatedAt: at(-DAY), headPipeline: { status: "FAILED" }, detailedMergeStatus: "CI_MUST_PASS", ...fields });
+      const first = {
+        mine: facts.mine.map((n) => {
+          const by = facts.taken[n];
+          return change(n, by ? { assignees: [gitLabUser(by)], notes: [did(by, "assignee", `assigned to @${by}`, at(-MINUTE))] } : {});
+        })[0],
+        reviews: facts.reviews.map((n) => change(n, { author: gitLabUser("bob"), reviewers: [askedOf(login)] }))[0],
+        assigned: facts.assigned.map((n) => fake.issue(n, { id: 1000 + n, title: `Café ${n}`, assignees: [me] }))[0],
+        merged: facts.merged.map((n) => change(n, { state: "merged", mergedAt: at(-DAY), mergeUser: me }))[0],
+      };
+      for (const { number, merged, by } of facts.ended) {
+        // An account that's gone has given its work to the Ghost User.
+        const who = by === undefined ? null : gitLabUser(by ?? "ghost");
+        change(number, {
+          state: merged ? "merged" : "closed",
+          updatedAt: at(-MINUTE),
+          mergedAt: merged ? at(-MINUTE) : null,
+          closedAt: at(-MINUTE),
+          ...(merged ? { mergeUser: who } : { closedBy: who }),
+        });
+      }
+      return first;
+    };
+    const first = lists(site, "me");
+    lists({ ...THEIRS, me: site.me }, "other");
+    const { left } = site;
+    if (left) fake.breaks.push(left.what === "checks" ? { of: first.mine, field: "headPipeline", hidden: left.hidden } : { of: first[left.list], hidden: left.hidden });
+    for (const n of site.broken) fake.breaks.push({ field: "mergeRequest", args: { id: `gid://gitlab/MergeRequest/${n}` }, pathless: site.pathless });
+    if (site.limited) fake.limited = tooMany();
+    return fake;
+  };
+  cli = (args, input) => (site.hangs ? null : gitLabNow().answering(args, input));
   return site;
 }
 
