@@ -1,105 +1,183 @@
-import { describe, expect, it } from "vitest";
-import type { Hosts, Target } from "../shared/attention";
-import { AttentionConfig } from "../shared/config";
-import { paseoAgent, paseoWorkspace } from "../shared/test-builders";
-import type { SessionSource, WorkspaceCreateOptions } from "./session-source";
-import { findCheckout, projectsFor, startSession } from "./sessions";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { type Item, itemSessions } from "../shared/attention";
+import { sheetPlan } from "../shared/item-view";
+import { changeModel, endedModel, issueModel, mergedChangeModel, paseoAgent, paseoWorkspace, personAt, startedAgent } from "../shared/test-builders";
+import type { Change } from "../server/model";
+import type { MockHas } from "../server/mock/source";
+import { type App, type AppOptions, app, card, nextUp } from "./test-app";
 
-const config = AttentionConfig.parse({});
-// Paseo with a project per key, as its daemon makes them: host, port unless it's the usual one, and path.
-const paseo = (...keys: string[]) =>
-  ({
-    projects: { list: async () => ({ projects: keys.map((projectKey) => ({ projectId: projectKey, projectKey, projectRootPath: "/src" })) }) },
-    config: { get: async () => ({ config: {} }) },
-  }) as never;
-const pr = (repo: string): Target => ({ kind: "pr", repo, number: 7, title: "T", url: "u", headRefName: "feature" });
-const projectOf = async (repo: string, ...keys: string[]) => (await findCheckout(paseo(...keys), config, pr(repo), async () => null)).project?.projectId ?? null;
+// Starting, finding and naming an item's Paseo sessions [SES-01…SES-11], in the app over a made-up GitHub and Paseo.
 
-describe("an item's project", () => {
-  it.each([
-    ["acme/shop", "remote:github.com/acme/shop"],
-    ["Acme/Shop", "remote:github.com/acme/shop"],
-    ["gitlab.com/group/sub/app", "remote:gitlab.com/group/sub/app"],
-    ["git.example.com/group/app", "remote:git.example.com:2222/group/app"],
-    ["git.example.com/group/sub/app", "remote:git.example.com:2222/group/sub/app"],
-    ["acme/shop", "remote:ssh.github.com/acme/shop"],
-    ["bitbucket.org/acme/shop", "remote:ssh.bitbucket.org/acme/shop"],
-  ])("SES-05: %s's is %s", async (repo, key) => {
-    expect(await projectOf(repo, "remote:other.example.com/acme/shop", "path:/src/shop", key)).toBe(key);
+beforeEach(() => void vi.spyOn(console, "error").mockImplementation(() => {}));
+afterEach(() => vi.restoreAllMocks());
+
+const key = (number: number) => `acme/shop#${number}`;
+const [me, alice] = [personAt("me"), personAt("alice")];
+const pr = (number: number, fields: Partial<Change> = {}) => changeModel(key(number), me, { title: `PR ${number}`, head: `b${number}`, decision: "undecided", ...fields });
+const review = (number: number, fields: Partial<Change> = {}) => pr(number, { author: alice, ...fields });
+const issue50 = { key: key(50), repo: "acme/shop", number: 50, title: "Issue 50", url: "u50" };
+const on = (a: App) => a.actions.itemActions(a.view(), a.sessions());
+const started = (a: App) => a.paseo.agents.at(-1)!;
+// The app with these lists, and Paseo's sessions listed.
+async function open(live: MockHas["live"], options: AppOptions = {}) {
+  const a = await app({ has: { live }, ...options });
+  await a.listSessions();
+  return a;
+}
+// Starts `action` on card #`number`, as its sheet's line does.
+const act = async (a: App, number: number, action: "fix" | "review" | "address") => a.tap(() => on(a).act(card(a.view(), number)!, action));
+// The card's sheet, a session's line naming it.
+const sheet = (a: App, item: Item) =>
+  sheetPlan(item, itemSessions(a.sessions(), item), a.view()).map((step) =>
+    step.kind === "session" ? `${step.label} (${step.agent.id})` : step.kind === "ask" ? `${step.label}…` : step.kind === "start" && step.any ? "start another" : step.kind,
+  );
+
+describe("starting a session", () => {
+  it("SES-01, SES-10, SES-03: Review checks the PR out in a worktree of my checkout, leaves me here saying so, and the card then offers it", async () => {
+    const a = await open({ reviews: [review(9)] });
+    await act(a, 9, "review");
+    expect(a.paseo.workspaces.map(({ source }) => source)).toEqual([expect.objectContaining({ cwd: "/src/acme/shop", action: "checkout", checkoutSource: expect.objectContaining({ number: 9 }) })]);
+    expect([a.opened, a.said(), sheet(a, card(a.view(), 9)!)]).toEqual([[], ["Session started on #9"], ["Review (a2)", "github", "start another", "dismiss"]]);
   });
 
-  it("SES-05: the same path on another host, or a nested one's parent or child, is another repository", async () => {
-    expect(await projectOf("acme/shop", "remote:gitlab.com/acme/shop", "remote:git.example.com:2222/acme/shop")).toBeNull();
-    expect(await projectOf("gitlab.com/group/sub/app", "remote:gitlab.com/group/sub", "remote:gitlab.com/group/sub/app/more", "remote:gitlab.com/sub/app", "remote:github.com/sub/app")).toBeNull();
+  it("SES-01, SES-06: the profile config.json names for the action, else its default; without any, the first ready provider; none ready starts nothing", async () => {
+    const agentOf = async (options: AppOptions, set: (a: App) => void = () => {}) => {
+      const a = await open({ reviews: [review(9)] }, options);
+      if (options.config) a.paseo.profiles.push({ id: "p1", name: "Review", provider: "claude", modeId: "plan" }, { id: "p2", name: "Deep", provider: "claude", model: "sonnet" });
+      set(a);
+      await act(a, 9, "review");
+      return a.errors()[0] ?? a.paseo.agents.at(-1)?.config;
+    };
+    expect(await agentOf({ config: { profiles: { review: "Review", default: "Deep" } } })).toMatchObject({ provider: "claude/opus", modeId: "plan" });
+    expect(await agentOf({ config: { profiles: { default: "Deep" } } })).toMatchObject({ provider: "claude/sonnet" });
+    const gemini = { provider: "gemini", label: "Gemini", status: "ready", enabled: true, models: [{ id: "flash" }, { id: "pro", isDefault: true }] };
+    expect(await agentOf({}, (a) => a.paseo.providers.splice(0, 1, { ...a.paseo.providers[0], status: "loading" }, gemini))).toMatchObject({ provider: "gemini/pro" });
+    expect(await agentOf({}, (a) => void (a.paseo.providers.length = 0))).toBe("Starting the session failed: No agent provider is ready on this host.");
   });
 
-  it("SES-07, NXT-08: the projects to choose from are GitHub's only for a new issue, and the issue's own host's for where its code lives", async () => {
-    const host = paseo("remote:gitlab.com/group/app", "remote:github.com/acme/shop", "path:/src");
-    expect((await projectsFor(host, "acme/issues")).map((project) => project.repo)).toEqual(["acme/shop"]);
-    expect((await projectsFor(host, "gitlab.com/group/issues")).map((project) => project.repo)).toEqual(["gitlab.com/group/app"]);
-    // A Jira project's code may be on any host that's on, which a session can start from.
-    const on = (...hosts: string[]): Hosts => Object.fromEntries(hosts.map((name) => [name, { provider: name === "gitlab.com" ? "gitlab" : "github", supports: [] }]));
-    const offered = async (hosts: Hosts) => (await projectsFor(host, "acme.atlassian.net/OPS", hosts)).map((project) => project.repo);
-    expect(await offered(on("github.com", "gitlab.com"))).toEqual(["gitlab.com/group/app", "acme/shop"]);
-    expect(await offered(on("github.com"))).toEqual(["acme/shop"]);
+  it("SES-02: what I choose before it starts wins: my prompt, a profile, and a workspace already on the branch", async () => {
+    const a = await open({ reviews: [review(9)] });
+    a.paseo.profiles.push({ id: "p2", name: "Deep", provider: "claude", model: "sonnet" });
+    a.paseo.workspaces.push(paseoWorkspace("w0", "b9"));
+    const item = card(a.view(), 9)!;
+    const checkout = { repo: "acme/shop", project: { repo: "acme/shop", projectId: "project-acme/shop", rootPath: "/src/acme/shop" } };
+    await a.actions.startWithChoice({ itemKey: item.key, title: "Review", kind: "review", target: item.target }, { prompt: "Only the tests, please.", checkout, profileId: "p2", workspaceId: "w0" });
+    expect([a.paseo.workspaces.length, started(a).workspaceId, started(a).prompt, started(a).config?.provider]).toEqual([1, "w0", "Only the tests, please.", "claude/sonnet"]);
+  });
+
+  it("SES-04, SAFE-01: a session is told the item's context from its host: Fix CI the failing log, Address the unresolved threads, Review never to post", async () => {
+    const asked = { decision: "changes_requested" as const, reviews: [{ by: alice, state: "changes_requested" as const, at: "2026-11-01T00:00:00Z" }] };
+    const a = await open({ mine: [pr(5, { checks: "failing" }), pr(6, asked)], reviews: [review(9)] });
+    const thread = { place: "src/tax.ts:3", resolved: false, remarks: [{ by: "alice", body: "Round half up here" }], more: 0 };
+    a.github.source.sessionContext = async (_kind, { url }) => ({
+      provider: "github",
+      url,
+      checks: { heading: "Failing", failed: [{ name: "lint" }], logs: [{ heading: "lint", text: "Error: expected 2, got 3" }] },
+      feedback: { reviews: [], threads: [thread], moreThreads: false, unread: [] },
+    });
+    const told = async (number: number, action: "fix" | "address" | "review") => (await act(a, number, action), started(a).prompt!);
+    expect(await told(5, "fix")).toEqual(expect.stringMatching(/acme\/shop#5[^]*Error: expected 2, got 3/));
+    const address = await told(6, "address");
+    expect(["src/tax.ts:3\n  @alice: Round half up here", "Commit, but don't push.", "Do not reply on GitHub."].filter((line) => !address.includes(line))).toEqual([]);
+    const reviewing = await told(9, "review");
+    expect([reviewing.includes("Do not post anything to GitHub."), reviewing.includes("{{")]).toEqual([true, false]);
+  });
+
+  it("SES-05: a PR starts in the project whose remote is its repository, however Paseo spelled it; with none, it says so and starts nothing", async () => {
+    const a = await open({ reviews: [review(9), changeModel("acme/web#4", alice)] });
+    a.paseo.api.projects.list = async () => ({ projects: [{ projectId: "p", projectKey: "remote:ssh.github.com/Acme/Shop", projectRootPath: "/src/shop" }] });
+    await act(a, 9, "review");
+    await a.tap(() => on(a).act(card(a.view(), 4)!, "review"));
+    expect([a.paseo.workspaces.map(({ source }) => source?.kind === "worktree" && source.cwd), a.errors()]).toEqual([
+      ["/src/shop"],
+      ["Starting the session failed: No Paseo project has acme/web as its GitHub remote. Add the repository as a project first."],
+    ]);
+  });
+
+  it("SES-07: an issue whose code no project has asks where it lives before claiming it, remembers that, and starts there off its default branch", async () => {
+    const unclaimed = [issueModel("acme/issues#11", { title: "Export fails" }), issueModel("acme/issues#12", { title: "Rates" })];
+    const a = await open({ unclaimed }, { config: { nextUp: { repos: ["acme/issues"] } } });
+    const start = (n: number) =>
+      a.actions.issueActions.onStart(
+        nextUp(a.view()).find((one) => one.number === n)!,
+        true,
+      );
+    start(11);
+    await vi.waitFor(() => expect(a.actions.state().placing?.missing).toBe("acme/issues"));
+    expect([a.github.has.live.assigned ?? [], a.paseo.workspaces]).toEqual([[], []]);
+    await a.tap(() => a.actions.place("acme/shop"));
+    await a.tap(() => start(12));
+    expect(a.paseo.workspaces.map(({ source }) => source?.kind === "worktree" && [source.cwd, source.baseBranch, source.branchName])).toEqual([
+      ["/src/acme/shop", "main", "issue-11-export-fails"],
+      ["/src/acme/shop", "main", "issue-12-rates"],
+    ]);
+  });
+
+  it("SES-09: a review's session is named for the PR it reviews; my own work by its item alone, within 120 characters", async () => {
+    const a = await open({ mine: [pr(5, { title: "x".repeat(200), checks: "failing" })], reviews: [review(9)] });
+    await act(a, 9, "review");
+    await act(a, 5, "fix");
+    expect(a.paseo.agents.map(({ title }) => title)).toEqual(["Review PR 9: PR 9", `PR 5: ${"x".repeat(114)}`]);
   });
 });
 
-describe("a start's checkout", () => {
-  // Starts a review on a PR in `repo`, which has a project; answers with the worktree asked for.
-  async function checkedOut(repo: string, key: string, hosts?: Hosts, head = "feature") {
-    const asked: WorkspaceCreateOptions[] = [];
-    const source = {
-      createWorkspace: async (options) => (asked.push(options), paseoWorkspace("w1", "feature")),
-      createAgent: async () => paseoAgent("a1"),
-      readyProviders: async () => [{ provider: "p", label: "P", defaultModel: "m" }],
-    } as Partial<SessionSource> as SessionSource;
-    const host = paseo(key);
-    const target = { ...pr(repo), headRefName: head };
-    const checkout = await findCheckout(host, config, target, async () => null);
-    await startSession(host, source, { itemKey: `${repo}#7`, kind: "review", target, prompt: "", config, hosts, fetchProviders: async () => [], checkout });
-    return { ...asked[0].source, title: asked[0].title };
-  }
+describe("finding an item's sessions", () => {
+  const agent = (id: string, workspaceId: string) => paseoAgent(id, { workspaceId, updatedAt: "2026-11-02T00:00:00Z" });
+  const linkedTo = (number: number) => ({ githubRuntime: { pullRequest: { url: `https://github.com/acme/shop/pull/${number}`, number } } });
 
-  it("SES-01: is of the PR, at its repository's provider", async () => {
-    expect(await checkedOut("acme/shop", "remote:github.com/acme/shop")).toMatchObject({ action: "checkout", checkoutSource: { kind: "change_request", forge: "github", number: 7 } });
-    const listed = { "git.example.com": { provider: "gitlab" as const, supports: [] } };
-    expect(await checkedOut("git.example.com/group/app", "remote:git.example.com/group/app", listed)).toMatchObject({ checkoutSource: { kind: "change_request", forge: "gitlab", number: 7 } });
-    // Bitbucket's by its branch, which Paseo checks out of any host.
-    const bitbucket = { "bitbucket.org": { provider: "bitbucket" as const, supports: [] } };
-    const byBranch = await checkedOut("bitbucket.org/acme/shop", "remote:bitbucket.org/acme/shop", bitbucket);
-    expect(byBranch).toMatchObject({ action: "checkout", refName: "feature" });
-    expect(byBranch).not.toHaveProperty("checkoutSource");
-    // A fork's branch isn't one of the repository's, so none is checked out in its place.
-    await expect(checkedOut("bitbucket.org/acme/shop", "remote:bitbucket.org/acme/shop", bitbucket, "bob/shop:feature")).rejects.toThrow(/fork/);
+  it("SES-03: an issue's card offers a session started on a PR under it, those none of its actions would start leading as what started them", async () => {
+    const a = await open({ mine: [pr(1, { linkedIssues: [issue50], checks: "failing" })] });
+    a.paseo.agents.push(startedAgent("s1", key(1), "fix"), startedAgent("s0", key(50), "start"));
+    await a.listSessions();
+    expect(sheet(a, card(a.view(), 50)!).slice(0, 2)).toEqual(["Continue session (s0)", "Fix CI (s1)"]);
   });
 
-  it("SES-09: names the session and its workspace as its provider does", async () => {
-    expect((await checkedOut("acme/shop", "remote:github.com/acme/shop")).title).toBe("Review PR 7: T");
-    const listed = { "git.example.com": { provider: "gitlab" as const, supports: [] } };
-    expect((await checkedOut("git.example.com/group/app", "remote:git.example.com/group/app", listed)).title).toBe("Review MR 7: T");
+  it("SES-08: a session I started elsewhere is on the PR Paseo linked its workspace to, and a new chat in a session's worktree is on that session's item", async () => {
+    const a = await open({ mine: [pr(1), pr(2)], reviews: [review(9)] });
+    a.paseo.workspaces.push(paseoWorkspace("w1", "x", linkedTo(9)), paseoWorkspace("w2", "y"));
+    a.paseo.agents.push(agent("outside", "w1"), startedAgent("s", key(1), "fix", { workspaceId: "w2" }), agent("chat", "w2"));
+    await a.listSessions();
+    const ids = (number: number) => itemSessions(a.sessions(), card(a.view(), number)!).map(({ id }) => id);
+    expect([ids(9), ids(1).toSorted(), ids(2)]).toEqual([["outside"], ["chat", "s"], []]);
+    expect(sheet(a, card(a.view(), 9)!)[0]).toBe("Continue session (outside)");
   });
 
-  it("ATT-03, SES-07: an issue's branch starts where its code lives, and a Jira issue's leads with its name, so its pull request goes under it", async () => {
-    const branch = async (repo: string, number: number) => {
-      const asked: WorkspaceCreateOptions[] = [];
-      const source = {
-        createWorkspace: async (options) => (asked.push(options), paseoWorkspace("w1", "b")),
-        createAgent: async () => paseoAgent("a1"),
-        readyProviders: async () => [{ provider: "p", label: "P", defaultModel: "m" }],
-      } as Partial<SessionSource> as SessionSource;
-      const host = paseo("remote:github.com/acme/shop");
-      const target: Target = { kind: "issue", repo, number, title: "Fix login: timeout", url: "u", defaultBranch: "main" };
-      const mapped = AttentionConfig.parse({ codeRepos: { "acme.atlassian.net/OPS": "acme/shop" } });
-      const checkout = await findCheckout(host, mapped, target, async () => "trunk");
-      await startSession(host, source, { itemKey: "k", kind: "start", target, prompt: "", config: mapped, fetchProviders: async () => [], checkout });
-      return asked[0].source;
-    };
-    expect(await branch("acme.atlassian.net/OPS", 87)).toMatchObject({ action: "branch-off", baseBranch: "trunk", branchName: "OPS-87-fix-login-timeout" });
-    expect(await branch("acme/shop", 87)).toMatchObject({ baseBranch: "main", branchName: "issue-87-fix-login-timeout" });
+  it("SES-08: a worktree on the branch of my merged PR is that PR's, in Wrap up, the latest merge winning; a local checkout isn't", async () => {
+    const at = (n: number) => new Date(Date.now() - (10 - n) * 60_000).toISOString();
+    const [ended, merged] = [(n: number) => endedModel(key(n), me, { head: "fix-1", mergedAt: at(n) }), (n: number) => mergedChangeModel(key(n), at(n), { head: "fix-1", mergedBy: me })];
+    const a = await app({ has: { live: { ended: [ended(5), ended(9)] }, history: { merged: [merged(9), merged(5)] } } });
+    a.paseo.workspaces.push(paseoWorkspace("w1", "fix-1"), paseoWorkspace("w2", "fix-1", { workspaceKind: "local_checkout" }));
+    a.paseo.agents.push(agent("a", "w1"), agent("b", "w2"));
+    await a.listSessions();
+    expect(a.wrap().map((row) => [row.number, row.wrap.sessions.map(({ id }) => id)])).toEqual([[9, ["a"]]]);
+  });
+});
+
+describe("In progress", () => {
+  const begun = (a: App, number: number, fields = {}) => a.paseo.agents.push(startedAgent(`s${number}`, key(number), "start", fields));
+  const inProgress = (a: App) => a.screen().started.map((one) => [one.key, one.needsMe]);
+
+  it("SES-11: an issue I started leaves Next up for In progress, counted in Doing only while its session waits on me", async () => {
+    const a = await open({ assigned: [issueModel(key(5)), issueModel(key(6))] });
+    const count = a.screen().counts.doing;
+    begun(a, 5, { status: "running" });
+    await a.listSessions();
+    expect([inProgress(a), a.screen().counts.doing, a.screen().counts.next]).toEqual([[[key(5), false]], count, 1]);
+    a.paseo.agents[0].requiresAttention = true;
+    await a.listSessions();
+    expect([inProgress(a), a.screen().counts.doing]).toEqual([[[key(5), true]], count + 1]);
   });
 
-  it("SES-01: never takes another host's number for a GitHub PR", async () => {
-    await expect(checkedOut("gitlab.com/group/app", "remote:gitlab.com/group/app")).rejects.toThrow("Attention Span doesn't work with gitlab.com yet.");
+  it("SES-11: once a card of its own shows the issue, like a PR that closes it, it's there instead; archiving its last session ends it", async () => {
+    const a = await open({ assigned: [issueModel(key(50)), issueModel(key(6))] });
+    begun(a, 50);
+    begun(a, 6);
+    a.github.has.live.mine = [pr(1, { linkedIssues: [issue50] })];
+    await a.refresh();
+    await a.listSessions();
+    expect(inProgress(a)).toEqual([[key(6), false]]);
+    a.paseo.agents.at(-1)!.archivedAt = "2026-11-02T00:00:00Z";
+    await a.listSessions();
+    expect(inProgress(a)).toEqual([]);
   });
 });
