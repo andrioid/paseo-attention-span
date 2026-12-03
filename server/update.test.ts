@@ -35,7 +35,10 @@ describe("the update notice", () => {
     const h = await installed();
     await h.answers(checked("0.5.0"));
     const [a, b] = await Promise.all([h.notice(), h.notice()]);
-    expect([a, b]).toEqual([expect.objectContaining({ current: "0.4.3", latest: "0.5.0", command: "paseo plugin update attention-span" }), expect.objectContaining({ latest: "0.5.0" })]);
+    expect([a, b]).toEqual([
+      expect.objectContaining({ current: "0.4.3", latest: "0.5.0", source: "npm", command: "paseo plugin update attention-span", notes: "https://github.com/andrioid/paseo-attention-span/releases" }),
+      expect.objectContaining({ latest: "0.5.0" }),
+    ]);
     expect(await h.checks()).toBeLessThanOrEqual(1);
     await h.answers(checked("0.6.0"));
     later(11 * HOUR);
@@ -53,6 +56,8 @@ describe("the update notice", () => {
   it.each([
     ["already up to date", checked("0.4.3", "current")],
     ["installed from a directory, which Paseo never updates", checked("0.5.0", "local")],
+    ["one Paseo couldn't check", [{ id: "attention-span", outcome: "error", links: [], error: "Plugin is not configured: attention-span" }]],
+    ["only another plugin's", checked("0.5.0", "update", "other")],
   ])("UPD-01: there's none when it's %s", async (_what, answer) => {
     const h = await installed();
     await h.answers(answer);
@@ -85,6 +90,37 @@ describe("the update notice", () => {
 });
 
 describe("Update", () => {
+  // Trimmed from what Paseo 0.15.0 printed for a Git install.
+  const OLD = "0c6bc21d884cc5e430a70d30ca112e71d6828277";
+  const NEW = "476d3e5aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  const COMPARE = `https://github.com/andrioid/paseo-attention-span/compare/${OLD}...${NEW}`;
+  const git = [{ id: "attention-span", outcome: "update", current: { identity: { kind: "git" }, currentRevision: OLD }, target: { kind: "git", commit: NEW }, links: [COMPARE] }];
+  const registry = [
+    {
+      id: "attention-span",
+      outcome: "update",
+      current: { currentRevision: "0.4.2", identity: { kind: "npm", registry: { url: "https://plugins.paseo.sh", id: "andrioid/attention-span" } } },
+      target: { kind: "npm", version: "0.4.3" },
+    },
+  ];
+  const installs = async (h: Awaited<ReturnType<typeof installed>>) => (await h.asked()).filter((line) => !line.includes("--check"));
+
+  it("UPD-01: a Git install is offered the new commit, short, with Paseo's compare link, and Update takes that commit", async () => {
+    const h = await installed();
+    await h.answers(git);
+    expect(await h.notice()).toMatchObject({ current: "0c6bc21", latest: "476d3e5", source: "git", notes: COMPARE });
+    await h.ask("update.apply", { latest: "476d3e5" });
+    await vi.waitFor(async () => expect(await installs(h)).toEqual([expect.stringContaining(`--ref ${NEW}`)]));
+  });
+
+  it("UPD-01: a registry install is updated to its reviewed pin, which Paseo won't let it name", async () => {
+    const h = await installed();
+    await h.answers(registry);
+    expect(await h.notice()).toMatchObject({ latest: "0.4.3", source: "registry" });
+    await h.ask("update.apply", { latest: "0.4.3" });
+    await vi.waitFor(async () => expect(await installs(h)).toEqual([expect.stringMatching(/^plugin update attention-span --yes/)]));
+  });
+
   it("SAFE-01, UPD-01: installs only the version on offer, pinned to it", async () => {
     const h = await installed();
     await h.answers(checked("0.5.0"));

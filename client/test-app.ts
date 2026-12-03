@@ -7,6 +7,7 @@ import * as rpc from "../shared/rpc";
 import { type SessionEntries, sessionsOf } from "../shared/session-cache";
 import { wrapItems } from "../shared/wrap-up";
 import { gitHubOnGh } from "../server/github/source";
+import type { Adapter } from "../server/source";
 import { deferred, plugin } from "../server/test-harness";
 import type { Calls } from "./calls";
 import { VIEW_QUERY_KEY, viewQuery } from "./view-query";
@@ -18,12 +19,15 @@ import { paseoSource, type WorkspaceCreateOptions, type AgentCreateOptions } fro
 // test as index.server.ts with gh made up (the test mocks child_process for that), and Paseo made up for both. What a test
 // reads is what the screen shows from them.
 
-type Agent = PaseoAgentEntry & { prompt?: string };
+type Agent = PaseoAgentEntry & { prompt?: string; config?: AgentCreateOptions["config"]; timeline?: { item: { type: string; text?: string } }[] };
 type Workspace = SessionWorkspaceEntry & { source?: WorkspaceCreateOptions["source"]; archivedAt?: string };
 
-// Paseo, as far as the app and the plugin's server reach it: projects with a GitHub remote, its agents and workspaces, which
-// starts make and archiving takes away, no terminals open, and Claude ready. It has no stream, so the app lists it.
+// Paseo, as far as the app and the plugin's server reach it: projects with a remote where each repository is (GitHub's
+// where it names no host), its agents and workspaces, which starts make and archiving takes away, no terminals open, its
+// agent profiles, and Claude ready unless `providers` says otherwise. It has no stream, so the app lists it.
 export function madeUpPaseo(repos: string[] = []) {
+  const providers = [{ provider: "claude", label: "Claude", status: "ready", enabled: true, models: [{ id: "opus", isDefault: true }] as { id: string; isDefault?: boolean }[] }];
+  const profiles: { id: string; name: string; provider: string; model?: string; modeId?: string }[] = [];
   const agents: Agent[] = [];
   const workspaces: Workspace[] = [];
   let made = 0;
@@ -39,14 +43,20 @@ export function madeUpPaseo(repos: string[] = []) {
     throw new Error("This Paseo has no stream");
   };
   const api = {
-    projects: { list: async () => ({ projects: repos.map((repo) => ({ projectId: `project-${repo}`, projectKey: `remote:github.com/${repo}`, projectRootPath: `/src/${repo}` })) }) },
-    config: { get: async () => ({ config: { agentProfiles: [] } }) },
-    providers: { snapshot: async () => ({ entries: [{ provider: "claude", label: "Claude", status: "ready", enabled: true, models: [{ id: "opus", isDefault: true }] }] }) },
+    projects: {
+      list: async () => ({
+        projects: repos.map((repo) => ({ projectId: `project-${repo}`, projectKey: `remote:${repo.split("/")[0].includes(".") ? "" : "github.com/"}${repo}`, projectRootPath: `/src/${repo}` })),
+      }),
+    },
+    config: { get: async () => ({ config: { agentProfiles: profiles } }) },
+    providers: { snapshot: async () => ({ entries: providers }) },
     agents: {
       list: async (options?: { filter?: { includeArchived?: boolean } }) => page(agents.filter((agent) => options?.filter?.includeArchived || !agent.archivedAt).map((agent) => ({ agent }))),
       subscribe: noStream,
       ref: (id: string) => ({
+        current: () => agents.find((agent) => agent.id === id) ?? null,
         refresh: async () => ({ agent: agents.find((agent) => agent.id === id) ?? null }),
+        timeline: { refetch: async () => ({ entries: agents.find((agent) => agent.id === id)?.timeline ?? [] }) },
         archive: async () => {
           const agent = agents.find((other) => other.id === id)!;
           agent.archivedAt = new Date().toISOString();
@@ -85,6 +95,7 @@ export function madeUpPaseo(repos: string[] = []) {
               title: options.title ?? null,
               workspaceId,
               prompt: options.prompt,
+              config: options.config,
               updatedAt: new Date().toISOString(),
             };
             agents.push(agent);
@@ -103,6 +114,8 @@ export function madeUpPaseo(repos: string[] = []) {
     api,
     agents,
     workspaces,
+    providers,
+    profiles,
     // A session on `itemKey` that has finished its turn, in a worktree of its own, with unsaved work there when `dirty`.
     finished(itemKey: string, { dirty = false } = {}) {
       const workspace: Workspace = { id: `w${++made}`, workspaceKind: "worktree", name: `wt-${made}`, gitRuntime: { currentBranch: `b${made}`, isDirty: dirty, aheadOfOrigin: 0 } };
@@ -125,14 +138,16 @@ const callsOver = (invoke: (method: string, input: unknown) => Promise<unknown>)
 
 export interface AppOptions {
   config?: unknown;
+  // Hosts beside the made-up GitHub.
+  adapters?: Adapter[];
   // Paseo's projects, by their GitHub repository.
   projects?: string[];
 }
 
 // The app, open on the screen, on a plugin with an empty settings folder but `config`. A request can be held before it
 // reaches the server, to look at the screen while it runs.
-export async function app({ config = {}, projects = ["acme/shop"] }: AppOptions = {}) {
-  const server = await plugin({ config, adapters: [gitHubOnGh(Date.now)] });
+export async function app({ config = {}, projects = ["acme/shop"], adapters = [] }: AppOptions = {}) {
+  const server = await plugin({ config, adapters: [gitHubOnGh(Date.now), ...adapters] });
   const paseo = madeUpPaseo(projects);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const holds = new Map<string, { gate: Promise<void>; when: "sent" | "answered" }>();
