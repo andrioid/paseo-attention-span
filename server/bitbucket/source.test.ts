@@ -46,6 +46,16 @@ describe("my pull requests on Bitbucket", () => {
     expect(card(view, key("acme/shop", 1))?.actions).not.toContain("merge");
   });
 
+  it("FRESH-01, PRS-04: builds that can't be read are those read before, so it's still failing, and that's said", async () => {
+    const pr = made("acme/shop", 1, me);
+    pr.statuses = [{ key: "build", name: "Build", state: "FAILED" }];
+    const h = await started([pr]);
+    h.site.failing.set("acme/shop/pullrequests/1", 500);
+    const view = await h.refresh();
+    expect([sectionOf(view, key("acme/shop", 1)), card(view, key("acme/shop", 1))?.chips.map(({ text }) => text)]).toEqual(["ci", expect.arrayContaining(["CI failing"])]);
+    expect(feedLine(view.feeds.live)?.problems.join()).toMatch(/Couldn't read all of acme\/shop#1/);
+  });
+
   it("PRS-02: an open thread in the code or an open task is left to address; a resolved one isn't", async () => {
     const pr = made("acme/shop", 1, me, { reviewers: [bob], participants: [reviewer(bob, null, at(-HOUR))], comment_count: 1 });
     pr.comments = [comment(bob, "Rename this", at(-HOUR), { inline: { path: "a.ts", to: 3 } })];

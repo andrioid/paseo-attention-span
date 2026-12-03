@@ -109,6 +109,8 @@ function bitbucketSource(unlimited: AskBkt, now: () => number): Source {
   const ask: AskBkt = <T>(...args: Parameters<AskBkt>) => gate(() => unlimited<T>(...args)) as Promise<T>;
   const kept = new Map<string, Kept>();
   const checksKept = new Map<string, { key: string; at: number; checks: Check[] }>();
+  // Each of mine's builds as last read: one whose builds can't be read keeps them, as a failing one isn't ready.
+  const buildsKept = new Map<string, Status[]>();
   const recent = new Map<string, { at: number; repositories: string[]; more?: boolean }>();
   // Each repository's last answer on what asks for my review, until it's asked again: those not asked this time, or that
   // couldn't be, keep theirs, as nothing says it went.
@@ -118,11 +120,12 @@ function bitbucketSource(unlimited: AskBkt, now: () => number): Source {
   // Whose all that is: another account's once someone else is signed in.
   let keptFor: string | null = null;
   const forget = () => {
-    for (const map of [kept, checksKept, recent, lastAsked]) map.clear();
+    for (const map of [kept, checksKept, buildsKept, recent, lastAsked]) map.clear();
     turn = 0;
   };
 
   const repository = (pr: PullRequest) => pr.destination.repository.full_name;
+  const idOf = (pr: PullRequest) => `${repository(pr)}#${pr.id}`.toLowerCase();
   const path = (repo: string) => `/repositories/${repo}`;
   const signedIn = () => ask<User>("/user", { params: { fields: "uuid,account_id,display_name" }, timeoutMs: TAPPED_MS });
 
@@ -173,7 +176,7 @@ function bitbucketSource(unlimited: AskBkt, now: () => number): Source {
   const readOf = (pr: PullRequest): Promise<Details> => read(pr);
 
   async function read(pr: PullRequest): Promise<Kept["details"]> {
-    const id = `${repository(pr)}#${pr.id}`.toLowerCase();
+    const id = idOf(pr);
     const before = kept.get(id);
     if (before?.key === keyOf(pr)) return before.details;
     const base = `${path(repository(pr))}/pullrequests/${pr.id}`;
@@ -205,7 +208,7 @@ function bitbucketSource(unlimited: AskBkt, now: () => number): Source {
 
   // Bitbucket's checks before merging, of one of mine that may be near it.
   async function checksOf(pr: PullRequest, statuses: Status[] | undefined): Promise<Check[] | undefined> {
-    const id = `${repository(pr)}#${pr.id}`.toLowerCase();
+    const id = idOf(pr);
     const key = [pr.source.commit?.hash, pr.destination.commit?.hash, (statuses ?? []).map(({ state }) => state).join()].join(" ");
     const before = checksKept.get(id);
     if (before?.key === key && now() - before.at < CHECKS_MS) return before.checks;
@@ -287,7 +290,10 @@ function bitbucketSource(unlimited: AskBkt, now: () => number): Source {
         open.map(async (pr) => {
           const [details, statuses] = await Promise.all([
             read(pr).catch(missed(pr)),
-            all<Status>(`${path(repository(pr))}/pullrequests/${pr.id}/statuses`, { fields: "values.key,values.name,values.state,values.url,next" }).then(({ values }) => values, missed(pr)),
+            all<Status>(`${path(repository(pr))}/pullrequests/${pr.id}/statuses`, { fields: "values.key,values.name,values.state,values.url,next" }).then(
+              ({ values }) => (buildsKept.set(idOf(pr), values), values),
+              (error: Error) => (missed(pr)(error), buildsKept.get(idOf(pr))),
+            ),
           ]);
           const found: Details = { ...details, statuses };
           return { pr, details: found };
@@ -295,6 +301,7 @@ function bitbucketSource(unlimited: AskBkt, now: () => number): Source {
       ),
       Promise.all(theirs.map(async (pr) => ({ pr, details: ((await read(pr).catch(missed(pr))) ?? {}) as Details }))),
     ]);
+    for (const id of buildsKept.keys()) if (!open.some((pr) => idOf(pr) === id)) buildsKept.delete(id);
     // Bitbucket's checks, of mine that are out of draft and approved or with nobody asked, a few a refresh.
     const near = mineRead.filter(({ pr }) => !pr.draft && (!(pr.reviewers ?? []).length || (pr.participants ?? []).some(({ state }) => state === "approved"))).slice(0, CHECKS);
     await Promise.all(near.map(async (one) => void (one.details.checks = await checksOf(one.pr, one.details.statuses).catch(() => undefined))));

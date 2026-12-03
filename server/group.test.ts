@@ -333,15 +333,31 @@ describe("what I do to a card led from elsewhere", () => {
   });
 
   it("ATT-22: a merged change's session stays out of Wrap up while the issue's other change is open, also after a restart", async () => {
-    const h = await grouped([pr(A, "OPS-87"), pr(B, "OPS-87")]);
+    // At the start GitHub answers first, before the issue leads anything, then Jira; the change merges before GitHub's next refresh.
+    let jira!: { release(): void };
+    const h = await onMock({ mine: [pr(A, "OPS-87"), pr(B, "OPS-87")] }, { mocks: (clock) => [issuesHost(JIRA, assigned(87), clock)].map((mock) => ((jira = mock.hold("live")), mock)) });
+    expect(doing(await now(h.service))).toEqual([key(A), key(B)]);
+    jira.release();
+    await settle();
+    expect(doing(await now(h.service))).toEqual([ops(87)]);
     const ended = endedModel(key(A), personAt("me"), { id: `PR_${A}`, title: `PR ${A}`, url: pr(A).url, head: `branch-${A}`, mergedAt: at(0), closedAt: at(0) });
     const found = (mine: Change[]): Found => ({ mine, ended: [ended] });
     const rows = (view: AttentionView) => wrapItems(view, [agent("a", key(A))], new Date(START)).map((item) => item.wrap.itemKey);
-    // GitHub answered first at the start, before the issue led anything; its next refresh, with both open, has them grouped.
-    await h.refresh({ mine: [pr(A, "OPS-87"), pr(B, "OPS-87")] });
     expect(rows(await h.refresh(found([pr(B, "OPS-87")])))).toEqual([]);
     expect(rows(await h.again())).toEqual([]);
     expect(rows(await h.refresh(found([])))).toEqual([key(A)]);
+  });
+});
+
+describe("a group seen again by one host", () => {
+  it("ATT-22: is the one Wrap up goes by, though another host listed after it keeps what it saw before", async () => {
+    // Jira saw OPS-87 lead #101 and couldn't be asked again; GitHub, listed first, saw #101 and #102 under #90 since.
+    const h = await grouped([pr(A, "OPS-87")]);
+    h.jira.has.down = { live: "Jira didn't answer." };
+    await h.refresh({ mine: [pr(A, "x", closes), pr(B, "y", closes)] });
+    const ended = endedModel(key(A), personAt("me"), { id: `PR_${A}`, title: `PR ${A}`, url: pr(A).url, head: "x", mergedAt: at(0), closedAt: at(0) });
+    const view = await h.refresh({ mine: [pr(B, "y", closes)], ended: [ended] });
+    expect(wrapItems(view, [agent("a", key(A))], new Date(START)).map((item) => item.wrap.itemKey)).toEqual([]);
   });
 });
 
