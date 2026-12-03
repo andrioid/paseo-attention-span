@@ -108,7 +108,6 @@ export async function onMock(first: MockHas["live"], { config = {}, ...options }
     },
   };
 }
-export type OnMock = Awaited<ReturnType<typeof onMock>>;
 
 // What others did, as an earlier refresh saved it [HIS-07].
 export const noted: ChangeLedger = { ...EMPTY_LEDGER, events: fixtureChanges(new Date(START)) };
