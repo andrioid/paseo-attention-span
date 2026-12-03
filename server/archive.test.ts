@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import type { AttentionView } from "../shared/attention";
-import type { ArchiveOutcome, ArchiveTarget } from "../shared/archive";
+import { type ArchiveOutcome, type ArchiveTarget, keptText, sheetLines, type UnsavedSession, unsavedWords } from "../shared/archive";
 import { GITHUB_HOST } from "../shared/identity";
 import { mockAdapter, mockHost } from "./mock/source";
 import { plugin } from "./test-harness";
@@ -106,6 +106,11 @@ async function archive(paseo: Paseo, agentIds: string[], confirm: boolean, termi
 }
 const keptRows = async (paseo: Paseo) =>
   ((await (await started!).ask<AttentionView>("attention.get", { cached: true }, paseo)).kept ?? []).map(({ workspaceId, reason, detail, itemKey }) => ({ workspaceId, reason, detail, itemKey }));
+// What Wrap up says of it: the confirm sheet's lines under each session, or each kept worktree's row.
+const said = (outcome: Awaited<ReturnType<typeof archive>>) =>
+  outcome.ok ? outcome.kept.map(keptText) : outcome.reason === "unsaved" ? outcome.sessions.map((session: UnsavedSession) => sheetLines(session)) : outcome;
+// What a session's row says is unsaved, as Wrap up words it.
+const unsaved = (outcome: Awaited<ReturnType<typeof archive>>) => (!outcome.ok && outcome.reason === "unsaved" ? outcome.sessions.map(unsavedWords) : outcome);
 const commit = (work: string, file: string) => (writeFileSync(join(work, file), file), git(work, "add", "."), git(work, "commit", "-m", file));
 
 describe("what git says archiving would lose", () => {
@@ -128,6 +133,9 @@ describe("what git says archiving would lose", () => {
     writeFileSync(join(work, "a.txt"), "changed\n");
     expect(await asks(work)).toMatchObject({ agentId: "a1", files: 2, commits: 1 });
     expect(await asks(work)).not.toHaveProperty("unknown");
+    const { paseo } = paseoFor([{ id: "a1", workspaceId: "w1" }], [{ id: "w1", workspaceKind: "worktree", workspaceDirectory: work }]);
+    const outcome = await archive(paseo, ["a1"], false);
+    expect([unsaved(outcome), said(outcome)]).toEqual([["2 uncommitted files and 1 unpushed commit on b"], [["Uncommitted changes: 2 files (+1 −1)", "1 unpushed commit"]]]);
   });
 
   it("ATT-22: with no upstream, commits no remote has are counted, and none is clean", async () => {
@@ -164,6 +172,7 @@ describe("archive safety", () => {
       sessions: [{ agentId: "a1", files: 2, added: 2, deleted: 1 }],
       leaving: ["Split invoice PDF"],
     });
+    expect(said(await archive(paseo, ["a1"], false))).toEqual([["Uncommitted changes: 2 files (+2 −1)"]]);
     expect(archivedAgents).toEqual([]);
     expect(await archive(paseo, ["a1"], true)).toEqual({ ok: true, kept: [], archivedAgents: ["a1"], archivedWorkspaces: ["w1"] });
     expect(archivedAgents).toEqual(["a1"]);
@@ -172,6 +181,12 @@ describe("archive safety", () => {
   it("ATT-22: without a directory, Paseo's snapshot decides, and an unknown ahead count asks first", async () => {
     const unknownAhead = paseoFor([{ id: "a1", workspaceId: "w1" }], [worktree({ gitRuntime: { isDirty: false, aheadOfOrigin: null, currentBranch: "b" } })]);
     expect(await archive(unknownAhead.paseo, ["a1"], false)).toMatchObject({ ok: false, reason: "unsaved", sessions: [{ unknown: true }] });
+    expect(said(await archive(unknownAhead.paseo, ["a1"], false))).toEqual([["Couldn't check for unsaved changes"]]);
+    const snapshot = async (isDirty: boolean, aheadOfOrigin: number) =>
+      archive(paseoFor([{ id: "a1", workspaceId: "w1" }], [worktree({ gitRuntime: { isDirty, aheadOfOrigin, currentBranch: "split-invoice-pdf" } })]).paseo, ["a1"], false);
+    const [both, ahead] = [await snapshot(true, 1), await snapshot(false, 3)];
+    expect([unsaved(both), said(both)]).toEqual([["uncommitted changes and 1 unpushed commit on split-invoice-pdf"], [["Uncommitted changes", "1 unpushed commit"]]]);
+    expect([unsaved(ahead), said(ahead)]).toEqual([["3 unpushed commits on split-invoice-pdf"], [["3 unpushed commits"]]]);
     expect(unknownAhead.archivedAgents).toEqual([]);
   });
 
@@ -199,6 +214,7 @@ describe("archive safety", () => {
     expect(shared.archivedAgents).toEqual(["a1"]);
     expect(shared.archivedWorkspaces).toEqual([]);
     expect(await keptRows(shared.paseo)).toEqual([{ workspaceId: "w1", reason: "session", detail: "Fix flaky test", itemKey: "acme/shop#7" }]);
+    expect((await keptRows(shared.paseo)).map(keptText)).toEqual(["Fix flaky test still in it"]);
   });
 
   it("ATT-22: a session's sub-agents, and theirs, go with it and don't keep its worktree", async () => {
@@ -331,6 +347,7 @@ describe("archive safety", () => {
       terminals: ["t1", "t2"],
       leaving: ["b"],
     });
+    expect(said(await archive(paseo, ["a1"], false))).toEqual([["Closes terminals: t1 shell, t2 shell"]]);
     expect(archivedAgents).toEqual([]);
     expect(await archive(paseo, ["a1"], true, ["t1", "t2"])).toEqual({ ok: true, kept: [], archivedAgents: ["a1"], archivedWorkspaces: ["w1"] });
     expect(archivedAgents).toEqual(["a1"]);
@@ -342,6 +359,7 @@ describe("archive safety", () => {
     writeFileSync(join(work, "late.txt"), "late\n");
     const { paseo } = paseoFor([{ id: "a1", workspaceId: "w1" }], [worktree({ workspaceDirectory: work })], ["t1"]);
     expect(await archive(paseo, ["a1"], false)).toMatchObject({ reason: "unsaved", sessions: [{ agentId: "a1", files: 1, terminals: ["t1 shell"] }], terminals: ["t1"] });
+    expect(said(await archive(paseo, ["a1"], false))).toEqual([["Uncommitted changes: 1 file", "Closes terminal: t1 shell"]]);
   });
 
   it("ATT-22: a terminal opened after the sheet asks again, still naming the unsaved work", async () => {
@@ -362,7 +380,9 @@ describe("archive safety", () => {
     const { paseo, archivedAgents, archivedWorkspaces, open } = paseoFor([{ id: "a1", workspaceId: "w1" }], [worktree({ workspaceDirectory: clone() })], ["t1"]);
     const ref = paseo.agents.ref;
     paseo.agents.ref = (id: string) => (open("t2"), ref(id));
-    expect(await archive(paseo, ["a1"], true, ["t1"])).toEqual({
+    const outcome = await archive(paseo, ["a1"], true, ["t1"]);
+    expect(said(outcome)).toEqual(["t2 shell opened meanwhile"]);
+    expect(outcome).toEqual({
       ok: true,
       kept: [{ workspaceId: "w1", name: "b", reason: "terminal", detail: "t2 shell", sessionIds: ["a1"] }],
       archivedAgents: ["a1"],
@@ -399,7 +419,9 @@ describe("archive safety", () => {
     paseo.workspaces.archive = async () => {
       throw new Error("busy");
     };
-    expect(await archive(paseo, ["a1"], false)).toEqual({
+    const outcome = await archive(paseo, ["a1"], false);
+    expect(said(outcome)).toEqual(["Paseo: busy"]);
+    expect(outcome).toEqual({
       ok: true,
       kept: [{ workspaceId: "w1", name: "b", reason: "refused", detail: "busy", sessionIds: ["a1"] }],
       archivedAgents: ["a1"],

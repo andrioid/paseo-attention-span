@@ -21,6 +21,9 @@ describe("an item's project", () => {
     ["Acme/Shop", "remote:github.com/acme/shop"],
     ["gitlab.com/group/sub/app", "remote:gitlab.com/group/sub/app"],
     ["git.example.com/group/app", "remote:git.example.com:2222/group/app"],
+    ["git.example.com/group/sub/app", "remote:git.example.com:2222/group/sub/app"],
+    ["acme/shop", "remote:ssh.github.com/acme/shop"],
+    ["bitbucket.org/acme/shop", "remote:ssh.bitbucket.org/acme/shop"],
   ])("SES-05: %s's is %s", async (repo, key) => {
     expect(await projectOf(repo, "remote:other.example.com/acme/shop", "path:/src/shop", key)).toBe(key);
   });

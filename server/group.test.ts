@@ -83,6 +83,7 @@ describe("who leads", () => {
   it.each([
     ["its branch names", [pr(A, "OPS-87-import")]],
     ["its title names", [pr(A, "import", { title: "OPS-87: import" })]],
+    ["its title names in brackets", [pr(A, "import", { title: "fix: rounding (OPS-87)" })]],
     ["its branch names first, not a later one or the title's", [pr(A, "OPS-87-OPS-88", { title: "OPS-88 import" })]],
     ["its branch names, when the title names another", [pr(A, "x/OPS-87", { title: "OPS-88 import" })]],
     ["it names first of those that are known", [pr(A, "UTF-8-OPS-87")]],
@@ -98,6 +99,7 @@ describe("who leads", () => {
 
   it.each([
     ["in lower case", pr(A, "ops-87", { title: "Ops-87 import" })],
+    ["glued to letters, digits or another dash", pr(A, "oOPS-87", { title: "OPS-87a 8OPS-87 OPS_87 OPS87 OPS-87-2 xOPS_87-1" })],
     ["by a name its source doesn't know", pr(A, "OPS-99")],
     ["on someone else's change that asks for my review", pr(A, "OPS-87", { author: bob })],
   ])("ATT-03: none that's only named %s", async (_what, found) => {

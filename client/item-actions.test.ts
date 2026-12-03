@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AttentionView, Item } from "../shared/attention";
 import { check, gitHub } from "../server/github/fake";
 import { settle } from "../server/test-harness";
+import { allNotesBusy, noteBusy } from "../shared/got-it";
 import { viewQuery } from "./view-query";
 import { type App, app, card, cards, nextUp } from "./test-app";
 
@@ -158,6 +159,24 @@ describe("Changed by others", () => {
     expect(notes(a.view())).toEqual([]);
     await a.tap(() => a.actions.undo(a.actions.state().undoable[0]));
     expect(notes(a.view())).toHaveLength(2);
+  });
+
+  it("HIS-07: Got it on a note and Got it all wait for each other while either runs", async () => {
+    const a = await twoNotes();
+    const keys = notes(a.view()).map((note) => note.key);
+    let release = a.hold("attention.got-it");
+    const all = a.tap(() => on(a).gotItAll(notes(a.view())));
+    await settle();
+    expect(keys.map((key) => noteBusy(a.busy(), key))).toEqual([true, true]);
+    release();
+    await all;
+    await a.tap(() => a.actions.undo(a.actions.state().undoable[0]));
+    release = a.hold("attention.got-it");
+    const one = a.tap(() => on(a).act(notes(a.view())[0], "got_it"));
+    await settle();
+    expect([allNotesBusy(a.busy(), keys), noteBusy(a.busy(), notes(a.view())[1].key)]).toEqual([true, false]);
+    release();
+    await one;
   });
 });
 
