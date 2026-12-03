@@ -5,7 +5,10 @@ import { closedBranches, type PaseoAgentEntry } from "../shared/linked-sessions"
 import type { SessionWorkspaceEntry } from "../shared/item-sessions";
 import * as rpc from "../shared/rpc";
 import { type SessionEntries, sessionsOf } from "../shared/session-cache";
-import { wrapItems } from "../shared/wrap-up";
+import { unreadChanges, wrapItems } from "../shared/wrap-up";
+import { withInProgress } from "../shared/in-progress";
+import { tabCounts } from "../shared/item-view";
+import { historyClear, isClear, nextUpClear, waitingClear } from "../shared/still";
 import { gitHubOnGh } from "../server/github/source";
 import type { Adapter } from "../server/source";
 import { deferred, plugin } from "../server/test-harness";
@@ -200,6 +203,25 @@ export async function app({ config = {}, projects = ["acme/shop"], adapters = []
     sessions,
     // Wrap up's rows, as the screen makes them.
     wrap: () => wrapItems(view(), sessions()),
+    // What the screen works out from the view and the sessions: Wrap up, In progress, the unread notes, each tab's count and
+    // whether it's calm, after a failed poll of the view if said.
+    screen(failed = false) {
+      const shownView = view();
+      const agents = sessions();
+      const wrap = wrapItems(shownView, agents);
+      const shown = withInProgress(shownView, agents, wrap);
+      const notes = unreadChanges(
+        shownView.history.filter((item) => item.section === "changed"),
+        wrap,
+      );
+      const calm = {
+        doing: isClear(shownView, failed, wrap.length + (shownView.kept ?? []).length + shown.started.length),
+        waiting: waitingClear(shownView, failed),
+        history: historyClear(shownView, notes.length, failed),
+        next: nextUpClear(shown, failed),
+      };
+      return { wrap, started: shown.started, notes, counts: tabCounts(shown, wrap), calm };
+    },
     // Holds the next request for `method` until the returned release: before the server has it, or its answer on the way
     // back, as a slow connection would.
     hold(method: string, when: "sent" | "answered" = "sent") {

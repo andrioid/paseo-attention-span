@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { gitHub } from "../server/github/fake";
 import type { PaseoAgentEntry } from "../shared/linked-sessions";
-import { paseoAgent } from "../shared/test-builders";
+import { mergedChangeModel, paseoAgent } from "../shared/test-builders";
+import { mockAdapter, mockHost } from "../server/mock/source";
 import { allWrapBusy, wrapBusy } from "../shared/got-it";
 import { settle } from "../server/test-harness";
 import { type ArchiveRow, archiveAllClean, confirmArchive, pressArchive, unreadChanges } from "../shared/wrap-up";
@@ -181,6 +182,16 @@ describe("an issue asked about", () => {
     site.closed(issue(12), "me");
     await a.refresh();
     expect(said(a)).toEqual([[12, false, "closed 0m ago", ["a2"]]]);
+  });
+
+  it("ATT-24: on GitLab, the merge requests merged under it are told by their own numbers", async () => {
+    const REPO = "git.example.com/acme/shop";
+    const ISSUE = `${REPO}#5`;
+    const merge = (number: number, hours: number) => mergedChangeModel(`${REPO}!${number}`, ago(hours), { closing: [ISSUE] });
+    const referenced = { [ISSUE]: { key: ISSUE, repo: REPO, number: 5, title: "Export to CSV", url: "u", open: true, openChange: false } };
+    const host = mockHost("gitlab", "git.example.com", Date.now, { has: { login: "me", history: { merged: [merge(7, 5), merge(8, 2)], referenced } } });
+    const a = await app({ adapters: [mockAdapter("gitlab", Date.now, { hosts: [host] })] });
+    expect(said(a)).toEqual([[5, true, "!7 and !8 merged 2h ago", []]]);
   });
 
   it("ATT-24, HIS-07: a note on its work stays unread while the question has no session to archive", async () => {
