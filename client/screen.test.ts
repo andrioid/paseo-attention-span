@@ -4,7 +4,8 @@ import { type MockHas, mockAdapter, mockHost } from "../server/mock/source";
 import { QueryObserver } from "@tanstack/react-query";
 import { type Item, type ItemDetails, itemSessions } from "../shared/attention";
 import { failingList, groupLabel, rerunHistory, summarizeRerun } from "../shared/checks";
-import { linkList } from "../shared/format";
+import { linkList, shortValue } from "../shared/format";
+import { placeText } from "../shared/places";
 import { alsoWaitingOn, cardStack, cardWhen, copiesLink, nudgeLead, openLabels, rerunState, sessionBadge, sessionSignal, sheetPlan, soleStep, stackMetaChips, waitChips } from "../shared/item-view";
 import { issueUrl } from "../shared/identity";
 import { inProgressEntries, withInProgress } from "../shared/in-progress";
@@ -515,5 +516,43 @@ describe("a calm tab", () => {
     site.issue(5, { assignees: ["me"] });
     await nowhere.refresh();
     expect(nowhere.screen().calm.next).toBeNull();
+  });
+});
+
+describe("a card's place and fields", () => {
+  it("ATT-05, ATT-20: a repository is named without its owner where that's me there, on any host; with it where it's anyone else's, or nested", async () => {
+    site.pr(1, { repo: "me/shop" });
+    site.pr(2, { repo: "acme/shop" });
+    const HOST = "git.example.com";
+    const mr = (path: string, number: number) => changeModel(`${HOST}/${path}!${number}`, personAt("me", HOST), { url: `https://${HOST}/${path}/-/merge_requests/${number}` });
+    const a = await app({
+      adapters: [mockAdapter("gitlab", Date.now, { hosts: [mockHost("gitlab", HOST, Date.now, { has: { login: "me", live: { mine: [mr("me/app", 3), mr("me/sub/app", 4), mr("acme/app", 5)] } } })] })],
+    });
+    const place = (number: number) => {
+      const { owner, name } = placeText(shown(a, number).repo, a.view());
+      return `${owner}${name}`;
+    };
+    expect([1, 2, 3, 4, 5].map(place)).toEqual(["shop", "acme/shop", "app", "me/sub/app", "acme/app"]);
+    expect(placeText("me/shop", null)).toEqual({ owner: "me/", name: "shop" });
+  });
+
+  it("NXT-10: a field's value on a card drops its leading emoji and its note in brackets, unless nothing's left", async () => {
+    const values = ["🏕P2 Medium", "🐟 Tiny (< 4h)", "🕵 Full-stack", "🔥", "Backend"];
+    site.org("acme", {
+      fields: [
+        { name: "Priority", options: [{ name: values[0] }] },
+        { name: "Effort", options: [{ name: values[1] }] },
+        { name: "Scope", options: values.slice(2).map((name) => ({ name })) },
+      ],
+    });
+    site.issue(1, { fields: { Priority: values[0], Effort: values[1], Scope: values[2] } });
+    site.issue(2, { fields: { Scope: values[3] } });
+    site.issue(3, { fields: { Scope: values[4] } });
+    const a = await app({ config: { orgs: ["acme"], nextUp: { priority: { field: "Priority" }, effort: { field: "Effort" }, scope: { field: "Scope" } } } });
+    const pills = a
+      .view()
+      .unclaimed.toSorted((x, y) => x.number - y.number)
+      .flatMap((issue) => [issue.priority, issue.effort, issue.scope].filter(Boolean).map((value) => shortValue(value!)));
+    expect(pills).toEqual(["P2 Medium", "Tiny", "Full-stack", "🔥", "Backend"]);
   });
 });
