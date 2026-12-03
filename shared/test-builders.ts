@@ -1,7 +1,6 @@
 // Made-up domain objects for tests: the shapes the server hands the screen, with defaults that don't matter to a test.
 // What GitHub has, for tests of GitHub's own, is made in server/github/fake.ts.
-import type { ActionId, AgentSummary, FeedStatus, Item, Viewer } from "./attention";
-import { AttentionConfig } from "./config";
+import type { ActionId, AgentSummary, Item, Viewer } from "./attention";
 import { parseKey } from "./identity";
 import { sheetPlan } from "./item-view";
 import { ITEM_LABEL, KIND_LABEL, LABEL, type SessionWorkspaceEntry } from "./item-sessions";
@@ -48,11 +47,6 @@ export function startedAgent(id: string, itemKey: string, kind = "fix", fields: 
 // A clean worktree of acme/shop on `branch`, as Paseo lists it, unless `fields` says otherwise.
 export function paseoWorkspace(id: string, branch: string, fields: Partial<SessionWorkspaceEntry> = {}): SessionWorkspaceEntry {
   return { id, workspaceKind: "worktree", name: id, gitRuntime: { currentBranch: branch, remoteUrl: "git@github.com:acme/shop.git", isDirty: false, aheadOfOrigin: 0 }, ...fields };
-}
-
-// A feed that refreshed fine, unless `fields` says otherwise.
-export function feed(fields: Partial<FeedStatus> = {}): FeedStatus {
-  return { fetchedAt: "2026-11-09T10:00:00Z", refreshing: false, error: null, ...fields };
 }
 
 // ---- The classifier's models, as an adapter makes them ----
@@ -121,23 +115,6 @@ export function endedModel(key: string, by: Person | null | undefined, fields: P
 // A refresh that found nothing but what `fields` says.
 export function liveModel(viewer: Person, fields: Partial<LiveData> = {}): LiveData {
   return { viewer, mine: [], reviews: [], mentions: [], involved: [], assigned: [], unclaimed: [], ended: [], endedIssues: [], issues: {}, boardStatuses: {}, ...fields };
-}
-
-// What buildView needs besides the lists.
-export function viewMeta(fields: { config?: AttentionConfig; feed?: FeedStatus } = {}) {
-  const status = fields.feed ?? feed();
-  return {
-    feeds: { live: status, history: status },
-    scopes: [],
-    sources: [],
-    projectFilter: [],
-    unclaimedByRepo: false,
-    historyFilter: [],
-    config: fields.config ?? AttentionConfig.parse({}),
-    pending: 0,
-    newIssue: { repos: [] as string[], repo: null, profileId: null },
-    revision: 1,
-  };
 }
 
 // ---- Messages and History, as an adapter makes them ----

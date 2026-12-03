@@ -112,7 +112,6 @@ export type HarnessOptions = {
   // Files to keep config and state in, in place of `config` and `state`.
   files?: Store;
 };
-export type Harness = ReturnType<typeof harness>;
 export function harness(config: Record<string, unknown> = {}, { others = [], adapters = [], mocks: making, state = {}, gitHub, files }: HarnessOptions = {}) {
   let now = START;
   let timers: { at: number; run: () => void }[] = [];
@@ -188,16 +187,14 @@ export function harness(config: Record<string, unknown> = {}, { others = [], ada
 // Files of their own for a test to keep config and state in, with `state` as state.json, if any.
 export async function inFiles(state?: unknown): Promise<Store> {
   const dir = await mkdtemp(join(tmpdir(), "attention-span-"));
-  onTestFinished(() => rm(dir, { recursive: true, force: true }));
+  onTestFinished(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }));
   if (state !== undefined) await writeFile(join(dir, "state.json"), JSON.stringify(state));
   return createStore(dir);
 }
 
 // ---- GitHub and another source ----
 
-export const HOST = "git.example.com";
 export const SETTLES = 5_000;
-export const ours = (key: string) => `${HOST}/${key}`;
 export const at = (ms: number) => new Date(START + ms).toISOString();
 export const never = () => new Promise<never>(() => {});
 

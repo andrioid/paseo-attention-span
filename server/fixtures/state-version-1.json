@@ -2,19 +2,7 @@
   "cacheVersion": 1,
   "account": "me",
   "dismissed": {
-    "acme/shop#5": { "at": "1970-01-01T00:00:00Z", "section": "ready", "card": "acme/shop#5", "mine": "2026-10-27T00:00:00Z" }
-  },
-  "changes": { "gotIt": ["merged:github.com-6:2026-11-14T11:00:00.000Z"] },
-  "kept": [
-    { "workspaceId": "w-5", "name": "tax-tables", "reason": "session", "detail": "Fix tax tables", "itemKey": "acme/shop#5", "repo": "acme/shop", "number": 5, "title": "Tax tables", "kind": "pr", "at": "2026-11-13T09:00:00Z" },
-    { "workspaceId": "w-15", "name": "rates", "reason": "terminal", "detail": "zsh", "itemKey": "git.example.com/acme/shop#5", "repo": "git.example.com/acme/shop", "number": 5, "title": "Rates", "kind": "pr", "at": "2026-11-13T09:00:00Z" }
-  ],
-  "hosts": {
-    "git.example.com": {
-      "provider": "gitlab",
-      "account": "me",
-      "dismissed": { "git.example.com/acme/shop#5": { "at": "1970-01-01T00:00:00Z", "section": "ready", "card": "git.example.com/acme/shop#5", "mine": "2026-10-27T00:00:00Z" } },
-      "changes": { "gotIt": ["merged:git.example.com-6:2026-11-14T11:00:00.000Z"] }
-    }
+    "acme/shop#5": { "at": "1970-01-01T00:00:00Z", "section": "ready", "card": "acme/shop#5", "mine": "2026-10-27T00:00:00Z" },
+    "acme/shop#90": { "at": "1970-01-01T00:00:00Z", "section": "ready" }
   }
 }
