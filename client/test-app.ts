@@ -135,10 +135,14 @@ export async function app({ config = {}, projects = ["acme/shop"] }: AppOptions 
   const server = await plugin({ config, adapters: [gitHubOnGh(Date.now)] });
   const paseo = madeUpPaseo(projects);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const holds = new Map<string, Promise<void>>();
+  const holds = new Map<string, { gate: Promise<void>; when: "sent" | "answered" }>();
   const invoke = async (method: string, input: unknown) => {
-    await holds.get(method);
-    return server.ask(method, input as object, paseo.api);
+    const held = holds.get(method);
+    holds.delete(method);
+    if (held?.when === "sent") await held.gate;
+    const answer = await server.ask(method, input as object, paseo.api);
+    if (held?.when === "answered") await held.gate;
+    return answer;
   };
   const calls = callsOver(invoke);
   const toasts: { text: string; error: boolean }[] = [];
@@ -181,11 +185,12 @@ export async function app({ config = {}, projects = ["acme/shop"] }: AppOptions 
     sessions,
     // Wrap up's rows, as the screen makes them.
     wrap: () => wrapItems(view(), sessions()),
-    // Holds `method` until the returned release.
-    hold(method: string) {
+    // Holds the next request for `method` until the returned release: before the server has it, or its answer on the way
+    // back, as a slow connection would.
+    hold(method: string, when: "sent" | "answered" = "sent") {
       const gate = deferred();
-      holds.set(method, gate.promise);
-      return () => (holds.delete(method), gate.resolve());
+      holds.set(method, { gate: gate.promise, when });
+      return () => gate.resolve();
     },
     // The screen's undo rows, by what they say.
     undoRows: () => actions.state().undoable.map((row) => row.text),

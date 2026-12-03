@@ -1,8 +1,6 @@
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UpdateNotice } from "../shared/update";
-import { plugin } from "./test-harness";
+import { paseoCli, plugin } from "./test-harness";
 
 // The update notice, as the app asks for it, from what Paseo's CLI says it would install [UPD-01].
 
@@ -13,32 +11,12 @@ const checked = (latest: string, outcome = "update", id = "attention-span") => [
   { id, outcome, current: { currentRevision: "0.4.3", identity: { kind: "npm" } }, target: { kind: "npm", version: latest } },
 ];
 
-// The plugin, installed in Paseo from npm under `id`, with Paseo's CLI made up: it answers a check with what `answers` says now,
-// and an update with what `installs` says; each time it's run it notes what it was asked.
+// The plugin, installed in Paseo from npm under `id`, with Paseo's CLI made up.
 async function installed(id = "attention-span") {
   const h = await plugin();
-  const home = join(h.dir, "paseo-home");
-  await mkdir(join(home, id), { recursive: true });
-  await writeFile(join(home, id, "paseo-plugin.json"), JSON.stringify({ id: "attention-span" }));
-  await writeFile(join(home, "config.json"), JSON.stringify({ plugins: { [id]: { source: "npm", path: join(home, id) } } }));
-  const cli = join(h.dir, "paseo");
-  const file = (name: string) => join(h.dir, `cli-${name}`);
-  await writeFile(
-    cli,
-    `#!/bin/sh
-case " $* " in
-  *" --check "*) echo "$*" >> "${file("asked")}"; cat "${file("check")}"; exit "$(cat "${file("check-exit")}")";;
-  *) echo "$*" >> "${file("asked")}"; cat "${file("install")}"; exit "$(cat "${file("install-exit")}")";;
-esac
-`,
-  );
-  await chmod(cli, 0o755);
-  const answers = async (output: unknown, exit = 0) => (await writeFile(file("check"), typeof output === "string" ? output : JSON.stringify(output)), writeFile(file("check-exit"), String(exit)));
-  const installs = async (output: unknown, exit = 0) => (await writeFile(file("install"), typeof output === "string" ? output : JSON.stringify(output)), writeFile(file("install-exit"), String(exit)));
-  const asked = async () => (await readFile(file("asked"), "utf8").catch(() => "")).split("\n").filter(Boolean);
-  await installs([{ id: "attention-span", outcome: "updated" }]);
+  const cli = await paseoCli(h.dir, id);
   const notice = () => h.ask<UpdateNotice | null>("update.check");
-  return { ...h, answers, installs, asked, checks: async () => (await asked()).filter((line) => line.includes("--check")).length, notice };
+  return { ...h, ...cli, checks: async () => (await cli.asked()).filter((line) => line.includes("--check")).length, notice };
 }
 
 beforeEach(() => {

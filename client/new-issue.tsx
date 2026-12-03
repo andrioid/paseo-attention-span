@@ -5,13 +5,15 @@ import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { AttentionView } from "../shared/attention";
 import { codeRepoFor } from "../shared/config";
-import { lastMessages, newIssueItemKey, newIssuePrompt, newIssueTag, newIssueTitle, prefillRepo, type SourceSession } from "../shared/new-issue";
+import { prefillRepo } from "../shared/new-issue";
 import { repoPlace } from "../shared/identity";
 import * as rpc from "../shared/rpc";
-import { providerAt, wordsAt } from "../shared/systems";
+import { wordsAt } from "../shared/systems";
 import type { Settle, StartElsewhere } from "./item-actions";
 import { Dialog } from "./sheet";
-import { ITEM_LABEL, LABEL, listProfiles, remoteProjects, resolveAgentConfig } from "./sessions";
+import { listProfiles, remoteProjects } from "./sessions";
+import { useCalls } from "./calls";
+import { newIssueStart, sourceWorkspace } from "./starts";
 import { Button, Loading, TablerIcon, Toggle, useStyles } from "./ui";
 
 // A new issue in a repository I cover, from ⌘K anywhere in Paseo or from Next up [ISS-01]. A line or two here, then an agent in
@@ -41,36 +43,6 @@ export function takeNewIssueRequest(params: PluginScreenParams | undefined): New
   return { at, workspaceId: params.workspaceId, agentId: params.agentId };
 }
 
-type Paseo = ReturnType<typeof usePaseo>;
-
-interface SourceWorkspace {
-  projectId: string;
-  name: string;
-  directory: string;
-  branch: string | null;
-}
-
-async function sourceWorkspace(paseo: Paseo, workspaceId: string): Promise<SourceWorkspace | null> {
-  const { entries } = await paseo.workspaces.list();
-  const workspace = entries.find((entry) => entry.id === workspaceId);
-  if (!workspace) return null;
-  return {
-    projectId: workspace.projectId,
-    name: workspace.title ?? workspace.name,
-    directory: workspace.workspaceDirectory ?? workspace.projectRootPath,
-    branch: workspace.gitRuntime?.currentBranch ?? null,
-  };
-}
-
-// The session I came from: its title and last few messages. Reading them may fail; the rest still helps.
-async function sourceSession(paseo: Paseo, agentId: string, workspace: SourceWorkspace | null): Promise<SourceSession> {
-  const agent = paseo.agents.ref(agentId);
-  const base = { workspace: workspace?.name ?? null, branch: workspace?.branch ?? null };
-  const page = await agent.timeline.refetch({ direction: "tail", limit: 40, projection: "projected" }).catch(() => null);
-  if (!agent.current()) await agent.refresh().catch(() => null);
-  return { ...base, title: agent.current()?.title ?? null, messages: page ? lastMessages(page.entries) : [] };
-}
-
 export function NewIssueSheet({
   request,
   view,
@@ -86,8 +58,7 @@ export function NewIssueSheet({
 }) {
   const styles = useStyles();
   const paseo = usePaseo();
-  const fetchProviders = useRpc(rpc.readyProviders);
-  const remember = useRpc(rpc.setNewIssueChoice);
+  const calls = useCalls({ readyProviders: rpc.readyProviders, setNewIssueChoice: rpc.setNewIssueChoice });
   const setCodeRepo = useRpc(rpc.setCodeRepo);
   const projects = useQuery({ queryKey: ["attention-span", "projects"], queryFn: () => remoteProjects(paseo) });
   const profiles = useQuery({ queryKey: ["attention-span", "profiles"], queryFn: () => listProfiles(paseo) });
@@ -134,26 +105,8 @@ export function NewIssueSheet({
   async function start() {
     if (!repo || !codeRepo || !checkout) return;
     setStarting(true);
-    const started = await startElsewhere(async (sessions, write) => {
-      // In the workspace I came from when it's a checkout of the code, else in the project's own checkout.
-      const here = request.workspaceId && from.data?.projectId === checkout.projectId ? from.data : null;
-      const dir = here?.directory ?? checkout.rootPath;
-      const source = fromSession && withContext && request.agentId ? await sourceSession(paseo, request.agentId, from.data ?? null) : null;
-      const title = newIssueTitle(repo, newIssueTag());
-      const prompt = newIssuePrompt({ message, repo, provider: providerAt(repo, view.hosts) ?? undefined, codeRepo, dir, source, title });
-      const { agent: agentConfig } = await resolveAgentConfig(paseo, sessions, () => fetchProviders({}).then((result) => result.providers), "start", view.config, profile ?? undefined);
-      const workspace = here && request.workspaceId ? undefined : await sessions.openWorkspace(checkout.rootPath);
-      const agent = await sessions.createAgent(workspace?.id ?? request.workspaceId!, {
-        config: agentConfig,
-        title,
-        prompt,
-        labels: { [LABEL]: "1", [ITEM_LABEL]: newIssueItemKey(repo) },
-      });
-      // Only next time's starting point: failing to save it doesn't fail the start.
-      const saved = await remember({ repo, profileId: profile }).catch(() => null);
-      if (saved) write({ view: saved });
-      return { agent, workspace };
-    });
+    const make = newIssueStart(paseo, calls, { view, repo, codeRepo, checkout, message, profile, request, from: from.data ?? null, withContext });
+    const started = await startElsewhere(make);
     setStarting(false);
     if (started) onClose();
   }

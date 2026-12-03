@@ -1,15 +1,16 @@
-import { openExternalUrl, type PluginClientContext, usePaseo, useRpc } from "@getpaseo/plugin/client";
+import { openExternalUrl, type PluginClientContext, usePaseo } from "@getpaseo/plugin/client";
 import { TextInput } from "@getpaseo/plugin/client/ui";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { AgentSummary } from "../shared/attention";
 import type { AttentionConfig } from "../shared/config";
-import { FEEDBACK_REPO, type FeedbackContext, type FeedbackKind, feedbackItemKey, feedbackPrompt } from "../shared/feedback";
+import { FEEDBACK_REPO, type FeedbackContext, type FeedbackKind, feedbackItemKey } from "../shared/feedback";
 import * as rpc from "../shared/rpc";
 import { ActionSheet, Dialog, type SheetEntry } from "./sheet";
 import { sessionEntry } from "./session-menu";
 import type { StartElsewhere } from "./item-actions";
-import { ITEM_LABEL, KIND_LABEL, LABEL, resolveAgentConfig } from "./sessions";
+import { useCalls } from "./calls";
+import { feedbackStart } from "./starts";
 import { Button, TablerIcon, useStyles } from "./ui";
 
 // Feedback to the Attention Span project from the bottom of every tab [FB-01].
@@ -79,27 +80,14 @@ export function FeedbackAsk({
 }) {
   const styles = useStyles();
   const paseo = usePaseo();
-  const fetchInfo = useRpc(rpc.feedbackInfo);
-  const fetchProviders = useRpc(rpc.readyProviders);
+  const calls = useCalls({ feedbackInfo: rpc.feedbackInfo, readyProviders: rpc.readyProviders });
   const [message, setMessage] = useState("");
   const [starting, setStarting] = useState(false);
 
   // In its scratch folder's workspace, through the session source like every start [FRESH-04].
   async function start() {
     setStarting(true);
-    const started = await startElsewhere(async (source) => {
-      const info = await fetchInfo({});
-      const prompt = feedbackPrompt(kind, { ...screen, message, dir: info.source, version: info.version });
-      const { agent: agentConfig } = await resolveAgentConfig(paseo, source, () => fetchProviders({}).then((result) => result.providers), "start", config);
-      const workspace = await source.openWorkspace(info.cwd);
-      const agent = await source.createAgent(workspace.id, {
-        config: agentConfig,
-        title: `Feedback: ${KINDS[kind].label}`,
-        prompt,
-        labels: { [LABEL]: "1", [ITEM_LABEL]: feedbackItemKey(kind), [KIND_LABEL]: `feedback-${kind}` },
-      });
-      return { agent, workspace };
-    });
+    const started = await startElsewhere(feedbackStart(paseo, calls, { kind, title: `Feedback: ${KINDS[kind].label}`, screen, message, config }));
     setStarting(false);
     if (started) onClose();
   }

@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { onTestFinished, vi } from "vitest";
@@ -344,4 +344,32 @@ export async function plugin({ config = {}, state, fixture = false, adapters = [
     ask: async <T = unknown>(name: string, input: object = {}, paseo: unknown = {}) => (await handlers.get(name)!(input, { paseo })) as T,
     emit: (name: string, payload: object, paseo: unknown = {}) => events.get(name)!(payload, { paseo }),
   };
+}
+
+// Paseo's CLI, made up in a plugin's `dir`, with the plugin installed from npm under `id`: it answers a check with what
+// `answers` says now, and an update with what `installs` says (that it updated, unless told); each time it's run it notes
+// what it was asked.
+export async function paseoCli(dir: string, id = "attention-span") {
+  const home = join(dir, "paseo-home");
+  await mkdir(join(home, id), { recursive: true });
+  await writeFile(join(home, id, "paseo-plugin.json"), JSON.stringify({ id: "attention-span" }));
+  await writeFile(join(home, "config.json"), JSON.stringify({ plugins: { [id]: { source: "npm", path: join(home, id) } } }));
+  const cli = join(dir, "paseo");
+  const file = (name: string) => join(dir, `cli-${name}`);
+  await writeFile(
+    cli,
+    `#!/bin/sh
+case " $* " in
+  *" --check "*) echo "$*" >> "${file("asked")}"; cat "${file("check")}"; exit "$(cat "${file("check-exit")}")";;
+  *) echo "$*" >> "${file("asked")}"; cat "${file("install")}"; exit "$(cat "${file("install-exit")}")";;
+esac
+`,
+  );
+  await chmod(cli, 0o755);
+  const said = (output: unknown) => (typeof output === "string" ? output : JSON.stringify(output));
+  const answers = async (output: unknown, exit = 0) => (await writeFile(file("check"), said(output)), writeFile(file("check-exit"), String(exit)));
+  const installs = async (output: unknown, exit = 0) => (await writeFile(file("install"), said(output)), writeFile(file("install-exit"), String(exit)));
+  const asked = async () => (await readFile(file("asked"), "utf8").catch(() => "")).split("\n").filter(Boolean);
+  await installs([{ id: "attention-span", outcome: "updated" }]);
+  return { answers, installs, asked };
 }
