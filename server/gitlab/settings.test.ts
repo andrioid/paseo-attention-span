@@ -4,78 +4,24 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AttentionView } from "../../shared/attention";
 import type { ConfigStatus, CoverageCheck, IssueField } from "../../shared/setup";
-import type { CliAnswer } from "../cli";
+import { gitLab, user } from "./fake";
 import type * as Ports from "../port";
 import type { Store } from "../store";
 
 // What Settings chooses on GitLab, from the app's requests to what's answered, kept and shown next. GitLab and glab are made up.
 
 const HOST = "git.example.com";
-const nodes = <T>(...found: T[]) => ({ nodes: found });
-const issue = (path: string, iid: number) => ({
-  id: `gid://gitlab/Issue/${iid}`,
-  iid: String(iid),
-  title: `Issue ${iid}`,
-  webUrl: `https://${HOST}/${path}/-/issues/${iid}`,
-  createdAt: new Date().toISOString(),
-  reference: `${path}#${iid}`,
-  labels: nodes({ title: `severity::${iid}` }),
-});
-const site = { signedIn: true, assigned: [] as object[], labels: {} as Record<string, string[]>, requests: 0, written: [] as string[] };
-const refused = (status: string): CliAnswer => ({ code: 1, stdout: JSON.stringify({ message: status }), stderr: `glab: ${status}` });
-const said = (body: unknown): CliAnswer => ({ code: 0, stdout: JSON.stringify(body), stderr: "" });
-// Paths are found whatever their case, and one that moved at its old path.
-const groups: Record<string, string> = { acme: "Acme", "acme/platform": "Acme/Platform" };
-const projects: Record<string, string> = { "acme/platform/billing": "Acme/Platform/billing", "old/billing": "Acme/Platform/billing" };
-
-async function glab(args: string[], { input }: { input?: string }): Promise<CliAnswer> {
-  if (args[0] === "config") return { code: 0, stdout: HOST, stderr: "" };
-  if (args[0] === "auth") return said({ hosts: [{ host: HOST, ...(site.signedIn ? { state: "success", user: "me" } : { state: "error", error: "401 Unauthorized" }) }] });
-  if (args[args.indexOf("--hostname") + 1] !== HOST) throw new Error(`Not asked of ${HOST}`);
-  site.requests += 1;
-  if (!site.signedIn) return refused("401 Unauthorized");
-  if (args.includes("--method")) site.written.push(args.join(" "));
-  if (!input) {
-    const [, kind, path] = /^(groups|projects)(?:\/([^?]+))?/.exec(args.at(-1)!) ?? [];
-    if (kind && !path) return said([{ full_path: "ops" }, { full_path: "Acme/Platform" }]);
-    const found = (kind === "groups" ? groups : projects)[decodeURIComponent(path ?? "").toLowerCase()];
-    return found ? said(kind === "groups" ? { full_path: found } : { path_with_namespace: found }) : refused("404 Not Found");
-  }
-  const { query } = JSON.parse(input) as { query: string };
-  if (!query.startsWith("query")) site.written.push(query);
-  const currentUser = { username: "me", webUrl: `https://${HOST}/me` };
-  if (/\ba0: /.test(query))
-    return said({
-      data: {
-        currentUser,
-        ...Object.fromEntries(
-          [...query.matchAll(/(a\d+): \w+(?:\(fullPath: "([^"]+)"\))? (.*)/g)].map(([, alias, path, asked]) => [
-            alias,
-            asked.includes("labels(searchTerm")
-              ? { labels: nodes(...(site.labels[path] ?? []).map((title) => ({ title }))) }
-              : asked.includes("workItems")
-                ? null
-                : { issues: nodes(issue(path, 1), issue(path, 2)) },
-          ]),
-        ),
-      },
-    });
-  const list = query.includes("mrs:")
-    ? { mrs: nodes() }
-    : query.includes("mergeRequests(approvedBy")
-      ? nodes()
-      : query.includes("issues(")
-        ? nodes(...(query.includes("closedAt moved") ? [] : site.assigned))
-        : query.includes("todos(")
-          ? { todos: nodes() }
-          : query.includes("state: merged")
-            ? { merged: nodes(), closed: nodes() }
-            : query.includes("reviewRequested")
-              ? { reviews: nodes() }
-              : { mine: nodes() };
-  return said({ data: { currentUser, list } });
+// Groups and projects are found whatever their case, and one that moved at its old path; I belong to some groups.
+function made() {
+  const site = gitLab({ host: HOST, now: Date.now });
+  site.group("Acme", { member: false });
+  for (const path of ["Acme/Platform", "ops"]) site.group(path);
+  site.project("Acme/Platform/billing").formerly = ["old/billing"];
+  // Issues nobody has, which say how severe they are.
+  for (const iid of [1, 2]) site.issue(iid, { project: "Acme/shop", labels: [`severity::${iid}`], createdAt: new Date().toISOString() });
+  return site;
 }
-
+let site = made();
 let stop = () => {};
 let dir = "";
 const before = {
@@ -96,7 +42,7 @@ async function plugin(config: string = JSON.stringify(before)) {
   vi.doMock("../port", async (original) => {
     const port = await original<typeof Ports>();
     const { gitLabHost } = await import("./source");
-    return { ...port, realPort: (store: Store) => ({ ...port.realPort(store), adapters: [gitLabHost(glab)] }) };
+    return { ...port, realPort: (store: Store) => ({ ...port.realPort(store), adapters: [gitLabHost((args, options) => site.run(args, options))] }) };
   });
   const handlers = new Map<string, (input: unknown, context: unknown) => Promise<unknown>>();
   const { default: contribute } = await import("../../index.server");
@@ -112,7 +58,7 @@ async function plugin(config: string = JSON.stringify(before)) {
 }
 
 beforeEach(() => {
-  Object.assign(site, { signedIn: true, assigned: [], labels: {}, written: [] });
+  site = made();
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => {
@@ -120,7 +66,7 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
-  expect(site.written).toEqual([]);
+  expect(site.writes()).toEqual([]);
 });
 
 describe("adding on GitLab", () => {
@@ -150,7 +96,7 @@ describe("adding on GitLab", () => {
 
   it("SRC-02: an error isn't taken for a typo", async () => {
     const { check } = await plugin();
-    site.signedIn = false;
+    site.me = null;
     await expect(check("org", "acme")).rejects.toThrow(/401/);
   });
 
@@ -161,7 +107,8 @@ describe("adding on GitLab", () => {
 
 describe("saving what GitLab covers", () => {
   it("SRC-02, FRESH-04: it's kept beside everything else in the file, GitHub's as it was, and the lists follow", async () => {
-    site.assigned = [issue("Acme/shop", 7), issue("ops/infra", 8)];
+    site.issue(7, { project: "Acme/shop", assignees: [user("me")] });
+    site.issue(8, { project: "ops/infra", assignees: [user("me")] });
     const { ask, chosen, view } = await plugin();
     await ask("config.set-coverage", { orgs: ["Acme"], repos: [] });
     expect(await chosen()).toMatchObject({ orgs: ["Acme"], repos: [], fields: { priority: "severity" } });
@@ -209,7 +156,7 @@ describe("saving what GitLab covers", () => {
 
   it("SRC-02: signed out, what's chosen stays and can be removed", async () => {
     const { ask, chosen } = await plugin();
-    site.signedIn = false;
+    site.me = null;
     expect((await chosen()).repos).toEqual(["ops/infra"]);
     await ask("config.set-coverage", { orgs: [], repos: [] });
     expect((await chosen()).repos).toEqual([]);
@@ -218,7 +165,8 @@ describe("saving what GitLab covers", () => {
 
 describe("the label scopes there are", () => {
   it("NXT-04: those where Next up looks are offered, merged whatever their case, numbers in order", async () => {
-    site.labels = { "ops/infra": ["priority::10", "priority::2", "bug", "a::b::c"], other: ["nope::1"] };
+    site.project("ops/infra").labels = ["priority::10", "priority::2", "bug", "a::b::c"];
+    site.project("other").labels = ["nope::1"];
     const { ask } = await plugin();
     const { fields } = await ask<{ fields: IssueField[] }>("config.issue-fields");
     expect(fields.map(({ name, options }) => [name, options])).toEqual([
@@ -230,8 +178,8 @@ describe("the label scopes there are", () => {
   it("GH-01: in no more than 3 requests, however many places there are", async () => {
     const { ask } = await plugin(JSON.stringify({ gitlab: { groups: Array.from({ length: 60 }, (_, n) => `g${n}`) } }));
     await vi.waitFor(async () => expect((await ask<AttentionView>("attention.get", { cached: true })).feeds.history.refreshing).toBe(false));
-    site.requests = 0;
+    site.requests.length = 0;
     await ask("config.issue-fields");
-    expect(site.requests).toBeLessThanOrEqual(3);
+    expect(site.requests.length).toBeLessThanOrEqual(3);
   });
 });
