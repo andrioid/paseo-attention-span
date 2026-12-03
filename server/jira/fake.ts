@@ -91,7 +91,9 @@ export function jira(items: Item[]) {
       return ok([{ ...site.items.find((of) => of.key === name), ...site.talk[name] }]);
     }
     const jql = args[args.indexOf("--jql") + 1];
-    const projects = /project in \(([^)]*)\)/.exec(jql)?.[1].match(/\w+/g);
+    // Every project any `project in (...)` names, as ORs of them would find.
+    const named = [...jql.matchAll(/project in \(([^)]*)\)/g)].flatMap(([, list]) => list.match(/\w+/g) ?? []);
+    const projects = named.length ? named : undefined;
     const done = jql.includes("statusCategory = Done");
     const found = site.items.filter(
       (of) =>

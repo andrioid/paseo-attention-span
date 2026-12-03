@@ -86,9 +86,8 @@ describe("Jira in Next up", () => {
     expect(isClear(await h.refresh())).toBe(false);
   });
 
-  it("a name that isn't a project's never reaches Jira's query", async () => {
-    const h = await started([item("OPS-3")], { jira: { nextUp: { projects: ["OPS", '") OR project = "PAY'] } } });
-    expect(h.site.ran.flat().join(" ")).not.toContain("OR project");
+  it("NXT-04: a name that isn't a project's, written into config.json, can't widen what's listed", async () => {
+    const h = await started([item("OPS-3"), item("PAY-8")], { jira: { nextUp: { projects: ["OPS", '") OR project in ("PAY'] } } });
     expect(keys((await now(h.service)).unclaimed)).toEqual([key("OPS-3")]);
   });
 

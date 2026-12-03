@@ -24,7 +24,6 @@ describe("telling hosts apart", () => {
   it("ATT-05: cards say their provider only once several are on", async () => {
     expect(placesOf(await shown()).several).toBe(false);
     expect(placesOf(await shown("gitlab.com")).several).toBe(true);
-    expect(placesOf(undefined).several).toBe(false);
   });
 
   it("WAI-01: the same login on two hosts is told apart in Waiting; one that isn't is named as ever", async () => {

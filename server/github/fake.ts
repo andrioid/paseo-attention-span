@@ -1044,7 +1044,9 @@ export function gitHub({ now = () => START }: { now?: () => number } = {}) {
       if (!one) return { code: 1, stdout: "", stderr: `HTTP 404: Not Found\n` };
       if (args[1] === "view") return { code: 0, stdout: one.log, stderr: "" };
       one.attempt += 1;
-      for (const pull of site.prs) for (const each of head(pull).checks) if (each.run === one.id && failing(each)) Object.assign(each, { status: "QUEUED", conclusion: null });
+      // Its failed jobs with --failed, else all of them.
+      const again = (each: Check) => each.run === one.id && (failing(each) || !args.includes("--failed"));
+      for (const pull of site.prs) for (const each of head(pull).checks) if (again(each)) Object.assign(each, { status: "QUEUED", conclusion: null });
       return { code: 0, stdout: "", stderr: "" };
     }
     const one = numbered(args);
