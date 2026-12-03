@@ -23,6 +23,7 @@
     "!**/*.test.ts",
     "!shared/test-builders.ts",
     "!server/test-harness.ts",
+    "!client/test-app.ts",
     "!server/*/fake.ts",
     "!server/fixtures/",
     "assets/",

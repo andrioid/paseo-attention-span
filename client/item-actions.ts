@@ -1,7 +1,7 @@
-import { openExternalUrl, type PluginScreenProps, usePaseo, useRpc } from "@getpaseo/plugin/client";
-import { useToast } from "@getpaseo/plugin/client/ui";
-import { useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { openExternalUrl, type PluginScreenProps, usePaseo } from "@getpaseo/plugin/client";
+import { type ToastApi, useToast } from "@getpaseo/plugin/client/ui";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   type ActionId,
   type AgentSummary,
@@ -30,7 +30,8 @@ import { wordsAt } from "../shared/systems";
 import * as rpc from "../shared/rpc";
 import { type useAttention, VIEW_QUERY_KEY, writeView } from "./data";
 import { type FetchDetails, fetchTarget, itemDetailsQueries } from "./details";
-import { type Checkout, type Created, createdResult, findCheckout, stamp, startSession, useStartRpcs, writeSessions } from "./sessions";
+import { type Calls, useCalls } from "./calls";
+import { type Checkout, type Created, createdResult, findCheckout, stamp, startSession, writeSessions } from "./sessions";
 import { type SessionSource, useSessionSource } from "./session-source";
 import type { SessionResult } from "../shared/session-cache";
 
@@ -103,53 +104,108 @@ function issueTarget(issue: NextUpIssue): Target {
   return { kind: "issue", repo: issue.repo, number: issue.number, title: issue.title, url: issue.url, defaultBranch: issue.defaultBranch };
 }
 
+// The plugin's requests the screen's actions make.
+const SCREEN_RPCS = {
+  dismissItem: rpc.dismissItem,
+  undismissItem: rpc.undismissItem,
+  restoreDismissed: rpc.restoreDismissed,
+  gotIt: rpc.gotIt,
+  gotItHost: rpc.gotItHost,
+  setHistoryFilter: rpc.setHistoryFilter,
+  archiveSessions: rpc.archiveSessions,
+  archiveWorktree: rpc.archiveWorktree,
+  dismissKept: rpc.dismissKept,
+  setScopes: rpc.setScopes,
+  setSources: rpc.setSources,
+  setProjectFilter: rpc.setProjectFilter,
+  setUnclaimedByRepo: rpc.setUnclaimedByRepo,
+  closeIssue: rpc.closeIssue,
+  reopenIssue: rpc.reopenIssue,
+  keepOpen: rpc.keepOpen,
+  updateBranch: rpc.updateBranch,
+  mergePullRequest: rpc.mergePullRequest,
+  closePullRequest: rpc.closePullRequest,
+  reopenPullRequest: rpc.reopenPullRequest,
+  claimIssue: rpc.claimIssue,
+  unclaimIssue: rpc.unclaimIssue,
+  setReady: rpc.setReady,
+  setAutoMerge: rpc.setAutoMerge,
+  react: rpc.react,
+  requestReviewers: rpc.requestReviewers,
+  rerunFailed: rpc.rerunFailed,
+  itemDetails: rpc.itemDetails,
+  setCodeRepo: rpc.setCodeRepo,
+  sessionContext: rpc.sessionContext,
+  defaultBranch: rpc.defaultBranch,
+  readyProviders: rpc.readyProviders,
+};
+
+// What the screen's actions reach: the plugin's server, the app's query client the screen and the sidebar read, Paseo and
+// its sessions, the toasts and the navigation. Read anew for each action, as the screen renders with the latest.
+export interface ScreenEnv {
+  calls: Calls<typeof SCREEN_RPCS>;
+  queryClient: QueryClient;
+  paseo: ReturnType<typeof usePaseo>;
+  sessionSource: SessionSource | null;
+  toast: ToastApi;
+  navigation?: PluginScreenProps["navigation"];
+}
+
+// What the screen shows of its actions: the cards still busy, the Undo rows, and the sheets a start asks with.
+export interface ScreenActionsState {
+  busy: ReadonlySet<string>;
+  undoable: Undoable[];
+  placing: Placing | null;
+  options: OptionsSpec | null;
+}
+
 // Everything the screen does on GitHub and in Paseo: each card's change runs on its own, with Undo where it can be taken
 // back; sessions start here, and Wrap up archives here.
 export function useItemActions(attention: ReturnType<typeof useAttention>, navigation: PluginScreenProps["navigation"]) {
-  const paseo = usePaseo();
-  const sessionSource = useSessionSource(attention.data);
-  const toast = useToast();
-  const queryClient = useQueryClient();
-  const { fetchContext, defaultBranch, fetchProviders } = useStartRpcs();
-  const dismiss = useRpc(rpc.dismissItem);
-  const undismiss = useRpc(rpc.undismissItem);
-  const restore = useRpc(rpc.restoreDismissed);
-  const gotIt = useRpc(rpc.gotIt);
-  const gotItHost = useRpc(rpc.gotItHost);
-  const saveHistoryFilter = useRpc(rpc.setHistoryFilter);
-  const archiveSessions = useRpc(rpc.archiveSessions);
-  const archiveWorktreeRpc = useRpc(rpc.archiveWorktree);
-  const dismissKept = useRpc(rpc.dismissKept);
-  const saveScopes = useRpc(rpc.setScopes);
-  const saveSources = useRpc(rpc.setSources);
-  const saveProjects = useRpc(rpc.setProjectFilter);
-  const saveByRepo = useRpc(rpc.setUnclaimedByRepo);
-  const closeIssue = useRpc(rpc.closeIssue);
-  const reopenIssue = useRpc(rpc.reopenIssue);
-  const keepOpen = useRpc(rpc.keepOpen);
-  const update = useRpc(rpc.updateBranch);
-  const merge = useRpc(rpc.mergePullRequest);
-  const close = useRpc(rpc.closePullRequest);
-  const reopen = useRpc(rpc.reopenPullRequest);
-  const claim = useRpc(rpc.claimIssue);
-  const unclaim = useRpc(rpc.unclaimIssue);
-  const setReady = useRpc(rpc.setReady);
-  const setAutoMerge = useRpc(rpc.setAutoMerge);
-  const react = useRpc(rpc.react);
-  const requestReviewers = useRpc(rpc.requestReviewers);
-  const rerunFailed = useRpc(rpc.rerunFailed);
-  const fetchDetails = useRpc(rpc.itemDetails);
-  const setCodeRepo = useRpc(rpc.setCodeRepo);
-  // Every card with a change still running: each runs on its own.
-  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
-  const [undoable, setUndoable] = useState<Undoable[]>([]);
+  const env: ScreenEnv = {
+    calls: useCalls(SCREEN_RPCS),
+    queryClient: useQueryClient(),
+    paseo: usePaseo(),
+    sessionSource: useSessionSource(attention.data),
+    toast: useToast(),
+    navigation,
+  };
+  // One per screen, reading what the screen rendered last.
+  const [actions] = useState(() => screenActions(env));
+  useEffect(() => actions.rendered(env));
+  const state = useSyncExternalStore(actions.subscribe, actions.state);
+  return { ...actions, ...state };
+}
+
+// The same, outside React: what the screen's taps do, and what it shows of them, kept here until it changes.
+export function screenActions(first: ScreenEnv) {
+  let env = first;
+  const envNow = () => env;
+  let state: ScreenActionsState = { busy: new Set(), undoable: [], placing: null, options: null };
+  const listeners = new Set<() => void>();
+  const set = (change: (state: ScreenActionsState) => Partial<ScreenActionsState>) => {
+    state = { ...state, ...change(state) };
+    for (const listener of listeners) listener();
+  };
+  const setBusy = (next: (busy: ReadonlySet<string>) => ReadonlySet<string>) => set(({ busy }) => ({ busy: next(busy) }));
+  const setUndoable = (next: Undoable[] | ((rows: Undoable[]) => Undoable[])) => set(({ undoable }) => ({ undoable: typeof next === "function" ? next(undoable) : next }));
+  const setPlacing = (placing: Placing | null) => set(() => ({ placing }));
+  const setOptions = (options: OptionsSpec | null) => set(() => ({ options }));
+  const { queryClient } = envNow();
+  const calls = () => envNow().calls;
+  const toast: ToastApi = { show: (...args) => envNow().toast.show(...args), error: (message) => envNow().toast.error(message) };
+  const fetchDetails: FetchDetails = (input) => calls().itemDetails(input);
+  const fetchContext = (input: Parameters<ScreenEnv["calls"]["sessionContext"]>[0]) => calls().sessionContext(input);
+  const defaultBranch = async (repo: string) => (await calls().defaultBranch({ repo })).name;
+  const fetchProviders = () =>
+    calls()
+      .readyProviders({})
+      .then((result) => result.providers);
   // Bumped when the tab changes and its Undo rows go, so a change still running then adds none to the next tab [ATT-08].
-  const undoTab = useRef(0);
-  const [placing, setPlacing] = useState<Placing | null>(null);
-  const [options, setOptions] = useState<OptionsSpec | null>(null);
-  const view = attention.data;
-  const hosts = view?.hosts;
-  const prOf = (item: Item) => wordsAt(item.target.repo, hosts).pr;
+  const undoTab = { current: 0 };
+  const viewNow = () => queryClient.getQueryData<AttentionView>(VIEW_QUERY_KEY);
+  const hostsNow = () => viewNow()?.hosts;
+  const prOf = (item: Item) => wordsAt(item.target.repo, hostsNow()).pr;
 
   // Every action runs here, so that when it finishes, everything that shows what it changed already does: the screen, the
   // sidebar's count, every tab [FRESH-04]. Busy while it runs (the card's spinner), and nothing changes before its answer:
@@ -159,7 +215,7 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
     if (view) writeView(queryClient, view);
     if (sessions) {
       writeSessions(queryClient, sessions, stamp());
-      sessionSource?.learn?.(sessions);
+      envNow().sessionSource?.learn?.(sessions);
     }
   };
   const settle: Settle = async (key, label, work) => {
@@ -189,6 +245,7 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
   }
 
   function openAgent(agentId: string) {
+    const { navigation } = envNow();
     if (navigation?.openAgent) navigation.openAgent({ agentId });
     else toast.show("Session started. Open it from the sidebar.", { variant: "success" });
   }
@@ -197,32 +254,33 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
   // [SES-10]. Paseo's own entries for the agent and its worktree are written before the spinner stops, so the card offers
   // it at once and Next up's issue is in In progress, without waiting for Paseo's stream [FRESH-04, SES-11].
   async function startOn(write: Write, itemKey: string, kind: SessionKind, target: Target, config: AttentionConfig, choice: OptionsChoice) {
-    const created = await startSession(paseo, sessionSource!, { itemKey, kind, target, config, hosts: view?.hosts, fetchProviders, ...choice });
+    const created = await startSession(envNow().paseo, envNow().sessionSource!, { itemKey, kind, target, config, hosts: hostsNow(), fetchProviders, ...choice });
     write({ sessions: createdResult(created) });
-    toast.show(`Session started on ${numberOf(target, hosts)}`, { variant: "success" });
+    toast.show(`Session started on ${numberOf(target, hostsNow())}`, { variant: "success" });
   }
 
   // One tap: start a session with defaults [SES-01]. An open one is offered first, by the card [SES-03].
   async function startWithDefaults(itemKey: string, kind: SessionKind, target: Target, before?: () => Promise<AttentionView>) {
+    const view = viewNow();
     if (!view) return;
     await settle(itemKey, "Starting the session", (write) => startNow(write, itemKey, kind, target, view.config, before));
   }
 
   async function startNow(write: Write, itemKey: string, kind: SessionKind, target: Target, config: AttentionConfig, before?: () => Promise<AttentionView>) {
-    const checkout = await findCheckout(paseo, config, target, defaultBranch);
+    const checkout = await findCheckout(envNow().paseo, config, target, defaultBranch);
     // Ask where an issue's code lives before claiming it, so a failed start doesn't leave it taken [SES-07].
     if (!checkout.project && target.kind === "issue") return setPlacing({ itemKey, kind, target, missing: checkout.repo, before });
     if (before) write({ view: await before() });
     const { context } = await fetchContext({ kind, target });
-    await startOn(write, itemKey, kind, target, config, { prompt: renderPrompt(kind, target, context, config, view?.hosts), checkout });
+    await startOn(write, itemKey, kind, target, config, { prompt: renderPrompt(kind, target, context, config, hostsNow()), checkout });
   }
 
   function place(codeRepo: string) {
-    if (!placing) return;
-    const { itemKey, kind, target, before } = placing;
+    if (!state.placing) return;
+    const { itemKey, kind, target, before } = state.placing;
     setPlacing(null);
     void settle(itemKey, "Starting the session", async (write) => {
-      const next = await setCodeRepo({ issueRepo: target.repo, codeRepo });
+      const next = await calls().setCodeRepo({ issueRepo: target.repo, codeRepo });
       write({ view: next });
       await startNow(write, itemKey, kind, target, next.config, before);
     });
@@ -232,7 +290,7 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
   // [FRESH-04, ISS-01, FB-01].
   const startElsewhere: StartElsewhere = async (make) => {
     const created = await settle(null, "Starting the session", async (write) => {
-      const created = await make(sessionSource!, write);
+      const created = await make(envNow().sessionSource!, write);
       write({ sessions: createdResult(created) });
       return created;
     });
@@ -243,6 +301,7 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
   // The options sheet's Start, which stays open with its spinner until the session is written, or the start failed
   // [SES-02, FRESH-04]. True once started.
   async function startWithChoice(spec: OptionsSpec, choice: OptionsChoice): Promise<boolean> {
+    const view = viewNow();
     if (!view) return false;
     const { itemKey, kind, target, before } = spec;
     const started = await settle(itemKey, "Starting the session", async (write) => {
@@ -267,13 +326,13 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
   async function archiveRows(items: WrapItem[], confirm: boolean, key = ALL_WRAP, terminals: string[] = []): Promise<ArchiveOutcome | null> {
     if (items.length === 0) return null;
     const outcome = await settle(key, "Archive", async (write) => {
-      const outcome = await archiveSessions({ targets: items.map(archiveTarget), confirm, terminals });
+      const outcome = await calls().archiveSessions({ targets: items.map(archiveTarget), confirm, terminals });
       write(archived(outcome));
       if (outcome.ok) {
         const sessions = new Set(items.flatMap((item) => item.wrap.sessions.map((session) => session.id))).size;
         // A worktree that stayed lingers as a row saying why; the toast only confirms [ATT-22].
         const kept = outcome.kept.length ? ` · ${outcome.kept.length === 1 ? "worktree" : "worktrees"} kept` : "";
-        toast.show(`${sessions === 1 ? `Archived the session on ${numberOf(items[0], hosts)}` : `Archived ${sessions} sessions`}${kept}`, { variant: "success" });
+        toast.show(`${sessions === 1 ? `Archived the session on ${numberOf(items[0], hostsNow())}` : `Archived ${sessions} sessions`}${kept}`, { variant: "success" });
       } else if (outcome.reason === "working") {
         toast.error(`Couldn't archive: ${outcome.message}`);
       }
@@ -285,7 +344,7 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
   // A kept worktree tried again on its own: Archive worktree, or Try again [ATT-22].
   async function archiveWorktree(row: KeptRow, confirm: boolean, terminals: string[] = []): Promise<ArchiveOutcome | null> {
     const outcome = await settle(`kept:${row.workspaceId}`, "Archive", async (write) => {
-      const outcome = await archiveWorktreeRpc({ workspaceId: row.workspaceId, confirm, terminals });
+      const outcome = await calls().archiveWorktree({ workspaceId: row.workspaceId, confirm, terminals });
       write(archived(outcome));
       if (outcome.ok && !outcome.kept.length) toast.show(`Archived ${row.name}`, { variant: "success" });
       else if (!outcome.ok && outcome.reason === "working") toast.error(`Couldn't archive: ${outcome.message}`);
@@ -298,7 +357,7 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
     return {
       agents,
       startWithOptions: setOptions,
-      busy,
+      busy: state.busy,
       config: view.config,
       viewer: view,
       fetchDetails,
@@ -315,32 +374,35 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
           return change(
             item.key,
             "Got it",
-            () => gotIt({ ids: [id], on: true }),
+            () => calls().gotIt({ ids: [id], on: true }),
             `Cleared the note on “${item.title}”`,
-            () => gotIt({ ids: [id], on: false }),
+            () => calls().gotIt({ ids: [id], on: false }),
           );
         }
         if (session) return void startWithDefaults(item.key, session, target);
         // Failed, what the provider says of it is on the card by then.
-        const updating = () => update({ key: item.key, target }).catch((error) => (void queryClient.invalidateQueries({ queryKey: VIEW_QUERY_KEY }), Promise.reject(error)));
+        const updating = () =>
+          calls()
+            .updateBranch({ key: item.key, target })
+            .catch((error) => (void queryClient.invalidateQueries({ queryKey: VIEW_QUERY_KEY }), Promise.reject(error)));
         if (action === "update") change(item.key, "Update", updating, `Updating ${pr} ${target.number} with ${target.baseRefName}`);
         // [PRS-11]
         if (action === "ready")
           change(
             item.key,
             "Ready for review",
-            () => setReady({ key: item.key, target, ready: true }),
+            () => calls().setReady({ key: item.key, target, ready: true }),
             `${pr} ${target.number} is ready for review`,
-            () => setReady({ key: item.key, target, ready: false }),
+            () => calls().setReady({ key: item.key, target, ready: false }),
           );
         // [PRS-10]
         if (action === "automerge")
           change(
             item.key,
             "Auto-merge",
-            () => setAutoMerge({ key: item.key, target, on: true }),
+            () => calls().setAutoMerge({ key: item.key, target, on: true }),
             `${pr} ${target.number} merges once checks pass`,
-            () => setAutoMerge({ key: item.key, target, on: false }),
+            () => calls().setAutoMerge({ key: item.key, target, on: false }),
           );
       },
       // [PRS-09]
@@ -351,8 +413,8 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
           "Rerun",
           async () => {
             const failing = known ?? (await fetchTarget(queryClient, itemDetailsQueries(item, fetchDetails))).failing;
-            if (summarizeRerun(failing).runIds.length === 0) throw new Error(`no failed ${wordsAt(item.target.repo, hosts).ci.name} jobs to rerun`);
-            return rerunFailed({ key: item.key, target: item.target, failing });
+            if (summarizeRerun(failing).runIds.length === 0) throw new Error(`no failed ${wordsAt(item.target.repo, hostsNow()).ci.name} jobs to rerun`);
+            return calls().rerunFailed({ key: item.key, target: item.target, failing });
           },
           `Rerunning the failed jobs of ${prOf(item)} ${item.target.number}`,
         );
@@ -364,32 +426,32 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
         change(
           item.key,
           "Request review",
-          () => requestReviewers({ key: item.key, target, reviewers, on: true }),
+          () => calls().requestReviewers({ key: item.key, target, reviewers, on: true }),
           `Asked ${names} to review ${prOf(item)} ${target.number}`,
-          () => requestReviewers({ key: item.key, target, reviewers, on: false }),
+          () => calls().requestReviewers({ key: item.key, target, reviewers, on: false }),
         );
       },
       // [MEN-07]
       acknowledge: (item, ids) => {
         const { key = item.key } = item.person ?? {};
-        const set = (on: boolean) => react({ key: item.key, target: { key, repo: parseKey(key)?.repo ?? item.repo }, subjectIds: ids, on });
+        const set = (on: boolean) => calls().react({ key: item.key, target: { key, repo: parseKey(key)?.repo ?? item.repo }, subjectIds: ids, on });
         change(
           item.key,
           "Acknowledge",
           () => set(true),
-          `Acknowledged ${ids.length === 1 ? "a comment" : `${ids.length} comments`} on ${numberOf(item, hosts)}`,
+          `Acknowledged ${ids.length === 1 ? "a comment" : `${ids.length} comments`} on ${numberOf(item, hostsNow())}`,
           () => set(false),
         );
       },
       confirm: (item, action, comment) =>
         action === "merge"
-          ? change(item.key, "Merge", () => merge({ key: item.key, target: item.target }), `${prOf(item)} ${item.target.number} merged`)
+          ? change(item.key, "Merge", () => calls().mergePullRequest({ key: item.key, target: item.target }), `${prOf(item)} ${item.target.number} merged`)
           : change(
               item.key,
               "Close",
-              () => close({ key: item.key, target: item.target, comment }),
+              () => calls().closePullRequest({ key: item.key, target: item.target, comment }),
               `${prOf(item)} ${item.target.number} closed`,
-              can(view, item.target.repo, "reopen") ? () => reopen({ key: item.key, target: item.target }) : undefined,
+              can(view, item.target.repo, "reopen") ? () => calls().reopenPullRequest({ key: item.key, target: item.target }) : undefined,
             ),
       // Got it on every Changed by others note at once; one Undo brings them all back [HIS-07].
       gotItAll: (items) => {
@@ -398,25 +460,25 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
         change(
           ALL_NOTES,
           "Mark all as read",
-          () => gotIt({ ids, on: true }),
+          () => calls().gotIt({ ids, on: true }),
           `Cleared ${notes} on changes by others`,
-          () => gotIt({ ids, on: false }),
+          () => calls().gotIt({ ids, on: false }),
         );
       },
       dismiss: (item) =>
         change(
           item.key,
           "Dismiss",
-          () => dismiss({ key: item.key }),
+          () => calls().dismissItem({ key: item.key }),
           `Dismissed “${item.title}”`,
-          () => undismiss({ key: item.key }),
+          () => calls().undismissItem({ key: item.key }),
           true,
         ),
     };
   }
 
   // Next up's issues: start, with options, claim or give back, close [NXT-05, NXT-07, NXT-11].
-  const claimFirst = (issue: NextUpIssue, target: Target) => () => claim({ key: issue.key, target });
+  const claimFirst = (issue: NextUpIssue, target: Target) => () => calls().claimIssue({ key: issue.key, target });
   const issueActions = {
     onStart: (issue: NextUpIssue, claiming: boolean) => {
       const target = issueTarget(issue);
@@ -429,19 +491,19 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
     // Claim without starting, or give it back; each undoes the other [NXT-07].
     onClaim: (issue: NextUpIssue, on: boolean) => {
       const target = issueTarget(issue);
-      const [take, giveBack] = [() => claim({ key: issue.key, target }), () => unclaim({ key: issue.key, target })];
-      change(issue.key, on ? "Claim" : "Unclaim", on ? take : giveBack, `${on ? "Claimed" : "Unclaimed"} ${numberOf(issueTarget(issue), hosts)}`, on ? giveBack : take);
+      const [take, giveBack] = [() => calls().claimIssue({ key: issue.key, target }), () => calls().unclaimIssue({ key: issue.key, target })];
+      change(issue.key, on ? "Claim" : "Unclaim", on ? take : giveBack, `${on ? "Claimed" : "Unclaimed"} ${numberOf(issueTarget(issue), hostsNow())}`, on ? giveBack : take);
     },
     // Undo reopens; a comment already posted stays [NXT-11].
     onCloseIssue: (issue: NextUpIssue, reason: IssueCloseReason | undefined, comment: string) => {
       const target = issueTarget(issue);
-      const done = `Closed ${numberOf(target, hosts)}${asReason(reason)}`;
+      const done = `Closed ${numberOf(target, hostsNow())}${asReason(reason)}`;
       change(
         issue.key,
         "Close",
-        () => closeIssue({ key: issue.key, target, reason, comment: comment || undefined }),
+        () => calls().closeIssue({ key: issue.key, target, reason, comment: comment || undefined }),
         done,
-        () => reopenIssue({ key: issue.key, target }),
+        () => calls().reopenIssue({ key: issue.key, target }),
       );
     },
   };
@@ -455,13 +517,13 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
     onCloseIssue: (item: WrapItem) => {
       const key = item.wrap.itemKey;
       const target: Target = { kind: "issue", repo: item.repo, number: item.number, title: item.title, url: item.url };
-      const [reason] = closeReasons(target.repo, hosts);
+      const [reason] = closeReasons(target.repo, hostsNow());
       change(
         item.key,
         "Close",
-        () => closeIssue({ key, target, reason }),
-        `Closed ${numberOf(target, hosts)}${asReason(reason)}`,
-        () => reopenIssue({ key, target }),
+        () => calls().closeIssue({ key, target, reason }),
+        `Closed ${numberOf(target, hostsNow())}${asReason(reason)}`,
+        () => calls().reopenIssue({ key, target }),
       );
     },
     onKeepOpen: (item: WrapItem) => {
@@ -469,9 +531,9 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
       change(
         item.key,
         "Keep open",
-        () => keepOpen({ key, on: true }),
-        `Kept ${numberOf(item, hosts)} open`,
-        () => keepOpen({ key, on: false }),
+        () => calls().keepOpen({ key, on: true }),
+        `Kept ${numberOf(item, hostsNow())} open`,
+        () => calls().keepOpen({ key, on: false }),
       );
     },
   };
@@ -479,7 +541,7 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
   // Filter ticks and Next up's grouping are my own choice of what to see, not a change anywhere else: each shows at once,
   // with nothing to take back, so quick ticks build on each other. Saving runs as an action [FRESH-04]: views asked for
   // before it are cancelled, and only the last save's answer is written, so an earlier one can't drop a later tick.
-  const choosing = useRef(0);
+  const choosing = { current: 0 };
   function choose(view: AttentionView, choice: Partial<AttentionView>, label: string, save: () => Promise<AttentionView[]>) {
     const mine = ++choosing.current;
     // On whatever view is held, which may be newer than the one ticked on.
@@ -491,26 +553,29 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
   }
   // [HIS-07]
   function filterHistory(view: AttentionView, next: HistoryFilter[]) {
-    choose(view, { historyFilter: next }, "Saving the filter", async () => [await saveHistoryFilter({ filter: next })]);
+    choose(view, { historyFilter: next }, "Saving the filter", async () => [await calls().setHistoryFilter({ filter: next })]);
   }
   // All of it at once, so clearing them together can't put any back [NXT-03, NXT-09].
   function filterNextUp(view: AttentionView, change: FilterChange) {
     choose(view, change, "Saving the filter", () =>
       Promise.all([
-        ...(change.scopes ? [saveScopes({ scopes: change.scopes })] : []),
-        ...(change.sources ? [saveSources({ sources: change.sources })] : []),
-        ...(change.projectFilter ? [saveProjects({ projects: change.projectFilter })] : []),
+        ...(change.scopes ? [calls().setScopes({ scopes: change.scopes })] : []),
+        ...(change.sources ? [calls().setSources({ sources: change.sources })] : []),
+        ...(change.projectFilter ? [calls().setProjectFilter({ projects: change.projectFilter })] : []),
       ]),
     );
   }
   // [NXT-14]
   function groupNextUp(view: AttentionView, on: boolean) {
-    choose(view, { unclaimedByRepo: on }, "Saving the grouping", async () => [await saveByRepo({ on })]);
+    choose(view, { unclaimedByRepo: on }, "Saving the grouping", async () => [await calls().setUnclaimedByRepo({ on })]);
   }
 
   return {
-    busy,
-    undoable,
+    // What the screen rendered last, for the actions after.
+    rendered: (next: ScreenEnv) => void (env = next),
+    // For useSyncExternalStore: what the screen shows of its actions, and when that changes.
+    state: () => state,
+    subscribe: (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener)),
     clearUndo: () => ((undoTab.current += 1), setUndoable([])),
     // [ATT-08, ATT-14]
     undo: (row: Undoable) =>
@@ -520,13 +585,11 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
       }),
     restoreDismissed: (tab: DismissTab) =>
       void settle("restore", "Restore", async (write) => {
-        write({ view: await restore({ tab }) });
+        write({ view: await calls().restoreDismissed({ tab }) });
         setUndoable([]);
       }),
-    placing,
     place,
     cancelPlacing: () => setPlacing(null),
-    options,
     closeOptions: () => setOptions(null),
     startWithChoice,
     settle,
@@ -535,8 +598,8 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
     openAgent,
     archiveRows,
     archiveWorktree,
-    dismissKept: (row: KeptRow) => void settle(`kept:${row.workspaceId}`, "Dismiss", async (write) => write({ view: await dismissKept({ workspaceId: row.workspaceId }) })),
-    gotItHost: (host: string) => void settle("host", "Got it", async (write) => write({ view: await gotItHost({ host }) })),
+    dismissKept: (row: KeptRow) => void settle(`kept:${row.workspaceId}`, "Dismiss", async (write) => write({ view: await calls().dismissKept({ workspaceId: row.workspaceId }) })),
+    gotItHost: (host: string) => void settle("host", "Got it", async (write) => write({ view: await calls().gotItHost({ host }) })),
     itemActions,
     issueActions,
     askActions,

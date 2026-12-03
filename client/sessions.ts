@@ -163,13 +163,16 @@ export function useSessions(view: AttentionView | undefined) {
   const branches = useMemo(() => closedBranches(view ?? {}), [view]);
   const signature = [...branches].join("\n");
   const select = useCallback((entries: SessionEntries) => sessionsOf(entries, branches), [signature]);
-  return useQuery({
+  return useQuery({ ...sessionsQuery(queryClient, source!, fetchAttention), enabled: !!source, select });
+}
+
+// Paseo's agents and workspaces as the app holds them, listed from `source` and kept current by its stream [FRESH-04].
+export function sessionsQuery(queryClient: QueryClient, source: SessionSource, fetchAttention: FetchAttention) {
+  return {
     queryKey: SESSIONS_QUERY_KEY,
-    enabled: !!source,
-    queryFn: () => listInto(queryClient, source!, fetchAttention),
-    select,
+    queryFn: () => listInto(queryClient, source, fetchAttention),
     refetchInterval: () => (lives.get(queryClient)?.streaming ? STREAMING_LIST_MS : POLL_MS),
-  });
+  };
 }
 
 // Labels tie an agent to the item it works on [ATT-07, SES-03]; kept with the rest of the session list in shared.
