@@ -23,7 +23,7 @@
     "!**/*.test.ts",
     "!shared/test-builders.ts",
     "!server/test-harness.ts",
-    "!server/github/fake.ts",
+    "!server/*/fake.ts",
     "!server/fixtures/",
     "assets/",
     "requirements.yaml",
