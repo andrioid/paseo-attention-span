@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AttentionView } from "../shared/attention";
-import { bob, builders, REPO as SHOP } from "./github/builders";
+import { check, gitHub, looksUp, type Request as GitHubRequest, SAML, searching, SHOP } from "./github/fake";
 import { bitbucket, made as madeOn, reviewer, user as bitbucketUser } from "./bitbucket/fake";
 import { runBkt } from "./bitbucket/bkt";
 import { bitbucketCloud } from "./bitbucket/source";
@@ -18,7 +18,7 @@ import type { Hands, MergedChange } from "./model";
 import { mockAdapter, mockHost, type MockHas, type MockHost } from "./mock/source";
 import { isClear } from "../shared/still";
 import { SYSTEMS } from "../shared/systems";
-import { at, harness, type HarnessOptions, MINUTE, notes, now, settle, START } from "./test-harness";
+import { at, harness, type HarnessOptions, MINUTE, notes, now, settle } from "./test-harness";
 
 // What every source keeps to, GitHub's and GitLab's alike, and one with only changes or only issues in its part, from what their CLIs answer to what the view then shows.
 // The mock keeps to it too, told the same facts directly, dressed as a system with changes and issues, and as one with only issues.
@@ -55,7 +55,6 @@ vi.mock("node:child_process", async (original) => ({
 }));
 
 const DAY = 24 * 60 * MINUTE;
-const nodes = <T>(...found: T[]) => ({ nodes: found });
 
 // What a site has: open changes of mine, whose CI fails, with who took which; others' asking for my review; issues assigned
 // to me; mine that others merged or closed; and what I merged, in History.
@@ -93,116 +92,58 @@ interface Site extends Facts {
   port(now: () => number): HarnessOptions;
 }
 
-// `item` as a site answers it for `list`, or what an error leaves of it, with the error.
-function listOf<T>(site: Facts, list: List, numbers: number[], item: (number: number) => T, unchecked: (found: T) => T, checks: unknown[], error: (hidden: boolean, path: unknown[]) => object) {
-  const { left } = site;
-  const found: (T | null)[] = numbers.map(item);
-  if (left?.list !== list) return { found, errors: [] };
-  found[0] = left.what === "checks" ? unchecked(found[0]!) : null;
-  return { found, errors: [error(!!left.hidden, ["nodes", 0, ...(left.what === "checks" ? checks : [])])] };
-}
-
 const answered = (body: object): Answer => ({ code: "errors" in body ? 1 : 0, stdout: JSON.stringify(body) });
 
+// GitHub as the facts are each time it's asked: mine, and someone else's, answered as whoever the facts say it's for.
 function gitHubSite(): Site {
   const site: Site = { ...has(), key: (number) => `${SHOP}#${number}`, port: (clock) => ({ gitHub: false, adapters: [gitHubOnGh(clock)] }) };
-  const { pr, pickable } = builders(new Date(START));
-  const repository = { nameWithOwner: SHOP };
-  const node = (number: number) => ({ id: `PR_${number}`, number, title: `Change ${number}`, url: `https://github.com/${SHOP}/pull/${number}`, repository });
-  const error = (hidden: boolean, path: unknown[]) =>
-    hidden ? { type: "FORBIDDEN", message: "Resource protected by organization SAML enforcement.", path } : { message: "Something went wrong while executing your query.", path };
-  const users = (...logins: string[]) => nodes(...logins.map((login) => ({ login })));
-  cli = (args, input) => {
-    if (site.hangs) return null;
-    // As GitHub says it of a query, and gh then.
-    if (site.limited) return { ...answered({ errors: [{ type: "RATE_LIMITED", message: "API rate limit exceeded for user ID 1." }] }), stderr: "gh: API rate limit exceeded for user ID 1.\n" };
-    if (!args.includes("graphql")) return { code: 1, stdout: "" };
-    const { query, variables = {} } = JSON.parse(input) as { query: string; variables?: Record<string, string> };
-    if (query.includes("ProjectsProbe")) return answered({ errors: [{ message: "Your token has not been granted the required scopes: read:project" }] });
-    const [asked = "lookup"] = Object.keys(variables);
-    const login = site.me(asked);
-    const facts = login === "me" ? site : { ...THEIRS, me: site.me };
-    const data: Record<string, unknown> = query.includes("viewer {") ? { viewer: { login, id: `U_${login}` } } : {};
-    const errors: object[] = [];
-    const checks = ["commits", "nodes", 0, "commit", "statusCheckRollup"];
-    const lists: Record<string, () => { found: unknown[]; errors: object[] }> = {
-      mine: () =>
-        listOf(
-          facts,
-          "mine",
-          facts.mine,
-          (n) => pr(n, { title: `Café ${n}`, assignees: users(...(facts.taken[n] ? [facts.taken[n]] : [])) }, "FAILURE"),
-          (found) => ({ ...found, commits: nodes({ commit: { committedDate: at(-DAY), statusCheckRollup: null } }) }),
-          checks,
-          error,
-        ),
-      reviews: () =>
-        listOf(
-          facts,
-          "reviews",
-          facts.reviews,
-          (n) => pr(n, { author: bob, reviewRequests: nodes({ requestedReviewer: { login } }) }),
-          (found) => found,
-          [],
-          error,
-        ),
-      assigned: () =>
-        listOf(
-          facts,
-          "assigned",
-          facts.assigned,
-          (n) => ({ ...pickable(n, {}), id: `I_${n}` }),
-          (found) => found,
-          [],
-          error,
-        ),
-      merged: () =>
-        listOf(
-          facts,
-          "merged",
-          facts.merged,
-          (n) => ({ ...node(n), body: "", mergedAt: at(-DAY), mergedBy: { login }, closingIssuesReferences: nodes() }),
-          (found) => found,
-          [],
-          error,
-        ),
-      ended: () => {
-        const who = (by: string | null) => by && { login: by };
-        const found = facts.ended.map(({ number, merged, by }) => ({
-          ...node(number),
-          merged,
-          mergedAt: merged ? at(-MINUTE) : null,
-          closedAt: at(-MINUTE),
-          mergedBy: (merged && by && who(by)) || null,
-          assignees: nodes(),
-          timelineItems: nodes({ actor: who(by ?? null) }),
-        }));
-        const unsaid = facts.ended.flatMap(({ merged, by }, at) => (by === undefined ? [error(false, ["nodes", at, ...(merged ? ["mergedBy"] : ["timelineItems", "nodes", 0, "actor"])])] : []));
-        return { found, errors: unsaid };
-      },
-    };
-    for (const name of Object.keys(variables)) {
-      const list = lists[name]?.() ?? { found: [], errors: [] };
-      data[name] = nodes(...list.found);
-      errors.push(...list.errors.map((of) => ({ ...of, path: [name, ...(of as { path: unknown[] }).path] })));
-    }
-    for (const [, alias, id] of query.matchAll(/(a\d+): node\(id: "PR_(\d+)"\)/g)) {
-      const by = facts.taken[Number(id)];
-      const broken = site.broken.includes(Number(id));
-      data[alias] =
-        broken || !by
-          ? null
-          : {
-              __typename: "PullRequest",
-              ...node(Number(id)),
-              state: "OPEN",
-              assignees: users(by),
-              timelineItems: nodes({ __typename: "AssignedEvent", createdAt: at(-MINUTE), actor: { login: by }, assignee: { login: by } }),
-            };
-      if (broken) errors.push(site.pathless ? { message: "Timeout" } : { message: "Timeout", path: [alias] });
-    }
-    return answered({ data, ...(errors.length ? { errors } : {}) });
+  // Which of the facts a request asks for.
+  const kindOf = (request: GitHubRequest): string => {
+    const kinds: [string, string[]][] = [
+      ["mine", ["is:pr", "is:open", "author:@me"]],
+      ["reviews", ["user-review-requested:@me"]],
+      ["merged", ["is:merged", "author:@me"]],
+      ["ended", ["is:closed", "author:@me"]],
+      ["assigned", ["is:issue", "is:open", "assignee:@me"]],
+    ];
+    return kinds.find(([, words]) => searching(request, ...words))?.[0] ?? (request.searches.length ? "other" : "lookup");
   };
+  const gitHubNow = () => {
+    const fake = gitHub();
+    fake.account = (request) => site.me(kindOf(request));
+    const lists = (facts: Facts, login: string) => {
+      const first = {
+        mine: facts.mine.map((n) => {
+          const one = fake.pr(n, { title: `Café ${n}`, author: login, commits: [fake.commit(at(-DAY), [check("build", "FAILURE")])] });
+          if (facts.taken[n]) fake.assigned(one, facts.taken[n], facts.taken[n], true, at(-MINUTE));
+          return one;
+        })[0],
+        reviews: facts.reviews.map((n) => fake.pr(n, { author: "bob", reviewRequests: [{ reviewer: login }] }))[0],
+        assigned: facts.assigned.map((n) => fake.issue(n, { assignees: [login] }))[0],
+        merged: facts.merged.map((n) => {
+          const one = fake.pr(n, { author: login });
+          fake.closed(one, login, { merged: true, when: at(-DAY) });
+          return one;
+        })[0],
+      };
+      for (const { number, merged, by } of facts.ended) {
+        const one = fake.pr(number, { author: login });
+        fake.closed(one, by ?? null, { merged, when: at(-MINUTE) });
+        // GitHub says who with an error where it can't.
+        if (by === undefined) fake.breaks.push({ of: one, at: merged ? "mergedBy" : "timelineItems.nodes.0.actor" });
+      }
+      return first;
+    };
+    const first = lists(site, "me");
+    lists({ ...THEIRS, me: site.me }, "other");
+    const { left } = site;
+    const hidden = left?.hidden ? { type: "FORBIDDEN", message: SAML } : {};
+    if (left) fake.breaks.push(left.what === "checks" ? { of: fake.head(first.mine), at: "statusCheckRollup", ...hidden } : { of: first[left.list], ...hidden });
+    for (const n of site.broken) fake.breaks.push({ of: fake.prs.find(({ number }) => number === n)!, asked: (request) => looksUp(request, "timelineItems"), pathless: site.pathless });
+    fake.limited = site.limited;
+    return fake;
+  };
+  cli = (args, input) => (site.hangs ? null : gitHubNow().answering(args, input));
   return site;
 }
 

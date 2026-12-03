@@ -243,11 +243,13 @@ export interface Field {
   args: Record<string, unknown>;
   selections: Selection[];
 }
-type Selection = Field | { on: string; selections: Selection[] };
+export type Selection = Field | { on: string; selections: Selection[] };
 export interface Operation {
   mutation: boolean;
   selections: Selection[];
+  // Variables declared and never used, and fragments defined and never spread, which GraphQL refuses.
   unused: string[];
+  unusedFragments: string[];
 }
 
 export function parse(text: string, variables: Record<string, unknown> = {}): Operation {
@@ -291,8 +293,12 @@ export function parse(text: string, variables: Record<string, unknown> = {}): Op
     while (peek() !== "}") {
       if (peek() === "...") {
         next();
-        next();
-        found.push({ on: next(), selections: selections() });
+        // A named fragment's spread is filled in once all of them are read.
+        if (peek() !== "on") found.push({ on: `...${next()}`, selections: [] });
+        else {
+          next();
+          found.push({ on: next(), selections: selections() });
+        }
         continue;
       }
       let name = next();
@@ -333,8 +339,28 @@ export function parse(text: string, variables: Record<string, unknown> = {}): Op
     }
     next();
   }
-  const operation = { mutation, selections: selections(), unused: [] as string[] };
+  const operation = { mutation, selections: selections(), unused: [] as string[], unusedFragments: [] as string[] };
+  const fragments = new Map<string, { on: string; selections: Selection[] }>();
+  while (peek() === "fragment") {
+    next();
+    const name = next();
+    next();
+    fragments.set(name, { on: next(), selections: selections() });
+  }
+  const spread = new Set<string>();
+  const expand = (list: Selection[]): Selection[] =>
+    list.map((one) => {
+      if ("name" in one) return { ...one, selections: expand(one.selections) };
+      const named = one.on.startsWith("...") ? one.on.slice(3) : null;
+      if (!named) return { on: one.on, selections: expand(one.selections) };
+      const fragment = fragments.get(named);
+      if (!fragment) throw new Error(`Fragment ${named} was used, but not defined`);
+      spread.add(named);
+      return { on: fragment.on, selections: expand(fragment.selections) };
+    });
+  operation.selections = expand(operation.selections);
   operation.unused = declared.filter((name) => !used.has(name));
+  operation.unusedFragments = [...fragments.keys()].filter((name) => !spread.has(name));
   return operation;
 }
 
