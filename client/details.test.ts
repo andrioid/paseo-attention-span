@@ -1,9 +1,9 @@
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import type { Item, ItemDetails } from "../shared/attention";
 import { repoPlace } from "../shared/identity";
 import { issue, item } from "../shared/test-builders";
-import { type FetchDetails, fetchTarget, issueDetailsQueries, itemDetailsQueries, type ItemQueries, joinDetails, prefetchDetails } from "./details";
+import { DETAILS_STALE_MS, type FetchDetails, fetchTarget, issueDetailsQueries, itemDetailsQueries, type ItemQueries, prefetchDetails, shownDetails } from "./details";
 
 const REPO = "acme/shop";
 const ISSUE = "jira.example.com/OPS-87";
@@ -26,12 +26,17 @@ function asking() {
     };
   };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const sheet = async (queries: ItemQueries): Promise<ItemDetails | undefined> => {
+  // A card pointed at, then its sheet opened: what the sheet shows once both are in.
+  const opened = async (queries: ItemQueries) => {
     prefetchDetails(client, queries);
+    const [subject, target] = [queries.subject, queries.target].map((query) => new QueryObserver<ItemDetails>(client, { ...query, staleTime: DETAILS_STALE_MS }));
+    const stops = [subject.subscribe(() => {}), target.subscribe(() => {})];
     await new Promise((resolve) => setTimeout(resolve));
-    return joinDetails(client.getQueryData(queries.subject.queryKey), client.getQueryData(queries.target.queryKey));
+    stops.forEach((stop) => stop());
+    return shownDetails(subject.getCurrentResult(), target.getCurrentResult());
   };
-  return { asked, fetch, client, sheet, fail: (host: string) => void (down = host) };
+  const sheet = async (queries: ItemQueries): Promise<ItemDetails | undefined> => (await opened(queries)).data;
+  return { asked, fetch, client, sheet, opened, fail: (host: string) => void (down = host) };
 }
 
 describe("a sheet's details", () => {
@@ -66,11 +71,11 @@ describe("a sheet's details", () => {
     expect((await sheet(issueDetailsQueries(issue(`${REPO}#90`), fetch)))?.size).toBeUndefined();
   });
 
-  it.each(["jira.example.com", "github.com"])("ATT-06: %s failing leaves what the other answered", async (host) => {
-    const { fetch, sheet, fail } = asking();
+  it.each(["jira.example.com", "github.com"])("ATT-06: %s failing leaves what the other answered, and says why", async (host) => {
+    const { fetch, opened, fail } = asking();
     fail(host);
-    const details = await sheet(itemDetailsQueries(under(ISSUE, 103), fetch));
-    expect([!!details?.size, details?.linked.length]).toEqual(host === "github.com" ? [false, 1] : [true, 0]);
+    const { data, error, isLoading } = await opened(itemDetailsQueries(under(ISSUE, 103), fetch));
+    expect([!!data?.size, data?.linked.length, error?.message, isLoading]).toEqual([...(host === "github.com" ? [false, 1] : [true, 0]), "down", false]);
   });
 
   it("PRS-09: Rerun pressed before they're in asks the target's host alone", async () => {
