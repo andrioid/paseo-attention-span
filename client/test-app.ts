@@ -22,7 +22,7 @@ import { paseoSource, type WorkspaceCreateOptions, type AgentCreateOptions } fro
 // test as index.server.ts over a made-up GitHub (the mock), and Paseo made up for both. What a test
 // reads is what the screen shows from them.
 
-type Agent = PaseoAgentEntry & { prompt?: string; config?: AgentCreateOptions["config"]; timeline?: { item: { type: string; text?: string } }[] };
+type Agent = PaseoAgentEntry & { prompt?: string; config?: AgentCreateOptions["config"] };
 type Workspace = SessionWorkspaceEntry & { source?: WorkspaceCreateOptions["source"]; archivedAt?: string };
 
 // Paseo, as far as the app and the plugin's server reach it: projects with a remote where each repository is (GitHub's
@@ -60,7 +60,6 @@ export function madeUpPaseo(repos: string[] = []) {
       ref: (id: string) => ({
         current: () => agents.find((agent) => agent.id === id) ?? null,
         refresh: async () => ({ agent: agents.find((agent) => agent.id === id) ?? null }),
-        timeline: { refetch: async () => ({ entries: agents.find((agent) => agent.id === id)?.timeline ?? [] }) },
         archive: async () => {
           const agent = agents.find((other) => other.id === id)!;
           agent.archivedAt = new Date().toISOString();
@@ -204,7 +203,6 @@ export async function app({ config = {}, projects = ["acme/shop"], adapters = []
     queryClient,
     calls,
     actions,
-    toasts,
     opened,
     poll,
     refresh,
@@ -241,7 +239,6 @@ export async function app({ config = {}, projects = ["acme/shop"], adapters = []
     },
     // The screen's undo rows, by what they say.
     undoRows: () => actions.state().undoable.map((row) => row.text),
-    busy: () => actions.state().busy,
     // A tap that shows a spinner: done when the spinner stops.
     async tap(tap: () => void) {
       tap();

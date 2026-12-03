@@ -86,7 +86,7 @@ Never connect a browser, SDK client or script to the Paseo daemon that runs you 
 | Change | Run |
 |---|---|
 | One system (`server/<system>/`) | `npm test -- server/<system>` and its contract run (`npm test -- server/contract -t GitLab`, by its name there); no screenshots |
-| Core logic (`server/`, `shared/`) | Tests: `npm test -- <path>`. A state or the result of an action is a test asserting the view, on the mock (`onMock()`, `both()` in `server/test-harness.ts`), not a shot |
+| Core logic (`server/`, `shared/`) | Tests: `npm test -- <path>`. A state or the result of an action is a test asserting the view, on the mock (`onMock()`, `harness()` in `server/test-harness.ts`), not a shot |
 | A screen (`client/`) | That screen's shot or two, by name: `npm run preview -- doing-sheet,desktop-dark-doing` |
 | The interface between systems and the core (`server/source.ts`, `server/mock/`) | The contract suite: `npm test -- server/contract` |
 | Before a PR | `npm run check`, then the full run (`npm run preview`) and `npm run screenshots` if the UI changed |

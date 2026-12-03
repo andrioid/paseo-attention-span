@@ -5,15 +5,11 @@ import { onTestFinished, vi } from "vitest";
 import type { AttentionView } from "../shared/attention";
 import { AttentionConfig } from "../shared/config";
 import { GITHUB_HOST, type ProviderId } from "../shared/identity";
-import { gitHub as madeUpGitHub, REPO } from "./mock/preview-github";
 import type { Port } from "./port";
 import { AttentionService } from "./service";
 import { type Adapter, alwaysListed, type Source } from "./source";
 import { mockAdapter, type MockHas, mockHost, type MockHost } from "./mock/source";
 import { createStore, State, type Store } from "./store";
-
-// What settings can add [SRC-02], as the made-up GitHub has it.
-const FIXTURE_REPOS = [REPO, "acme/issues", "acme/web", "me/tool"];
 
 export const START = Date.parse("2026-11-14T12:00:00Z");
 export const MINUTE = 60_000;
@@ -31,22 +27,8 @@ export const settle = async () => {
   for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
 };
 
-// The fixture's facts as they'd be on another host: the same repository paths, numbers, people and ids, under that host.
-export function onHost<T>(host: string, facts: T): T {
-  const repos = new RegExp(`"(${FIXTURE_REPOS.join("|")})(#\\d+)?"`, "g");
-  return JSON.parse(JSON.stringify(facts).replaceAll(GITHUB_HOST, host).replace(repos, `"${host}/$1$2"`)) as T;
-}
-
-// What the fixture has as at `when`, as a host would have it: the same repository paths, numbers, people and ids, under that
-// host; with `done`, once every check on my PRs has reported, none still running [FRESH-01].
-export function fixtureHas(host: string, when: Date, { done = false } = {}): Pick<MockHas, "live" | "history"> {
-  const made = { live: madeUpGitHub.live(when, AttentionConfig.parse({})), history: madeUpGitHub.history(when) };
-  const { live, history } = host === GITHUB_HOST ? made : onHost(host, made);
-  return { live: done ? { ...live, mine: live.mine?.map((change) => ({ ...change, checks: "passing" as const })) } : live, history };
-}
-
 // One with only what `live` says, as Jira unless said: only issues, then.
-export const issuesHost = (host: string, live: MockHas["live"], now: () => number, provider: ProviderId = "jira"): MockHost => mockHost(provider, host, now, { settleMs: SETTLES, has: { live } });
+export const issuesHost = (host: string, live: MockHas["live"], now: () => number, provider: ProviderId = "jira"): MockHost => mockHost(provider, host, now, { settleMs: 5_000, has: { live } });
 
 // Mock hosts' adapters, one per system.
 const adaptersOf = (mocks: MockHost[], now: () => number): Adapter[] =>
@@ -86,10 +68,10 @@ export async function onMock(first: MockHas["live"], { config = {}, ...options }
   };
 }
 
-// The service on a mock dressed as GitHub with the whole fixture, or what `gitHub` says it has, or none with `gitHub: false`;
-// the `others`, always listed, the `adapters`, and the `mocks`, made on the port's clock and listed while signed in; from a
-// saved `state`, with a clock that moves only when told and saves kept in order. GitHub's refreshes are watched, for tests
-// to count, no more than, what's asked.
+// The service on a mock dressed as GitHub with what `gitHub` says it has, or none with `gitHub: false`; the `others`, always
+// listed, the `adapters`, and the `mocks`, made on the port's clock and listed while signed in; from a saved `state`, with a
+// clock that moves only when told and saves kept in order. GitHub's live refreshes are watched, for tests to count, no more
+// than, what's asked.
 export type HarnessOptions = {
   others?: Source[];
   adapters?: Adapter[] | ((now: () => number) => Adapter[]);
@@ -105,8 +87,8 @@ export function harness(config: Record<string, unknown> = {}, { others = [], ada
   const saved: State[] = [];
   const clock = () => now;
   const mocks = making?.(clock) ?? [];
-  const github = gitHub === false ? undefined : mockHost("github", GITHUB_HOST, clock, { has: gitHub ?? fixtureHas(GITHUB_HOST, new Date(START)) });
-  if (github) Object.assign(github.source, { live: vi.fn(github.source.live), history: vi.fn(github.source.history) });
+  const github = gitHub === false ? undefined : mockHost("github", GITHUB_HOST, clock, { has: gitHub ?? {} });
+  if (github) github.source.live = vi.fn(github.source.live);
   const store = files
     ? { ...files, saveState: vi.fn(async (state: State) => (saved.push(structuredClone(state)), files.saveState(state))) }
     : ({
@@ -137,13 +119,8 @@ export function harness(config: Record<string, unknown> = {}, { others = [], ada
     // The mock GitHub; none with `gitHub: false`.
     github: github!,
     mocks,
-    // Every kind of source the port has.
-    adapters: port.adapters,
     // Paseo as the service reaches it, for a test to say what archiving answers.
     paseo: port.paseo,
-    // The server started again on the same port, as after a restart.
-    restarted: () => new AttentionService(port),
-    store,
     saved,
     // Moves the clock on, running the timers due on the way.
     async advance(ms: number) {
@@ -158,8 +135,6 @@ export function harness(config: Record<string, unknown> = {}, { others = [], ada
       }
       now = until;
     },
-    // The port's clock.
-    clock,
     // Moves the clock on without running any timer, as if the app asked between them.
     jump(ms: number) {
       now += ms;
@@ -179,9 +154,6 @@ export async function inFiles(state?: unknown): Promise<Store> {
   return createStore(dir);
 }
 
-// ---- GitHub and another source ----
-
-export const SETTLES = 5_000;
 export const at = (ms: number) => new Date(START + ms).toISOString();
 
 export const now = (service: AttentionService) => service.get(undefined, true);
@@ -192,19 +164,19 @@ export const notes = (view: AttentionView) => view.history.filter((item) => item
 // ---- The plugin as Paseo runs it ----
 
 // The plugin from index.server.ts, as Paseo starts it, with a settings folder of its own, `config` as its config.json and
-// `state`, if any, as its state.json; as a preview with `fixture`. Its hosts are `adapters`' only, so no CLI of a system
+// `state`, if any, as its state.json. Its hosts are `adapters`' only, so no CLI of a system
 // runs. Paseo's home and CLI are in `dir`, as a test makes them: until it does, there's none, so Paseo's own is never
-// asked. Started again in an earlier one's `dir`, it's as after a restart. Requests and events come with `paseo` as the
-// app's or daemon's connection.
+// asked. Started again in an earlier one's `dir`, it's as after a restart. Requests come with `paseo` as the app's
+// connection.
 type Handler = (input: unknown, context: { paseo: unknown }) => unknown;
-type PluginOptions = { config?: unknown; state?: unknown; fixture?: boolean; adapters?: Adapter[]; dir?: string };
-export async function plugin({ config = {}, state, fixture = false, adapters = [], dir: again }: PluginOptions = {}) {
+type PluginOptions = { config?: unknown; state?: unknown; adapters?: Adapter[]; dir?: string };
+export async function plugin({ config = {}, state, adapters = [], dir: again }: PluginOptions = {}) {
   vi.resetModules();
   const dir = again ?? (await mkdtemp(join(tmpdir(), "attention-span-")));
   if (!again) await writeFile(join(dir, "config.json"), JSON.stringify(config));
   if (state !== undefined) await writeFile(join(dir, "state.json"), JSON.stringify(state));
   vi.stubEnv("PASEO_ATTENTION_SPAN_DIR", dir);
-  vi.stubEnv("PASEO_ATTENTION_SPAN_FIXTURE", fixture ? "1" : "");
+  vi.stubEnv("PASEO_ATTENTION_SPAN_FIXTURE", "");
   vi.stubEnv("PASEO_HOME", join(dir, "paseo-home"));
   vi.stubEnv("PASEO_CLI", join(dir, "paseo"));
   vi.doMock("./port", async (original) => {
@@ -212,11 +184,10 @@ export async function plugin({ config = {}, state, fixture = false, adapters = [
     return { ...port, realPort: (store: Store) => ({ ...port.realPort(store), adapters }) };
   });
   const handlers = new Map<string, Handler>();
-  const events = new Map<string, Handler>();
   const { default: contribute } = await import("../index.server");
   const stop = contribute({
     handle: (rpc: { name: string }, handler: Handler) => void handlers.set(rpc.name, handler),
-    on: (name: string, handler: Handler) => void events.set(name, handler),
+    on: () => {},
   } as never);
   onTestFinished(async () => {
     stop();
@@ -228,7 +199,6 @@ export async function plugin({ config = {}, state, fixture = false, adapters = [
   return {
     dir,
     ask: async <T = unknown>(name: string, input: object = {}, paseo: unknown = {}) => (await handlers.get(name)!(input, { paseo })) as T,
-    emit: (name: string, payload: object, paseo: unknown = {}) => events.get(name)!(payload, { paseo }),
   };
 }
 
