@@ -45,12 +45,6 @@ export function fixtureHas(host: string, when: Date, { done = false } = {}): Pic
   return { live: done ? { ...live, mine: live.mine?.map((change) => ({ ...change, checks: "passing" as const })) } : live, history };
 }
 
-// A host made up for tests with the whole fixture on it, as at the start: self-managed GitLab, unless said, for all its name
-// says, showing a change after SETTLES; as GitHub, as GitHub does.
-export function fixtureHost(host: string, now: () => number, { provider = "gitlab", done }: { provider?: ProviderId; done?: boolean } = {}): MockHost {
-  return mockHost(provider, host, now, { ...(provider === "github" ? {} : { settleMs: SETTLES }), has: fixtureHas(host, new Date(START), { done }) });
-}
-
 // One with only what `live` says, as Jira unless said: only issues, then.
 export const issuesHost = (host: string, live: MockHas["live"], now: () => number, provider: ProviderId = "jira"): MockHost => mockHost(provider, host, now, { settleMs: SETTLES, has: { live } });
 

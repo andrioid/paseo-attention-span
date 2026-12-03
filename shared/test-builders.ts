@@ -1,11 +1,11 @@
 // Made-up domain objects for tests: the shapes the server hands the screen, with defaults that don't matter to a test.
-// What GitHub has, for tests of GitHub's own, is made in server/github/fake.ts.
+// What gh answers, for tests of GitHub's own, is made in server/github/fake.ts.
 import type { ActionId, AgentSummary, Item, Viewer } from "./attention";
 import { parseKey } from "./identity";
 import { sheetPlan } from "./item-view";
 import { ITEM_LABEL, KIND_LABEL, LABEL, type SessionWorkspaceEntry } from "./item-sessions";
 import type { PaseoAgentEntry } from "./linked-sessions";
-import type { Change, ClosedIssue, Conversation, EndedChange, Issue, LiveData, MergedChange, Message, Person } from "../server/model";
+import type { Change, ClosedIssue, Conversation, EndedChange, Issue, MergedChange, Message, Person } from "../server/model";
 
 // An item keyed like GitHub's "owner/repo#number"; a bare key like "a" is a PR #1 in o/r.
 export function item(key: string, section: Item["section"], fields: Partial<Item> = {}): Item {
@@ -110,11 +110,6 @@ export function issueModel(key: string, fields: Partial<Issue> = {}): Issue {
 export function endedModel(key: string, by: Person | null | undefined, fields: Partial<EndedChange> = {}): EndedChange {
   const { repo, number, title, url } = item(key, "done");
   return { key, repo, number, title, url, id: key, by, merged: true, mergedAt: "2026-11-13T10:00:00Z", closedAt: "2026-11-13T10:00:00Z", assignees: [], ...fields };
-}
-
-// A refresh that found nothing but what `fields` says.
-export function liveModel(viewer: Person, fields: Partial<LiveData> = {}): LiveData {
-  return { viewer, mine: [], reviews: [], mentions: [], involved: [], assigned: [], unclaimed: [], ended: [], endedIssues: [], issues: {}, boardStatuses: {}, ...fields };
 }
 
 // ---- Messages and History, as an adapter makes them ----

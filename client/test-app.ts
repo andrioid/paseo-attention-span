@@ -9,7 +9,6 @@ import { unreadChanges, wrapItems } from "../shared/wrap-up";
 import { withInProgress } from "../shared/in-progress";
 import { tabCounts } from "../shared/item-view";
 import { historyClear, isClear, nextUpClear, waitingClear } from "../shared/still";
-import { gitHubOnGh } from "../server/github/source";
 import type { Adapter } from "../server/source";
 import { mockAdapter, type MockHas, mockHost } from "../server/mock/source";
 import { deferred, plugin } from "../server/test-harness";
@@ -20,7 +19,7 @@ import { sessionsQuery } from "./sessions";
 import { paseoSource, type WorkspaceCreateOptions, type AgentCreateOptions } from "./session-source";
 
 // The app as Paseo runs it, without drawing it: its query client, its requests to the plugin's server, which runs in the
-// test as index.server.ts with gh made up (the test mocks child_process for that), and Paseo made up for both. What a test
+// test as index.server.ts over a made-up GitHub (the mock), and Paseo made up for both. What a test
 // reads is what the screen shows from them.
 
 type Agent = PaseoAgentEntry & { prompt?: string; config?: AgentCreateOptions["config"]; timeline?: { item: { type: string; text?: string } }[] };
@@ -150,15 +149,15 @@ export interface AppOptions {
   projects?: string[];
   // The view as another version of the plugin's server sends it, made from this one's.
   viewAs?: (view: AttentionView) => unknown;
-  // What a made-up GitHub has, in place of gh's.
+  // What the made-up GitHub has.
   has?: Partial<MockHas>;
 }
 
 // The app, open on the screen, on a plugin with an empty settings folder but `config`. A request can be held before it
 // reaches the server, to look at the screen while it runs.
-export async function app({ config = {}, projects = ["acme/shop"], adapters = [], viewAs, has }: AppOptions = {}) {
+export async function app({ config = {}, projects = ["acme/shop"], adapters = [], viewAs, has = {} }: AppOptions = {}) {
   const github = mockHost("github", "github.com", Date.now, { has });
-  const server = await plugin({ config, adapters: [has ? mockAdapter("github", Date.now, { hosts: [github] }) : gitHubOnGh(Date.now), ...adapters] });
+  const server = await plugin({ config, adapters: [mockAdapter("github", Date.now, { hosts: [github] }), ...adapters] });
   const paseo = madeUpPaseo(projects);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const holds = new Map<string, { gate: Promise<void>; when: "sent" | "answered" }>();
@@ -199,7 +198,7 @@ export async function app({ config = {}, projects = ["acme/shop"], adapters = []
   };
   return {
     server,
-    // The made-up GitHub, where `has` said what it has.
+    // The made-up GitHub, with what `has` said it has.
     github,
     paseo,
     queryClient,
