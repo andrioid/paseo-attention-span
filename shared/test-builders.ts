@@ -1,7 +1,6 @@
 // Made-up domain objects for tests: the shapes the server hands the screen, with defaults that don't matter to a test.
 // What GitHub has, for tests of GitHub's own, is made in server/github/fake.ts.
-import type { ActionId, AgentSummary, FeedStatus, Item, NextUpIssue, Viewer } from "./attention";
-import type { OthersChange } from "./changes";
+import type { ActionId, AgentSummary, FeedStatus, Item, Viewer } from "./attention";
 import { AttentionConfig } from "./config";
 import { parseKey } from "./identity";
 import { sheetPlan } from "./item-view";
@@ -37,12 +36,6 @@ export function item(key: string, section: Item["section"], fields: Partial<Item
   };
 }
 
-// A Next up issue keyed "owner/repo#number", found by no source of its own, on no known project, unless `fields` says otherwise.
-export function issue(key: string, fields: Partial<NextUpIssue> = {}): NextUpIssue {
-  const { repo, number } = parseKey(key)!;
-  return { key, repo, number, title: key, url: `https://github.com/${repo}/issues/${number}`, createdAt: "2026-10-01T00:00:00Z", sources: [], openPrs: [], ...fields };
-}
-
 // A Paseo session on an item, idle and seen, unless `fields` says otherwise.
 export function agent(id: string, itemKey: string, fields: Partial<AgentSummary> = {}): AgentSummary {
   return { id, itemKey, status: "idle", requiresAttention: false, title: null, workspaceId: null, lastActivityAt: null, ...fields };
@@ -61,11 +54,6 @@ export function startedAgent(id: string, itemKey: string, kind = "fix", fields: 
 // A clean worktree of acme/shop on `branch`, as Paseo lists it, unless `fields` says otherwise.
 export function paseoWorkspace(id: string, branch: string, fields: Partial<SessionWorkspaceEntry> = {}): SessionWorkspaceEntry {
   return { id, workspaceKind: "worktree", name: id, gitRuntime: { currentBranch: branch, remoteUrl: "git@github.com:acme/shop.git", isDirty: false, aheadOfOrigin: 0 }, ...fields };
-}
-
-// Something someone else did to my work [HIS-07].
-export function change(kind: OthersChange["kind"], key: string, fields: Partial<OthersChange> = {}): OthersChange {
-  return { id: `${kind}:${key}`, kind, subjectId: key, subject: "pr", key, repo: "acme/shop", number: 9, title: key, url: "u", actor: "dave", to: "carol", at: "2026-11-13T10:00:00Z", ...fields };
 }
 
 // A feed that refreshed fine, unless `fields` says otherwise.

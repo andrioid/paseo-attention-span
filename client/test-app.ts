@@ -11,6 +11,7 @@ import { tabCounts } from "../shared/item-view";
 import { historyClear, isClear, nextUpClear, waitingClear } from "../shared/still";
 import { gitHubOnGh } from "../server/github/source";
 import type { Adapter } from "../server/source";
+import { mockAdapter, type MockHas, mockHost } from "../server/mock/source";
 import { deferred, plugin } from "../server/test-harness";
 import type { Calls } from "./calls";
 import { VIEW_QUERY_KEY, viewQuery } from "./view-query";
@@ -26,13 +27,14 @@ type Agent = PaseoAgentEntry & { prompt?: string; config?: AgentCreateOptions["c
 type Workspace = SessionWorkspaceEntry & { source?: WorkspaceCreateOptions["source"]; archivedAt?: string };
 
 // Paseo, as far as the app and the plugin's server reach it: projects with a remote where each repository is (GitHub's
-// where it names no host), its agents and workspaces, which starts make and archiving takes away, no terminals open, its
+// where it names no host), its agents and workspaces, which starts make and archiving takes away, the terminals a test opens, its
 // agent profiles, and Claude ready unless `providers` says otherwise. It has no stream, so the app lists it.
 export function madeUpPaseo(repos: string[] = []) {
   const providers = [{ provider: "claude", label: "Claude", status: "ready", enabled: true, models: [{ id: "opus", isDefault: true }] as { id: string; isDefault?: boolean }[] }];
   const profiles: { id: string; name: string; provider: string; model?: string; modeId?: string }[] = [];
   const agents: Agent[] = [];
   const workspaces: Workspace[] = [];
+  const terminals: { id: string; name: string; workspaceId: string }[] = [];
   let made = 0;
   const page = <E>(entries: E[]) => ({ entries, pageInfo: { hasMore: false, nextCursor: null } });
   const workspaceHandle = (workspace: Workspace) => ({
@@ -111,12 +113,13 @@ export function madeUpPaseo(repos: string[] = []) {
         return { archivedAt: "now", error: null, workspaceId: id, requestId: "r" };
       },
     },
-    terminals: { list: async () => ({ entries: [], requestId: "r" }) },
+    terminals: { list: async ({ workspaceId }: { workspaceId: string }) => ({ entries: terminals.filter((one) => one.workspaceId === workspaceId), requestId: "r" }) },
   };
   return {
     api,
     agents,
     workspaces,
+    terminals,
     providers,
     profiles,
     // A session on `itemKey` that has finished its turn, in a worktree of its own, with unsaved work there when `dirty`.
@@ -147,12 +150,15 @@ export interface AppOptions {
   projects?: string[];
   // The view as another version of the plugin's server sends it, made from this one's.
   viewAs?: (view: AttentionView) => unknown;
+  // What a made-up GitHub has, in place of gh's.
+  has?: Partial<MockHas>;
 }
 
 // The app, open on the screen, on a plugin with an empty settings folder but `config`. A request can be held before it
 // reaches the server, to look at the screen while it runs.
-export async function app({ config = {}, projects = ["acme/shop"], adapters = [], viewAs }: AppOptions = {}) {
-  const server = await plugin({ config, adapters: [gitHubOnGh(Date.now), ...adapters] });
+export async function app({ config = {}, projects = ["acme/shop"], adapters = [], viewAs, has }: AppOptions = {}) {
+  const github = mockHost("github", "github.com", Date.now, { has });
+  const server = await plugin({ config, adapters: [has ? mockAdapter("github", Date.now, { hosts: [github] }) : gitHubOnGh(Date.now), ...adapters] });
   const paseo = madeUpPaseo(projects);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const holds = new Map<string, { gate: Promise<void>; when: "sent" | "answered" }>();
@@ -193,6 +199,8 @@ export async function app({ config = {}, projects = ["acme/shop"], adapters = []
   };
   return {
     server,
+    // The made-up GitHub, where `has` said what it has.
+    github,
     paseo,
     queryClient,
     calls,
