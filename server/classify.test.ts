@@ -9,7 +9,7 @@ import { gitHub } from "./mock/preview-github";
 import type { Change, Conversation, HistoryData, Issue, ItemRef, LiveData, MergedChange, Message, Person, Review } from "./model";
 import { changeModel, clock, closedIssueModel, conversationModel, historyModel, issueModel, item, liveModel, mergedChangeModel, messageModel, personAt } from "../shared/test-builders";
 
-// The classifier on Attention Span's own models; how GitHub's answers become them is server/github/adapter.test.ts's.
+// The classifier on Attention Span's own models; how what GitHub has becomes them is server/github/live.test.ts's.
 
 const NOW = new Date("2026-10-28T12:00:00Z"); // a Wednesday
 const REPO = "acme/shop";

@@ -12,9 +12,17 @@ function pullRequestId(target: Target): string {
 
 // GitHub's changes, asked through `gh`'s requests.
 export function gitHubChanges({ graphql, runGh }: Pick<GhRequests, "graphql" | "runGh">) {
+  // GitHub refuses a change with an error beside its empty payload, as for a head pushed since; any error fails it.
+  const change = (mutation: string, variables: Record<string, unknown>) =>
+    graphql(mutation, variables, {
+      judge: (failures) => {
+        if (failures.length) throw new Error(failures.map(({ message }) => message).join("; "));
+      },
+    });
+
   // GitHub's "Update branch", rebasing onto the base [UPS-03].
   async function updateBranch(target: Target): Promise<void> {
-    await graphql(
+    await change(
       `mutation($id: ID!, $oid: GitObjectID) {
         updatePullRequestBranch(input: { pullRequestId: $id, expectedHeadOid: $oid, updateMethod: REBASE }) { clientMutationId }
       }`,
@@ -24,7 +32,7 @@ export function gitHubChanges({ graphql, runGh }: Pick<GhRequests, "graphql" | "
 
   // The expected head guards against merging commits Attention Span hasn't seen [PRS-04].
   async function merge(target: Target): Promise<void> {
-    await graphql(
+    await change(
       `mutation($id: ID!, $method: PullRequestMergeMethod!, $oid: GitObjectID) {
         mergePullRequest(input: { pullRequestId: $id, mergeMethod: $method, expectedHeadOid: $oid }) { clientMutationId }
       }`,
@@ -36,12 +44,12 @@ export function gitHubChanges({ graphql, runGh }: Pick<GhRequests, "graphql" | "
   async function close(target: Target, comment?: string): Promise<void> {
     const id = pullRequestId(target);
     if (comment?.trim()) {
-      await graphql(`mutation($id: ID!, $body: String!) { addComment(input: { subjectId: $id, body: $body }) { clientMutationId } }`, {
+      await change(`mutation($id: ID!, $body: String!) { addComment(input: { subjectId: $id, body: $body }) { clientMutationId } }`, {
         id,
         body: comment.trim(),
       });
     }
-    await graphql(`mutation($id: ID!) { closePullRequest(input: { pullRequestId: $id }) { clientMutationId } }`, { id });
+    await change(`mutation($id: ID!) { closePullRequest(input: { pullRequestId: $id }) { clientMutationId } }`, { id });
   }
 
   // Assign me, so teammates see the issue is taken [NXT-05].
@@ -74,16 +82,16 @@ export function gitHubChanges({ graphql, runGh }: Pick<GhRequests, "graphql" | "
   // Ready for review, or back to draft for Undo [PRS-11].
   async function setReady(target: Target, ready: boolean): Promise<void> {
     const mutation = ready ? "markPullRequestReadyForReview" : "convertPullRequestToDraft";
-    await graphql(`mutation($id: ID!) { ${mutation}(input: { pullRequestId: $id }) { clientMutationId } }`, { id: pullRequestId(target) });
+    await change(`mutation($id: ID!) { ${mutation}(input: { pullRequestId: $id }) { clientMutationId } }`, { id: pullRequestId(target) });
   }
 
   // GitHub merges once checks pass; the expected head guards like Merge does [PRS-10].
   async function setAutoMerge(target: Target, on: boolean): Promise<void> {
     if (!on) {
-      await graphql(`mutation($id: ID!) { disablePullRequestAutoMerge(input: { pullRequestId: $id }) { clientMutationId } }`, { id: pullRequestId(target) });
+      await change(`mutation($id: ID!) { disablePullRequestAutoMerge(input: { pullRequestId: $id }) { clientMutationId } }`, { id: pullRequestId(target) });
       return;
     }
-    await graphql(
+    await change(
       `mutation($id: ID!, $method: PullRequestMergeMethod!, $oid: GitObjectID) {
         enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: $method, expectedHeadOid: $oid }) { clientMutationId }
       }`,
@@ -97,7 +105,7 @@ export function gitHubChanges({ graphql, runGh }: Pick<GhRequests, "graphql" | "
     const mutation = on ? "addReaction" : "removeReaction";
     const fields = subjectIds.map((_, index) => `r${index}: ${mutation}(input: { subjectId: $s${index}, content: THUMBS_UP }) { clientMutationId }`);
     const variables = subjectIds.map((_, index) => `$s${index}: ID!`).join(", ");
-    await graphql(`mutation(${variables}) {\n${fields.join("\n")}\n}`, Object.fromEntries(subjectIds.map((id, index) => [`s${index}`, id])));
+    await change(`mutation(${variables}) {\n${fields.join("\n")}\n}`, Object.fromEntries(subjectIds.map((id, index) => [`s${index}`, id])));
   }
 
   // Rerun only the failed jobs of each run [PRS-09].

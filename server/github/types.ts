@@ -250,8 +250,6 @@ export interface ReferencedIssue {
   closedByPullRequestsReferences?: Nodes<{ state: string }>;
 }
 
-export type SearchResult = LiveResult & HistoryResult;
-
 // From the request after my PRs and Next up's issues.
 export interface Details {
   // "owner/name#number" -> commits the head is behind its base.

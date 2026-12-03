@@ -480,7 +480,7 @@ export function gitHub({ now = () => START }: { now?: () => number } = {}) {
     ...one.comments.map(({ body }) => body),
     ...(one.kind === "PullRequest" ? one.threads.flatMap(({ comments }) => comments.map(({ body }) => body)) : []),
   ];
-  const mentions = (text: string, login: string) => new RegExp(`(^|[^\\w/@-])@${login.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w/-])`, "i").test(text.replace(/^\s*>.*$/gm, ""));
+  const mentions = (text: string, login: string) => new RegExp(`(^|[^\\w/@-])@${login.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w/-])`, "i").test(text);
   const commenter = (one: PullRequest | Issue, login: string) => one.comments.some(({ author }) => same(author, login));
   const teamsOf = (login: string) =>
     site.orgs.flatMap((each) => Object.entries(each.teams).flatMap(([slug, members]) => (members.some((member) => same(member, login)) ? [`${each.login}/${slug}`] : [])));
@@ -605,7 +605,9 @@ export function gitHub({ now = () => START }: { now?: () => number } = {}) {
   };
   const rollup = (of: Commit) => {
     if (of.checks.length === 0) return null;
-    const state = of.checks.some(failing) ? "FAILURE" : of.checks.some(pending) ? "PENDING" : "SUCCESS";
+    // A commit status that errored makes it ERROR, as GitHub says it.
+    const errored = of.checks.some((each) => each.kind === "StatusContext" && each.state === "ERROR");
+    const state = errored ? "ERROR" : of.checks.some(failing) ? "FAILURE" : of.checks.some(pending) ? "PENDING" : "SUCCESS";
     return { __typename: "StatusCheckRollup", state, contexts: of.checks.map((each) => ({ ...each, __typename: each.kind })) };
   };
   const notFound = (ran: Ran, path: (string | number)[], message: string) => (ran.errors.push({ type: "NOT_FOUND", message, path }), null);
