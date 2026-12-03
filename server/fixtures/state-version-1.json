@@ -4,5 +4,9 @@
   "dismissed": {
     "acme/shop#5": { "at": "1970-01-01T00:00:00Z", "section": "ready", "card": "acme/shop#5", "mine": "2026-10-27T00:00:00Z" },
     "acme/shop#90": { "at": "1970-01-01T00:00:00Z", "section": "ready" }
-  }
+  },
+  "changes": { "gotIt": ["merged:acme/shop#3:2026-11-13T10:00:00Z"] },
+  "keptOpen": { "acme/shop#12": "2026-11-13T10:00:00Z" },
+  "kept": [{ "workspaceId": "w1", "name": "fix-vat", "reason": "session", "detail": "Fix VAT", "itemKey": "acme/shop#7", "repo": "acme/shop", "number": 7, "title": "PR 7", "kind": "pr", "at": "2026-11-13T10:00:00Z" }],
+  "historyFilter": ["reviewed"]
 }

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { changeModel, endedModel, issueModel, mergedChangeModel, paseoAgent, personAt, startedAgent } from "../shared/test-builders";
 import type { Change } from "./model";
 import { type MockHas, mockHost } from "./mock/source";
-import { at, doing, finished, harness, type HarnessOptions, inFiles, MINUTE, now, onMock, settle } from "./test-harness";
+import { at, doing, finished, harness, type HarnessOptions, inFiles, MINUTE, notes, now, onMock, settle } from "./test-harness";
 import { SETTLE_MS } from "./view";
 import { app, card } from "../client/test-app";
 import { viewQuery } from "../client/view-query";
@@ -169,6 +169,15 @@ describe("a local copy", () => {
     await h.service.get("live");
     await settle();
     expect(doing(await h.service.get("live"))).toEqual([key(7)]);
+  });
+
+  it("PRIV-01: version 1's Got it, Keep open, kept rows and filter stay mine; what it fetched is fetched again", async () => {
+    const issue12 = { key: key(12), repo: "acme/shop", number: 12, title: "Issue 12", url: "u12", open: true, openChange: false };
+    const history = { merged: [mergedChangeModel(key(901), "2026-11-13T10:00:00Z", { closing: [key(12)] })], referenced: { [key(12)]: issue12 } };
+    const h = harness({ refreshMinutes: 60 }, { gitHub: { live: { ended: [endedModel(key(3), personAt("dave"))] }, history }, files: await version1() });
+    await h.start();
+    const view = await h.service.get("history");
+    expect([notes(view), view.closeAsks, view.kept?.map((row) => row.workspaceId), view.historyFilter]).toEqual([[], [], ["w1"], ["reviewed"]]);
   });
 
   it("PRIV-01, ATT-08: an earlier version's dismissal of an issue's card hides the PRs under it once they're fetched (6ee0d1b)", async () => {
