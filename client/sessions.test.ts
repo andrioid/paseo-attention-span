@@ -97,6 +97,7 @@ describe("starting a session", () => {
   it("SES-07: an issue whose code no project has asks where it lives before claiming it, remembers that, and starts there off its default branch", async () => {
     const unclaimed = [issueModel("acme/issues#11", { title: "Export fails" }), issueModel("acme/issues#12", { title: "Rates" })];
     const a = await open({ unclaimed }, { config: { nextUp: { repos: ["acme/issues"] } } });
+    a.github.source.defaultBranch = async () => "trunk";
     const start = (n: number) =>
       a.actions.issueActions.onStart(
         nextUp(a.view()).find((one) => one.number === n)!,
@@ -108,8 +109,8 @@ describe("starting a session", () => {
     await a.tap(() => a.actions.place("acme/shop"));
     await a.tap(() => start(12));
     expect(a.paseo.workspaces.map(({ source }) => source?.kind === "worktree" && [source.cwd, source.baseBranch, source.branchName])).toEqual([
-      ["/src/acme/shop", "main", "issue-11-export-fails"],
-      ["/src/acme/shop", "main", "issue-12-rates"],
+      ["/src/acme/shop", "trunk", "issue-11-export-fails"],
+      ["/src/acme/shop", "trunk", "issue-12-rates"],
     ]);
   });
 

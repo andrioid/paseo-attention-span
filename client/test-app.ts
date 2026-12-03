@@ -60,6 +60,8 @@ export function madeUpPaseo(repos: string[] = []) {
       ref: (id: string) => ({
         current: () => agents.find((agent) => agent.id === id) ?? null,
         refresh: async () => ({ agent: agents.find((agent) => agent.id === id) ?? null }),
+        // What it was told, as its timeline's one message.
+        timeline: { refetch: async () => ({ entries: [{ item: { type: "user_message", text: agents.find((agent) => agent.id === id)?.prompt } }] }) },
         archive: async () => {
           const agent = agents.find((other) => other.id === id)!;
           agent.archivedAt = new Date().toISOString();

@@ -10,7 +10,7 @@ beforeEach(() => void vi.spyOn(console, "error").mockImplementation(() => {}));
 afterEach(() => (vi.useRealTimers(), vi.restoreAllMocks()));
 
 describe("feedback", () => {
-  it("FB-01: Start opens a session in a scratch folder, told my words, the screen, and a failed refresh without whose repository or host", async () => {
+  it("FB-01: Start opens a session in a scratch folder, told to ask until clear and post only once I approve, my words, the screen, and a failed refresh without whose repository or host", async () => {
     const a = await app({ has: {} });
     const screen = { device: "phone" as const, platform: "ios", theme: "dark" as const, tab: "waiting" as const, refreshError: "git.example.com: GitHub left something out of acme/shop#1." };
     const make = feedbackStart(a.paseo.api as never, a.calls, { kind: "problem", title: "Feedback", screen, message: "Waiting shows a PR\nthat I merged", config: a.view().config });
@@ -19,6 +19,7 @@ describe("feedback", () => {
     expect(a.paseo.workspaces.find((workspace) => workspace.id === agent.workspaceId)?.workspaceDirectory).toMatch(/attention-span-feedback-/);
     expect(agent.prompt).toContain("> Waiting shows a PR\n> that I merged");
     expect(agent.prompt).toMatch(/phone \(ios\), dark theme, opened from the waiting tab, the last refresh failed: …/);
+    for (const rule of [/one question at a time/, /post only after/]) expect(agent.prompt).toMatch(rule);
     expect(agent.prompt!.replaceAll("andrioid/", "")).not.toMatch(/acme|shop|example\.com/);
   });
 

@@ -3,7 +3,7 @@ import type { NextUpIssue } from "../shared/attention";
 import { nextUpSources } from "../shared/config";
 import { shortValue } from "../shared/format";
 import { CLEAR_FILTER, type FilterKind, nextUpFilter, repoGroups } from "../shared/next-up-filter";
-import { issueModel, personAt } from "../shared/test-builders";
+import { issueModel, paseoAgent, personAt } from "../shared/test-builders";
 import type { Issue } from "../server/model";
 import { mockAdapter, type MockHas } from "../server/mock/source";
 import { plugin, settle } from "../server/test-harness";
@@ -240,7 +240,7 @@ describe("acting on an issue", () => {
 });
 
 describe("a new issue", () => {
-  const filed = async (a: App, repo = "acme/shop") => {
+  const filed = async (a: App, repo = "acme/shop", more: Partial<Parameters<typeof newIssueStart>[2]> = {}) => {
     const started = await a.actions.startElsewhere(
       newIssueStart(a.paseo.api as never, a.calls, {
         view: a.view(),
@@ -252,6 +252,7 @@ describe("a new issue", () => {
         request: {},
         from: null,
         withContext: true,
+        ...more,
       }),
     );
     expect(started).toBe(true);
@@ -266,6 +267,14 @@ describe("a new issue", () => {
     for (const said of ["> Export fails\n> on empty months", "You are in my checkout of acme/shop", ".github/ISSUE_TEMPLATE/", "Post it / Change something / Cancel"])
       expect(agent.prompt).toContain(said);
     expect([a.view().newIssue.repo, (await filed(a, "acme/issues")).prompt]).toEqual(["acme/shop", expect.stringContaining("where acme/issues's code lives")]);
+  });
+
+  it("ISS-01: from a session, it's told which session, where, and its last words", async () => {
+    const a = await open({});
+    a.paseo.agents.push({ ...paseoAgent("s1", { title: "Export flow" }), prompt: "December is missing" });
+    const from = { projectId: "project-acme/shop", name: "wt-export", directory: "/src/wt-export", branch: "fix-export" };
+    const { prompt } = await filed(a, "acme/shop", { request: { agentId: "s1", workspaceId: "w0" }, from });
+    expect(prompt).toMatch(/"Export flow" in wt-export on branch fix-export[^]*December is missing/);
   });
 
   it("ISS-02: the agent looks for a likely duplicate first, and lets me file anyway, comment there or cancel", async () => {

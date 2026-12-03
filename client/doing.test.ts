@@ -182,9 +182,11 @@ describe("a card on the screen", () => {
     expect([1, 2, 3, 4, 5].map(place)).toEqual(["shop", "acme/shop", "app", "me/sub/app", "acme/app"]);
   });
 
-  it("ATT-20: from an older server, which sends my GitHub login alone, my repository is still named without its owner (#103)", async () => {
-    const a = await app({ has: { live: { mine: [changeModel("me/shop#1", me), changeModel(key(2), me)] } }, viewAs: ({ logins: _, ...view }) => view });
-    expect([1, 2].map((number) => Object.values(placeText(card(a.view(), number)!.repo, a.view())).join(""))).toEqual(["shop", "acme/shop"]);
+  it("ATT-20: from an older server, which sends my GitHub login alone, my repository is still named without its owner, and by logins where both differ (#103)", async () => {
+    for (const viewAs of [({ logins: _, ...view }: AttentionView) => view, (view: AttentionView) => ({ ...view, login: "acme" })]) {
+      const a = await app({ has: { live: { mine: [changeModel("me/shop#1", me), changeModel(key(2), me)] } }, viewAs });
+      expect([1, 2].map((number) => Object.values(placeText(card(a.view(), number)!.repo, a.view())).join(""))).toEqual(["shop", "acme/shop"]);
+    }
   });
 
   it("ATT-01, ATT-09: Doing counts what needs me and the finished work Wrap up waits to put away", async () => {
@@ -205,6 +207,13 @@ describe("a card on the screen", () => {
     expect(a.screen().calm.doing).toBe(false);
     const never = await app({ has: { down: { live: "GitHub didn't answer." } } });
     expect(never.screen().calm.doing).toBe(false);
+  });
+
+  it("ATT-18, WAI-04, HIS-08, NXT-13: an answer that went without something that could need me leaves no empty tab calm", async () => {
+    const a = await app({ has: { live: {} }, config: { nextUp: { repos: [REPO] } } });
+    for (const feed of ["live", "history"] as const) a.github.partly("Something in your review requests is no longer on GitHub.", false, feed);
+    await a.refresh();
+    expect(a.screen().calm).toEqual({ doing: false, waiting: false, history: false, next: null });
   });
 });
 
