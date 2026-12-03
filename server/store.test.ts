@@ -153,6 +153,8 @@ describe("a state saved by an earlier version", () => {
     // As it was saved: #101 and #102 under #90, dismissed; #103 and #104 under #91, and #105 and #106 under #92, updating the
     // first of each; #107 under #93, which was claimed.
     const was = [pr(101, 90), pr(102, 90), pr(103, 91), pr(104, 91), pr(105, 92), pr(106, 92), pr(107, 93)];
+    // Before any fetch works, as it was saved.
+    expect(doing(await now((await upgraded(await savedBy("earlier"))).service))).toEqual([key(91), key(92), key(93)]);
     const h = await onMock({ mine: was, unclaimed: [issueModel(key(93), { id: "I_93" })] }, { files: await savedBy("earlier") });
     const updating = (view: AttentionView) =>
       view.doing
