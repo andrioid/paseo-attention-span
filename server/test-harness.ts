@@ -2,13 +2,10 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { onTestFinished, vi } from "vitest";
-import { type AttentionView, EVERY_ACTION, type SourceAction } from "../shared/attention";
+import { type AttentionView, EVERY_ACTION } from "../shared/attention";
 import { AttentionConfig } from "../shared/config";
 import { GITHUB_HOST, type ProviderId } from "../shared/identity";
-import { type ChangeLedger, EMPTY_LEDGER } from "./changes";
-import { fixtureChanges } from "./mock/preview";
 import { gitHub as madeUpGitHub, REPO } from "./mock/preview-github";
-import type { HistoryData, Person } from "./model";
 import type { Port } from "./port";
 import { AttentionService } from "./service";
 import { type Adapter, alwaysListed, methodsOf, type Source } from "./source";
@@ -67,13 +64,6 @@ const everything: Partial<Source> = {
   reviewerChoices: async (_target, recent) => ({ suggested: [], recent, teams: [] }),
 };
 export const allowing = (adapter: Adapter): Adapter => ({ ...adapter, source: (host) => ({ ...everything, ...adapter.source(host) }) });
-// What to spread over a source for it to make only these changes.
-export const only = (...changes: SourceAction[]): Partial<Source> =>
-  Object.fromEntries(
-    EVERY_ACTION.filter((action) => !changes.includes(action))
-      .flatMap(methodsOf)
-      .map((method) => [method, undefined]),
-  );
 
 // The same hosts, with what they have, never answering a refresh.
 const quietly = (mocks: MockHost[]) => (clock: () => number) =>
@@ -108,9 +98,6 @@ export async function onMock(first: MockHas["live"], { config = {}, ...options }
     },
   };
 }
-
-// What others did, as an earlier refresh saved it [HIS-07].
-export const noted: ChangeLedger = { ...EMPTY_LEDGER, events: fixtureChanges(new Date(START)) };
 
 // The service on a mock dressed as GitHub with the whole fixture, or what `gitHub` says it has, or none with `gitHub: false`;
 // the `others`, always listed, the `adapters`, and the `mocks`, made on the port's clock and listed while signed in; from a
@@ -214,93 +201,10 @@ export const ours = (key: string) => `${HOST}/${key}`;
 export const at = (ms: number) => new Date(START + ms).toISOString();
 export const never = () => new Promise<never>(() => {});
 
-// What the other host has from now on: the fixture there, changed by `change`, signed in as its viewer.
-type Found = MockHas["live"] & { viewer: Person };
-export function finds(other: MockHost, change: (found: Found) => Partial<Found> = () => ({})): void {
-  const found = { ...fixtureHas(HOST, new Date(START)).live, viewer: { host: HOST, login: "me", kind: "person" as const } };
-  const { viewer, ...lists } = { ...found, ...change(found) };
-  Object.assign(other.has, { login: viewer.login, live: lists });
-}
-
-// A change of mine on the other host, merged a minute before the start, as its History has it.
-export const mergedModel = (number: number): HistoryData["merged"][number] => ({
-  key: ours(`${REPO}#${number}`),
-  repo: ours(REPO),
-  number,
-  title: "t",
-  url: "u",
-  mergedAt: at(-MINUTE),
-  mergedBy: null,
-  labels: [],
-  linked: [],
-  closing: [],
-});
-export const noHistory: HistoryData = { merged: [], reviewed: [], closed: [], referenced: {} };
-
-// GitHub and a mock host with the whole fixture, `other`, on an hourly schedule with no checks running, so only what a test
-// does refreshes them. Others did things on the other host before. The other is listed while it's signed in, which it is
-// from the start; its refreshes are watched, for tests to count, no more than, what's asked.
-export type BothOptions = { config?: Record<string, unknown>; state?: unknown; start?: boolean };
-export async function both({ config = {}, state = { hosts: { [HOST]: { changes: onHost(HOST, noted) } } }, start = true }: BothOptions = {}) {
-  const h = harness(Object.assign(config, { refreshMinutes: 60 }), { mocks: (now) => [fixtureHost(HOST, now)], state });
-  const [other] = h.mocks;
-  const source = Object.assign(other.source, { live: vi.fn(other.source.live), history: vi.fn(other.source.history) });
-  // The fixture with every check reported, and with `news`, a PR of mine like #124, ready, and one merged.
-  const serve = (news?: number) => {
-    const { live, history } = fixtureHas(GITHUB_HOST, new Date(START), { done: true });
-    const renumbered = <T extends { key: string; number: number; url: string }>(of: T, number: number): T => ({ ...of, key: `${REPO}#${number}`, number, url: of.url.replace(/\d+$/, String(number)) });
-    const facts = news
-      ? {
-          live: {
-            ...live,
-            mine: [
-              ...live.mine!,
-              {
-                ...renumbered(
-                  live.mine!.find(({ number }) => number === 124)!,
-                  news,
-                ),
-                id: `PR_${news}`,
-              },
-            ],
-          },
-          history: { ...history, merged: [renumbered(history.merged![0], news + 1000), ...history.merged!] },
-        }
-      : { live, history };
-    Object.assign(h.github.has, facts);
-    Object.assign(other.has, onHost(HOST, facts));
-  };
-  // Something new at each: a PR of mine in Doing, and one merged in History. The other's refreshes held, it answers again.
-  let published = 900;
-  const held: { release(): void }[] = [];
-  const publish = () => (serve(++published), held.splice(0).forEach((one) => one.release()));
-  // Whose latest news shows.
-  async function news(feed: "live" | "history" = "live") {
-    const view = await now(h.service);
-    const [keys, key] = feed === "live" ? [doing(view), `${REPO}#${published}`] : [finished(view), `${REPO}#${published + 1000}`];
-    return [...(keys.includes(key) ? ["github"] : []), ...(keys.includes(ours(key)) ? ["other"] : [])];
-  }
-  // That one's next live fetch fails.
-  const fail = (side: "github" | "other") => (side === "github" ? h.github : other).fail("down");
-  serve();
-  if (start) await h.start();
-  return { ...h, other, source, held, publish, news, fail };
-}
-export type Both = Awaited<ReturnType<typeof both>>;
-
-// The server started again from what was saved, while no fetch answers, until something's published.
-export async function restarted(h: Pick<Both, "saved">) {
-  const again = await both({ state: JSON.parse(JSON.stringify(h.saved.at(-1))), start: false });
-  for (const feed of ["live", "history"] as const) again.held.push(again.github.hold(feed), again.other.hold(feed));
-  await again.start();
-  return again;
-}
-
 export const now = (service: AttentionService) => service.get(undefined, true);
 export const doing = (view: AttentionView) => view.doing.flatMap((section) => section.items.map((item) => item.key));
 export const finished = (view: AttentionView) => view.history.filter((item) => item.section === "done").map((item) => item.key);
 export const notes = (view: AttentionView) => view.history.filter((item) => item.section === "changed");
-export const notedOn = (view: AttentionView) => notes(view).map((item) => `${item.repo}#${item.number}`);
 
 // ---- The plugin as Paseo runs it ----
 
