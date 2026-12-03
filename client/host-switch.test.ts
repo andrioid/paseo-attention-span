@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import type { AttentionView } from "../shared/attention";
-import { hostRows, type HostTap, withTaps } from "../shared/hosts";
+import { hostRows, type HostTap } from "../shared/hosts";
 import type { HostStatus, HostSwitched, SetupStatus } from "../shared/setup";
 import { viewMeta } from "../shared/test-builders";
 import { SETUP_QUERY_KEY, SWITCH_HOST_KEY, switchHostMutation } from "./host-switch";
@@ -33,27 +33,38 @@ function settings(on: boolean) {
       resolve({ view: { ...viewMeta(), revision: ++revision } as unknown as AttentionView, host: github(tap.on) });
       await settle();
     },
-    // What the switch shows.
+    // What the switch shows: where it is, and whether it's waiting.
     shows: () => {
       const taps = client
         .getMutationCache()
         .findAll({ mutationKey: SWITCH_HOST_KEY, status: "pending" })
         .map(({ state }) => state.variables as HostTap);
-      return hostRows(withTaps(client.getQueryData<SetupStatus>(SETUP_QUERY_KEY)!.hosts, taps), { orgs: [], repos: [] }, new Set())[0].on;
+      const { on, busy } = hostRows(client.getQueryData<SetupStatus>(SETUP_QUERY_KEY)!.hosts, { orgs: [], repos: [] }, new Set(), taps)[0];
+      return { on, busy };
     },
     revision: () => client.getQueryData<AttentionView>(VIEW_QUERY_KEY)?.revision,
   };
 }
 
 describe("switching a host", () => {
-  it.each([true, false])("SRC-07: a switch moves at once, and goes back when saving fails (from on: %s)", async (on) => {
+  it.each([true, false])("SRC-07: a switch waits where it is while saving, and moves once the server says so (from on: %s)", async (on) => {
+    const { tap, answer, shows } = settings(on);
+    const done = tap(!on);
+    await settle();
+    expect(shows()).toEqual({ on, busy: true });
+    await answer();
+    await done;
+    expect(shows()).toEqual({ on: !on, busy: false });
+  });
+
+  it.each([true, false])("SRC-07: a switch whose saving fails never moves, and the failure is said (from on: %s)", async (on) => {
     const { tap, waiting, shows } = settings(on);
     const done = tap(!on);
     await settle();
-    expect(shows()).toBe(!on);
+    expect(shows()).toEqual({ on, busy: true });
     waiting.shift()!.reject(new Error("read-only"));
     expect(await done).toBe("read-only");
-    expect(shows()).toBe(on);
+    expect(shows()).toEqual({ on, busy: false });
   });
 
   it("SRC-07, FRESH-04: the list and the settings are the server's once a tap is done, and nothing asked before undoes it", async () => {
@@ -66,7 +77,7 @@ describe("switching a host", () => {
     await done;
     late(setup(true));
     await settle();
-    expect(shows()).toBe(false);
+    expect(shows()).toEqual({ on: false, busy: false });
     expect(revision()).toBe(1);
   });
 
@@ -74,12 +85,13 @@ describe("switching a host", () => {
     const { tap, waiting, answer, shows, revision } = settings(true);
     for (const on of [false, true, false]) void tap(on);
     await settle();
-    for (let tapped = 0; tapped < 3; tapped++) {
+    for (const answered of [false, true, false]) {
       expect(waiting).toHaveLength(1);
-      expect(shows()).toBe(false);
+      expect(shows().busy).toBe(true);
       await answer();
+      expect(shows().on).toBe(answered);
     }
-    expect(shows()).toBe(false);
+    expect(shows()).toEqual({ on: false, busy: false });
     expect(revision()).toBe(3);
   });
 });

@@ -6,7 +6,7 @@ import { Text, View } from "react-native";
 import * as rpc from "../shared/rpc";
 import { atTop, DEFAULT_FIELD, FIELD_ROLES, type FieldRole } from "../shared/config";
 import type { Chosen, ConfigStatus, CoverageKind, IssueField } from "../shared/setup";
-import { chosenAt, type HostRow, hostRows, uncheckedLines, withTaps } from "../shared/hosts";
+import { chosenAt, type HostRow, hostRows, uncheckedLines } from "../shared/hosts";
 import { useHostSwitch, useSetup, VIEW_QUERY_KEY } from "./data";
 import { Button, StylesProvider, Switch, TablerIcon, useCopy, useHelp, useStyles } from "./ui";
 import { sameName } from "../shared/names";
@@ -208,7 +208,7 @@ function Coverage() {
           : null}
         <SettingsCard>
           {setup.data ? (
-            hostRows(withTaps(setup.data.hosts, taps), coverage.data, opened).map((row) => (
+            hostRows(setup.data.hosts, coverage.data, opened, taps).map((row) => (
               <Host
                 key={row.host}
                 row={row}
@@ -233,7 +233,7 @@ function Coverage() {
 function Host({ row, error, onFold, onSwitch, children }: { row: HostRow; error: string | null; onFold: () => void; onSwitch: (on: boolean) => void; children: ReactNode }) {
   const styles = useStyles();
   const getHelp = useHelp();
-  const { host, provider, text, help, on, open, folds } = row;
+  const { host, provider, text, help, on, busy, open, folds } = row;
   return (
     <View>
       <View style={[styles.row, { gap: 12, padding: 16, alignItems: help ? "flex-start" : "center" }]}>
@@ -251,7 +251,7 @@ function Host({ row, error, onFold, onSwitch, children }: { row: HostRow; error:
           {error ? <Text style={styles.danger}>{error}</Text> : null}
         </View>
         {folds ? <Button icon={open ? "chevronDown" : "chevronRight"} variant="ghost" accessibilityLabel={`${open ? "Fold" : "Open"} ${host}`} onPress={onFold} /> : null}
-        <Switch label={host} value={on} onChange={onSwitch} />
+        <Switch label={host} value={on} busy={busy} onChange={onSwitch} />
       </View>
       {children ? <View style={styles.compact ? null : { paddingLeft: 26 }}>{children}</View> : null}
     </View>

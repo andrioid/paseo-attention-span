@@ -439,13 +439,33 @@ export function useHelp() {
   return (help: Help) => ("command" in help ? copy(help.command, `Copied ${help.command}`) : "url" in help ? void openExternalUrl(help.url) : undefined);
 }
 
-// A switch as Paseo's settings draw it, for a row that has more beside it.
-export function Switch({ label, value, onChange }: { label: string; value: boolean; onChange: (value: boolean) => void }) {
+// A switch as Paseo's settings draw it, for a row that has more beside it. Busy, it stays where it was, faded and not
+// tappable, until what it saves is answered.
+export function Switch({ label, value, busy = false, onChange }: { label: string; value: boolean; busy?: boolean; onChange: (value: boolean) => void }) {
   const { c, compact, dark } = useStyles();
   const [width, height, thumb] = compact ? [44, 26, 22] : [34, 20, 16];
   return (
-    <Pressable accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: value }} aria-checked={value} hitSlop={8} onPress={() => onChange(!value)}>
-      <View style={{ width, height, borderRadius: height / 2, padding: 2, alignItems: value ? "flex-end" : "flex-start", backgroundColor: value ? c.accent : tint(c.foreground, dark ? 0.2 : 0.1) }}>
+    <Pressable
+      accessibilityRole="switch"
+      accessibilityLabel={label}
+      accessibilityState={{ checked: value, busy, disabled: busy }}
+      aria-checked={value}
+      aria-busy={busy}
+      disabled={busy}
+      hitSlop={8}
+      onPress={() => onChange(!value)}
+    >
+      <View
+        style={{
+          opacity: busy ? 0.5 : 1,
+          width,
+          height,
+          borderRadius: height / 2,
+          padding: 2,
+          alignItems: value ? "flex-end" : "flex-start",
+          backgroundColor: value ? c.accent : tint(c.foreground, dark ? 0.2 : 0.1),
+        }}
+      >
         <View style={{ width: thumb, height: thumb, borderRadius: thumb / 2, backgroundColor: "#ffffff" }} />
       </View>
     </Pressable>
