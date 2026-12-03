@@ -1,29 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { type AttentionView, type Item, itemSessions, projectFilterIds, SECTIONS } from "../shared/attention";
 import { closedBranches, linkedSessions } from "../shared/linked-sessions";
-import { AttentionConfig } from "../shared/config";
-import { changeItems, EMPTY_LEDGER } from "./changes";
-import * as classifier from "./classify";
+import { EMPTY_LEDGER } from "./changes";
 import { fixtureChanges, fixtureGotIt } from "./mock/preview";
-import { gitHub } from "./mock/preview-github";
 import type { MockHas } from "./mock/source";
-import type { Change, Conversation, HistoryData, Issue, ItemRef, LiveData, MergedChange, Message, Person, Review } from "./model";
+import type { Change, Conversation, Issue, ItemRef, MergedChange, Message, Person, Review } from "./model";
 import { harness, now, onMock, START } from "./test-harness";
-import {
-  changeModel,
-  clock,
-  closedIssueModel,
-  conversationModel,
-  historyModel,
-  issueModel,
-  item,
-  liveModel,
-  mergedChangeModel,
-  messageModel,
-  personAt,
-  sheetActions,
-  sheetDetail,
-} from "../shared/test-builders";
+import { changeModel, clock, closedIssueModel, conversationModel, issueModel, mergedChangeModel, messageModel, personAt, sheetActions, sheetDetail } from "../shared/test-builders";
 
 // What Attention Span makes of what a host has, as the screen shows it: the mock GitHub has the facts in Attention Span's own
 // models, the service refreshes, and the view says where each card is, with which chips, and what its sheet offers. How
@@ -31,7 +14,6 @@ import {
 
 const NOW = new Date(START);
 const REPO = "acme/shop";
-const config = AttentionConfig.parse({ orgs: ["acme"] });
 const { daysAgo } = clock(NOW);
 const key = (n: number) => `${REPO}#${n}`;
 const chips = (item: { chips: { text: string }[] }) => item.chips.map((chip) => chip.text);
@@ -513,10 +495,6 @@ describe("issues", () => {
   });
 });
 
-const run = (parts: Partial<Omit<LiveData, "viewer">>, given = config) => classifier.classify({ data: liveModel(me, parts), config: given, now: NOW });
-const classifyHistory = (fields: Partial<HistoryData>) => classifier.classifyHistory(historyModel(me, fields));
-const classifyCloseAsks = (fields: Partial<HistoryData>) => classifier.classifyCloseAsks(historyModel(me, fields));
-
 // Waiting's groups: whom each waits on, and the cards under them.
 const groups = (view: AttentionView) => view.waiting.map((group) => [group.who?.login, group.items.map((item) => [item.number, item.section])]);
 const follow = { followThreads: true };
@@ -851,89 +829,52 @@ describe("mentions", () => {
   });
 });
 
-describe("asking to close an issue", () => {
-  const merged = (number: number, days: number, fields: Partial<MergedChange> = {}) => mergedChangeModel(key(number), daysAgo(days), { title: `Step ${number}`, url: `u${number}`, ...fields });
-  const referenced = (number: number, open: boolean, openChange = false) => ({
-    [key(number)]: { key: key(number), repo: REPO, number, title: `Issue ${number}`, url: `u${number}`, open, openChange },
-  });
-
-  it("ATT-24, ATT-03: asks about an open issue my merged PRs worked on, whether GitHub links it or a description closes it", () => {
-    const asks = classifyCloseAsks({ merged: [merged(62, 1, { closing: [key(60)] }), merged(61, 3, { linked: [key(60)] })], referenced: referenced(60, true) });
-    expect(asks.map((ask) => [ask.number, ask.prs.map((pr) => pr.number), ask.mergedAt])).toEqual([[60, [61, 62], daysAgo(1)]]);
-  });
-
-  it("ATT-24, ATT-22: the PRs under an issue asked about keep their branch, so a session on one finds its row once it's closed", () => {
-    const [ask] = classifyCloseAsks({ merged: [merged(61, 1, { closing: [key(60)], head: "export-csv", mergedBy: personAt("dave") })], referenced: referenced(60, true) });
-    const closed = { ...item(`${REPO}#60`, "done", { kind: "issue", closedAt: daysAgo(0), children: ask.prs }) };
-    expect(closedBranches({ history: [closed] }).get(`${REPO}\0export-csv`)).toBe(`${REPO}#61`);
-    expect(ask.prs[0].mergedBy).toBe("dave");
-  });
-
-  it("ATT-24: doesn't ask while anyone's PR is open for it, once it's closed, or about an issue no PR closes", () => {
-    const asks = classifyCloseAsks({
-      closed: [closedIssueModel(key(57), daysAgo(1), { title: "Done" })],
-      merged: [merged(63, 1, { closing: [key(59)] }), merged(64, 1, { closing: [key(58)] }), merged(65, 1, { closing: [key(57)] }), merged(66, 1)],
-      referenced: { ...referenced(59, true, true), ...referenced(58, false), ...referenced(56, true), ...referenced(55, true) },
-    });
-    expect(asks).toEqual([]);
-  });
-});
-
 describe("history", () => {
   const merged = (number: number, title: string, days: number, fields: Partial<MergedChange> = {}) => mergedChangeModel(key(number), daysAgo(days), { title, url: "u", ...fields });
   const closed = (number: number, title: string, days: number, fields = {}) => closedIssueModel(key(number), daysAgo(days), { title, url: "u", ...fields });
+  const reviewed = (number: number, title: string, labels: string[] = []) => ({ key: key(number), repo: REPO, number, title, url: "u", mergedAt: daysAgo(3), mergedBy: null, author: alice, labels });
+  // History as the screen shows it, once GitHub's History has `history`.
+  const history = async (found: MockHas["history"]) => (await shows({}, { history: found })).history;
+  const byNumber = (items: Item[]) => [...items].sort((a, b) => a.number - b.number);
 
-  it("HIS-01: lists closed issues with the PRs that closed them, and lone merged PRs", () => {
-    const items = classifyHistory({ closed: [closed(60, "Backups", 1)], merged: [merged(61, "Verify backups", 1, { linked: [key(60)] }), merged(62, "Fix VAT", 2)] });
-    expect(items.map((item) => [item.number, item.section, item.closedAt, item.children.map((c) => c.number)])).toEqual([
-      [60, "done", daysAgo(1), [61]],
-      [62, "done", daysAgo(2), []],
-    ]);
-  });
-
-  it("HIS-01, ATT-03: puts a merged PR under the closed issue its description closes, not one it only mentions", () => {
-    const items = classifyHistory({
+  it("HIS-01, ATT-03: lists closed issues with the PRs GitHub links or whose description closes them, and lone merged PRs", async () => {
+    const shown = await history({
       closed: [closed(60, "Backups", 1)],
-      merged: [merged(61, "Step", 1, { closing: [key(60)] }), merged(62, "Step", 1, { closing: [key(60)] }), merged(63, "Step", 1)],
+      merged: [merged(61, "Verify backups", 1, { linked: [key(60)] }), merged(62, "Step", 1, { closing: [key(60)] }), merged(63, "Fix VAT", 2)],
     });
-    expect(items.map((item) => [item.number, item.children.map((c) => c.number)])).toEqual([
-      [60, [61, 62]],
-      [63, []],
+    expect(shown.map((item) => [item.number, item.section, item.closedAt, item.children.map((child) => child.number)])).toEqual([
+      [60, "done", daysAgo(1), [61, 62]],
+      [63, "done", daysAgo(2), []],
     ]);
   });
 
-  it("HIS-05: says who merged my PR when it wasn't me", () => {
+  it("HIS-05: says who merged my PR when it wasn't me, alone or under the issue it closed", async () => {
     const by = (number: number, login: string | null) => merged(number, "Step", 1, { mergedBy: login ? personAt(login) : null });
-    const items = classifyHistory({ merged: [by(70, "dave"), by(71, "ME"), by(72, null)] });
-    expect(items.map((item) => [item.number, item.mergedBy])).toEqual([
+    expect(byNumber(await history({ merged: [by(70, "dave"), by(71, "ME"), by(72, null)] })).map((item) => [item.number, item.mergedBy])).toEqual([
       [70, "dave"],
       [71, undefined],
       [72, undefined],
     ]);
-    // Under the issue it closed too.
-    const [issue] = classifyHistory({ closed: [closed(60, "Backups", 1)], merged: [{ ...by(61, "dave"), linked: [key(60)] }] });
+    const [issue] = await history({ closed: [closed(60, "Backups", 1)], merged: [{ ...by(61, "dave"), linked: [key(60)] }] });
     expect(issue.children.map((child) => [child.number, child.mergedBy])).toEqual([[61, "dave"]]);
   });
 
-  it("ATT-22: merged PRs carry their branch, alone or under their issue, so a session left on it finds its row", () => {
-    const items = classifyHistory({
-      closed: [closed(60, "Backups", 1)],
-      merged: [merged(61, "Verify", 3, { head: "verify-backups", linked: [key(60)] }), merged(62, "Fix VAT", 2, { head: "fix-vat" })],
+  it("ATT-22: merged PRs carry their branch, alone or under their issue, so a session left on it finds its row", async () => {
+    const branches = closedBranches({
+      history: await history({
+        closed: [closed(60, "Backups", 1)],
+        merged: [merged(61, "Verify", 3, { head: "verify-backups", linked: [key(60)] }), merged(62, "Fix VAT", 2, { head: "fix-vat" })],
+      }),
     });
-    const branches = closedBranches({ history: items });
-    expect(branches.get(`${REPO}\0verify-backups`)).toBe(`${REPO}#61`);
-    expect(branches.get(`${REPO}\0fix-vat`)).toBe(`${REPO}#62`);
+    expect([branches.get(`${REPO}\0verify-backups`), branches.get(`${REPO}\0fix-vat`)]).toEqual([key(61), key(62)]);
   });
 
-  const reviewed = (number: number, title: string, labels: string[] = []) => ({ key: key(number), repo: REPO, number, title, url: "u", mergedAt: daysAgo(3), mergedBy: null, author: alice, labels });
-
-  it("HIS-02, ATT-19: lists PRs I reviewed apart from my own work, with their author", () => {
-    const [item] = classifyHistory({ reviewed: [reviewed(63, "Onboarding")] });
-    expect(item).toMatchObject({ section: "reviewed", person: { login: "alice", role: "author" } });
+  it("HIS-02, ATT-19: lists PRs I reviewed apart from my own work, with their author", async () => {
+    expect(await history({ reviewed: [reviewed(63, "Onboarding")] })).toMatchObject([{ section: "reviewed", person: { login: "alice", role: "author" } }]);
   });
 
-  it("HIS-04: tells each finished item's kind from its type, labels or title, on a chip", () => {
-    const items = classifyHistory({
+  it("HIS-04: tells each finished item's kind from its type, labels or title, on a chip", async () => {
+    const shown = await history({
       closed: [
         closed(60, "Backups", 1, { type: "Bug", labels: ["enhancement"] }),
         closed(64, "Notes", 5),
@@ -943,22 +884,22 @@ describe("history", () => {
       merged: [merged(61, "chore: tidy", 2), merged(62, "Speed up", 3, { labels: ["kind/feature"] }), merged(63, "Tidy", 4), merged(68, "refactor: one pipeline", 4)],
       reviewed: [reviewed(65, "Onboarding", ["bug"])],
     });
-    expect(items.map((item) => [item.number, item.work?.kind, chips(item)]).sort(([a], [b]) => Number(a) - Number(b))).toEqual([
-      [60, "bug", ["bug"]],
-      [61, "task", ["task"]],
-      [62, "feature", ["feature"]],
-      [63, undefined, []],
-      [64, undefined, []],
-      [65, "bug", ["bug"]],
-      [66, "epic", ["epic"]],
-      [67, undefined, ["spike"]],
-      [68, "debt", ["debt"]],
+    expect(byNumber(shown).map((item) => [item.number, chips(item)])).toEqual([
+      [60, ["bug"]],
+      [61, ["task"]],
+      [62, ["feature"]],
+      [63, []],
+      [64, []],
+      [65, ["bug"]],
+      [66, ["epic"]],
+      [67, ["spike"]],
+      [68, ["debt"]],
     ]);
   });
 
-  it("HIS-03: a not planned issue is marked, and the PRs that referred to it are listed on their own", () => {
-    const items = classifyHistory({ closed: [closed(60, "Dark mode", 1, { notPlanned: true })], merged: [merged(61, "Spike dark mode", 2, { linked: [key(60)] })] });
-    expect(items.map((item) => [item.number, item.notPlanned, item.children.length])).toEqual([
+  it("HIS-03: a not planned issue is marked, and the PRs that referred to it are listed on their own", async () => {
+    const shown = await history({ closed: [closed(60, "Dark mode", 1, { notPlanned: true })], merged: [merged(61, "Spike dark mode", 2, { linked: [key(60)] })] });
+    expect(shown.map((item) => [item.number, item.notPlanned, item.children.length])).toEqual([
       [60, true, 0],
       [61, undefined, 0],
     ]);
@@ -966,12 +907,13 @@ describe("history", () => {
 });
 
 describe("next up", () => {
-  const nextUp = AttentionConfig.parse({ nextUp: { priority: { field: "Priority" }, effort: { field: "Effort", order: ["Tiny", "Small", "Medium", "Large"] }, scope: { field: "Scope" } } });
+  const nextUp = { nextUp: { priority: { field: "Priority" }, effort: { field: "Effort", order: ["Tiny", "Small", "Medium", "Large"] }, scope: { field: "Scope" } } };
   const priorities = ["🌋 P0 Urgent", "🏔 P1 High", "🏕P2 Medium", "🏝 P3 Low"];
   const options = { Priority: priorities };
+  const nextUpOf = (live: MockHas["live"], config: Record<string, unknown> = {}) => shows(live, { config });
 
-  it("NXT-01, NXT-02: orders unclaimed issues by priority, then effort, then age", () => {
-    const attention = run(
+  it("NXT-01, NXT-02: orders unclaimed issues by priority, then effort, then age", async () => {
+    const view = await nextUpOf(
       {
         unclaimed: [
           pickable(1, { Priority: "🏝 P3 Low", Effort: "🦑 Large (1-2w)" }, created(50), options),
@@ -983,59 +925,62 @@ describe("next up", () => {
       },
       nextUp,
     );
-    expect(attention.unclaimed.map((issue) => issue.number)).toEqual([4, 3, 2, 1, 5]);
-    expect(attention.unclaimed[0]).toMatchObject({ work: { name: "bug", kind: "bug" }, priority: "🏔 P1 High", effort: "🦑 Large (1-2w)", defaultBranch: "main" });
+    expect(view.unclaimed.map((issue) => issue.number)).toEqual([4, 3, 2, 1, 5]);
+    expect(view.unclaimed[0]).toMatchObject({ work: { name: "bug", kind: "bug" }, priority: "🏔 P1 High", effort: "🦑 Large (1-2w)", defaultBranch: "main" });
   });
 
-  it("NXT-15: tells each issue's kind as History does: its type, else its labels, else its title, and a type it doesn't know by name", () => {
+  it("NXT-15: tells each issue's kind as History does: its type, else its labels, else its title, and a type it doesn't know by name", async () => {
     const labelled = (number: number, type: string | undefined, title: string, ...labels: string[]) => pickable(number, {}, { type, title, labels });
-    const attention = run(
-      {
-        unclaimed: [
-          labelled(1, undefined, "Calendar drops events", "bug"),
-          labelled(2, "Epic", "Planner"),
-          labelled(3, undefined, "Old tables", "tech debt"),
-          labelled(4, "Spike", "fix: faster PDFs", "bug"),
-          labelled(5, undefined, "Devcontainers"),
-        ],
-      },
-      nextUp,
-    );
-    const work = Object.fromEntries(attention.unclaimed.map((issue) => [issue.number, issue.work]));
-    expect(work).toEqual({ 1: { name: "bug", kind: "bug" }, 2: { name: "epic", kind: "epic" }, 3: { name: "debt", kind: "debt" }, 4: { name: "spike" }, 5: undefined });
+    const view = await nextUpOf({
+      unclaimed: [
+        labelled(1, undefined, "Calendar drops events", "bug"),
+        labelled(2, "Epic", "Planner"),
+        labelled(3, undefined, "Old tables", "tech debt"),
+        labelled(4, "Spike", "fix: faster PDFs", "bug"),
+        labelled(5, undefined, "Devcontainers"),
+      ],
+    });
+    expect(Object.fromEntries(view.unclaimed.map((issue) => [issue.number, issue.work]))).toEqual({
+      1: { name: "bug", kind: "bug" },
+      2: { name: "epic", kind: "epic" },
+      3: { name: "debt", kind: "debt" },
+      4: { name: "spike" },
+      5: undefined,
+    });
   });
 
-  it("NXT-10: says which open PRs already close an issue, and where its priority ranks", () => {
+  it("NXT-10: says which open PRs already close an issue, and where its priority ranks", async () => {
     const opened = { openChanges: [{ number: 9, url: `https://github.com/${REPO}/pull/9`, author: alice }] };
-    const attention = run({ unclaimed: [pickable(1, { Priority: "🏔 P1 High" }, opened, options), pickable(2, {})] }, nextUp);
-    expect(attention.unclaimed[0]).toMatchObject({ priorityRank: 1, openPrs: [{ number: 9, author: "alice" }] });
-    expect(attention.unclaimed[1]).toMatchObject({ priorityRank: undefined, openPrs: [] });
+    const view = await nextUpOf({ unclaimed: [pickable(1, { Priority: "🏔 P1 High" }, opened, options), pickable(2, {})] }, nextUp);
+    expect(view.unclaimed[0]).toMatchObject({ priorityRank: 1, openPrs: [{ number: 9, author: "alice" }] });
+    expect(view.unclaimed[1]).toMatchObject({ priorityRank: undefined, openPrs: [] });
   });
 
-  it("NXT-10: tints priority with its org's colors, and leaves the card to rank it where the org colored none", () => {
+  it("NXT-10: tints priority with its org's colors, and leaves the card to rank it where the org colored none", async () => {
     const colors = { "🏔 P1 High": "ORANGE" as const, "🏝 P3 Low": "GRAY" as const };
     const priority = (number: number, value: string, colored: boolean) => pickable(number, {}, { fields: [{ name: "Priority", value, options: priorities, ...(colored ? { colors } : {}) }] });
-    const shown = (colored: boolean) => run({ unclaimed: [priority(1, "🏔 P1 High", colored), priority(2, "🏝 P3 Low", colored)] }, nextUp).unclaimed.map((issue) => issue.priorityColor);
-    expect(shown(true)).toEqual(["ORANGE", "GRAY"]);
-    expect(shown(false)).toEqual([undefined, undefined]);
+    const shown = async (colored: boolean) =>
+      (await nextUpOf({ unclaimed: [priority(1, "🏔 P1 High", colored), priority(2, "🏝 P3 Low", colored)] }, nextUp)).unclaimed.map((issue) => issue.priorityColor);
+    expect(await shown(true)).toEqual(["ORANGE", "GRAY"]);
+    expect(await shown(false)).toEqual([undefined, undefined]);
   });
 
-  it("NXT-02: ranks each issue's priority by its own org's order, as two orgs may order the same field differently", () => {
+  it("NXT-02: ranks each issue's priority by its own org's order, as two orgs may order the same field differently", async () => {
     // globex lists Low first: its Low is its top priority, and acme's High its second.
     const elsewhere = pickable(2, { Priority: "Low" }, { repo: "globex/api", key: "globex/api#2" }, { Priority: ["Low", "High"] });
-    const attention = run({ unclaimed: [pickable(1, { Priority: "🏔 P1 High" }, {}, options), elsewhere] }, nextUp);
-    expect(attention.unclaimed.map((issue) => [issue.number, issue.priorityRank])).toEqual([
+    const view = await nextUpOf({ unclaimed: [pickable(1, { Priority: "🏔 P1 High" }, {}, options), elsewhere] }, nextUp);
+    expect(view.unclaimed.map((issue) => [issue.number, issue.priorityRank])).toEqual([
       [2, 0],
       [1, 1],
     ]);
   });
 
-  it("NXT-12, NXT-03: puts each issue on its open projects with its Status, and lists those projects with every status in board order", () => {
+  it("NXT-12, NXT-03: puts each issue on its open projects with its Status, and lists those projects with every status in board order", async () => {
     const statuses = [
       { name: "Backlog", color: "GRAY" as const },
       { name: "Todo", color: "BLUE" as const },
     ];
-    const attention = run({
+    const view = await nextUpOf({
       unclaimed: [
         pickable(1, {}, { boards: [{ id: "P_todo", title: "TODO", status: "Todo", color: "BLUE" }] }),
         pickable(2, {}, { boards: [{ id: "P_ideas", title: "Ideas" }] }),
@@ -1045,54 +990,55 @@ describe("next up", () => {
       ],
       boardStatuses: { P_todo: statuses, P_ideas: statuses },
     });
-    const byNumber = Object.fromEntries(attention.unclaimed.map((issue) => [issue.number, issue.projects]));
-    expect(byNumber).toEqual({ 1: [{ id: "P_todo", title: "TODO", status: "Todo", color: "BLUE" }], 2: [{ id: "P_ideas", title: "Ideas" }], 3: [], 4: undefined });
-    expect(attention.projects?.map((project) => [project.title, project.statuses.map((status) => status.name)])).toEqual([
+    expect(Object.fromEntries(view.unclaimed.map((issue) => [issue.number, issue.projects]))).toEqual({
+      1: [{ id: "P_todo", title: "TODO", status: "Todo", color: "BLUE" }],
+      2: [{ id: "P_ideas", title: "Ideas" }],
+      3: [],
+      4: undefined,
+    });
+    expect(view.projects.map((project) => [project.title, project.statuses.map((status) => status.name)])).toEqual([
       ["Ideas", ["Backlog", "Todo"]],
       ["TODO", ["Backlog", "Todo"]],
     ]);
     // Unknown matches no tick, so a project filter hides it rather than call it on no project.
-    expect(Object.fromEntries(attention.unclaimed.map((issue) => [issue.number, projectFilterIds(issue)]))).toEqual({ 1: ["status:P_todo:Todo"], 2: ["nostatus:P_ideas"], 3: ["noproject"], 4: [] });
+    expect(Object.fromEntries(view.unclaimed.map((issue) => [issue.number, projectFilterIds(issue)]))).toEqual({ 1: ["status:P_todo:Todo"], 2: ["nostatus:P_ideas"], 3: ["noproject"], 4: [] });
   });
 
-  it("NXT-06: lists issues assigned to me, ranked the same way", () => {
-    const attention = run({ assigned: [pickable(7, { Effort: "Large" }), pickable(8, { Effort: "Tiny" })] }, nextUp);
-    expect(attention.assigned.map((issue) => issue.number)).toEqual([8, 7]);
+  it("NXT-06: lists issues assigned to me, ranked the same way", async () => {
+    expect((await nextUpOf({ assigned: [pickable(7, { Effort: "Large" }), pickable(8, { Effort: "Tiny" })] }, nextUp)).assigned.map((issue) => issue.number)).toEqual([8, 7]);
   });
 
-  it("NXT-04: reads only the configured fields", () => {
-    const attention = run({ unclaimed: [pickable(1, { Scope: "🔙 Backend", Other: "x" })] }, nextUp);
-    expect(attention.unclaimed[0]).toMatchObject({ scope: "🔙 Backend", priority: undefined });
+  it("NXT-04: reads only the configured fields", async () => {
+    expect((await nextUpOf({ unclaimed: [pickable(1, { Scope: "🔙 Backend", Other: "x" })] }, nextUp)).unclaimed[0]).toMatchObject({ scope: "🔙 Backend", priority: undefined });
   });
 
-  it("NXT-04: until I choose, uses the fields named Priority, Effort and Scope, whatever their case; null turns one off", () => {
+  it("NXT-04: until I choose, uses the fields named Priority, Effort and Scope, whatever their case; null turns one off", async () => {
     const lower = { priority: priorities };
     const issues = { unclaimed: [pickable(1, { priority: "🏝 P3 Low", Scope: "🔙 Backend" }, {}, lower), pickable(2, { priority: "🏔 P1 High", Effort: "Small" }, {}, lower)] };
-    const auto = run(issues, AttentionConfig.parse({}));
-    expect(auto.unclaimed.map((issue) => [issue.number, issue.priority, issue.effort, issue.scope, issue.priorityRank])).toEqual([
+    expect((await nextUpOf(issues)).unclaimed.map((issue) => [issue.number, issue.priority, issue.effort, issue.scope, issue.priorityRank])).toEqual([
       [2, "🏔 P1 High", "Small", undefined, 1],
       [1, "🏝 P3 Low", undefined, "🔙 Backend", 3],
     ]);
-    const off = run(issues, AttentionConfig.parse({ nextUp: { priority: null, scope: { field: "Effort" } } }));
+    const off = await nextUpOf(issues, { nextUp: { priority: null, scope: { field: "Effort" } } });
     expect(off.unclaimed.map((issue) => [issue.number, issue.priority, issue.scope])).toEqual([
       [1, undefined, undefined],
       [2, undefined, "Small"],
     ]);
   });
 
-  it("NXT-09: keeps each source that found an issue", () => {
-    expect(run({ unclaimed: [pickable(1, {}, { sources: ["org:acme", "repo:acme/shop"] })] }).unclaimed[0].sources).toEqual(["org:acme", "repo:acme/shop"]);
+  it("NXT-09: keeps each source that found an issue", async () => {
+    expect((await nextUpOf({ unclaimed: [pickable(1, {}, { sources: ["org:acme", "repo:acme/shop"] })] })).unclaimed[0].sources).toEqual(["org:acme", "repo:acme/shop"]);
   });
 });
 
 describe("the preview", () => {
-  it("covers every section with the preview's made-up GitHub", () => {
-    const attention = classifier.classify({ data: { ...liveModel(me), ...gitHub.live(NOW, config) }, config, now: NOW });
-    const history = classifier.classifyHistory(historyModel(me, gitHub.history(NOW)));
-    // Changed by others comes from the ledger, not the searches [HIS-06, HIS-07].
-    const changes = changeItems({ ...EMPTY_LEDGER, events: fixtureChanges(NOW), gotIt: fixtureGotIt(NOW) }, NOW, 30, "2000-01-01T00:00:00Z");
+  it("covers every section with the preview's made-up GitHub and what others did there", async () => {
+    // Changed by others comes from what an earlier refresh noted, not the searches [HIS-06, HIS-07].
+    const h = harness({}, { state: { changes: { ...EMPTY_LEDGER, events: fixtureChanges(NOW), gotIt: fixtureGotIt(NOW) } } });
+    await h.start();
+    const view = await now(h.service);
     // Every section but Wrap up, which the screen builds from its sessions [ATT-22].
-    const shown = new Set([...attention.items, ...history, ...changes.notes, ...changes.history].map((item) => item.section));
+    const shown = new Set([...cardsIn(view), ...view.history].map((item) => item.section));
     expect([...shown].sort()).toEqual(
       Object.keys(SECTIONS)
         .filter((id) => id !== "wrap")

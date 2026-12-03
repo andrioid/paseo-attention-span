@@ -7,7 +7,7 @@ import { parseKey } from "./identity";
 import { sheetPlan } from "./item-view";
 import { ITEM_LABEL, KIND_LABEL, LABEL, type SessionWorkspaceEntry } from "./item-sessions";
 import type { PaseoAgentEntry } from "./linked-sessions";
-import type { Change, ClosedIssue, Conversation, EndedChange, HistoryData, Issue, LiveData, MergedChange, Message, Person } from "../server/model";
+import type { Change, ClosedIssue, Conversation, EndedChange, Issue, LiveData, MergedChange, Message, Person } from "../server/model";
 
 // Times relative to a test's fixed `now`.
 export function clock(now: Date) {
@@ -177,11 +177,6 @@ export function mergedChangeModel(key: string, mergedAt: string, fields: Partial
 export function closedIssueModel(key: string, closedAt: string, fields: Partial<ClosedIssue> = {}): ClosedIssue {
   const { repo, number, title, url } = item(key, "done");
   return { key, repo, number, title, url, closedAt, notPlanned: false, closedBy: null, labels: [], ...fields };
-}
-
-// A History fetch for `viewer` that found nothing but what `fields` says.
-export function historyModel(viewer: Person, fields: Partial<HistoryData> = {}): HistoryData {
-  return { viewer, merged: [], reviewed: [], closed: [], referenced: {}, ...fields };
 }
 
 // What an item's sheet says under an action's line, where it offers one.

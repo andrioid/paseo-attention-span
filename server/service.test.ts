@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { type AttentionView, newerView } from "../shared/attention";
 import { historyWeeks } from "../shared/history-report";
 import { GITHUB_HOST } from "../shared/identity";
-import { PARENT_AGENT_LABEL } from "../shared/linked-sessions";
+import { closedBranches, PARENT_AGENT_LABEL } from "../shared/linked-sessions";
 import { closedIssueModel, endedModel, mergedChangeModel, paseoAgent, paseoWorkspace, personAt, startedAgent } from "../shared/test-builders";
 import type { EndedChange, MergedChange, ReferencedIssue } from "./model";
 import { REPO } from "./mock/preview-github";
@@ -498,6 +498,41 @@ describe("asking to close an issue", () => {
     expect(asked(await service.get("history"))).toEqual([]);
     prs.push(merged(902, "2026-11-13T10:00:00Z"));
     expect(asked(await service.get("history"))).toEqual([[ISSUE, [901, 902]]]);
+  });
+
+  it("ATT-24, ATT-03, ATT-22: asks about an issue whether GitHub links my merged PRs to it or their description closes it; closed, its PRs keep their branch", async () => {
+    const linked = { ...merged(902, "2026-11-13T10:00:00Z"), closing: [], linked: [ISSUE], head: "export-csv", mergedBy: personAt("dave") };
+    const { service, start } = onIssue([merged(901, "2026-11-12T10:00:00Z"), linked]);
+    await start();
+    const [ask] = (await service.get(undefined, true)).closeAsks ?? [];
+    expect([ask.key, ask.mergedAt, ask.prs.map((pr) => [pr.number, pr.mergedBy])]).toEqual([
+      ISSUE,
+      "2026-11-13T10:00:00Z",
+      [
+        [901, undefined],
+        [902, "dave"],
+      ],
+    ]);
+    // A session left on the branch finds the closed issue's row.
+    const closed = await service.act(ISSUE, async () => {}, { kind: "finished" });
+    expect(closedBranches(closed).get(`${REPO}\0export-csv`)).toBe(`${REPO}#902`);
+  });
+
+  it("ATT-24: doesn't ask while anyone's PR is open for it, once it's closed, or about an issue no merged PR of mine closes", async () => {
+    const other = (number: number, fields: Partial<ReferencedIssue>) => ({ ...open(), key: `${REPO}#${number}`, number, ...fields });
+    const { service, mock, start } = onIssue([]);
+    mock.has.history = {
+      closed: [closedIssueModel(`${REPO}#897`, "2026-11-13T10:00:00Z")],
+      merged: [
+        { ...merged(901, "2026-11-12T10:00:00Z"), closing: [`${REPO}#899`] },
+        { ...merged(902, "2026-11-12T10:00:00Z"), closing: [`${REPO}#898`] },
+        { ...merged(903, "2026-11-12T10:00:00Z"), closing: [`${REPO}#897`] },
+        { ...merged(904, "2026-11-12T10:00:00Z"), closing: [] },
+      ],
+      referenced: Object.fromEntries([other(899, { openChange: true }), other(898, { open: false }), other(896, {}), other(895, {})].map((issue) => [issue.key, issue])),
+    };
+    await start();
+    expect(asked(await service.get(undefined, true))).toEqual([]);
   });
 
   it("ATT-24, ATT-14: Close takes the issue, with its PRs, to History until it's fetched; Undo asks again", async () => {
