@@ -29,6 +29,8 @@ export interface Comment {
   createdAt: string;
   // Who reacted with what, as GitHub's contents.
   reactions: { login: string; content: string }[];
+  // GitHub's rendering of it, where a test says it as GitHub renders it; otherwise the fake's own.
+  html?: string;
 }
 export interface Thread {
   kind: "Thread";
@@ -744,7 +746,7 @@ export function gitHub({ now = () => START }: { now?: () => number } = {}) {
   function comments(): Record<string, Resolve> {
     return {
       author: (one: Comment) => account(one.author),
-      bodyHTML: (one: Comment) => rendered(one.body),
+      bodyHTML: (one: Comment) => one.html ?? rendered(one.body),
       url: (one: Comment) => `https://github.com/${SHOP}/issues/1#issuecomment-${one.id}`,
       reactionGroups: (one: Comment, _args, ran) => reactionGroups(one, ran),
     };

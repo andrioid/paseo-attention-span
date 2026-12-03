@@ -55,6 +55,35 @@ describe("GitLab's words", () => {
   });
 });
 
+describe("what a description closes", () => {
+  const ELSEWHERE = "git.example.com";
+  // The card my merge request !1 is under on a GitLab at ELSEWHERE, with only `issue` open there, once !1 says `description`.
+  async function under(description: string, issue: string) {
+    const site = gitLab({ host: ELSEWHERE, path: PATH });
+    const [project, iid] = issue.split("#");
+    site.issue(Number(iid), { project });
+    site.mr(1, { description });
+    const { view } = await shown(site);
+    return [...view.doing, ...view.waiting].flatMap(({ items }) => items).find((item) => item.children.some((child) => child.key === `${ELSEWHERE}/${PATH}!1`))?.key ?? null;
+  }
+  const here = (...iids: number[]) => iids.map((iid) => `${PATH}#${iid}`);
+
+  it.each<[string, string[], string[]]>([
+    ["Closes #12", here(12), []],
+    ["closing: #1. Fixed #2. Resolving #3. Implements #4, implementing #5", here(1, 2, 3, 4, 5), []],
+    ["Closes #4, #6 and group/web#7. Not #8", [...here(4, 6), "group/web#7"], here(8)],
+    ["Closes issue web#3", ["group/sub/web#3"], []],
+    ["Fixes https://git.example.com/group/app/-/issues/7, resolves https://git.example.com:8443/a/b/c/-/work_items/8#note_1", ["group/app#7", "a/b/c#8"], []],
+    ["Closes https://gitlab.com/group/app/-/issues/7 and https://git.example.com/group/app/-/merge_requests/9", [], ["group/app#7", "group/app#9"]],
+    ["For #1, see #2, implement it. CLOSES #3, Closes !4, Closes group/app!5, Closes #6x", [], [...here(1, 2, 3, 4, 6), "group/app#5"]],
+    ["> Fixes #1\n\n>>>\nCloses #2\n>>>\n<!-- Closes #3 -->\n`Fixes #4`\n```\nFixes #5\n```\nFixes x.html#6x\nFixes #7", here(7), here(1, 2, 3, 4, 5, 6)],
+    [`${"x\n".repeat(100_000)}Closes #9`, here(9), []],
+  ])("ATT-03: %j puts my merge request under %j, and not %j", async (description, closes, not) => {
+    for (const issue of closes) expect(await under(description, issue), issue).toBe(`${ELSEWHERE}/${issue}`);
+    for (const issue of not) expect(await under(description, issue), issue).toBeNull();
+  });
+});
+
 describe("GitLab's verdict", () => {
   it.each([
     "CI_STILL_RUNNING",

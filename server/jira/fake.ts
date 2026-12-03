@@ -52,7 +52,8 @@ export function jira(items: Item[]) {
     profiles: [{ id: "p", name: "work", site: HOST, userId: ME }],
     answeredBy: HOST,
     failing: null as null | { when: string; error: object },
-    talk: {} as Record<string, { description?: Adf | null; comments?: object[] }>,
+    // An issue's description, as Jira keeps it now, or as text from before that.
+    talk: {} as Record<string, { description?: Adf | string | null; comments?: object[] }>,
     updated: [] as string[][],
     missing: false,
     ran: [] as string[][],

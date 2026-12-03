@@ -139,6 +139,59 @@ describe("pull requests", () => {
     ]);
   });
 
+  // The card my PR #1 is under once GitHub has these open issues, each of acme/shop unless it names its repo, and #1 says `body`.
+  async function under(body: string, ...issues: (number | `${string}#${number}`)[]) {
+    for (const one of issues) {
+      const [repo, number] = typeof one === "number" ? [SHOP, one] : [one.split("#")[0], Number(one.split("#")[1])];
+      site.issue(number, { repo });
+    }
+    site.pr(1, { body });
+    const view = (await shown()).view;
+    const parent = items(view).find((item) => item.children.some((child) => child.number === 1));
+    return parent ? parent.key : items(view).some(({ number, kind }) => number === 1 && kind === "pr") ? "alone" : "nowhere";
+  }
+
+  it.each<[string, string, string]>([
+    ["Closes #12", "acme/shop#12", "its own repo's issue"],
+    ["fixes: acme/web#3", "acme/web#3", "another repo's issue, after a colon"],
+    ["Resolved https://github.com/acme/api/issues/7", "acme/api#7", "a link to an issue"],
+    ["This doesn't fix #12", "acme/shop#12", "a negated keyword, as GitHub reads it"],
+    [">>>\n\nCloses #12\n>>>", "acme/shop#12", "between lines of >>>, which is GitLab's quote and not GitHub's"],
+    [`${"\n".repeat(65_000)}Closes #12`, "acme/shop#12", "past 65,000 blank lines"],
+    ["For #12, see #12", "alone", "a mention"],
+    ["Part 1 of #12", "alone", "a part of it"],
+    ["Follow-up to #12", "alone", "a follow-up"],
+    ["See #12 for context", "alone", "context"],
+    ["> Fixes #12", "alone", "a quote"],
+    [">>> Fixes #12", "alone", "a quote of a quote"],
+    ["<!-- Closes #12 -->", "alone", "a template comment"],
+    ["`Fixes #12`", "alone", "inline code"],
+    ["``Fixes #2 ` and\nFixes #12``", "alone", "inline code over lines"],
+    ["```\nFixes #12\n```", "alone", "fenced code"],
+    ["Example:\n\n    Fixes #12", "alone", "indented code"],
+    ["Fixes https://github.com/acme/shop/pull/12", "alone", "a link to a PR"],
+    ["fixes x.html#12, fixes a&#12;", "alone", "an anchor or an entity"],
+  ])("ATT-03: %j puts my PR under %s: %s", async (body, parent) => {
+    expect(await under(body, 12, "acme/web#3", "acme/api#7")).toBe(parent);
+  });
+
+  it("ATT-03: what GitHub links leads, then a keyword; a PR or a closed issue a keyword names doesn't count", async () => {
+    for (const number of [2, 3]) site.issue(number);
+    site.closed(site.issue(4), "bob");
+    site.pr(1, { body: "Closes #2", closes: [3] });
+    site.pr(9, { body: "Closes #2" });
+    site.pr(5, { body: "Closes #9, fixes #2" });
+    site.pr(6, { body: "Closes #4, fixes #2" });
+    const grouped = items((await shown()).view).map((item) => [item.key, numbers(item.children)]);
+    expect(grouped).toEqual(
+      expect.arrayContaining([
+        ["acme/shop#3", [1]],
+        ["acme/shop#2", [5, 6, 9]],
+      ]),
+    );
+    expect(grouped).toHaveLength(2);
+  });
+
   it("ATT-03: the issue another's PR atop my stack closes is looked up, not one my PR only mentions", async () => {
     site.issue(50);
     site.issue(51);
@@ -190,6 +243,86 @@ describe("mentions and tags", () => {
       { login: "dave", team: false, avatarUrl: "https://github.com/dave.png?size=64", since: at(-2 * DAY) },
     ]);
     expect(card(view, 71)).toMatchObject({ section: "wait_answer", waitingOn: undefined });
+  });
+});
+
+describe("what an answer shows", () => {
+  // The card of my issue #80 once alice answered with `body`.
+  const answered = async (body: string) => {
+    site.issue(80, { author: "me", comments: [site.comment("alice", body, at(-DAY))] });
+    return card((await shown()).view, 80);
+  };
+
+  it.each<[string, string, string | RegExp]>([
+    ["drops template comments and images", "<!-- Describe your change -->\r\nRetries failed deliveries.\n\n\n\n![shot](https://x/y.png)", "Retries failed deliveries."],
+    ["is nothing where only a template is", "<!-- only a template -->", ""],
+    [
+      "keeps Markdown, stopping after the last whole block that fits",
+      `Retries with **backoff**, see [the runbook](https://x/runbook).\n\n- logs each attempt\n- gives up after 5\n\n${"More detail. ".repeat(400)}`,
+      "Retries with **backoff**, see [the runbook](https://x/runbook).\n\n- logs each attempt\n- gives up after 5\n\n…",
+    ],
+    ["keeps a code block whole, blank lines too", "Run:\n\n```sh\nnpm test\n\nnpm run check\n```", "Run:\n\n```sh\nnpm test\n\nnpm run check\n```"],
+    ["closes a code block cut short", `\`\`\`\n${"line\n".repeat(1000)}\`\`\``, /^```\n(line\n)+```\n\n…$/],
+    ["keeps the text of HTML like <details>, outside code", "<details><summary>Logs</summary>\n\nAll green\n</details>\n\n```html\n<b>kept</b>\n```", "Logs\n\nAll green\n\n```html\n<b>kept</b>\n```"],
+    ["cuts a long paragraph at a word", "word ".repeat(1000), /^(word ){700,}word…$/],
+  ])("MEN-07: its sheet's comment %s", async (_what, body, shows) => {
+    const { section, person } = await answered(body);
+    expect(section).toBe("answered");
+    expect(person?.comments?.[0].body).toEqual(typeof shows === "string" ? shows : expect.stringMatching(shows));
+  });
+
+  it.each([
+    [
+      "links keep their text, and marks go",
+      "See [the runbook](https://x/r), **really** and *soon*: `npm test` ~~old~~ <b>bold</b> <https://x/y>",
+      "See the runbook, really and soon: npm test old bold https://x/y",
+    ],
+    ["quoted replies, headings, list marks and fences go, and snake_case stays", "> @me earlier\n## Plan\n- [x] done_thing\n1. next\n```ts\nconst a = 1;\n```", "Plan done_thing next const a = 1;"],
+  ])("ATT-05: its card's quote is plain text: %s", async (_what, body, quote) => {
+    expect((await answered(body)).person?.snippet).toBe(quote);
+  });
+});
+
+describe("what my words wait on, as GitHub rendered them", () => {
+  const user = (login: string, host = "https://github.com", type = "user") => `<a class="user-mention notranslate" data-hovercard-type="${type}" href="${host}/${login}">@${login}</a>`;
+  const bob = '<a class="user-mention notranslate" href="https://github.com/bob">@bob</a>';
+  // My issue #70, last said by me as GitHub rendered `html`.
+  const said = async (html: string) => {
+    site.issue(70, { author: "me", comments: [site.comment("me", "", at(-DAY), { html })] });
+    return card((await shown()).view, 70);
+  };
+
+  it.each([
+    [
+      "the people and teams it links, skipping nested quotes, other links and repeats",
+      `<blockquote><blockquote><p>${user("carol")}</p></blockquote><p>${user("dave")}</p></blockquote><p>${user("alice")} see <a href="https://github.com/bob">bob's profile</a>, <a class="team-mention js-team-mention notranslate" href="https://github.com/orgs/acme/teams/frontend">@acme/frontend</a> and ${user("Alice")}</p><p>${user("erin", "https://ghe.example.com")} <code>@frank</code> @kubernetes/sig-node</p>`,
+      [
+        ["alice", false],
+        ["acme/frontend", true],
+        ["erin", false],
+      ],
+    ],
+    [
+      "people, not bots: an app GitHub doesn't link, an organization, or a user followed by [bot]",
+      `<p>${user("dependabot", undefined, "organization")} ${user("coderabbitai", undefined, "organization")} @github-actions ${user("renovate")}[bot] ${user("bob")} thanks</p>`,
+      [["bob", false]],
+    ],
+  ])("WAI-02: tags %s", async (_what, html, tagged) => {
+    expect((await said(`${html}<p>Which one?</p>`)).waitingOn?.map(({ login, team }) => [login, team])).toEqual(tagged);
+  });
+
+  it.each([
+    ["a ? in my own words", `<p>${bob} which shops?</p>`, "question"],
+    ["a full-width ？", `<p>${bob} Can you check？</p>`, "question"],
+    ["one inside <details>", `<p>${bob}</p><details><summary>Logs</summary><p>Is this the one?</p></details>`, "question"],
+    ["none at all", `<p>${bob} deployed to staging</p>`, "tagged"],
+    ["one only quoted, however written", `<p>${bob}</p><blockquote><p>Can you check<br>the logs?</p><blockquote><p>why?</p></blockquote></blockquote><p>Done.</p>`, "tagged"],
+    ["one only in inline code over lines", `<p>${bob} use <code>a ? b\n: c</code> here.</p>`, "tagged"],
+    ["one only in highlighted code", `<p>${bob}</p><div class="highlight"><pre><code>const x = y ?? z;\n</code></pre></div>`, "tagged"],
+    ["one only in code", `<p>${bob}</p><pre><code>const x = y ?? z;\n</code></pre>`, "tagged"],
+    ["one only in links and their text", `<p>${bob} see <a href="http://www.example.com/path?page=2">www.example.com/path?page=2</a> and <a href="https://x.dev">this?</a></p>`, "tagged"],
+  ])("WAI-01: asks a question with %s", async (_what, html, reason) => {
+    expect((await said(html)).wait?.reason).toBe(reason);
   });
 });
 
@@ -451,10 +584,11 @@ describe("History", () => {
 });
 
 describe("Wrap up", () => {
-  it("ATT-24: asks to close an issue my merged PRs close while it's open and nobody's PR for it is, and not once it's closed", async () => {
+  it("ATT-24: asks to close an issue my merged PRs close, not one they mention, while it's open and nobody's PR for it is, and not once it's closed", async () => {
     site.issue(12);
-    // Merged into a feature branch, so GitHub left it open.
-    site.closed(site.pr(4, { body: "Closes #12", baseRefName: "feature" }), "me", { merged: true, when: at(-DAY) });
+    site.issue(5);
+    // Merged into a feature branch, so GitHub left it open; it only mentions #5.
+    site.closed(site.pr(4, { body: "Closes #12, follow-up to #5", baseRefName: "feature" }), "me", { merged: true, when: at(-DAY) });
     const h = await shown();
     const asked = (view: AttentionView) => (view.closeAsks ?? []).map(({ number }) => number);
     expect(asked(h.view)).toEqual([12]);

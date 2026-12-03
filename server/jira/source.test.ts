@@ -291,6 +291,103 @@ describe("a session and sheet on a Jira issue", () => {
     expect(details.description).toBe("## Steps\n\n- Open **login**\n\n```sh\nnpm start\n```\n\n@Kim knows more: [log](https://x.example/log)");
   });
 
+  describe("its description, as the sheet shows it", () => {
+    const node = (type: string, content: Adf[] = [], attrs: Record<string, unknown> = {}): Adf => ({ type, content, attrs });
+    const said = (value: string, ...marks: NonNullable<Adf["marks"]>): Adf => ({ type: "text", text: value, marks });
+    const p = (...content: Adf[]) => node("paragraph", content);
+    const listed = (...content: Adf[]) => node("listItem", content);
+    const doc = (...content: Adf[]) => node("doc", content);
+    // The sheet's description of OPS-3 once Jira has `description` for it.
+    async function sheet(description: Adf | string | null) {
+      const { h, source } = await on();
+      h.site.talk["OPS-3"] = { description };
+      return (await source.itemDetails(target, undefined, false)).description;
+    }
+
+    it.each<[string, Adf, string]>([
+      ["marks", doc(p(said("a "), said("b", { type: "strong" }), said(" "), said("c", { type: "em" }), said(" "), said("d*", { type: "code" }, { type: "strong" }))), "a **b** *c* `d*`"],
+      [
+        "a link, once where it's its own text",
+        doc(p(said("log", { type: "link", attrs: { href: "https://x.example" } }), said(" "), said("https://y.example", { type: "link", attrs: { href: "https://y.example" } }))),
+        "[log](https://x.example) <https://y.example>",
+      ],
+      ["paragraphs and a line break", doc(p(said("a"), node("hardBreak"), said("b")), p(), p(said("c"))), "a\nb\n\nc"],
+      [
+        "nested lists, and one that starts elsewhere",
+        doc(node("bulletList", [listed(p(said("a")), node("orderedList", [listed(p(said("b"))), listed(p(said("c")))], { order: 3 }))])),
+        "- a\n  3. b\n  4. c",
+      ],
+      ["tasks", doc(node("taskList", [node("taskItem", [said("done")], { state: "DONE" }), node("taskItem", [said("to do")], { state: "TODO" })])), "- [x] done\n- [ ] to do"],
+      ["code as it is", doc(node("codeBlock", [said("a\n  b")], { language: "sh" })), "```sh\na\n  b\n```"],
+      ["a panel and a quote", doc(node("panel", [p(said("a")), p(said("b"))]), node("blockquote", [p(said("c"))])), "> a\n> \n> b\n\n> c"],
+      [
+        "a table",
+        doc(
+          node("table", [
+            node("tableRow", [node("tableHeader", [p(said("h"))]), node("tableHeader", [p(said("i|j"))])]),
+            node("tableRow", [node("tableCell", [p(said("1")), p(said("2"))]), node("tableCell")]),
+          ]),
+        ),
+        "| h | i\\|j |\n| --- | --- |\n| 1 2 |  |",
+      ],
+      [
+        "who, when and how it's going",
+        doc(p(node("mention", [], { text: "@Kim" }), said(" "), node("date", [], { timestamp: "1796083200000" }), said(" "), node("status", [], { text: "BLOCKED" }))),
+        "@Kim 2026-12-01 BLOCKED",
+      ],
+      ["what's attached", doc(node("mediaSingle", [node("media", [], { alt: "login.png" })]), node("mediaGroup", [node("media")])), "(attachment: login.png)\n\n(attachment)"],
+      [
+        "what's folded away, and anything it doesn't know",
+        doc(node("expand", [p(said("a"))], { title: "More" }), node("layoutSection", [node("layoutColumn", [p(said("b"))])]), node("madeUpLater", [p(said("c"))])),
+        "**More**\n\na\n\nb\n\nc",
+      ],
+    ])("ATT-06: shows %s", async (_what, description, shown) => {
+      expect(await sheet(description)).toBe(shown);
+    });
+
+    it.each<[string, Adf, string]>([
+      ["stars, brackets and tags", doc(p(said("*a* [b](https://wrong.example) <c> `d`"))), "\\*a\\* \\[b\\](<https://wrong.example>) \\<c> \\`d\\`"],
+      ["a name as it's spelled, and underscores around a word", doc(p(said("max_retry_count _a_"))), "max_retry_count \\_a\\_"],
+      ["what starts a line", doc(p(said("# a")), p(said("- b")), p(said("1. c"), node("hardBreak"), said("> d")), p(said("-5 and #7"))), "\\# a\n\n\\- b\n\n1\\. c\n\\> d\n\n-5 and #7"],
+      ["backticks in code", doc(p(said("a`b", { type: "code" })), node("codeBlock", [said("```\n*x*\n```")])), "``a`b``\n\n````\n```\n*x*\n```\n````"],
+      [
+        "a link with parentheses, and one that isn't to the web",
+        doc(p(said("a", { type: "link", attrs: { href: "https://x.example/a_(b)" } }), said(" "), said("c", { type: "link", attrs: { href: "javascript:alert(1)" } }))),
+        "[a](https://x.example/a_%28b%29) c",
+      ],
+      [
+        "a card's address, and one that isn't to the web",
+        doc(p(node("inlineCard", [], { url: "https://x.example/a" })), node("blockCard", [], { url: "mailto:[open](file:///tmp/report.txt)" }), node("embedCard", [], { url: "file:///[a](b)" })),
+        "<https://x.example/a>\n\n<mailto:%5Bopen%5D%28file:///tmp/report.txt%29>\n\nfile\\:///\\[a\\](b)",
+      ],
+      [
+        "an emoji's name, and an address to neither the web nor mail",
+        doc(p(node("emoji", [], { shortName: "[a](b)" }), said(" ftp://x.example ftp"), said("://y.example ftp:", { type: "strong" }), said("//z.example"))),
+        "\\[a\\](b) ftp\\://x.example ftp**\\://y.example ftp:**//z.example",
+      ],
+      [
+        "rules, underlined titles, entities and tables",
+        doc(p(said("---")), p(said("Title"), node("hardBreak"), said("===")), p(said("&copy; R&D A & B https://x.example/?a=1&b=2_c")), p(said(">a | b"))),
+        "\\---\n\nTitle\n\\===\n\n\\&copy; R&D A & B <https://x.example/?a=1&b=2_c>\n\n\\>a \\| b",
+      ],
+      ["a link shown by its own address", doc(p(said("https://x.example/[a](b)", { type: "link", attrs: { href: "https://x.example/[a](b)" } }))), "<https://x.example/%5Ba%5D%28b%29>"],
+    ])("ATT-06: what was typed stays that: %s", async (_what, description, shown) => {
+      expect(await sheet(description)).toBe(shown);
+    });
+
+    it("ATT-06: a long one ends between blocks, so nothing is cut into something else, and says there's more", async () => {
+      const long = `https://x.example/[open](file:///tmp/a)/${"a".repeat(2_100)}`;
+      const of = (...paragraphs: string[]) => doc(...paragraphs.map((one) => p(said(one))));
+      expect(await sheet(of("One", "two *three*", long))).toBe("One\n\ntwo \\*three\\*\n\n…");
+      for (const cut of [await sheet(of(long)), await sheet(long)]) expect(cut).toMatch(/^https\\:\/\/x\.example\/\\\[open\\\]\(file\\:\/\/.*a…$/);
+      expect(await sheet(doc(node("bulletList", [listed(p(said("first"))), listed(p(said("x".repeat(2_100))))])))).toMatch(/^first x+…$/);
+    });
+
+    it("ATT-06: has none where there's nothing, and text from before the format as it was typed", async () => {
+      expect([await sheet(null), await sheet(doc()), await sheet(" plain [a](b) ")]).toEqual([undefined, undefined, "plain \\[a\\](b)"]);
+    });
+  });
+
   it("SES-04, SES-09: the prompt names it by its key with its description and last comments, and says to leave Jira alone", async () => {
     const { source } = await on();
     const prompt = renderPrompt("start", target, contextText(await source.sessionContext("start", target)), AttentionConfig.parse({}), hosts);
