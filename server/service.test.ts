@@ -7,10 +7,10 @@ import { changeModel, closedIssueModel, conversationModel, endedModel, issueMode
 import type { EndedChange, MergedChange, ReferencedIssue } from "./model";
 import { REPO } from "./mock/preview-github";
 import type { MockHost } from "./mock/source";
-import type { Port } from "./port";
 import type { AttentionService } from "./service";
+import type { Store } from "./store";
 import { SETTLE_MS } from "./view";
-import { at, deferred, fixtureHas, harness, MINUTE, onMock, settle, START } from "./test-harness";
+import { at, deferred, fixtureHas, harness, type Harness, inFiles, MINUTE, onMock, settle, START } from "./test-harness";
 
 const KEY = `${REPO}#101`; // a PR of mine in Doing
 
@@ -21,22 +21,27 @@ const chipsOf = (view: AttentionView, key: string) =>
     ?.chips.map((chip) => chip.text);
 
 // The service on a mock GitHub with the whole fixture, every check on my PRs reported with `done`, its refreshes watched.
-function onMockGitHub(config: Record<string, unknown> = {}, { done = false, state }: { done?: boolean; state?: unknown } = {}) {
-  const h = harness(config, { gitHub: fixtureHas(GITHUB_HOST, new Date(START), { done }), state });
+function onMockGitHub(config: Record<string, unknown> = {}, { done = false, state, files }: { done?: boolean; state?: unknown; files?: Store } = {}) {
+  const h = harness(config, { gitHub: fixtureHas(GITHUB_HOST, new Date(START), { done }), state, files });
   return { ...h, mock: h.github, live: vi.mocked(h.github.source.live), history: vi.mocked(h.github.source.history) };
 }
 
+// When the view's feeds were last fetched: live, then History.
+const fetched = (view: AttentionView) => [view.feeds.live.fetchedAt, view.feeds.history.fetchedAt];
+const liveAt = async (service: AttentionService) => (await service.get(undefined, true)).feeds.live.fetchedAt;
+
 describe("refreshes", () => {
   it("FRESH-01, GH-01: callers asking at once share one refresh per feed", async () => {
-    const { service, mock, live, history, start } = onMockGitHub();
+    const { service, mock, live, history, start, jump } = onMockGitHub();
     await start();
-    expect([live.mock.calls.length, history.mock.calls.length]).toEqual([1, 1]);
     const held = mock.hold();
-    const views = Promise.all([service.get("live"), service.get("live"), service.refresh("live")]);
+    const views = Promise.all([service.get("live"), service.get("live"), service.refresh("live").then(() => service.get(undefined, true))]);
     await settle();
+    jump(MINUTE);
     held.release();
-    await views;
-    expect(live).toHaveBeenCalledTimes(2);
+    expect((await views).map(fetched)).toEqual(Array(3).fill([at(0), at(0)]));
+    expect(live.mock.calls.length).toBeLessThanOrEqual(2);
+    expect(history.mock.calls.length).toBeLessThanOrEqual(1);
   });
 
   it("FRESH-02: a fresh refresh waits for the one under way and starts after it, once for every caller", async () => {
@@ -48,27 +53,22 @@ describe("refreshes", () => {
     jump(MINUTE);
     const fresh = Promise.all([service.refresh("live", true), service.refresh("live", true)]);
     await settle();
-    expect(live).toHaveBeenCalledTimes(2);
+    expect((await service.get(undefined, true)).feeds.live).toMatchObject({ refreshing: true, fetchedAt: at(0) });
     held.release();
     await Promise.all([running, fresh]);
-    expect(live).toHaveBeenCalledTimes(3);
-    expect(live.mock.calls[2][0].now.getTime()).toBe(START + MINUTE);
+    expect(await liveAt(service)).toBe(at(MINUTE));
+    expect(live.mock.calls.length).toBeLessThanOrEqual(3);
   });
 
-  it("FRESH-01: the live feed refreshes every refreshMinutes, and asking in between answers from the cache", async () => {
-    const { service, live, history, start, advance } = onMockGitHub({ refreshMinutes: 10 }, { done: true });
+  it("FRESH-01: the live feed refreshes every refreshMinutes, and asking in between answers from the cache; History daily", async () => {
+    const { service, start, advance } = onMockGitHub({ refreshMinutes: 10 }, { done: true });
     await start();
     await advance(9 * MINUTE);
-    await service.get();
-    expect(live).toHaveBeenCalledTimes(1);
+    expect(fetched(await service.get())).toEqual([at(0), at(0)]);
     await advance(MINUTE);
-    expect(live).toHaveBeenCalledTimes(2);
-    await service.get();
-    expect(live).toHaveBeenCalledTimes(2);
+    expect(fetched(await service.get())).toEqual([at(10 * MINUTE), at(0)]);
     await advance(10 * MINUTE);
-    expect(live).toHaveBeenCalledTimes(3);
-    // History is fetched daily, not with every live refresh.
-    expect(history).toHaveBeenCalledTimes(1);
+    expect(fetched(await service.get())).toEqual([at(20 * MINUTE), at(0)]);
   });
 
   it("FRESH-01, GH-01: a failed refresh is retried at most every 5 minutes, except on ⟳", async () => {
@@ -77,17 +77,14 @@ describe("refreshes", () => {
     await start();
     expect((await service.get()).feeds.live.error).toBe("GitHub is down");
     jump(4 * MINUTE);
-    await service.get();
-    expect(live).toHaveBeenCalledTimes(1);
+    expect((await service.get()).feeds.live.error).toBe("GitHub is down");
     jump(MINUTE);
-    const view = await service.get();
-    expect(live).toHaveBeenCalledTimes(2);
-    expect(view.feeds.live).toMatchObject({ error: null, fetchedAt: new Date(START + 5 * MINUTE).toISOString() });
+    expect((await service.get()).feeds.live).toMatchObject({ error: null, fetchedAt: at(5 * MINUTE) });
     mock.fail("again");
     jump(15 * MINUTE);
-    await service.get();
-    await service.get("live");
-    expect(live).toHaveBeenCalledTimes(4);
+    expect((await service.get()).feeds.live.error).toBe("again");
+    expect((await service.get("live")).feeds.live).toMatchObject({ error: null, fetchedAt: at(20 * MINUTE) });
+    expect(live.mock.calls.length).toBeLessThanOrEqual(4);
   });
 });
 
@@ -103,15 +100,15 @@ describe("extra live refreshes", () => {
   }
 
   it("FRESH-04: a turn in a session started on an item refreshes live once GitHub's search caught up; others' turns don't", async () => {
-    const { service, live, advance } = await quiet();
+    const { service, advance } = await quiet();
     await service.turnEnded(paseo, turn("other"));
     await advance(MINUTE);
-    expect(live).toHaveBeenCalledTimes(1);
+    expect(await liveAt(service)).toBe(at(0));
     await service.turnEnded(paseo, turn("a1"));
     await advance(SETTLE_MS - 1);
-    expect(live).toHaveBeenCalledTimes(1);
+    expect(await liveAt(service)).toBe(at(0));
     await advance(1);
-    expect(live).toHaveBeenCalledTimes(2);
+    expect(await liveAt(service)).toBe(at(MINUTE + SETTLE_MS));
   });
 
   it("FRESH-04, SES-08: a sub-agent's turn counts for its session, and so does a session Paseo links to the item's PR", async () => {
@@ -123,91 +120,92 @@ describe("extra live refreshes", () => {
       paseoAgent("linked", { workspaceId: "W1" }),
     ];
     for (const ended of [turn("subsub", "sub"), turn("linked")]) {
-      const { service, live, advance } = await quiet(agents, [pr]);
+      const { service, advance } = await quiet(agents, [pr]);
       await service.turnEnded(paseo, ended);
       await advance(SETTLE_MS);
-      expect(live).toHaveBeenCalledTimes(2);
+      expect(await liveAt(service)).toBe(at(SETTLE_MS));
     }
   });
 
   it("FRESH-04: a turn whose session can't be looked up refreshes nothing", async () => {
-    const { service, live, paseo: port, advance } = await quiet();
+    const { service, paseo: port, advance } = await quiet();
     vi.mocked(port.sessions).mockRejectedValue(new Error("Paseo is restarting"));
     await service.turnEnded(paseo, turn("a1"));
     await advance(10 * MINUTE);
-    expect(live).toHaveBeenCalledTimes(1);
+    expect(await liveAt(service)).toBe(at(0));
   });
 
   it("FRESH-01, GH-01: extra refreshes come at most once in 5 minutes; one due sooner waits, and the ones waiting go as one", async () => {
     const { service, live, advance } = await quiet();
     await service.turnEnded(paseo, turn("a1"));
     await advance(SETTLE_MS);
-    expect(live).toHaveBeenCalledTimes(2);
+    expect(await liveAt(service)).toBe(at(SETTLE_MS));
     await service.turnEnded(paseo, turn("a1"));
     await advance(MINUTE);
     await service.turnEnded(paseo, turn("a1"));
     // The last began at 0:30; it's 1:30.
     await advance(5 * MINUTE - MINUTE - 1);
-    expect(live).toHaveBeenCalledTimes(2);
+    expect(await liveAt(service)).toBe(at(SETTLE_MS));
     await advance(1);
-    expect(live).toHaveBeenCalledTimes(3);
+    expect(await liveAt(service)).toBe(at(SETTLE_MS + 5 * MINUTE));
     await advance(30 * MINUTE);
-    expect(live).toHaveBeenCalledTimes(3);
+    expect(await liveAt(service)).toBe(at(SETTLE_MS + 5 * MINUTE));
+    expect(live.mock.calls.length).toBeLessThanOrEqual(3);
   });
 
-  it("FRESH-04: a turn that an extra refresh already planned meets doesn't ask Paseo whose it was", async () => {
-    const { service, live, paseo: port, advance } = await quiet();
+  it("FRESH-04, GH-01: a turn that an extra refresh already planned meets doesn't ask Paseo whose it was", async () => {
+    const { service, paseo: port, advance } = await quiet();
     await service.turnEnded(paseo, turn("a1"));
     await advance(SETTLE_MS);
     await service.turnEnded(paseo, turn("a1"));
     await advance(MINUTE);
     // The next can't begin before 5:30, after this turn's 2:00.
     await service.turnEnded(paseo, turn("a1"));
-    expect(port.sessions).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(port.sessions).mock.calls.length).toBeLessThanOrEqual(2);
     await advance(10 * MINUTE);
-    expect(live).toHaveBeenCalledTimes(3);
+    expect(await liveAt(service)).toBe(at(SETTLE_MS + 5 * MINUTE));
   });
 
   it("FRESH-01, GH-01: ⟳ begun after a turn's refresh was due meets it, and doesn't count against the budget", async () => {
-    const { service, live, advance, jump } = await quiet();
+    const { service, advance, jump } = await quiet();
     await service.turnEnded(paseo, turn("a1"));
     jump(SETTLE_MS);
     await service.get("live");
     await advance(10 * MINUTE);
-    expect(live).toHaveBeenCalledTimes(2);
+    expect(await liveAt(service)).toBe(at(SETTLE_MS));
     await service.turnEnded(paseo, turn("a1"));
     await advance(SETTLE_MS);
-    expect(live).toHaveBeenCalledTimes(3);
+    expect(await liveAt(service)).toBe(at(2 * SETTLE_MS + 10 * MINUTE));
   });
 
   it("FRESH-01: while checks run on a PR of mine, the live feed refreshes every 5 minutes, until none do", async () => {
-    const { mock, live, start, advance } = onMockGitHub({ refreshMinutes: 60 });
+    const { service, mock, start, advance } = onMockGitHub({ refreshMinutes: 60 });
     await start();
     await advance(5 * MINUTE);
-    expect(live).toHaveBeenCalledTimes(2);
+    expect(await liveAt(service)).toBe(at(5 * MINUTE));
     Object.assign(mock.has, fixtureHas(GITHUB_HOST, new Date(START), { done: true }));
     await advance(5 * MINUTE);
-    expect(live).toHaveBeenCalledTimes(3);
+    expect(await liveAt(service)).toBe(at(10 * MINUTE));
     await advance(30 * MINUTE);
-    expect(live).toHaveBeenCalledTimes(3);
+    expect(await liveAt(service)).toBe(at(10 * MINUTE));
   });
 
   it("FRESH-01: the screen opening answers from the cache at once, refreshing a live feed 5 minutes old behind it", async () => {
-    const { service, live, jump } = await quiet();
+    const { service, jump } = await quiet();
     jump(5 * MINUTE - 1);
     expect((await service.get(undefined, false, undefined, true)).feeds.live.refreshing).toBe(false);
     jump(1);
     const opened = await service.get(undefined, false, undefined, true);
-    expect(opened.feeds.live).toMatchObject({ refreshing: true, fetchedAt: new Date(START).toISOString() });
+    expect(opened.feeds.live).toMatchObject({ refreshing: true, fetchedAt: at(0) });
     await settle();
-    expect(live).toHaveBeenCalledTimes(2);
+    expect(await liveAt(service)).toBe(at(5 * MINUTE));
   });
 
   it("FRESH-01, FRESH-04: the view says when the live feed next refreshes by itself, on its schedule or an extra refresh", async () => {
     const { service } = await quiet();
-    expect((await service.get(undefined, true)).feeds.live.nextAt).toBe(new Date(START + 60 * MINUTE).toISOString());
+    expect((await service.get(undefined, true)).feeds.live.nextAt).toBe(at(60 * MINUTE));
     await service.turnEnded(paseo, turn("a1"));
-    expect((await service.get(undefined, true)).feeds.live.nextAt).toBe(new Date(START + SETTLE_MS).toISOString());
+    expect((await service.get(undefined, true)).feeds.live.nextAt).toBe(at(SETTLE_MS));
   });
 });
 
@@ -240,7 +238,7 @@ describe("History's weeks", () => {
     const view = await service.get(undefined, false, "Asia/Tokyo");
     expect(shown(view)).toEqual([[[60, [61]]]]);
     await service.get(undefined, false, "Asia/Tokyo");
-    expect(history).toHaveBeenCalledTimes(2);
+    expect(history.mock.calls.length).toBeLessThanOrEqual(2);
   });
 });
 
@@ -249,20 +247,21 @@ describe("what I just did", () => {
   const ended = (mock: MockHost, change: EndedChange) => void (mock.has.live = { ...mock.has.live, ended: [change] });
 
   it("FRESH-03, ATT-22: a merge seen live counts for Wrap up at once and fetches History once, after GitHub caught up", async () => {
-    const { service, mock, history, start, advance } = onMockGitHub({ refreshMinutes: 10 });
+    const { service, mock, start, advance } = onMockGitHub({ refreshMinutes: 10 });
     ended(mock, endedModel(`${REPO}#77`, personAt("me"), { title: "Merged on GitHub", url: "u", head: "fix-77", mergedAt: at(0), closedAt: at(0) }));
     await start();
-    expect((await service.get()).ownClosed).toMatchObject([{ key: `${REPO}#77`, target: { headRefName: "fix-77" } }]);
-    expect(history).toHaveBeenCalledTimes(1);
+    const view = await service.get();
+    expect(view.ownClosed).toMatchObject([{ key: `${REPO}#77`, target: { headRefName: "fix-77" } }]);
+    expect(fetched(view)[1]).toBe(at(0));
     await advance(SETTLE_MS);
-    expect(history).toHaveBeenCalledTimes(2);
+    expect(fetched(await service.get(undefined, true))[1]).toBe(at(SETTLE_MS));
     // History's search still lacks it: no fetch on every refresh after that.
     await advance(30 * MINUTE);
-    expect(history).toHaveBeenCalledTimes(2);
+    expect(fetched(await service.get(undefined, true))[1]).toBe(at(SETTLE_MS));
   });
 
   it("FRESH-03: a merge History already lists, under its issue and in other case, fetches nothing more", async () => {
-    const { mock, history, start, advance } = onMockGitHub({ refreshMinutes: 10 });
+    const { service, mock, start, advance } = onMockGitHub({ refreshMinutes: 10 });
     mock.has.history = {
       ...mock.has.history,
       closed: [closedIssueModel(`${REPO}#40`, at(0), { title: "Backups", url: "u" })],
@@ -272,25 +271,22 @@ describe("what I just did", () => {
     ended(mock, endedModel(`${upper}#41`, null, { repo: upper, title: "Verify", url: "u", mergedAt: at(0), closedAt: at(0) }));
     await start();
     await advance(30 * MINUTE);
-    expect(history).toHaveBeenCalledTimes(1);
+    expect(fetched(await service.get(undefined, true))).toEqual([at(30 * MINUTE), at(0)]);
   });
 
   it("FRESH-02: an action's effect shows until a fetch begun after GitHub caught up, which follows by itself", async () => {
-    const { service, live, start, advance, jump } = onMockGitHub();
+    const { service, start, advance, jump } = onMockGitHub();
     await start();
     jump(1000);
-    const work = vi.fn(async () => {});
-    const after = await service.act(KEY, work, updating);
-    expect(work).toHaveBeenCalled();
+    const after = await service.act(KEY, async () => {}, updating);
     expect([after.pending, chipsOf(after, KEY)]).toEqual([1, expect.arrayContaining(["updating"])]);
     // A refresh begun within the 30 s GitHub's search takes can't show it yet.
     jump(10_000);
-    expect((await service.get("live")).pending).toBe(1);
-    expect(live).toHaveBeenCalledTimes(2);
+    const early = await service.get("live");
+    expect([early.pending, early.feeds.live.fetchedAt]).toEqual([1, at(11_000)]);
     await advance(20_000);
-    expect(live).toHaveBeenCalledTimes(3);
     const view = await service.get(undefined, true);
-    expect([view.pending, chipsOf(view, KEY)]).toEqual([0, expect.not.arrayContaining(["updating"])]);
+    expect([view.pending, chipsOf(view, KEY), view.feeds.live.fetchedAt]).toEqual([0, expect.not.arrayContaining(["updating"]), at(1000 + SETTLE_MS)]);
   });
 
   it("FRESH-02: while fetches keep failing, an effect stops showing after ten minutes", async () => {
@@ -311,19 +307,22 @@ describe("what I just did", () => {
     await advance(20_000);
     await service.act(KEY, async () => {}, { kind: "finished" });
     await advance(29_000);
-    expect([live.mock.calls.length, history.mock.calls.length]).toEqual([1, 1]);
+    expect(fetched(await service.get(undefined, true))).toEqual([at(0), at(0)]);
     await advance(1000);
-    expect([live.mock.calls.length, history.mock.calls.length]).toEqual([2, 2]);
+    expect(fetched(await service.get(undefined, true))).toEqual([at(50_000), at(50_000)]);
+    expect(live.mock.calls.length).toBeLessThanOrEqual(2);
+    expect(history.mock.calls.length).toBeLessThanOrEqual(2);
     // Merged into History as it will be fetched, until it is.
     expect((await service.get(undefined, true)).pending).toBe(0);
   });
 
   it("FRESH-02: a failed action changes nothing and follows up with nothing", async () => {
-    const { service, live, start, advance } = onMockGitHub();
+    const { service, start, advance } = onMockGitHub();
     await start();
     await expect(service.act(KEY, () => Promise.reject(new Error("no")), updating)).rejects.toThrow("no");
     await advance(MINUTE);
-    expect([live.mock.calls.length, (await service.get(undefined, true)).pending]).toEqual([1, 0]);
+    const view = await service.get(undefined, true);
+    expect([view.feeds.live.fetchedAt, view.pending]).toEqual([at(0), 0]);
   });
 });
 
@@ -391,35 +390,46 @@ describe("which view is newer", () => {
   });
 });
 
+// The service on the mock GitHub, keeping its state in files of its own, and what it shows started again from them.
+async function onFiles() {
+  const files = await inFiles();
+  const h = onMockGitHub({}, { files });
+  await h.start();
+  // Once what the start saved is written: saves go in turn.
+  await h.service.setScopes([]);
+  return { ...h, files };
+}
+async function afterRestart(h: Pick<Harness, "restarted">) {
+  const again = h.restarted();
+  await again.start();
+  return again.get(undefined, true);
+}
+const shownIn = (view: AttentionView) => view.doing.flatMap((section) => section.items.map((item) => item.key));
+
 describe("saving", () => {
   it("ATT-08: saves go one at a time, so an older snapshot never lands last, even after Undo", async () => {
-    const { service, store, saved, start } = onMockGitHub();
-    await start();
-    const before = saved.length;
+    const h = await onFiles();
     const held = deferred();
-    vi.mocked(store.saveState).mockImplementationOnce(async (state) => {
-      saved.push(structuredClone(state));
+    vi.mocked(h.store.saveState).mockImplementationOnce(async (state) => {
       await held.promise;
+      await h.files.saveState(state);
     });
-    const dismissing = service.dismiss(KEY);
+    const dismissing = h.service.dismiss(KEY);
     await settle();
-    const undoing = service.undismiss(KEY);
+    const undoing = h.service.undismiss(KEY);
     await settle();
-    expect(saved.length).toBe(before + 1);
-    expect(saved.at(-1)!.dismissed[KEY]).toBeDefined();
     held.resolve();
     await Promise.all([dismissing, undoing]);
-    expect(saved.length).toBe(before + 2);
-    expect(saved.at(-1)!.dismissed).toEqual({});
+    expect(shownIn(await afterRestart(h))).toContain(KEY);
   });
 
   it("ATT-08: a failed save doesn't stop the next one", async () => {
-    const { service, store, saved, start } = onMockGitHub();
-    await start();
-    vi.mocked(store.saveState).mockRejectedValueOnce(new Error("disk full"));
-    await expect(service.dismiss(KEY)).rejects.toThrow("disk full");
-    await service.setScopes(["Backend"]);
-    expect(saved.at(-1)!).toMatchObject({ scopes: ["Backend"], dismissed: { [KEY]: expect.anything() } });
+    const h = await onFiles();
+    vi.mocked(h.store.saveState).mockRejectedValueOnce(new Error("disk full"));
+    await expect(h.service.dismiss(KEY)).rejects.toThrow("disk full");
+    await h.service.setScopes(["Backend"]);
+    const view = await afterRestart(h);
+    expect([view.scopes, shownIn(view).includes(KEY), view.dismissed.doing]).toEqual([["Backend"], false, 1]);
   });
 
   it("HIS-07: History's filter answers with Reviewed and Changed by others shown, and they stay shown after a restart", async () => {
@@ -433,34 +443,36 @@ describe("kept worktrees", () => {
   const target = { itemKey: KEY, agentIds: ["a1"], keys: [KEY], title: "Fix VAT", repo: REPO, number: 101, kind: "pr" as const };
   const paseo = {} as Parameters<AttentionService["archive"]>[0];
   const kept = { workspaceId: "w1", name: "Fix VAT", reason: "session" as const, detail: "Fix flaky test", agentId: "a2", sessionIds: ["a1"] };
+  const rows = (view: AttentionView) => (view.kept ?? []).map(({ name, reason, detail, title }) => ({ name, reason, detail, title }));
 
-  it("ATT-22: a worktree that stays keeps its row, saying why, until it's archived anywhere", async () => {
-    const h = onMockGitHub();
+  it("ATT-22: a worktree that stays keeps its row, saying why, after a restart too, until it's archived anywhere", async () => {
+    const h = await onFiles();
     h.paseo.archive = async () => ({ ok: true, kept: [kept], archivedAgents: [], archivedWorkspaces: [] });
-    await h.start();
     const { view } = await h.service.archive(paseo, [target], false);
-    expect(view.kept).toEqual([
-      { workspaceId: "w1", name: "Fix VAT", reason: "session", detail: "Fix flaky test", agentId: "a2", itemKey: KEY, title: "Fix VAT", repo: REPO, number: 101, kind: "pr", at: expect.any(String) },
-    ]);
-    expect(h.saved.at(-1)?.kept).toHaveLength(1);
+    const row = { name: "Fix VAT", reason: "session", detail: "Fix flaky test", title: "Fix VAT" };
+    expect(rows(view)).toEqual([row]);
+    expect(rows(await afterRestart(h))).toEqual([row]);
     await h.service.forgetKept("w1");
-    expect(h.saved.at(-1)?.kept).toEqual([]);
+    expect(rows(await afterRestart(h))).toEqual([]);
   });
 
-  it("ATT-22: tried again, a kept row goes once its worktree does, or stays with the new reason; Dismiss leaves the worktree", async () => {
+  it("ATT-22: tried again, a kept row stays with the new reason, or goes once its worktree does; Dismiss leaves the worktree", async () => {
     const h = onMockGitHub();
-    const archive = vi.fn<Port["paseo"]["archive"]>(async () => ({ ok: true, kept: [kept], archivedAgents: [], archivedWorkspaces: [] }));
-    h.paseo.archive = archive;
+    // Paseo: archiving sessions leaves the worktree; archiving the worktree is refused while busy, unless confirmed.
+    const archived: string[] = [];
+    h.paseo.archive = async (_paseo, agentIds, confirm, _terminals, worktrees) => {
+      if (!worktrees.length) return { ok: true, kept: [kept], archivedAgents: agentIds, archivedWorkspaces: [] };
+      if (!confirm) return { ok: true, kept: [{ ...kept, reason: "refused", detail: "busy", agentId: undefined, sessionIds: [] }], archivedAgents: [], archivedWorkspaces: [] };
+      archived.push(...worktrees);
+      return { ok: true, kept: [], archivedAgents: [], archivedWorkspaces: worktrees };
+    };
     await h.start();
     await h.service.archive(paseo, [target], false);
-    archive.mockResolvedValueOnce({ ok: true, kept: [{ ...kept, reason: "refused", detail: "busy", agentId: undefined, sessionIds: [] }], archivedAgents: [], archivedWorkspaces: [] });
-    const again = await h.service.archiveWorktree(paseo, "w1", true, ["t1"]);
-    expect(archive).toHaveBeenLastCalledWith(paseo, [], true, ["t1"], ["w1"]);
-    expect(again.view.kept).toMatchObject([{ workspaceId: "w1", reason: "refused", detail: "busy", itemKey: KEY }]);
-    archive.mockResolvedValueOnce({ ok: true, kept: [], archivedAgents: [], archivedWorkspaces: [] });
-    expect((await h.service.archiveWorktree(paseo, "w1", false)).view.kept).toEqual([]);
+    expect((await h.service.archiveWorktree(paseo, "w1", false)).view.kept).toMatchObject([{ name: "Fix VAT", reason: "refused", detail: "busy" }]);
+    expect((await h.service.archiveWorktree(paseo, "w1", true, ["t1"])).view.kept).toEqual([]);
     await h.service.archive(paseo, [target], false);
     expect((await h.service.dismissKept("w1")).kept).toEqual([]);
+    expect(archived).toEqual(["w1"]);
   });
 
   it("ATT-22: a worktree Paseo archived while an archive still ran gets no kept row afterwards", async () => {
@@ -620,17 +632,16 @@ describe("asking to close an issue", () => {
 
   it("ATT-24: Undo after the close settled fetches History, which asks again", async () => {
     const issue = open();
-    const { service, history, start, advance } = onIssue([merged(901, "2026-11-12T10:00:00Z")], issue);
+    const { service, start, advance } = onIssue([merged(901, "2026-11-12T10:00:00Z")], issue);
     await start();
     await service.act(ISSUE, async () => {}, { kind: "finished" });
     issue.open = false;
     await advance(SETTLE_MS + 1);
-    const fetched = history.mock.calls.length;
     issue.open = true;
     await service.act(ISSUE, async () => {}, null);
     await advance(SETTLE_MS + 1);
-    expect(history.mock.calls.length).toBeGreaterThan(fetched);
-    expect(asked(await service.get(undefined, true))).toEqual([[ISSUE, [901]]]);
+    const view = await service.get(undefined, true);
+    expect([view.feeds.history.fetchedAt, asked(view)]).toEqual([at(2 * SETTLE_MS + 1), [[ISSUE, [901]]]]);
   });
 
   it("ATT-24, GH-01: the live refresh looks the asked issue up again: a PR opened for it since stops the question", async () => {

@@ -126,6 +126,7 @@ export type HarnessOptions = {
   // Files to keep config and state in, in place of `config` and `state`.
   files?: Store;
 };
+export type Harness = ReturnType<typeof harness>;
 export function harness(config: Record<string, unknown> = {}, { others = [], adapters = [], mocks: making, state = {}, gitHub, files }: HarnessOptions = {}) {
   let now = START;
   let timers: { at: number; run: () => void }[] = [];
@@ -198,15 +199,19 @@ export function harness(config: Record<string, unknown> = {}, { others = [], ada
   };
 }
 
+// Files of their own for a test to keep config and state in, with `state` as state.json, if any.
+export async function inFiles(state?: unknown): Promise<Store> {
+  const dir = await mkdtemp(join(tmpdir(), "attention-span-"));
+  onTestFinished(() => rm(dir, { recursive: true, force: true }));
+  if (state !== undefined) await writeFile(join(dir, "state.json"), JSON.stringify(state));
+  return createStore(dir);
+}
+
 // Files with state.json as an earlier version saved it, from server/fixtures, changed by `change` [PRIV-01]: "before-hosts"
 // from before versions and other sources, with one of everything it keeps; "earlier" keeping dismissals by a card's leader
 // and what I just did by the card it was done from.
 export async function savedBy(name: "before-hosts" | "earlier", change: (state: Record<string, unknown>) => unknown = (state) => state): Promise<Store> {
-  const dir = await mkdtemp(join(tmpdir(), "attention-span-"));
-  onTestFinished(() => rm(dir, { recursive: true, force: true }));
-  const state = JSON.parse(await readFile(join(import.meta.dirname, "fixtures", `${name}.json`), "utf8")) as Record<string, unknown>;
-  await writeFile(join(dir, "state.json"), JSON.stringify(change(state)));
-  return createStore(dir);
+  return inFiles(change(JSON.parse(await readFile(join(import.meta.dirname, "fixtures", `${name}.json`), "utf8")) as Record<string, unknown>));
 }
 
 // ---- GitHub and another source ----
