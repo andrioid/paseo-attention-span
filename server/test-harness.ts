@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { onTestFinished, vi } from "vitest";
@@ -205,13 +205,6 @@ export async function inFiles(state?: unknown): Promise<Store> {
   onTestFinished(() => rm(dir, { recursive: true, force: true }));
   if (state !== undefined) await writeFile(join(dir, "state.json"), JSON.stringify(state));
   return createStore(dir);
-}
-
-// Files with state.json as an earlier version saved it, from server/fixtures, changed by `change` [PRIV-01]: "before-hosts"
-// from before versions and other sources, with one of everything it keeps; "earlier" keeping dismissals by a card's leader
-// and what I just did by the card it was done from.
-export async function savedBy(name: "before-hosts" | "earlier", change: (state: Record<string, unknown>) => unknown = (state) => state): Promise<Store> {
-  return inFiles(change(JSON.parse(await readFile(join(import.meta.dirname, "fixtures", `${name}.json`), "utf8")) as Record<string, unknown>));
 }
 
 // ---- GitHub and another source ----
