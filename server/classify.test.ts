@@ -435,6 +435,7 @@ describe("drafts", () => {
   it.each<[string, Partial<Change>, Change["checks"], string[]]>([
     ["PRS-11: a healthy draft offers Ready for review", {}, "passing", ["Ready for review"]],
     ["PRS-11: so does one whose CI runs", {}, "pending", ["Ready for review"]],
+    ["PRS-11: an approved, passing one is still a draft: Ready for review, never Merge", { decision: "approved", autoMergeAllowed: true }, "passing", ["Ready for review"]],
     ["PRS-11: a failing one, Fix and Rerun", {}, "failing", ["Fix CI", "Rerun failed jobs"]],
     ["PRS-11: a conflicting one, Rebase", { conflicts: true }, "passing", ["Rebase"]],
     ["PRS-07: one untouched for 30 days, Refresh and Close", { updatedAt: daysAgo(60), conflicts: true }, "passing", ["Refresh draft", "Close draft"]],
@@ -1152,7 +1153,7 @@ describe("every state of my PRs", () => {
       for (const requested of [[], [bob]]) for (const checking of [false, true]) situations.push({ draft, autoMergeAllowed, autoMerge, requested, checking });
   const unknown = (state: Partial<Change>) => state.checking || [state.checks, state.decision, state.conflicts, state.mergeBlocked, state.behindBy].includes(undefined);
 
-  it("ATT-02, PRS-04, PRS-10: each is on the screen, and none whose verdict isn't known is offered Merge or Auto-merge", async () => {
+  it("ATT-02, PRS-04, PRS-10, PRS-11: each is on the screen, and neither a draft nor one whose verdict isn't known is offered Merge or Auto-merge", async () => {
     const offered = { Merge: 0, "Auto-merge": 0 };
     for (const situation of situations) {
       const states = facts.map((fact) => ({ ...situation, ...fact }));
@@ -1160,7 +1161,7 @@ describe("every state of my PRs", () => {
       expect(shown.size).toBe(states.length);
       for (const [index, state] of states.entries())
         for (const offer of shown.get(index + 1)!.filter((offer) => offer === "Merge" || offer === "Auto-merge")) {
-          expect(unknown(state), JSON.stringify(state)).toBe(false);
+          expect(unknown(state) || state.draft, JSON.stringify(state)).toBe(false);
           offered[offer]++;
         }
     }
