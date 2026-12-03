@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { check, gitHub } from "../server/github/fake";
 import { type MockHas, mockAdapter, mockHost } from "../server/mock/source";
 import { QueryObserver } from "@tanstack/react-query";
-import { type Item, type ItemDetails, itemSessions } from "../shared/attention";
+import { type AttentionView, type Item, type ItemDetails, itemSessions } from "../shared/attention";
 import { failingList, groupLabel, rerunHistory, summarizeRerun } from "../shared/checks";
 import { linkList, shortValue } from "../shared/format";
 import { placeText } from "../shared/places";
@@ -534,6 +534,17 @@ describe("a card's place and fields", () => {
     };
     expect([1, 2, 3, 4, 5].map(place)).toEqual(["shop", "acme/shop", "app", "me/sub/app", "acme/app"]);
     expect(placeText("me/shop", null)).toEqual({ owner: "me/", name: "shop" });
+  });
+
+  it.each([
+    ["from an older server, which sends my GitHub login alone", ({ logins: _, ...view }: AttentionView) => view],
+    ["where the view's logins and login differ, by its logins", (view: AttentionView) => ({ ...view, login: "acme" })],
+  ])("ATT-05: %s, my GitHub repository is named without its owner, and another's with it", async (_what, viewAs) => {
+    site.pr(1, { repo: "me/shop" });
+    site.pr(2, { repo: "acme/shop" });
+    const a = await app({ viewAs });
+    const place = (number: number) => Object.values(placeText(shown(a, number).repo, a.view())).join("");
+    expect([1, 2].map(place)).toEqual(["shop", "acme/shop"]);
   });
 
   it("NXT-10: a field's value on a card drops its leading emoji and its note in brackets, unless nothing's left", async () => {

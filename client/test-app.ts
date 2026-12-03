@@ -145,11 +145,13 @@ export interface AppOptions {
   adapters?: Adapter[];
   // Paseo's projects, by their GitHub repository.
   projects?: string[];
+  // The view as another version of the plugin's server sends it, made from this one's.
+  viewAs?: (view: AttentionView) => unknown;
 }
 
 // The app, open on the screen, on a plugin with an empty settings folder but `config`. A request can be held before it
 // reaches the server, to look at the screen while it runs.
-export async function app({ config = {}, projects = ["acme/shop"], adapters = [] }: AppOptions = {}) {
+export async function app({ config = {}, projects = ["acme/shop"], adapters = [], viewAs }: AppOptions = {}) {
   const server = await plugin({ config, adapters: [gitHubOnGh(Date.now), ...adapters] });
   const paseo = madeUpPaseo(projects);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -158,7 +160,8 @@ export async function app({ config = {}, projects = ["acme/shop"], adapters = []
     const held = holds.get(method);
     holds.delete(method);
     if (held?.when === "sent") await held.gate;
-    const answer = await server.ask(method, input as object, paseo.api);
+    const sent = await server.ask(method, input as object, paseo.api);
+    const answer = viewAs && method === rpc.getAttention.name ? viewAs(sent as AttentionView) : sent;
     if (held?.when === "answered") await held.gate;
     return answer;
   };
