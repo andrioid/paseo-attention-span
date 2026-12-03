@@ -18,7 +18,8 @@ function settings(on: boolean) {
   client.setQueryData(SETUP_QUERY_KEY, setup(on));
   let revision = 0;
   const waiting: { tap: HostTap; resolve: (switched: HostSwitched) => void; reject: (error: Error) => void }[] = [];
-  const options = switchHostMutation(client, (tap) => new Promise((resolve, reject) => void waiting.push({ tap, resolve, reject })));
+  let asked: HostTap | undefined;
+  const options = switchHostMutation(client, (tap) => new Promise((resolve, reject) => void ((asked = tap), waiting.push({ tap, resolve, reject }))));
   return {
     client,
     waiting,
@@ -43,6 +44,8 @@ function settings(on: boolean) {
       return { on, busy };
     },
     revision: () => client.getQueryData<AttentionView>(VIEW_QUERY_KEY)?.revision,
+    // Where the last save sent to the server asks the switch to be.
+    asked: () => asked?.on,
   };
 }
 
@@ -82,11 +85,12 @@ describe("switching a host", () => {
   });
 
   it("SRC-07, FRESH-04: quick taps go one after the other, and the last one is what's left", async () => {
-    const { tap, waiting, answer, shows, revision } = settings(true);
+    const { tap, answer, asked, shows, revision } = settings(true);
     for (const on of [false, true, false]) void tap(on);
     await settle();
+    // Each save held, the next tap's isn't sent; once it's answered, the next one asks for that tap's state.
     for (const answered of [false, true, false]) {
-      expect(waiting).toHaveLength(1);
+      expect(asked()).toBe(answered);
       expect(shows().busy).toBe(true);
       await answer();
       expect(shows().on).toBe(answered);
