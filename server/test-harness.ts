@@ -309,3 +309,46 @@ export const doing = (view: AttentionView) => view.doing.flatMap((section) => se
 export const finished = (view: AttentionView) => view.history.filter((item) => item.section === "done").map((item) => item.key);
 export const notes = (view: AttentionView) => view.history.filter((item) => item.section === "changed");
 export const notedOn = (view: AttentionView) => notes(view).map((item) => `${item.repo}#${item.number}`);
+
+// ---- The plugin as Paseo runs it ----
+
+// The plugin from index.server.ts, as Paseo starts it, with a settings folder of its own, `config` as its config.json and
+// `state`, if any, as its state.json; as a preview with `fixture`. Its hosts are `adapters`' only, so no CLI of a system
+// runs. Paseo's home and CLI are in `dir`, as a test makes them: until it does, there's none, so Paseo's own is never
+// asked. Started again in an earlier one's `dir`, it's as after a restart. Requests and events come with `paseo` as the
+// app's or daemon's connection.
+type Handler = (input: unknown, context: { paseo: unknown }) => unknown;
+type PluginOptions = { config?: unknown; state?: unknown; fixture?: boolean; adapters?: Adapter[]; dir?: string };
+export async function plugin({ config = {}, state, fixture = false, adapters = [], dir: again }: PluginOptions = {}) {
+  vi.resetModules();
+  const dir = again ?? (await mkdtemp(join(tmpdir(), "attention-span-")));
+  if (!again) await writeFile(join(dir, "config.json"), JSON.stringify(config));
+  if (state !== undefined) await writeFile(join(dir, "state.json"), JSON.stringify(state));
+  vi.stubEnv("PASEO_ATTENTION_SPAN_DIR", dir);
+  vi.stubEnv("PASEO_ATTENTION_SPAN_FIXTURE", fixture ? "1" : "");
+  vi.stubEnv("PASEO_HOME", join(dir, "paseo-home"));
+  vi.stubEnv("PASEO_CLI", join(dir, "paseo"));
+  vi.doMock("./port", async (original) => {
+    const port = await original<typeof import("./port")>();
+    return { ...port, realPort: (store: Store) => ({ ...port.realPort(store), adapters }) };
+  });
+  const handlers = new Map<string, Handler>();
+  const events = new Map<string, Handler>();
+  const { default: contribute } = await import("../index.server");
+  const stop = contribute({
+    handle: (rpc: { name: string }, handler: Handler) => void handlers.set(rpc.name, handler),
+    on: (name: string, handler: Handler) => void events.set(name, handler),
+  } as never);
+  onTestFinished(async () => {
+    stop();
+    vi.unstubAllEnvs();
+    vi.doUnmock("./port");
+    await settle();
+    await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+  });
+  return {
+    dir,
+    ask: async <T = unknown>(name: string, input: object = {}, paseo: unknown = {}) => (await handlers.get(name)!(input, { paseo })) as T,
+    emit: (name: string, payload: object, paseo: unknown = {}) => events.get(name)!(payload, { paseo }),
+  };
+}

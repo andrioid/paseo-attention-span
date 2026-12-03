@@ -3,8 +3,12 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
-import { archiveSessions } from "./archive";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import type { AttentionView } from "../shared/attention";
+import type { ArchiveOutcome, ArchiveTarget } from "../shared/archive";
+import { GITHUB_HOST } from "../shared/identity";
+import { mockAdapter, mockHost } from "./mock/source";
+import { plugin } from "./test-harness";
 
 type Paseo = PluginHandlerContext["paseo"];
 
@@ -16,6 +20,9 @@ interface FakeWorkspace {
   gitRuntime?: { isDirty: boolean | null; aheadOfOrigin: number | null; currentBranch: string };
 }
 
+// Archiving from Wrap up, as the app asks the plugin: a row's sessions, or a worktree that stayed tried again on its own
+// [ATT-22]. Paseo is made up; git is real.
+
 // Paseo's agents, workspaces and terminals, as far as archiving uses them, recording what it archived.
 // Terminals are "id" in w1, or "id@w2" in another workspace.
 // An agent's `parent` is the session that started it, as Paseo labels it. Lists come `pageSize` agents a page, archived ones
@@ -25,6 +32,7 @@ function paseoFor(agents: FakeAgent[], workspaces: FakeWorkspace[], terminals: s
   const archivedAgents: string[] = [];
   const archivedWorkspaces: string[] = [];
   const api = {
+    projects: { list: async () => ({ projects: [] }) },
     agents: {
       list: async (options?: { filter?: { includeArchived?: boolean }; page?: { cursor?: string } }) => {
         const listed = agents.filter((agent) => options?.filter?.includeArchived || !agent.archivedAt);
@@ -82,6 +90,22 @@ function clone(): string {
   git(work, "push", "-u", "origin", "HEAD");
   return work;
 }
+// The plugin, once per test, on a GitHub with nothing on it.
+const onGitHub = () => plugin({ adapters: [mockAdapter("github", Date.now, { hosts: [mockHost("github", GITHUB_HOST, Date.now)] })] });
+let started: ReturnType<typeof plugin> | undefined;
+beforeEach(() => void (started = undefined));
+const row = (agentIds: string[]): ArchiveTarget => ({ itemKey: "acme/shop#7", agentIds, keys: ["acme/shop#7"], title: "Split invoice PDF", repo: "acme/shop", number: 7, kind: "pr" });
+// What Archive on a Wrap up row with these sessions answers, confirmed or not, with the terminals the sheet named; or on
+// the kept worktree, where one is given. And the kept rows Wrap up shows after.
+async function archive(paseo: Paseo, agentIds: string[], confirm: boolean, terminals: string[] = [], [workspaceId]: string[] = []) {
+  const { ask } = await (started ??= onGitHub());
+  const { view: _, ...outcome } = workspaceId
+    ? await ask<ArchiveOutcome>("attention.archive-worktree", { workspaceId, confirm, terminals }, paseo)
+    : await ask<ArchiveOutcome>("attention.archive", { targets: [row(agentIds)], confirm, terminals }, paseo);
+  return outcome;
+}
+const keptRows = async (paseo: Paseo) =>
+  ((await (await started!).ask<AttentionView>("attention.get", { cached: true }, paseo)).kept ?? []).map(({ workspaceId, reason, detail, itemKey }) => ({ workspaceId, reason, detail, itemKey }));
 const commit = (work: string, file: string) => (writeFileSync(join(work, file), file), git(work, "add", "."), git(work, "commit", "-m", file));
 
 describe("what git says archiving would lose", () => {
@@ -89,7 +113,7 @@ describe("what git says archiving would lose", () => {
   // agrees.
   async function asks(directory: string) {
     const { paseo } = paseoFor([{ id: "a1", workspaceId: "w1" }], [{ id: "w1", workspaceKind: "worktree", workspaceDirectory: directory }]);
-    const outcome = await archiveSessions(paseo, ["a1"], false);
+    const outcome = await archive(paseo, ["a1"], false);
     return outcome.ok ? null : outcome.reason === "unsaved" ? outcome.sessions[0] : outcome;
   }
 
@@ -124,7 +148,7 @@ describe("archive safety", () => {
 
   it("ATT-22: a clean single session archives its agent and its own worktree", async () => {
     const { paseo, archivedAgents, archivedWorkspaces } = paseoFor([{ id: "a1", workspaceId: "w1" }], [worktree({ workspaceDirectory: clone() })]);
-    expect(await archiveSessions(paseo, ["a1"], false)).toEqual({ ok: true, kept: [], archivedAgents: ["a1"], archivedWorkspaces: ["w1"] });
+    expect(await archive(paseo, ["a1"], false)).toEqual({ ok: true, kept: [], archivedAgents: ["a1"], archivedWorkspaces: ["w1"] });
     expect(archivedAgents).toEqual(["a1"]);
     expect(archivedWorkspaces).toEqual(["w1"]);
   });
@@ -134,26 +158,26 @@ describe("archive safety", () => {
     writeFileSync(join(work, "a.txt"), "changed\nand more\n");
     writeFileSync(join(work, "late.txt"), "edited after Paseo looked\n");
     const { paseo, archivedAgents } = paseoFor([{ id: "a1", workspaceId: "w1" }], [worktree({ workspaceDirectory: work, title: "Split invoice PDF" })]);
-    expect(await archiveSessions(paseo, ["a1"], false)).toMatchObject({
+    expect(await archive(paseo, ["a1"], false)).toMatchObject({
       ok: false,
       reason: "unsaved",
       sessions: [{ agentId: "a1", files: 2, added: 2, deleted: 1 }],
       leaving: ["Split invoice PDF"],
     });
     expect(archivedAgents).toEqual([]);
-    expect(await archiveSessions(paseo, ["a1"], true)).toEqual({ ok: true, kept: [], archivedAgents: ["a1"], archivedWorkspaces: ["w1"] });
+    expect(await archive(paseo, ["a1"], true)).toEqual({ ok: true, kept: [], archivedAgents: ["a1"], archivedWorkspaces: ["w1"] });
     expect(archivedAgents).toEqual(["a1"]);
   });
 
   it("ATT-22: without a directory, Paseo's snapshot decides, and an unknown ahead count asks first", async () => {
     const unknownAhead = paseoFor([{ id: "a1", workspaceId: "w1" }], [worktree({ gitRuntime: { isDirty: false, aheadOfOrigin: null, currentBranch: "b" } })]);
-    expect(await archiveSessions(unknownAhead.paseo, ["a1"], false)).toMatchObject({ ok: false, reason: "unsaved", sessions: [{ unknown: true }] });
+    expect(await archive(unknownAhead.paseo, ["a1"], false)).toMatchObject({ ok: false, reason: "unsaved", sessions: [{ unknown: true }] });
     expect(unknownAhead.archivedAgents).toEqual([]);
   });
 
   it("ATT-22: a local checkout's workspace is never archived", async () => {
     const { paseo, archivedAgents, archivedWorkspaces } = paseoFor([{ id: "a1", workspaceId: "w1" }], [{ id: "w1", workspaceKind: "local_checkout" }]);
-    expect(await archiveSessions(paseo, ["a1"], false)).toMatchObject({ archivedAgents: ["a1"], archivedWorkspaces: [] });
+    expect(await archive(paseo, ["a1"], false)).toMatchObject({ archivedAgents: ["a1"], archivedWorkspaces: [] });
     expect(archivedAgents).toEqual(["a1"]);
     expect(archivedWorkspaces).toEqual([]);
   });
@@ -166,7 +190,7 @@ describe("archive safety", () => {
       ],
       [worktree({ title: "Round prices" })],
     );
-    expect(await archiveSessions(shared.paseo, ["a1"], false)).toEqual({
+    expect(await archive(shared.paseo, ["a1"], false)).toEqual({
       ok: true,
       kept: [{ workspaceId: "w1", name: "Round prices", reason: "session", detail: "Fix flaky test", agentId: "a2", sessionIds: ["a1"] }],
       archivedAgents: ["a1"],
@@ -174,6 +198,7 @@ describe("archive safety", () => {
     });
     expect(shared.archivedAgents).toEqual(["a1"]);
     expect(shared.archivedWorkspaces).toEqual([]);
+    expect(await keptRows(shared.paseo)).toEqual([{ workspaceId: "w1", reason: "session", detail: "Fix flaky test", itemKey: "acme/shop#7" }]);
   });
 
   it("ATT-22: a session's sub-agents, and theirs, go with it and don't keep its worktree", async () => {
@@ -186,7 +211,7 @@ describe("archive safety", () => {
       ],
       [worktree({ workspaceDirectory: clone() }), { id: "w2", workspaceKind: "worktree" }],
     );
-    const outcome = await archiveSessions(paseo, ["a1"], false);
+    const outcome = await archive(paseo, ["a1"], false);
     expect(outcome).toMatchObject({ ok: true, kept: [], archivedWorkspaces: ["w1"] });
     expect(outcome.ok && outcome.archivedAgents.sort()).toEqual(["a1", "elsewhere", "nested", "review"]);
     expect(archivedAgents.sort()).toEqual(["a1", "elsewhere", "nested", "review"]);
@@ -205,7 +230,7 @@ describe("archive safety", () => {
       [],
       1,
     );
-    expect(await archiveSessions(paseo, ["a1"], false)).toMatchObject({ ok: true, kept: [{ reason: "session", agentId: "a2" }] });
+    expect(await archive(paseo, ["a1"], false)).toMatchObject({ ok: true, kept: [{ reason: "session", agentId: "a2" }] });
     expect(archivedWorkspaces).toEqual([]);
   });
 
@@ -218,7 +243,7 @@ describe("archive safety", () => {
       ],
       [worktree()],
     );
-    expect(await archiveSessions(paseo, ["a1"], true)).toEqual({ ok: false, reason: "working", message: "Run checks is still working" });
+    expect(await archive(paseo, ["a1"], true)).toEqual({ ok: false, reason: "working", message: "Run checks is still working" });
     expect(archivedAgents).toEqual([]);
   });
 
@@ -239,7 +264,7 @@ describe("archive safety", () => {
             },
           }
         : ref(id)) as typeof ref;
-    await expect(archiveSessions(paseo, ["a1"], false)).rejects.toThrow("Couldn't archive Review PR 46: busy");
+    await expect(archive(paseo, ["a1"], false)).rejects.toThrow("Couldn't archive Review PR 46: busy");
     expect(archivedAgents).toEqual([]);
   });
 
@@ -251,7 +276,7 @@ describe("archive safety", () => {
       ],
       [worktree({ workspaceDirectory: clone() })],
     );
-    expect(await archiveSessions(paseo, ["a1"], false)).toMatchObject({ ok: true, kept: [] });
+    expect(await archive(paseo, ["a1"], false)).toMatchObject({ ok: true, kept: [] });
     expect(archivedAgents.sort()).toEqual(["a1", "review"]);
   });
 
@@ -264,7 +289,7 @@ describe("archive safety", () => {
         ],
         [worktree()],
       );
-      expect(await archiveSessions(paseo, ["a1"], true)).toMatchObject({ ok: false, reason: "working", message: expect.stringMatching(/^Review PR 46 is (still working|waiting on a permission)$/) });
+      expect(await archive(paseo, ["a1"], true)).toMatchObject({ ok: false, reason: "working", message: expect.stringMatching(/^Review PR 46 is (still working|waiting on a permission)$/) });
       expect(archivedAgents).toEqual([]);
     }
   });
@@ -281,7 +306,7 @@ describe("archive safety", () => {
       if (++calls > 1) agents[1].status = "running";
       return list(...args);
     }) as typeof list;
-    expect(await archiveSessions(paseo, ["a1"], false)).toEqual({ ok: false, reason: "working", message: "Review PR 46 is working again" });
+    expect(await archive(paseo, ["a1"], false)).toEqual({ ok: false, reason: "working", message: "Review PR 46 is working again" });
     expect(archivedAgents).toEqual([]);
   });
 
@@ -293,13 +318,13 @@ describe("archive safety", () => {
       ],
       [worktree()],
     );
-    expect(await archiveSessions(paseo, ["a1"], true)).toEqual({ ok: false, reason: "working", message: "Review PR 46 is still working" });
+    expect(await archive(paseo, ["a1"], true)).toEqual({ ok: false, reason: "working", message: "Review PR 46 is still working" });
     expect(archivedAgents).toEqual([]);
   });
 
   it("ATT-22: open terminals are named first, and close with the worktree once confirmed", async () => {
     const { paseo, archivedAgents, archivedWorkspaces } = paseoFor([{ id: "a1", workspaceId: "w1" }], [worktree({ workspaceDirectory: clone() })], ["t1", "t2"]);
-    expect(await archiveSessions(paseo, ["a1"], false)).toEqual({
+    expect(await archive(paseo, ["a1"], false)).toEqual({
       ok: false,
       reason: "unsaved",
       sessions: [{ agentId: "a1", title: "Session", branch: "b", terminals: ["t1 shell", "t2 shell"] }],
@@ -307,7 +332,7 @@ describe("archive safety", () => {
       leaving: ["b"],
     });
     expect(archivedAgents).toEqual([]);
-    expect(await archiveSessions(paseo, ["a1"], true, ["t1", "t2"])).toEqual({ ok: true, kept: [], archivedAgents: ["a1"], archivedWorkspaces: ["w1"] });
+    expect(await archive(paseo, ["a1"], true, ["t1", "t2"])).toEqual({ ok: true, kept: [], archivedAgents: ["a1"], archivedWorkspaces: ["w1"] });
     expect(archivedAgents).toEqual(["a1"]);
     expect(archivedWorkspaces).toEqual(["w1"]);
   });
@@ -316,16 +341,16 @@ describe("archive safety", () => {
     const work = clone();
     writeFileSync(join(work, "late.txt"), "late\n");
     const { paseo } = paseoFor([{ id: "a1", workspaceId: "w1" }], [worktree({ workspaceDirectory: work })], ["t1"]);
-    expect(await archiveSessions(paseo, ["a1"], false)).toMatchObject({ reason: "unsaved", sessions: [{ agentId: "a1", files: 1, terminals: ["t1 shell"] }], terminals: ["t1"] });
+    expect(await archive(paseo, ["a1"], false)).toMatchObject({ reason: "unsaved", sessions: [{ agentId: "a1", files: 1, terminals: ["t1 shell"] }], terminals: ["t1"] });
   });
 
   it("ATT-22: a terminal opened after the sheet asks again, still naming the unsaved work", async () => {
     const work = clone();
     writeFileSync(join(work, "late.txt"), "late\n");
     const { paseo, archivedAgents, open } = paseoFor([{ id: "a1", workspaceId: "w1" }], [worktree({ workspaceDirectory: work })], ["t1"]);
-    await archiveSessions(paseo, ["a1"], false);
+    await archive(paseo, ["a1"], false);
     open("t2");
-    expect(await archiveSessions(paseo, ["a1"], true, ["t1"])).toMatchObject({
+    expect(await archive(paseo, ["a1"], true, ["t1"])).toMatchObject({
       reason: "unsaved",
       sessions: [{ files: 1, terminals: ["t1 shell", "t2 shell"] }],
       terminals: ["t1", "t2"],
@@ -337,7 +362,7 @@ describe("archive safety", () => {
     const { paseo, archivedAgents, archivedWorkspaces, open } = paseoFor([{ id: "a1", workspaceId: "w1" }], [worktree({ workspaceDirectory: clone() })], ["t1"]);
     const ref = paseo.agents.ref;
     paseo.agents.ref = (id: string) => (open("t2"), ref(id));
-    expect(await archiveSessions(paseo, ["a1"], true, ["t1"])).toEqual({
+    expect(await archive(paseo, ["a1"], true, ["t1"])).toEqual({
       ok: true,
       kept: [{ workspaceId: "w1", name: "b", reason: "terminal", detail: "t2 shell", sessionIds: ["a1"] }],
       archivedAgents: ["a1"],
@@ -352,7 +377,7 @@ describe("archive safety", () => {
     paseo.terminals.list = async () => {
       throw new Error("no terminals");
     };
-    expect(await archiveSessions(paseo, ["a1"], false)).toMatchObject({ ok: true, kept: [], archivedWorkspaces: ["w1"] });
+    expect(await archive(paseo, ["a1"], false)).toMatchObject({ ok: true, kept: [], archivedWorkspaces: ["w1"] });
     expect(archivedWorkspaces).toEqual(["w1"]);
   });
 
@@ -366,7 +391,7 @@ describe("archive safety", () => {
       [worktree(), { id: "w2", workspaceKind: "worktree" }],
       ["t1@w2"],
     );
-    expect(await archiveSessions(paseo, ["a1", "a2"], false)).toMatchObject({ ok: true, kept: [{ workspaceId: "w2", reason: "session" }] });
+    expect(await archive(paseo, ["a1", "a2"], false)).toMatchObject({ ok: true, kept: [{ workspaceId: "w2", reason: "session" }] });
   });
 
   it("ATT-22: a worktree Paseo won't remove stays, with Paseo's reason, after the sessions are put away", async () => {
@@ -374,7 +399,7 @@ describe("archive safety", () => {
     paseo.workspaces.archive = async () => {
       throw new Error("busy");
     };
-    expect(await archiveSessions(paseo, ["a1"], false)).toEqual({
+    expect(await archive(paseo, ["a1"], false)).toEqual({
       ok: true,
       kept: [{ workspaceId: "w1", name: "b", reason: "refused", detail: "busy", sessionIds: ["a1"] }],
       archivedAgents: ["a1"],
@@ -383,18 +408,26 @@ describe("archive safety", () => {
     expect(archivedAgents).toEqual(["a1"]);
   });
 
-  it("ATT-22: a kept worktree tried again on its own goes through the same checks", async () => {
-    const work = clone();
-    const { paseo, archivedAgents, archivedWorkspaces } = paseoFor([], [worktree({ workspaceDirectory: work, title: "Cache tax tables" })], ["t1"]);
-    expect(await archiveSessions(paseo, [], false, [], ["w1"])).toMatchObject({ ok: false, reason: "unsaved", sessions: [{ title: "Cache tax tables", terminals: ["t1 shell"] }] });
-    expect(await archiveSessions(paseo, [], true, ["t1"], ["w1"])).toEqual({ ok: true, kept: [], archivedAgents: [], archivedWorkspaces: ["w1"] });
-    expect(archivedAgents).toEqual([]);
+  it("ATT-22: a kept worktree is a row of Wrap up, and tried again on its own goes through the same checks, and goes", async () => {
+    const { paseo, archivedWorkspaces, open } = paseoFor([{ id: "a1", workspaceId: "w1" }], [worktree({ workspaceDirectory: clone(), title: "Cache tax tables" })]);
+    const removes = paseo.workspaces.archive;
+    paseo.workspaces.archive = async () => {
+      throw new Error("busy");
+    };
+    expect(await archive(paseo, ["a1"], false)).toMatchObject({ ok: true, kept: [{ reason: "refused" }] });
+    expect(await keptRows(paseo)).toEqual([{ workspaceId: "w1", reason: "refused", detail: "busy", itemKey: "acme/shop#7" }]);
+    paseo.workspaces.archive = removes;
+    open("t1");
+    expect(await archive(paseo, [], false, [], ["w1"])).toMatchObject({ ok: false, reason: "unsaved", sessions: [{ title: "Cache tax tables", terminals: ["t1 shell"] }] });
+    expect(await keptRows(paseo)).toHaveLength(1);
+    expect(await archive(paseo, [], true, ["t1"], ["w1"])).toEqual({ ok: true, kept: [], archivedAgents: [], archivedWorkspaces: ["w1"] });
     expect(archivedWorkspaces).toEqual(["w1"]);
+    expect(await keptRows(paseo)).toEqual([]);
   });
 
   it("ATT-22: a session that is working never archives", async () => {
     const { paseo, archivedAgents } = paseoFor([{ id: "a1", workspaceId: "w1", status: "running" }], [worktree()]);
-    expect(await archiveSessions(paseo, ["a1"], true)).toMatchObject({ ok: false, reason: "working" });
+    expect(await archive(paseo, ["a1"], true)).toMatchObject({ ok: false, reason: "working" });
     expect(archivedAgents).toEqual([]);
   });
 
@@ -407,7 +440,7 @@ describe("archive safety", () => {
       calls += 1;
       return calls > 1 ? { ...result, entries: result.entries.map(({ agent }) => ({ agent: { ...agent, status: "running" } })) } : result;
     }) as typeof list;
-    expect(await archiveSessions(paseo, ["a1"], false)).toMatchObject({ ok: false, reason: "working" });
+    expect(await archive(paseo, ["a1"], false)).toMatchObject({ ok: false, reason: "working" });
     expect(archivedAgents).toEqual([]);
   });
 });

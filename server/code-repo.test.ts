@@ -1,54 +1,45 @@
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { findCheckout } from "../client/sessions";
-import type { Target } from "../shared/attention";
-import { AttentionConfig, codeRepoFor } from "../shared/config";
-import { createStore, type Store } from "./store";
+import type { AttentionView, Target } from "../shared/attention";
+import { plugin } from "./test-harness";
 
-let dir: string;
-let store: Store;
-beforeAll(async () => {
-  dir = await mkdtemp(join(tmpdir(), "attention-span-"));
-  store = createStore(dir);
-});
+// Where an issue's code lives, as Start asks the first time and the plugin remembers in config.json [SES-05, SES-07].
 
 const issue: Target = { kind: "issue", repo: "acme/issues", number: 7, title: "Export breaks", url: "u", defaultBranch: "trunk" };
-const paseo = (keys: string[]) => ({ projects: { list: async () => ({ projects: keys.map((key, i) => ({ projectId: `p${i}`, projectKey: key, projectRootPath: `/src/${i}` })) }) } }) as never;
+// Paseo with a project for each of these remotes.
+const paseo = (...keys: string[]) => ({ projects: { list: async () => ({ projects: keys.map((key, i) => ({ projectId: `p${i}`, projectKey: key, projectRootPath: `/src/${i}` })) }) } }) as never;
+// What GitHub says each repo's default branch is.
 const branches = async (repo: string) => (repo === "acme/shop" ? "main" : null);
+// Where Start on `target` would check out, with the config the app has from the plugin's last view.
+const checkout = (view: AttentionView, target: Target, ...keys: string[]) => findCheckout(paseo(...keys), view.config, target, branches);
 
-describe("code repos", () => {
-  it("SES-07: maps an issue repo to the repo its code lives in, ignoring case", () => {
-    const config = AttentionConfig.parse({ codeRepos: { "Acme/Issues": "acme/shop" } });
-    expect(codeRepoFor(config, "acme/issues")).toBe("acme/shop");
-    expect(codeRepoFor(config, "acme/shop")).toBe("acme/shop");
+describe("an issue's code repo", () => {
+  it("SES-07: once chosen, an issue starts in that repo's checkout, from its default branch, whatever the case it was said in", async () => {
+    const h = await plugin();
+    const view = await h.ask<AttentionView>("config.set-code-repo", { issueRepo: "Acme/Issues", codeRepo: "acme/shop" });
+    expect(await checkout(view, issue, "remote:github.com/acme/shop")).toEqual({ repo: "acme/shop", project: { repo: "acme/shop", projectId: "p0", rootPath: "/src/0" }, baseBranch: "main" });
   });
 
-  it("SES-07: starts an issue in the mapped repo's checkout, from that repo's default branch", async () => {
-    const config = AttentionConfig.parse({ codeRepos: { "acme/issues": "acme/shop" } });
-    const checkout = await findCheckout(paseo(["remote:github.com/acme/shop"]), config, issue, branches);
-    expect(checkout).toEqual({ repo: "acme/shop", project: { repo: "acme/shop", projectId: "p0", rootPath: "/src/0" }, baseBranch: "main" });
+  it("SES-05: until it's chosen, an issue starts in its own repo from its own default branch, and none is found where Paseo has no project", async () => {
+    const view = await (await plugin()).ask<AttentionView>("attention.get", { cached: true });
+    expect(await checkout(view, issue, "remote:github.com/acme/issues")).toMatchObject({ repo: "acme/issues", project: { projectId: "p0" }, baseBranch: "trunk" });
+    expect(await checkout(view, issue, "remote:github.com/acme/shop")).toMatchObject({ repo: "acme/issues", project: null });
   });
 
-  it("SES-05: without a mapping, uses the item's own repo and default branch", async () => {
-    const checkout = await findCheckout(paseo(["remote:github.com/acme/issues"]), AttentionConfig.parse({}), issue, branches);
-    expect(checkout).toMatchObject({ repo: "acme/issues", project: { projectId: "p0" }, baseBranch: "trunk" });
-    const missing = await findCheckout(paseo(["remote:github.com/acme/shop"]), AttentionConfig.parse({}), issue, branches);
-    expect(missing).toMatchObject({ repo: "acme/issues", project: null });
+  it("SES-05: a pull request keeps its own repo, though its repo's issues are elsewhere", async () => {
+    const view = await (await plugin()).ask<AttentionView>("config.set-code-repo", { issueRepo: "acme/issues", codeRepo: "acme/shop" });
+    expect((await checkout(view, { ...issue, kind: "pr" }, "remote:github.com/acme/issues")).repo).toBe("acme/issues");
   });
 
-  it("SES-05: pull requests keep their own repo even when it is mapped", async () => {
-    const pr: Target = { ...issue, kind: "pr", repo: "acme/issues" };
-    const config = AttentionConfig.parse({ codeRepos: { "acme/issues": "acme/shop" } });
-    expect((await findCheckout(paseo(["remote:github.com/acme/issues"]), config, pr, branches)).repo).toBe("acme/issues");
-  });
-
-  it("SES-07: saving a mapping keeps the rest of config.json", async () => {
-    const path = join(dir, "config.json");
+  it("SES-07: choosing one keeps the rest of config.json, replaces the old choice whatever its case, and is there after a restart", async () => {
+    const h = await plugin();
+    const path = join(h.dir, "config.json");
     await writeFile(path, JSON.stringify({ orgs: ["acme"], codeRepos: { "ACME/ISSUES": "acme/old", "acme/other": "acme/x" }, extra: 1 }));
-    const config = await store.saveCodeRepo("acme/issues", "acme/shop");
-    expect(config.codeRepos).toEqual({ "acme/other": "acme/x", "acme/issues": "acme/shop" });
+    await h.ask("config.set-code-repo", { issueRepo: "acme/issues", codeRepo: "acme/shop" });
     expect(JSON.parse(await readFile(path, "utf8"))).toEqual({ orgs: ["acme"], codeRepos: { "acme/other": "acme/x", "acme/issues": "acme/shop" }, extra: 1 });
+    const again = await (await plugin({ dir: h.dir })).ask<AttentionView>("attention.get", { cached: true });
+    expect((await checkout(again, issue, "remote:github.com/acme/shop")).repo).toBe("acme/shop");
   });
 });

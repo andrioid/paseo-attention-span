@@ -1,46 +1,47 @@
-import { mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { blocks } from "../shared/hosts";
-import type { CliStatus, HostStatus, SetupStatus } from "../shared/setup";
-import { GH } from "./github/setup";
-import { setupStatus } from "./setup-status";
-import { createStore, type Store } from "./store";
+import { GITHUB_HOST } from "../shared/identity";
+import type { SetupStatus } from "../shared/setup";
+import { type MockAdapter, mockAdapter, mockHost } from "./mock/source";
+import { HOST, plugin } from "./test-harness";
 
-// A store in a folder of its own; gh's status as each test says.
-let dir: string;
-let store: Store;
-beforeAll(async () => {
-  dir = await mkdtemp(join(tmpdir(), "attention-span-setup-"));
-  store = createStore(dir);
-});
+// Whether the setup checklist stands in the way, as the app asks for it [SET-01].
 
-const github = (status: CliStatus | null): HostStatus => ({ host: "github.com", provider: "github", off: !status, cli: GH, status, covers: true });
-const status = (gh: Partial<CliStatus>, error: string | null = null): SetupStatus => ({
-  hosts: [github({ found: true, login: "me", error: null, ...gh })],
-  config: { error, orgs: [], repos: [], nextUp: { mine: false, orgs: [], repos: [] }, fields: {}, followThreads: false, onlyQuestionsWait: false },
-});
+type Signed = "me" | null | "missing";
+// The checklist's status with gh signed in as `github` says, missing, or signed out, and a GitLab at HOST beside it where
+// `gitlab` says; these switched off.
+async function checklist(github: Signed, { gitlab, off = [] }: { gitlab?: Signed; off?: string[] } = {}) {
+  const made = (provider: "github" | "gitlab", host: string, signed: Signed): MockAdapter => {
+    const adapter = mockAdapter(provider, Date.now, { hosts: [mockHost(provider, host, Date.now, { has: { login: signed === "missing" ? null : signed } })] });
+    return signed === "missing" ? { ...adapter, source: (at) => ({ ...adapter.source(at), cliStatus: async () => ({ found: false, login: null, error: null }) }) } : adapter;
+  };
+  const h = await plugin({ config: { hostsOff: off }, adapters: [made("github", GITHUB_HOST, github), ...(gitlab === undefined ? [] : [made("gitlab", HOST, gitlab)])] });
+  return { ...h, status: () => h.ask<SetupStatus>("setup.status") };
+}
+const due = async (...args: Parameters<typeof checklist>) => blocks(await (await checklist(...args)).status());
 
-describe("setup", () => {
-  it("SET-01: blocks while gh is missing or signed out, or config.json is broken", () => {
-    expect(blocks(status({}))).toBe(false);
-    expect(blocks(status({ found: false, login: null }))).toBe(true);
-    expect(blocks(status({ login: null, error: "gh auth login" }))).toBe(true);
-    expect(blocks(status({}, "config.json is invalid"))).toBe(true);
-    // GitHub switched off isn't needed while another is on; alone, the checklist says so.
-    expect(blocks({ ...status({}), hosts: [github(null), { ...github({ found: true, login: "me", error: null }), host: "git.example.com" }] })).toBe(false);
-    expect(blocks({ ...status({}), hosts: [github(null)] })).toBe(true);
-    // Nor is it while another is signed in.
-    const signedOut = github({ found: true, login: null, error: "gh auth login" });
-    expect(blocks({ ...status({}), hosts: [signedOut, { ...github({ found: true, login: "me", error: null }), host: "git.example.com" }] })).toBe(false);
-    expect(blocks({ ...status({}), hosts: [signedOut, { ...github(null), host: "git.example.com" }] })).toBe(true);
+describe("the setup checklist", () => {
+  it.each<[string, Signed, Parameters<typeof checklist>[1], boolean]>([
+    ["signed in to GitHub", "me", {}, false],
+    ["without gh", "missing", {}, true],
+    ["signed out of GitHub", null, {}, true],
+    ["with GitHub switched off and another on", "me", { gitlab: "me", off: [GITHUB_HOST] }, false],
+    ["with GitHub switched off alone", "me", { off: [GITHUB_HOST] }, true],
+    ["signed out of GitHub and in to another", null, { gitlab: "me" }, false],
+    ["signed out of GitHub, with the other switched off", null, { gitlab: "me", off: [HOST] }, true],
+  ])("SET-01: %s, it's due: %s", async (_what, github, beside, shown) => {
+    expect(await due(github, beside)).toBe(shown);
   });
 
-  it("SET-01: reports a broken config.json with the reason", async () => {
-    await writeFile(join(dir, "config.json"), "{ not json");
-    const result = await setupStatus(store, async () => ({ hosts: [github({ found: true, login: "me", error: null })] }));
-    expect(result.hosts[0].status?.login).toBe("me");
-    expect(result.config.error).toMatch(/Can't read .*config\.json/);
+  it("SET-01: with config.json broken it's due, saying why, and still says who I am on GitHub", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {}); // as the refreshes fail for it
+    const h = await checklist("me");
+    await writeFile(join(h.dir, "config.json"), "{ not json");
+    const status = await h.status();
+    expect(blocks(status)).toBe(true);
+    expect(status.config.error).toMatch(/Can't read .*config\.json/);
+    expect(status.hosts[0].status?.login).toBe("me");
   });
 });

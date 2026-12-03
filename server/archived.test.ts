@@ -1,32 +1,40 @@
-import type { PluginHandlerContext } from "@getpaseo/plugin/server";
-import { describe, expect, it } from "vitest";
-import { ArchivedInPaseo, type ArchiveEvent } from "./archived";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AttentionView } from "../shared/attention";
+import { GITHUB_HOST } from "../shared/identity";
+import { EMPTY_LEDGER } from "./changes";
+import { REPO } from "./mock/preview-github";
+import { mockAdapter, mockHost } from "./mock/source";
+import { fixtureHas, noted, notedOn, plugin, settle, START } from "./test-harness";
 
-type Paseo = PluginHandlerContext["paseo"];
+// A session Attention Span started, archived in Paseo itself: History's notes on its work are acknowledged once no other
+// session is open on it [HIS-07, ATT-22].
 
 const AT = "2026-11-14T12:00:00.000Z";
-const event = (fields: Partial<ArchiveEvent> = {}): ArchiveEvent => ({ agentId: "a", parentAgentId: null, archivedAt: AT, ...fields });
+const [PR, ISSUE, OTHER] = [103, 90, 104].map((number) => `${REPO}#${number}`); // my PR #103 for issue #90, as is #104
 const labelled = (itemKey: string, marker = "attention-span") => ({ [marker]: "1", [`${marker}-item`]: itemKey });
 
-interface FakeAgent {
+interface Agent {
   id: string;
   labels?: Record<string, string>;
   archivedAt?: string | null;
 }
 
-// Paseo's agents as the archive decision reads them: label filters, archived ones only on request, two per page.
-function paseoFor(agents: FakeAgent[], fail: { refresh?: boolean; list?: boolean } = {}) {
-  const api = {
+// Paseo's agents as the daemon gives them to plugins: label filters, archived ones only when asked for, two a page; with
+// `fails`, lookups and lists that fail.
+type Fails = { refresh?: boolean; list?: boolean };
+function paseoWith(agents: Agent[], fails: Fails = {}) {
+  return {
+    projects: { list: async () => ({ projects: [] }) },
     agents: {
       ref: (id: string) => ({
         refresh: async () => {
-          if (fail.refresh) throw new Error("offline");
+          if (fails.refresh) throw new Error("offline");
           const agent = agents.find((other) => other.id === id);
           return agent ? { agent } : null;
         },
       }),
       list: async ({ filter, page }: { filter?: { labels?: Record<string, string>; includeArchived?: boolean }; page?: { cursor?: string } } = {}) => {
-        if (fail.list) throw new Error("offline");
+        if (fails.list) throw new Error("offline");
         const matching = agents.filter((agent) => (filter?.includeArchived || !agent.archivedAt) && Object.entries(filter?.labels ?? {}).every(([key, value]) => agent.labels?.[key] === value));
         const start = Number(page?.cursor ?? 0);
         const next = start + 2;
@@ -34,107 +42,111 @@ function paseoFor(agents: FakeAgent[], fail: { refresh?: boolean; list?: boolean
       },
     },
   };
-  return api as unknown as Paseo;
 }
 
-function watcher(groups: Record<string, string[]> = {}) {
-  const acknowledged: { keys: string[]; upTo: string }[] = [];
-  const archived = new ArchivedInPaseo({
-    groupKeysOf: (itemKey) => groups[itemKey] ?? [itemKey],
-    acknowledge: async (keys, upTo) => void acknowledged.push({ keys, upTo }),
-  });
-  return { archived, acknowledged };
+// The plugin on the made-up GitHub, where History notes bob reopened my PR #103, which is for issue #90, and dave merged #183.
+async function watching() {
+  const [reopened, merged] = noted.events;
+  const onPr = { ...reopened, id: `reopened:F_103:${AT}`, subjectId: "F_103", key: PR, number: 103, title: "PR 103", url: `https://github.com/${PR}` };
+  const github = mockHost("github", GITHUB_HOST, Date.now, { has: fixtureHas(GITHUB_HOST, new Date(START)) });
+  const h = await plugin({ adapters: [mockAdapter("github", Date.now, { hosts: [github] })], state: { changes: { ...EMPTY_LEDGER, events: [onPr, merged] } } });
+  const notes = async (paseo: unknown = paseoWith([])) => notedOn(await h.ask<AttentionView>("attention.get", { cached: true }, paseo));
+  // Once the start's refreshes are in.
+  await vi.waitFor(async () =>
+    expect((await h.ask<AttentionView>("attention.get", { cached: true }, paseoWith([]))).feeds).toMatchObject({ live: { refreshing: false }, history: { refreshing: false } }),
+  );
+  expect(await notes()).toEqual(expect.arrayContaining([PR, `${REPO}#183`]));
+  return {
+    notes,
+    // Paseo saying session "a", as it has it now, was archived at AT, with these other sessions about; once it's dealt with.
+    // Paseo can't find it yet without `found`; or Paseo is `paseo`.
+    async archived(
+      session: Omit<Agent, "id">,
+      others: Agent[] = [],
+      { parent = null, fails = {}, found = true, paseo }: { parent?: string | null; fails?: Fails; found?: boolean; paseo?: unknown } = {},
+    ) {
+      h.emit("agent.archived", { agent: { id: "a", parentAgentId: parent }, archivedAt: AT }, paseo ?? paseoWith([...(found ? [{ id: "a", ...session }] : []), ...others], fails));
+      await settle();
+      return notes();
+    },
+  };
 }
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(START);
+});
+afterEach(() => vi.useRealTimers());
 
 describe("which archives acknowledge", () => {
-  // Whether archiving session "a", as Paseo has it now, acknowledges its group's notes, with these other sessions about.
-  async function acknowledges(session: Omit<FakeAgent, "id">, others: FakeAgent[] = []) {
-    const { archived, acknowledged } = watcher({ "acme/shop#1": ["acme/shop#1", "acme/shop#2"] });
-    await archived.notice(paseoFor([{ id: "a", ...session }, ...others]), event());
-    return acknowledged.length > 0;
-  }
+  it.each([
+    ["a session Attention Span started", true, labelled(PR), AT],
+    ["one on the issue its work is for", true, labelled(ISSUE), AT],
+    ["one started under the plugin's old name", true, labelled(PR, "github-inbox"), AT],
+    ["a sub-agent", false, { ...labelled(PR), "paseo.parent-agent-id": "p" }, AT],
+    ["a session without an item", false, {}, AT],
+    ["a restored session", false, labelled(PR), null],
+    ["a session archived again since", false, labelled(PR), "2026-11-14T13:00:00.000Z"],
+  ])("HIS-07, ATT-22: %s, archived, acknowledges: %s", async (_what, acknowledges, labels, archivedAt) => {
+    const h = await watching();
+    expect((await h.archived({ labels, archivedAt })).includes(PR)).toBe(!acknowledges);
+  });
+
+  it("HIS-07, ATT-22: only that work's notes go", async () => {
+    const h = await watching();
+    expect(await h.archived({ labels: labelled(PR), archivedAt: AT })).toEqual([`${REPO}#183`]);
+  });
 
   it.each([
-    ["a session Attention Span started", labelled("acme/shop#1"), AT, true],
-    ["one started under the plugin's old name", labelled("acme/shop#1", "github-inbox"), AT, true],
-    ["a sub-agent", { ...labelled("acme/shop#1"), "paseo.parent-agent-id": "p" }, AT, false],
-    ["a session without an item", {}, AT, false],
-    ["a restored session", labelled("acme/shop#1"), null, false],
-    ["a session archived again since", labelled("acme/shop#1"), "2026-11-14T13:00:00.000Z", false],
-  ])("ATT-22: %s acknowledges: %s", async (_, labels, archivedAt, expected) => {
-    expect(await acknowledges({ labels, archivedAt })).toBe(expected);
+    ["on another part of its work, whatever its case", false, [{ id: "b", labels: labelled("Acme/Shop#104"), archivedAt: null }]],
+    ["on a later page", false, [...["x", "y", "z"].map((id) => ({ id, labels: labelled(`${REPO}#183`), archivedAt: null })), { id: "b", labels: labelled(OTHER), archivedAt: null }]],
+    ["archived too", true, [{ id: "b", labels: labelled(OTHER), archivedAt: AT }]],
+    ["on other work", true, [{ id: "b", labels: labelled("acme/other#9"), archivedAt: null }]],
+  ])("ATT-22: with another session %s, it acknowledges: %s", async (_what, acknowledges, others) => {
+    const h = await watching();
+    expect((await h.archived({ labels: labelled(PR), archivedAt: AT }, others)).includes(PR)).toBe(!acknowledges);
   });
 
-  it("ATT-22: another open session on any key of the group holds it back, ignoring case; archived ones and other work don't", async () => {
-    const session = { labels: labelled("acme/shop#1"), archivedAt: AT };
-    expect(await acknowledges(session, [{ id: "b", labels: labelled("Acme/Shop#2"), archivedAt: null }])).toBe(false);
-    expect(await acknowledges(session, [{ id: "b", labels: labelled("acme/shop#2"), archivedAt: AT }])).toBe(true);
-    expect(await acknowledges(session, [{ id: "b", labels: labelled("acme/other#9"), archivedAt: null }])).toBe(true);
-  });
-
-  it("ATT-22: a session Paseo can't find yet waits", async () => {
-    const { archived, acknowledged } = watcher();
-    await archived.notice(paseoFor([]), event());
-    expect(acknowledged).toEqual([]);
-    expect(archived.waiting).toBe(1);
+  it("ATT-22: a sub-agent's archive is never looked up", async () => {
+    const h = await watching();
+    expect(await h.archived({ labels: labelled(PR), archivedAt: AT }, [], { parent: "p", fails: { refresh: true, list: true } })).toContain(PR);
+    expect(await h.notes(paseoWith([{ id: "a", labels: labelled(PR), archivedAt: AT }]))).toContain(PR);
   });
 });
 
-describe("noticing sessions archived in Paseo", () => {
-  it("HIS-07, ATT-22: the last session on the group acknowledges the group's notes up to the archive", async () => {
-    const { archived, acknowledged } = watcher({ "acme/shop#1": ["acme/shop#1", "acme/shop#2"] });
-    await archived.notice(paseoFor([{ id: "a", labels: labelled("acme/shop#1"), archivedAt: AT }]), event());
-    expect(acknowledged).toEqual([{ keys: ["acme/shop#1", "acme/shop#2"], upTo: AT }]);
-    expect(archived.waiting).toBe(0);
+describe("an archive that can't be looked up yet", () => {
+  it("HIS-07, ATT-22: one Paseo can't find, or can't list for, is tried again with the next request for the list", async () => {
+    for (const found of [{ found: false }, { fails: { list: true } }]) {
+      const h = await watching();
+      const agents = [{ id: "a", labels: labelled(PR), archivedAt: AT }];
+      expect(await h.archived(agents[0], [], found)).toContain(PR);
+      await h.notes(paseoWith(agents));
+      await vi.waitFor(async () => expect(await h.notes()).not.toContain(PR));
+    }
   });
 
-  it("HIS-07, ATT-22: an open session on another part of the stack, on a later page, holds it back", async () => {
-    const { archived, acknowledged } = watcher({ "acme/shop#1": ["acme/shop#1", "acme/shop#2"] });
-    const others = ["x", "y", "z"].map((id) => ({ id, labels: labelled("acme/other#9"), archivedAt: null }));
-    const paseo = paseoFor([{ id: "a", labels: labelled("acme/shop#1"), archivedAt: AT }, ...others, { id: "b", labels: labelled("acme/shop#2"), archivedAt: null }]);
-    await archived.notice(paseo, event());
-    expect(acknowledged).toEqual([]);
-    expect(archived.waiting).toBe(0);
+  it("HIS-07, ATT-22: one restored meanwhile is let go", async () => {
+    const h = await watching();
+    expect(await h.archived({ labels: labelled(PR), archivedAt: AT }, [], { fails: { list: true } })).toContain(PR);
+    await h.notes(paseoWith([{ id: "a", labels: labelled(PR), archivedAt: null }]));
+    await settle();
+    await h.notes(paseoWith([{ id: "a", labels: labelled(PR), archivedAt: AT }]));
+    await settle();
+    expect(await h.notes()).toContain(PR);
   });
 
-  it("HIS-07, ATT-22: a session that couldn't be looked up is tried again, and a restored one is let go", async () => {
-    const { archived, acknowledged } = watcher();
-    const agents: FakeAgent[] = [{ id: "a", labels: labelled("acme/shop#1"), archivedAt: AT }];
-    await archived.notice(paseoFor(agents, { list: true }), event());
-    expect(acknowledged).toEqual([]);
-    expect(archived.waiting).toBe(1);
-    await archived.notice(paseoFor(agents));
-    expect(acknowledged).toHaveLength(1);
-    expect(archived.waiting).toBe(0);
-
-    await archived.notice(paseoFor(agents, { list: true }), event());
-    agents[0].archivedAt = null;
-    await archived.notice(paseoFor(agents));
-    expect(acknowledged).toHaveLength(1);
-    expect(archived.waiting).toBe(0);
-  });
-
-  it("ATT-22: a session restored while its archive is decided holds it back", async () => {
-    const { archived, acknowledged } = watcher();
-    const agents: FakeAgent[] = [{ id: "a", labels: labelled("acme/shop#1"), archivedAt: AT }];
-    const paseo = paseoFor(agents);
-    const refresh = paseo.agents.ref("a").refresh;
-    (paseo.agents as { ref: unknown }).ref = () => ({
+  it("ATT-22: one restored while it's decided holds it back", async () => {
+    const h = await watching();
+    const agents: Agent[] = [{ id: "a", labels: labelled(PR), archivedAt: AT }];
+    const paseo = paseoWith(agents);
+    const ref = paseo.agents.ref;
+    paseo.agents.ref = (id) => ({
       refresh: async () => {
-        const found = await refresh();
+        const found = await ref(id).refresh();
         agents[0] = { ...agents[0], archivedAt: null }; // restored right after the lookup
         return found;
       },
     });
-    await archived.notice(paseo, event());
-    expect(acknowledged).toEqual([]);
-    expect(archived.waiting).toBe(0);
-  });
-
-  it("ATT-22: a sub-agent's archive is never looked up", async () => {
-    const { archived, acknowledged } = watcher();
-    await archived.notice(paseoFor([], { refresh: true, list: true }), event({ parentAgentId: "p" }));
-    expect(acknowledged).toEqual([]);
-    expect(archived.waiting).toBe(0);
+    expect(await h.archived(agents[0], [], { paseo })).toContain(PR);
   });
 });
