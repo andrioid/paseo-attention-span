@@ -8,12 +8,6 @@ import { ITEM_LABEL, KIND_LABEL, LABEL, type SessionWorkspaceEntry } from "./ite
 import type { PaseoAgentEntry } from "./linked-sessions";
 import type { Change, ClosedIssue, Conversation, EndedChange, Issue, LiveData, MergedChange, Message, Person } from "../server/model";
 
-// Times relative to a test's fixed `now`.
-export function clock(now: Date) {
-  const hoursAgo = (hours: number) => new Date(now.getTime() - hours * 3_600_000).toISOString();
-  return { now, hoursAgo, daysAgo: (days: number) => hoursAgo(days * 24) };
-}
-
 // An item keyed like GitHub's "owner/repo#number"; a bare key like "a" is a PR #1 in o/r.
 export function item(key: string, section: Item["section"], fields: Partial<Item> = {}): Item {
   const { repo, number } = parseKey(key) ?? { repo: "o/r", number: 1 };
