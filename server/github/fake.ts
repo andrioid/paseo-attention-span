@@ -6,13 +6,15 @@ import type { EndedPullRequest, PullRequestNode } from "./types";
 
 // A made-up gh, for tests: canned answers built from what a scenario says GitHub has. A search answers its nodes as given,
 // so a test gives only what GitHub's search would find; a lookup by alias answers what's given for that subject; writes
-// and commands are kept, and answered done, unless told to refuse.
+// and commands are kept, and answered done, unless told to refuse or a PR's head isn't the one expected.
 
 export const SHOP = "acme/shop";
 const DAY = 24 * 60 * MINUTE;
 export const SECONDARY = "gh: You have exceeded a secondary rate limit. Please wait a few minutes before you try again. (HTTP 403)\n";
 export const SCOPE = "Your token has not been granted the required scopes to execute this query. The 'id' field requires one of the following scopes: ['read:project'].";
 const nodes = <T>(...of: T[]) => ({ nodes: of });
+// What a search has to ask to find what's given for it, as GitHub would; one that asks otherwise finds nothing.
+const ASKS: Partial<Record<SearchName, string[]>> = { mine: ["is:open", "author:@me"], reviews: ["is:open", "review-requested:@me"], unclaimed: ["is:open", "no:assignee"] };
 
 // A PR of mine in acme/shop, opened two days ago, passing and mergeable, nobody asked, unless `fields` says otherwise.
 export const pr = (number: number, fields: Partial<PullRequestNode> = {}): PullRequestNode => ({
@@ -100,7 +102,12 @@ export function gitHub() {
     if (write) {
       site.wrote.push({ name: write[1], variables });
       await site.held;
-      return site.refuse ? json({ data: { [write[1]]: null }, errors: [{ message: site.refuse }] }, 1) : json({ data: { [write[1]]: { clientMutationId: null } } });
+      // A PR's head is what its search says now: a write expecting another, or none, is refused (PRS-04).
+      const head = Object.values(site.search)
+        .flat()
+        .find((node) => (node as PullRequestNode | null)?.id === variables.id) as PullRequestNode | undefined;
+      const refuse = site.refuse ?? (head && "oid" in variables && variables.oid !== head.headRefOid ? "Head branch was modified. Review and try the merge again." : null);
+      return refuse ? json({ data: { [write[1]]: null }, errors: [{ message: refuse }] }, 1) : json({ data: { [write[1]]: { clientMutationId: null } } });
     }
     if (query.includes("ProjectsProbe"))
       return site.projects ? json({ data: { viewer: { projectsV2: nodes() } } }) : json({ data: null, errors: [{ type: "INSUFFICIENT_SCOPES", message: SCOPE }] }, 1);
@@ -108,7 +115,12 @@ export function gitHub() {
     if (searched.length) {
       const data: Record<string, unknown> = { viewer };
       // Boards come only where they're asked for.
-      for (const name of searched) data[name] = nodes(...(site.search[name] ?? []).map((node) => (query.includes("projectItems") ? node : { ...(node as object), projectItems: undefined })));
+      for (const name of searched)
+        data[name] = nodes(
+          ...((ASKS[name] ?? []).every((one) => (variables[name] as string).includes(one)) ? (site.search[name] ?? []) : []).map((node) =>
+            query.includes("projectItems") ? node : { ...(node as object), projectItems: undefined },
+          ),
+        );
       const broken = site.broken && searched.includes(site.broken) ? site.broken : null;
       if (!broken) return json({ data });
       (data[broken] as { nodes: unknown[] }).nodes[0] = null;

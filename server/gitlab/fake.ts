@@ -2,7 +2,6 @@ import type { CliAnswer } from "../cli";
 import { at, MINUTE } from "../test-harness";
 import type { AssignedIssue, EndedMergeRequest, MergeRequest, User } from "./adapter";
 import type { RunGlab } from "./glab";
-import { LISTS } from "./queries";
 
 // A made-up glab, for tests: canned answers built from what a scenario says GitLab has. A list answers what's given for it,
 // as GitLab would find it; a lookup by alias answers what's given for a part of what it asks; REST reads answer by path;
@@ -11,6 +10,18 @@ import { LISTS } from "./queries";
 export const HOST = "gitlab.com";
 export const PATH = "group/app";
 const DAY = 24 * 60 * MINUTE;
+// Each list by what it asks, as GitLab would find it: whose merge requests or issues, in which state.
+const LISTS = {
+  mine: /authoredMergeRequests\(state: opened/,
+  reviews: /reviewRequestedMergeRequests\(state: opened/,
+  ended: /authoredMergeRequests\(state: merged, updatedAfter[^]*authoredMergeRequests\(state: closed/,
+  todos: /todos\(/,
+  assigned: /issues\(assigneeUsernames: \$logins, state: opened/,
+  merged: /authoredMergeRequests\(state: merged, mergedAfter/,
+  reviewed: /reviewRequestedMergeRequests\(state: merged/,
+  approved: /mergeRequests\(approvedBy: \$logins, state: merged/,
+  closed: /issues\(assigneeUsernames: \$logins, state: closed/,
+};
 type List = keyof typeof LISTS;
 export const user = (username: string, bot = false): User => ({ username, avatarUrl: null, bot });
 const nodes = <T>(...of: T[]) => ({ nodes: of });
@@ -149,8 +160,7 @@ export function gitLab() {
       );
       return json({ data });
     }
-    // Built as glab's account would build it there, without what this GitLab lacks.
-    const list = (Object.keys(LISTS) as List[]).find((name) => LISTS[name](new Set(site.older)) === query);
+    const list = (Object.keys(LISTS) as List[]).find((name) => LISTS[name].test(query));
     if (list) {
       const answer = structuredClone(site.lists[list] ?? EMPTY[list]) as Record<string, { nodes: unknown[] }>;
       if (site.broken !== list) return json({ data: { currentUser: me(), list: answer } });

@@ -44,6 +44,18 @@ it("GH-01, SET-01: who gh said is signed in stays signed in while GitHub asks to
   expect(await signedIn()).toEqual([["me", null]]);
 });
 
+it("PRS-04: Merge after a push since I saw it is refused, and the card stays; once the push is seen, it merges", async () => {
+  gh.site.search = { mine: [pr(1)] };
+  gh.site.lookup[`m:${SHOP}#1`] = { pullRequest: { mergeStateStatus: "CLEAN" } };
+  const h = await shown();
+  const merge = ({ key, target }: Item) => h.service.act(key, () => h.source.merge!(target), null, target);
+  gh.site.search = { mine: [pr(1, { headRefOid: "pushed" })] };
+  await expect(merge(cards(h.view)[0])).rejects.toThrow(/modified/);
+  const view = await (h.jump(MINUTE), h.service.get("live"));
+  expect(cards(view).map(({ number }) => number)).toEqual([1]);
+  await merge(cards(view)[0]);
+});
+
 it("NXT-12: without read:project Next up still lists, and Settings is told it's missing; once allowed, each issue says where it is on its boards", async () => {
   const board = { nodes: [{ project: { id: "P1", title: "Roadmap", closed: false }, status: { name: "In progress", color: "BLUE" } }] };
   gh.site.search = { unclaimed: [{ ...issue(7), createdAt: "2026-11-01T00:00:00Z", issueType: null, issueFieldValues: { nodes: [] }, projectItems: board }] };
