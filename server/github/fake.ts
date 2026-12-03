@@ -14,7 +14,7 @@ export const SECONDARY = "gh: You have exceeded a secondary rate limit. Please w
 export const SCOPE = "Your token has not been granted the required scopes to execute this query. The 'id' field requires one of the following scopes: ['read:project'].";
 const nodes = <T>(...of: T[]) => ({ nodes: of });
 // What a search has to ask to find what's given for it, as GitHub would; one that asks otherwise finds nothing.
-const ASKS: Partial<Record<SearchName, string[]>> = { mine: ["is:open", "author:@me"], reviews: ["is:open", "review-requested:@me"], unclaimed: ["is:open", "no:assignee"] };
+const ASKS: Partial<Record<SearchName, string[]>> = { mine: ["is:open", "author:@me"], reviews: ["is:open", "user-review-requested:@me"], unclaimed: ["is:open", "no:assignee"] };
 
 // A PR of mine in acme/shop, opened two days ago, passing and mergeable, nobody asked, unless `fields` says otherwise.
 export const pr = (number: number, fields: Partial<PullRequestNode> = {}): PullRequestNode => ({
@@ -117,7 +117,7 @@ export function gitHub() {
       // Boards come only where they're asked for.
       for (const name of searched)
         data[name] = nodes(
-          ...((ASKS[name] ?? []).every((one) => (variables[name] as string).includes(one)) ? (site.search[name] ?? []) : []).map((node) =>
+          ...((ASKS[name] ?? []).every((one) => (variables[name] as string).split(" ").includes(one)) ? (site.search[name] ?? []) : []).map((node) =>
             query.includes("projectItems") ? node : { ...(node as object), projectItems: undefined },
           ),
         );
