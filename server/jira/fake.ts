@@ -14,8 +14,6 @@ export const ME = "557058:me";
 // As Jira writes it: an offset without its colon.
 export const jiraTime = (ms: number) => new Date(START + ms).toISOString().replace("Z", "+0000");
 const TO_DO = { name: "To Do", statusCategory: { key: "new" } };
-export const DOING = { name: "Building", statusCategory: { key: "indeterminate" } };
-export const DONE = { name: "Done", statusCategory: { key: "done" } };
 const PRIORITIES = [
   { id: "1", name: "Highest", statusColor: "#d04437" },
   { id: "3", name: "Medium", statusColor: "#f79232" },
@@ -50,28 +48,16 @@ export function jira(items: Item[]) {
     items,
     projects: ["OPS", "PAY"],
     profiles: [{ id: "p", name: "work", site: HOST, userId: ME }],
-    answeredBy: HOST,
     failing: null as null | { when: string; error: object },
-    talk: {} as Record<string, { description?: Adf | null; comments?: object[] }>,
-    updated: [] as string[][],
-    missing: false,
-    ran: [] as string[][],
-    // After a command that has this in it, someone else is signed in under the same name.
-    switchesAfter: null as string | null,
-    pageSize: 100,
+    // An issue's description, as Jira keeps it now, or as text from before that.
+    talk: {} as Record<string, { description?: Adf | string | null; comments?: object[] }>,
   };
   const answer = (body: object): CliAnswer => ({ code: "error" in body ? 1 : 0, stdout: JSON.stringify(body), stderr: `Send feedback: email=${EMAIL}` });
   const run: RunTwg = async (args) => {
-    site.ran.push(args);
-    const answered = await respond(args);
-    if (site.switchesAfter && args.join(" ").includes(site.switchesAfter)) site.profiles = [{ ...site.profiles[0], userId: "557058:other" }];
-    return answered;
-  };
-  async function respond(args: string[]): Promise<CliAnswer> {
-    if (site.missing) throw new (await import("./twg")).NoTwg();
+    await Promise.resolve();
     const asked = args.join(" ");
     if (site.failing && asked.includes(site.failing.when)) return answer({ ok: false, error: site.failing.error });
-    const ok = (data: unknown, more = {}) => answer({ request: { site: site.answeredBy }, data, ...more });
+    const ok = (data: unknown, more = {}) => answer({ request: { site: HOST }, data, ...more });
     if (args[0] === "auth") return ok({ profiles: site.profiles, defaults: site.profiles.length ? { prod: "p" } : {}, activeEnvironment: "prod" });
     if (asked.includes("whoami")) return ok({ accountId: ME, name: "Kim", email: EMAIL });
     if (asked.includes("space get")) {
@@ -90,7 +76,9 @@ export function jira(items: Item[]) {
       return ok([{ ...site.items.find((of) => of.key === name), ...site.talk[name] }]);
     }
     const jql = args[args.indexOf("--jql") + 1];
-    const projects = /project in \(([^)]*)\)/.exec(jql)?.[1].match(/\w+/g);
+    // Every project any `project in (...)` names, as ORs of them would find.
+    const named = [...jql.matchAll(/project in \(([^)]*)\)/g)].flatMap(([, list]) => list.match(/\w+/g) ?? []);
+    const projects = named.length ? named : undefined;
     const done = jql.includes("statusCategory = Done");
     const found = site.items.filter(
       (of) =>
@@ -99,9 +87,7 @@ export function jira(items: Item[]) {
         (!projects || projects.includes(of.key.split("-")[0])) &&
         (!jql.includes("hierarchyLevel < 1") || (of.issuetype as { hierarchyLevel: number }).hierarchyLevel < 1),
     );
-    const from = args.includes("--after") ? Number(args[args.indexOf("--after") + 1]) : 0;
-    const to = from + site.pageSize;
-    return ok({ issues: found.slice(from, to) }, { pageInfo: { hasNextPage: to < found.length, nextCursor: String(to) } });
-  }
+    return ok({ issues: found }, { pageInfo: { hasNextPage: false } });
+  };
   return { site, run };
 }

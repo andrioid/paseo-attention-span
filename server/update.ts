@@ -116,7 +116,7 @@ async function check(): Promise<UpdateNotice | null> {
 const home = () => (process.env.PASEO_HOME ? ["--home", process.env.PASEO_HOME] : []);
 
 // The CLI's reason for this plugin, from its JSON, or its output; null when it worked.
-export function failure(id: string, output: string, code: number | null): string | null {
+function failure(id: string, output: string, code: number | null): string | null {
   try {
     const entry = (JSON.parse(output) as { id?: string; outcome?: string; error?: string }[]).find((candidate) => candidate.id === id);
     if (entry?.outcome === "error") return entry.error ?? "paseo plugin update failed";

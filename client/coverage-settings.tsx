@@ -4,18 +4,18 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Children, isValidElement, type ReactNode, useState } from "react";
 import { Text, View } from "react-native";
 import * as rpc from "../shared/rpc";
-import { atTop, DEFAULT_FIELD, FIELD_ROLES, type FieldRole } from "../shared/config";
-import type { Chosen, ConfigStatus, CoverageKind, IssueField } from "../shared/setup";
-import { chosenAt, type HostRow, hostRows, uncheckedLines, withTaps } from "../shared/hosts";
-import { useHostSwitch, useSetup, VIEW_QUERY_KEY } from "./data";
+import { DEFAULT_FIELD, FIELD_ROLES, type FieldRole } from "../shared/config";
+import type { Chosen, CoverageKind, IssueField } from "../shared/setup";
+import { chosenAt, type HostRow, hostRows, uncheckedLines } from "../shared/hosts";
+import { useHostSwitch, useSetup } from "./data";
+import { useCalls } from "./calls";
+import { type At, checkedName, COVERAGE_QUERY_KEY, fieldsKey, SAVING_RPCS, settingsSaving } from "./settings-save";
 import { Button, StylesProvider, Switch, TablerIcon, useCopy, useHelp, useStyles } from "./ui";
 import { sameName } from "../shared/names";
 import { hostName, SYSTEMS } from "../shared/systems";
 
-const COVERAGE_QUERY_KEY = ["attention-span", "coverage"] as const;
 // What's asked of one host, so another's answer is never shown for it.
 const myOrgsKey = (host: string) => ["attention-span", "my-orgs", host] as const;
-const fieldsKey = (host: string) => ["attention-span", "issue-fields", host] as const;
 const projectsKey = (host: string) => ["attention-span", "projects-access", host] as const;
 // A caption belongs to the card above it, so it sits closer to that card than to the next heading.
 const CAPTION = { marginTop: -24, marginBottom: 16 };
@@ -34,11 +34,8 @@ function Coverage() {
   const styles = useStyles();
   const queryClient = useQueryClient();
   const fetchCoverage = useRpc(rpc.getCoverage);
-  const save = useRpc(rpc.setCoverage);
-  const saveNextUp = useRpc(rpc.setNextUpSources);
-  const saveFollow = useRpc(rpc.setFollowThreads);
-  const saveOnlyQuestions = useRpc(rpc.setOnlyQuestionsWait);
-  const saveFields = useRpc(rpc.setNextUpFields);
+  const calls = useCalls(SAVING_RPCS);
+  const save = settingsSaving(queryClient, () => calls);
   const coverage = useQuery({ queryKey: COVERAGE_QUERY_KEY, queryFn: () => fetchCoverage({}) });
   const [saving, setSaving] = useState(false);
   // Why the last save failed, shown where it was made: at a host, or under General.
@@ -66,16 +63,12 @@ function Coverage() {
       </SettingsSection>
     );
 
-  // Saving refreshes the lists on the daemon; the screen's view is read again before Saving ends, and settings read before
-  // it are cancelled, so neither shows what was there before [FRESH-04].
-  async function write(host: string | null, next: Partial<ConfigStatus>, send: () => Promise<unknown>) {
+  // Busy while saving, and why it failed, shown where it was made: at a host, or under General.
+  async function run(host: string | null, work: () => Promise<unknown>) {
     setSaving(true);
     setError(null);
     try {
-      await queryClient.cancelQueries({ queryKey: COVERAGE_QUERY_KEY });
-      await send();
-      queryClient.setQueryData(COVERAGE_QUERY_KEY, { ...coverage.data!, ...next });
-      await queryClient.invalidateQueries({ queryKey: VIEW_QUERY_KEY });
+      await work();
     } catch (failure) {
       setError({ host, text: `Saving failed: ${(failure as Error).message}` });
     } finally {
@@ -95,29 +88,24 @@ function Coverage() {
     const { covers } = system;
     const name = hostName(host, provider);
     const several = (setup.data?.hosts.length ?? 0) > 1;
-    const keep = async (next: Partial<Chosen>, send: () => Promise<unknown>) => {
-      await write(host, atTop(provider) ? next : { [provider]: { ...chosen, ...next } }, send);
-      // Other orgs may have other fields.
-      if (!next.fields) void queryClient.invalidateQueries({ queryKey: fieldsKey(host) });
-    };
+    const edit = save.at({ host, provider });
+    const does = (work: (edit: Edit) => Promise<unknown>) => run(host, () => work(edit));
     // Only what's assigned to me shows, so all that's chosen is where Next up suggests from.
     if (system.shows === "assigned") {
       const { repos: projects } = nextUp;
-      const choose = (repos: string[]) => keep({ nextUp: { ...nextUp, repos } }, () => saveNextUp({ host, ...nextUp, repos }));
       return (
         <Group
           title="Next up"
           caption={`Issues assigned to you are there from every project. ${projects.length ? "Unclaimed ones are suggested from these." : "Add a project to be suggested its unclaimed ones too."}`}
         >
           {projects.map((key) => (
-            <SettingsAction key={key} label={key} actionLabel="Remove" disabled={saving} onPress={() => void choose(projects.filter((other) => other !== key))} />
+            <SettingsAction key={key} label={key} actionLabel="Remove" disabled={saving} onPress={() => void does((at) => at.removeNextUpRepo(key))} />
           ))}
-          <AddRow at={{ host, provider }} kind="repo" existing={projects} disabled={saving || !canAdd} onAdd={(key) => choose([...projects, key])} />
+          <AddRow at={{ host, provider }} kind="repo" existing={projects} disabled={saving || !canAdd} onAdd={(key) => does((at) => at.addNextUpRepo(key))} />
         </Group>
       );
     }
     const { issues } = system;
-    const persist = (next: Pick<Chosen, "orgs" | "repos">) => keep(next, () => save({ host, ...next }));
     // A one-host system needn't be named where it's the only host.
     const from = system.site && !several ? "" : `From ${name}, `;
     const nests = system.nested ? ` A ${covers.org} has its sub${covers.orgs} in it.` : "";
@@ -126,13 +114,13 @@ function Coverage() {
       <>
         <Group title="Covers" caption={orgs.length || repos.length ? only : `With none chosen, Attention Span shows everything on ${name} that involves you.`}>
           {orgs.map((org) => (
-            <SettingsAction key={`org:${org}`} label={org} actionLabel="Remove" disabled={saving} onPress={() => void persist({ orgs: orgs.filter((other) => other !== org), repos })} />
+            <SettingsAction key={`org:${org}`} label={org} actionLabel="Remove" disabled={saving} onPress={() => void does((at) => at.removeOrg(org))} />
           ))}
-          <AddRow at={{ host, provider }} kind="org" existing={orgs} disabled={saving || !canAdd} onAdd={(name) => persist({ orgs: [...orgs, name], repos })} />
+          <AddRow at={{ host, provider }} kind="org" existing={orgs} disabled={saving || !canAdd} onAdd={(name) => does((at) => at.addOrg(name))} />
           {repos.map((repo) => (
-            <SettingsAction key={`repo:${repo}`} label={repo} actionLabel="Remove" disabled={saving} onPress={() => void persist({ orgs, repos: repos.filter((other) => other !== repo) })} />
+            <SettingsAction key={`repo:${repo}`} label={repo} actionLabel="Remove" disabled={saving} onPress={() => void does((at) => at.removeRepo(repo))} />
           ))}
-          <AddRow at={{ host, provider }} kind="repo" existing={repos} disabled={saving || !canAdd} onAdd={(name) => persist({ orgs, repos: [...repos, name] })} />
+          <AddRow at={{ host, provider }} kind="repo" existing={repos} disabled={saving || !canAdd} onAdd={(name) => does((at) => at.addRepo(name))} />
         </Group>
         {issues ? (
           <>
@@ -141,7 +129,7 @@ function Coverage() {
               value={nextUp}
               disabled={saving}
               canAdd={canAdd}
-              onChange={(next) => keep({ nextUp: next }, () => saveNextUp({ host, ...next }))}
+              does={does}
               caption={
                 nextUp.mine || nextUp.orgs.length || nextUp.repos.length
                   ? "Next up suggests unclaimed issues from these."
@@ -150,12 +138,7 @@ function Coverage() {
                     : `None chosen: using your Paseo projects${system.site ? "" : ` on ${host}`}.`
               }
             />
-            <NextUpFields
-              at={{ host, provider }}
-              value={fields}
-              disabled={saving}
-              onChange={(role, field) => keep({ fields: { ...fields, [role]: field } }, () => saveFields({ host, [role]: field }))}
-            />
+            <NextUpFields at={{ host, provider }} value={fields} disabled={saving} onChange={(role, field) => does((at) => at.field(role, field))} />
           </>
         ) : null}
       </>
@@ -176,7 +159,7 @@ function Coverage() {
               }
               value={followThreads}
               disabled={saving}
-              onValueChange={(on) => void write(null, { followThreads: on }, () => saveFollow({ on }))}
+              onValueChange={(on) => void run(null, () => save.followThreads(on))}
             />
             <SettingsSwitch
               label="Only questions wait"
@@ -187,7 +170,7 @@ function Coverage() {
               }
               value={onlyQuestionsWait}
               disabled={saving}
-              onValueChange={(on) => void write(null, { onlyQuestionsWait: on }, () => saveOnlyQuestions({ on }))}
+              onValueChange={(on) => void run(null, () => save.onlyQuestionsWait(on))}
             />
           </SettingsCard>
         </SettingsSection>
@@ -208,7 +191,7 @@ function Coverage() {
           : null}
         <SettingsCard>
           {setup.data ? (
-            hostRows(withTaps(setup.data.hosts, taps), coverage.data, opened).map((row) => (
+            hostRows(setup.data.hosts, coverage.data, opened, taps).map((row) => (
               <Host
                 key={row.host}
                 row={row}
@@ -233,7 +216,7 @@ function Coverage() {
 function Host({ row, error, onFold, onSwitch, children }: { row: HostRow; error: string | null; onFold: () => void; onSwitch: (on: boolean) => void; children: ReactNode }) {
   const styles = useStyles();
   const getHelp = useHelp();
-  const { host, provider, text, help, on, open, folds } = row;
+  const { host, provider, text, help, on, busy, open, folds } = row;
   return (
     <View>
       <View style={[styles.row, { gap: 12, padding: 16, alignItems: help ? "flex-start" : "center" }]}>
@@ -251,7 +234,7 @@ function Host({ row, error, onFold, onSwitch, children }: { row: HostRow; error:
           {error ? <Text style={styles.danger}>{error}</Text> : null}
         </View>
         {folds ? <Button icon={open ? "chevronDown" : "chevronRight"} variant="ghost" accessibilityLabel={`${open ? "Fold" : "Open"} ${host}`} onPress={onFold} /> : null}
-        <Switch label={host} value={on} onChange={onSwitch} />
+        <Switch label={host} value={on} busy={busy} onChange={onSwitch} />
       </View>
       {children ? <View style={styles.compact ? null : { paddingLeft: 26 }}>{children}</View> : null}
     </View>
@@ -280,14 +263,14 @@ function NextUpSources({
   value,
   disabled,
   canAdd,
-  onChange,
+  does,
   caption,
 }: {
   at: At;
   value: Chosen["nextUp"];
   disabled: boolean;
   canAdd: boolean;
-  onChange: (next: Chosen["nextUp"]) => Promise<void>;
+  does: (work: (edit: Edit) => Promise<unknown>) => Promise<void>;
   caption: string;
 }) {
   const fetchOrgs = useRpc(rpc.myOrgs);
@@ -297,12 +280,12 @@ function NextUpSources({
   const choosable = (myOrgs.data?.orgs ?? []).filter((org) => !value.orgs.some((added) => sameName(added, org)));
   return (
     <Group title="Next up" caption={caption}>
-      <SettingsSwitch label={mine} value={value.mine} disabled={disabled || (!canAdd && !value.mine)} onValueChange={(mine) => void onChange({ ...value, mine })} />
+      <SettingsSwitch label={mine} value={value.mine} disabled={disabled || (!canAdd && !value.mine)} onValueChange={(mine) => void does((at) => at.nextUpMine(mine))} />
       {value.orgs.map((org) => (
-        <SettingsAction key={`org:${org}`} label={org} actionLabel="Remove" disabled={disabled} onPress={() => void onChange({ ...value, orgs: value.orgs.filter((other) => other !== org) })} />
+        <SettingsAction key={`org:${org}`} label={org} actionLabel="Remove" disabled={disabled} onPress={() => void does((at) => at.removeNextUpOrg(org))} />
       ))}
       {value.repos.map((repo) => (
-        <SettingsAction key={`repo:${repo}`} label={repo} actionLabel="Remove" disabled={disabled} onPress={() => void onChange({ ...value, repos: value.repos.filter((other) => other !== repo) })} />
+        <SettingsAction key={`repo:${repo}`} label={repo} actionLabel="Remove" disabled={disabled} onPress={() => void does((at) => at.removeNextUpRepo(repo))} />
       ))}
       {myOrgs.data && myOrgs.data.orgs.length === 0 ? (
         <SettingsRow label={`Add ${anOrg}`} hint={`You're not a member of any ${orgs}`} />
@@ -313,23 +296,16 @@ function NextUpSources({
           value=""
           options={[{ label: myOrgs.isLoading ? "Loading…" : "Choose…", value: "" }, ...choosable.map((org) => ({ label: org, value: org }))]}
           disabled={disabled || !canAdd || choosable.length === 0}
-          onValueChange={(org) => void (org && onChange({ ...value, orgs: [...value.orgs, org] }))}
+          onValueChange={(org) => void (org && does((at) => at.addNextUpOrg(org)))}
         />
       )}
-      <AddRow
-        at={{ host, provider }}
-        kind="repo"
-        placeholder={example.source}
-        existing={value.repos}
-        disabled={disabled || !canAdd}
-        onAdd={(name) => onChange({ ...value, repos: [...value.repos, name] })}
-      />
+      <AddRow at={{ host, provider }} kind="repo" placeholder={example.source} existing={value.repos} disabled={disabled || !canAdd} onAdd={(name) => does((at) => at.addNextUpRepo(name))} />
     </Group>
   );
 }
 
-// A host and what it runs.
-type At = Pick<HostRow, "host" | "provider">;
+// What can be saved at a host.
+type Edit = ReturnType<ReturnType<typeof settingsSaving>["at"]>;
 
 const ROLE_LABEL: Record<FieldRole, string> = { priority: "Priority", effort: "Effort", scope: "Scope" };
 const ROLE_HINT: Record<FieldRole, string> = {
@@ -459,7 +435,7 @@ function AddRow({
   onAdd: (name: string) => Promise<void>;
 }) {
   const styles = useStyles();
-  const check = useRpc(rpc.checkCoverage);
+  const checkCoverage = useRpc(rpc.checkCoverage);
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
@@ -472,9 +448,8 @@ function AddRow({
     setChecking(true);
     setError(null);
     try {
-      const result = await check({ host, kind, name: text });
-      if (result.error !== null) return setError(result.error);
-      if (existing.some((name) => sameName(name, result.name))) return setError(`${result.name} is already in the list`);
+      const result = await checkedName({ checkCoverage }, { host, provider }, kind, text, existing);
+      if ("error" in result) return setError(result.error);
       await onAdd(result.name);
       setText("");
     } catch (failure) {

@@ -1,0 +1,143 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { AttentionView, Item } from "../../shared/attention";
+import { harness, MINUTE, now, settle } from "../test-harness";
+import { gitHub, pr, SECONDARY, SHOP } from "./fake";
+import { gitHubOnGh } from "./source";
+
+// What only GitHub does, from what gh answers: its waits, projects, closing keywords, tags, checks and reviews.
+
+let gh = gitHub();
+vi.mock("node:child_process", async (original) => ({ ...(await original<object>()), spawn: (_command: string, args: string[]) => gh.spawn(args) }));
+beforeEach(() => void ((gh = gitHub()), vi.spyOn(console, "error").mockImplementation(() => {})));
+afterEach(() => void vi.restoreAllMocks());
+
+const url = (number: number) => `https://github.com/${SHOP}/issues/${number}`;
+const issue = (number: number) => ({ number, title: `Issue ${number}`, url: url(number), state: "OPEN", repository: { nameWithOwner: SHOP } });
+const cards = (view: AttentionView): Item[] => [...view.doing.flatMap(({ items }) => items), ...view.waiting.flatMap(({ items }) => items)];
+async function shown(config: Record<string, unknown> = {}) {
+  const h = harness({ refreshMinutes: 600, ...config }, { gitHub: false, adapters: (clock) => [gitHubOnGh(clock)] });
+  await h.start();
+  return { ...h, source: h.service.sourceAt("github.com"), view: await now(h.service) };
+}
+
+it("GH-01: a tap's later request isn't sent once GitHub asks to wait while its first is under way, as a 403 secondary limit", async () => {
+  gh.site.search = { mine: [pr(1, { isDraft: true })] };
+  const h = await shown();
+  let release = () => {};
+  gh.site.held = new Promise((resolve) => (release = resolve));
+  const closing = h.source.close!(cards(h.view)[0].target, "Stale");
+  await settle();
+  gh.site.limited = SECONDARY;
+  expect((await (h.jump(1000), h.service.get("live"))).feeds.live.error).toMatch(/takes no requests/);
+  gh.site.limited = null;
+  release();
+  await expect(closing).rejects.toThrow(/takes no requests/);
+  expect(gh.site.wrote.map(({ name }) => name)).toEqual(["addComment"]);
+});
+
+it("GH-01, SET-01: who gh said is signed in stays signed in while GitHub asks to wait", async () => {
+  const h = await shown();
+  const signedIn = async () => (await h.service.hosts()).map(({ status }) => [status?.login, status?.error]);
+  expect(await signedIn()).toEqual([["me", null]]);
+  gh.site.limited = "API rate limit exceeded for user ID 1.";
+  expect((await (h.jump(1000), h.service.get("live"))).feeds.live.error).toMatch(/takes no requests/);
+  expect(await signedIn()).toEqual([["me", null]]);
+});
+
+it("PRS-04: Merge after a push since I saw it is refused, and the card stays; once the push is seen, it merges", async () => {
+  gh.site.search = { mine: [pr(1)] };
+  gh.site.lookup[`m:${SHOP}#1`] = { pullRequest: { mergeStateStatus: "CLEAN" } };
+  const h = await shown();
+  const merge = ({ key, target }: Item) => h.service.act(key, () => h.source.merge!(target), null, target);
+  gh.site.search = { mine: [pr(1, { headRefOid: "pushed" })] };
+  await expect(merge(cards(h.view)[0])).rejects.toThrow(/modified/);
+  const view = await (h.jump(MINUTE), h.service.get("live"));
+  expect(cards(view).map(({ number }) => number)).toEqual([1]);
+  await merge(cards(view)[0]);
+});
+
+it("NXT-12: without read:project Next up still lists, and Settings is told it's missing; once allowed, each issue says where it is on its boards", async () => {
+  const board = { nodes: [{ project: { id: "P1", title: "Roadmap", closed: false }, status: { name: "In progress", color: "BLUE" } }] };
+  gh.site.search = { unclaimed: [{ ...issue(7), createdAt: "2026-11-01T00:00:00Z", issueType: null, issueFieldValues: { nodes: [] }, projectItems: board }] };
+  const h = await shown({ nextUp: { repos: [SHOP] } });
+  expect([h.view.unclaimed.map((one) => [one.number, one.projects]), (await h.source.projectsAccess!(false)).state]).toEqual([[[7, undefined]], "missing"]);
+  gh.site.projects = true;
+  expect((await h.source.projectsAccess!(true)).state).toBe("on");
+  const view = await (h.jump(MINUTE), h.service.get("live"));
+  expect(view.unclaimed[0].projects).toEqual([{ id: "P1", title: "Roadmap", status: "In progress", color: "BLUE" }]);
+});
+
+it("ATT-03: my PR goes under the issue its description closes by GitHub's keywords, not one it only mentions", async () => {
+  gh.site.search = { mine: [pr(1, { body: "Fixes #12" }), pr(2, { body: "See #13" })] };
+  Object.assign(gh.site.lookup, { [`i:${SHOP}#12`]: { issueOrPullRequest: issue(12) }, [`i:${SHOP}#13`]: { issueOrPullRequest: issue(13) } });
+  const { view } = await shown();
+  expect(cards(view).map((card) => [card.number, card.kind, card.children.map((child) => child.number)])).toEqual(
+    expect.arrayContaining([
+      [12, "issue", [1]],
+      [2, "pr", []],
+    ]),
+  );
+});
+
+it("MEN-04, WAI-02: a mention of my team isn't mine; my issue waits on whom I tagged, not on a bot", async () => {
+  const me = { __typename: "User", login: "me" };
+  const tag = (login: string, more = "") => `<a class="user-mention" ${more} href="/${login}">@${login}</a>`;
+  const thread = (number: number, body: string, bodyHTML: string) => ({
+    ...issue(number),
+    __typename: "Issue",
+    createdAt: "2026-11-13T00:00:00Z",
+    author: me,
+    body,
+    bodyHTML,
+    comments: { nodes: [] },
+  });
+  gh.site.search = {
+    mentions: [{ ...thread(3, "@acme/frontend which one?", ""), author: { login: "alice" } }],
+    opened: [thread(4, "@alice @dependabot can you look?", `${tag("alice")} ${tag("dependabot", 'data-hovercard-type="organization"')} can you look?`)],
+  };
+  const { view } = await shown();
+  expect([cards(view).some((card) => card.number === 3), view.waiting.map(({ who, items }) => [who?.login, items.map((one) => one.number)])]).toEqual([false, [["alice", [4]]]]);
+});
+
+it("PRS-09, SES-04: of failing checks, the sheet says which failed and whether they were rerun; Rerun reruns only failed jobs; Fix is given their failed logs", async () => {
+  const contexts = [
+    { __typename: "CheckRun", name: "test", conclusion: "FAILURE", checkSuite: { workflowRun: { databaseId: 9 } } },
+    { __typename: "CheckRun", name: "lint", conclusion: "SUCCESS", checkSuite: { workflowRun: { databaseId: 9 } } },
+  ];
+  gh.site.search = { mine: [pr(1, { commits: { nodes: [{ commit: { committedDate: "2026-11-13T00:00:00Z", statusCheckRollup: { state: "FAILURE" } } }] } })] };
+  gh.site.lookup[`p:${SHOP}#1`] = {
+    pullRequest: { number: 1, additions: 1, deletions: 1, changedFiles: 1, commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: contexts } } } }] } },
+  };
+  Object.assign(gh.site.commands, {
+    [`api repos/${SHOP}/actions/runs/9`]: "2\n",
+    "pr checks": [
+      { name: "test", bucket: "fail", link: `https://github.com/${SHOP}/actions/runs/9/job/1` },
+      { name: "lint", bucket: "pass", link: "" },
+    ],
+    "run view 9": "test.ts:3 expected 2, got 3",
+  });
+  const h = await shown();
+  const { target } = cards(h.view)[0];
+  const details = await h.source.itemDetails({ kind: "pr", repo: SHOP, number: 1 }, target, true);
+  expect(details.failing).toEqual([{ pr: 1, checks: [{ name: "test", rerunnable: true }], runs: [{ id: 9, attempt: 2 }] }]);
+  await h.source.rerunFailed!(target, details.failing);
+  expect(gh.site.ran.filter((ran) => ran.startsWith("run rerun"))).toEqual([`run rerun 9 --failed --repo ${SHOP}`]);
+  expect(await h.source.sessionContext("fix", target)).toMatchObject({
+    checks: { failed: [{ name: "test" }], logs: [{ text: "test.ts:3 expected 2, got 3" }] },
+  });
+});
+
+it("REV-02: Review again starts from the commit I last reviewed, my last words, and where the head is now", async () => {
+  const bob = { __typename: "User", login: "bob" };
+  const mine = { author: { login: "me" }, state: "CHANGES_REQUESTED", submittedAt: "2026-11-10T00:00:00Z", commit: { oid: "old" } };
+  gh.site.search = { reviews: [pr(5, { author: bob, headRefOid: "new", reviewRequests: { nodes: [{ requestedReviewer: { __typename: "User", login: "me" } }] }, latestReviews: { nodes: [mine] } })] };
+  const reviews = [
+    { ...mine, body: "Rename it" },
+    { author: { login: "bob" }, state: "COMMENTED", body: "Done", submittedAt: "2026-11-11T00:00:00Z", commit: { oid: "new" } },
+  ];
+  gh.site.commands["pr view"] = { body: "", comments: [] };
+  gh.site.lookup["reviews(last"] = { repository: { pullRequest: { url: "u", baseRefName: "main", headRefOid: "new", reviews: { nodes: reviews }, reviewThreads: { totalCount: 0, nodes: [] } } } };
+  const h = await shown();
+  const { target } = cards(h.view)[0];
+  expect(await h.source.sessionContext("review", target)).toMatchObject({ again: [{ reviewed: "old", head: "new", reviews: [{ state: "changes_requested", body: "Rename it" }] }] });
+});

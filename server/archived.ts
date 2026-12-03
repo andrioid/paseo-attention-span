@@ -21,7 +21,7 @@ const PARENT_AGENT_LABEL = "paseo.parent-agent-id";
 // A decision that keeps failing is given up after this many tries.
 const MAX_TRIES = 10;
 
-export interface ArchiveEvent {
+interface ArchiveEvent {
   agentId: string;
   parentAgentId: string | null;
   archivedAt: string;

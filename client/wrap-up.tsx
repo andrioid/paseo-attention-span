@@ -4,7 +4,7 @@ import { Text, View } from "react-native";
 import { type AgentSummary, isIdle, matchSessions, type Viewer, type WrapItem } from "../shared/attention";
 import { type ArchiveOutcome, type KeptRow, keptText, sheetLines, type UnsavedSession, unsavedWords } from "../shared/archive";
 import { allWrapBusy, wrapBusy } from "../shared/got-it";
-import { cleanSingle, sessionCleanliness, sessionUnsaved } from "../shared/wrap-up";
+import { cleanSingle, confirmArchive, pressArchive, readingOf, sessionCleanliness, sessionUnsaved, type WrapSheet } from "../shared/wrap-up";
 import { asReason, closeReasons, numberOf } from "../shared/words";
 import { wordsAt } from "../shared/systems";
 import { CardList, CardRow } from "./card";
@@ -209,42 +209,17 @@ function wrapMeta({ wrap }: WrapItem): string {
 function WrapRow({ item, first, busy, viewer, fixture, openAgent: openSession, fetchDetails, onArchive }: { item: WrapItem; first: boolean } & RowProps) {
   const { sessions } = item.wrap;
   const name = numberOf(item, viewer?.hosts);
-  const [sheet, setSheet] = useState<"item" | "dirty" | null>(null);
-  const open = () => setSheet("item");
+  const [sheet, setSheet] = useState<WrapSheet>(null);
+  const open = () => setSheet({ kind: "item" });
   const prefetch = usePrefetchOnRest(itemDetailsQueries(item, fetchDetails));
-  const [unsaved, setUnsaved] = useState<UnsavedSession[]>([]);
-  // The terminals the confirm sheet names, sent back with it: a terminal opened since brings the sheet back [ATT-22].
-  const [terminals, setTerminals] = useState<string[]>([]);
-  // The worktrees the sheet's archive removes, by name, for its title.
-  const [leaving, setLeaving] = useState<string[]>([]);
   const dirty = sessions.some((session) => sessionCleanliness(session) === "dirty");
-  const press = async () => {
-    if (sessions.length > 1) return open();
-    // A preview has no daemon to ask; its made-up snapshot is the answer. Elsewhere the server checks git too, so the sheet
-    // can name the files and commits it found.
-    if (sessionCleanliness(sessions[0]) !== "clean" && fixture) {
-      const workspace = sessions[0].workspace;
-      setUnsaved([readingOf(sessions[0])]);
-      setLeaving(workspace?.kind === "worktree" ? [workspace.name] : []);
-      return setSheet("dirty");
-    }
-    asked(await onArchive(item, false));
+  // What's shown next, unless it's left as it is.
+  const show = (next: WrapSheet | undefined) => {
+    if (next !== undefined) setSheet(next);
   };
-  const asked = (outcome: ArchiveOutcome | null) => {
-    if (outcome && !outcome.ok && outcome.reason === "unsaved") {
-      setUnsaved(outcome.sessions);
-      setTerminals(outcome.terminals);
-      setLeaving(outcome.leaving);
-      setSheet("dirty");
-    }
-  };
-  // The item's archive entry asks the server first; unsaved work or open terminals it finds get the confirm that
-  // names them [ATT-22].
-  const confirm = async (confirm: boolean) => {
-    const outcome = await onArchive(item, confirm, confirm ? terminals : []);
-    if (outcome?.ok) return setSheet(null);
-    asked(outcome);
-  };
+  const press = async () => show(await pressArchive(item, onArchive, fixture));
+  // The terminals the confirm sheet names are sent back with it: a terminal opened since brings the sheet back [ATT-22].
+  const confirm = async (confirm: boolean) => show(await confirmArchive(item, onArchive, confirm, sheet?.kind === "dirty" ? sheet.terminals : []));
   return (
     <CardRow
       first={first}
@@ -266,7 +241,7 @@ function WrapRow({ item, first, busy, viewer, fixture, openAgent: openSession, f
       }}
       secondary={[{ label: `Details for ${name}`, icon: "chevronRight", onPress: open }]}
       overlay={
-        sheet === "item" ? (
+        sheet?.kind === "item" ? (
           <WrapItemSheet
             item={item}
             fetchDetails={fetchDetails}
@@ -287,13 +262,13 @@ function WrapRow({ item, first, busy, viewer, fixture, openAgent: openSession, f
               },
             ]}
           />
-        ) : sheet === "dirty" ? (
+        ) : sheet?.kind === "dirty" ? (
           <ArchiveSheet
-            title={leaving.length === 1 ? `Archive "${leaving[0]}"?` : sessions.length > 1 ? `Archive the sessions on ${name}?` : `Archive the session on ${name}?`}
-            unsaved={unsaved.length ? unsaved : [readingOf(sessions[0])]}
+            title={sheet.leaving.length === 1 ? `Archive "${sheet.leaving[0]}"?` : sessions.length > 1 ? `Archive the sessions on ${name}?` : `Archive the session on ${name}?`}
+            unsaved={sheet.unsaved.length ? sheet.unsaved : [readingOf(sessions[0])]}
             onOpen={() => {
               setSheet(null);
-              openSession(unsaved[0]?.agentId ?? sessions[0].id);
+              openSession(sheet.unsaved[0]?.agentId ?? sessions[0].id);
             }}
             onArchive={() => void confirm(true)}
             onClose={() => setSheet(null)}
@@ -381,10 +356,6 @@ function sessionStateText(session: AgentSummary): string {
   if (!unsaved) return "idle · nothing unsaved";
   return sessionCleanliness(session) === "unknown" ? "idle · couldn't check for unsaved changes" : `idle · ${unsavedWords(unsaved)}`;
 }
-
-// What the confirm sheet names for a session the server hasn't checked: Paseo's reading of it.
-const readingOf = (session: AgentSummary | undefined): UnsavedSession =>
-  session ? (sessionUnsaved(session) ?? { agentId: session.id, title: session.title }) : { agentId: "", title: null, unknown: true };
 
 // The confirm sheet, shaped like Paseo's "Archive workspace" one: what each session's worktree would lose, in Paseo's
 // words, then the terminals archiving closes; Open session to look first, or Archive [ATT-22].

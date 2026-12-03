@@ -1,5 +1,5 @@
 import { type AgentSummary, type AttentionView, baseItem, type CloseAsk, type Hosts, isIdle, type Item, matchSessions, memberKeys, type RememberedGroups, type WrapItem } from "./attention";
-import { type UnsavedSession, unsavedOf } from "./archive";
+import { type ArchiveOutcome, type UnsavedSession, unsavedOf } from "./archive";
 import { ago } from "./format";
 import { changeText } from "./changes";
 import { keySet } from "./names";
@@ -30,6 +30,49 @@ export function sessionCleanliness(agent: AgentSummary): SessionCleanliness {
 // close an issue answers that first [ATT-24].
 export function cleanSingle(item: WrapItem): boolean {
   return !item.wrap.ask && item.wrap.sessions.length === 1 && sessionCleanliness(item.wrap.sessions[0]) === "clean";
+}
+
+// What a Wrap up row shows over itself after Archive: its sheet, to pick among several sessions, or the confirm naming what
+// archiving would lose and the terminals it would close [ATT-22]. Undefined leaves what's shown as it is.
+export type WrapSheet = { kind: "item" } | { kind: "dirty"; unsaved: UnsavedSession[]; terminals: string[]; leaving: string[] } | null;
+// Archives a row's sessions: `confirm` once the sheet named what they'd lose, closing only the `terminals` it named.
+export type ArchiveRow = (item: WrapItem, confirm: boolean, terminals?: string[]) => Promise<ArchiveOutcome | null>;
+
+// What the confirm names of a session the server hasn't checked: Paseo's reading of it.
+export const readingOf = (session: AgentSummary | undefined): UnsavedSession =>
+  session ? (sessionUnsaved(session) ?? { agentId: session.id, title: session.title }) : { agentId: "", title: null, unknown: true };
+
+// The server found unsaved work or open terminals: the confirm names them, and nothing's archived yet.
+const asked = (outcome: ArchiveOutcome | null): WrapSheet | undefined =>
+  outcome && !outcome.ok && outcome.reason === "unsaved" ? { kind: "dirty", unsaved: outcome.sessions, terminals: outcome.terminals, leaving: outcome.leaving } : undefined;
+
+// Archive session: several sessions open the sheet, to archive them together or open one first. One is archived unless the
+// server, checking git again, finds something it would lose, and asks. A preview has no daemon to ask; its made-up
+// snapshot is the answer [ATT-22].
+export async function pressArchive(item: WrapItem, archive: ArchiveRow, fixture: boolean): Promise<WrapSheet | undefined> {
+  const { sessions } = item.wrap;
+  if (sessions.length > 1) return { kind: "item" };
+  if (fixture && sessionCleanliness(sessions[0]) !== "clean") {
+    const workspace = sessions[0].workspace;
+    return { kind: "dirty", unsaved: [readingOf(sessions[0])], terminals: [], leaving: workspace?.kind === "worktree" ? [workspace.name] : [] };
+  }
+  return asked(await archive(item, false));
+}
+
+// The sheet's Archive, `confirm`ing what it named, or the item sheet's, for several sessions, which asks first like one.
+// Done, nothing's left over the row; asked, the confirm names what the server found this time [ATT-22].
+export async function confirmArchive(item: WrapItem, archive: ArchiveRow, confirm: boolean, named: string[] = []): Promise<WrapSheet | undefined> {
+  const outcome = await archive(item, confirm, confirm ? named : []);
+  return outcome?.ok ? null : asked(outcome);
+}
+
+// Archive all clean: every row with one clean session, at once; what the server finds unsaved stops them all, and is said
+// [ATT-22]. Null when there's nothing to say.
+export async function archiveAllClean(rows: WrapItem[], archive: (items: WrapItem[]) => Promise<ArchiveOutcome | null>): Promise<string | null> {
+  const clean = rows.filter(cleanSingle);
+  if (clean.length === 0) return null;
+  const outcome = await archive(clean);
+  return outcome && !outcome.ok && outcome.reason === "unsaved" ? "Some sessions have unsaved changes or open terminals. Archive them one by one." : null;
 }
 
 // What finishing looked like, in the same words the cards use [HIS-05, HIS-07].

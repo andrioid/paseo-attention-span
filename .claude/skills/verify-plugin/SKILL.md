@@ -86,7 +86,7 @@ Never connect a browser, SDK client or script to the Paseo daemon that runs you 
 | Change | Run |
 |---|---|
 | One system (`server/<system>/`) | `npm test -- server/<system>` and its contract run (`npm test -- server/contract -t GitLab`, by its name there); no screenshots |
-| Core logic (`server/`, `shared/`) | Tests: `npm test -- <path>`. A state or the result of an action is a test asserting the view, on the mock (`onMock()`, `both()` in `server/test-harness.ts`), not a shot |
+| Core logic (`server/`, `shared/`) | Tests: `npm test -- <path>`. A state or the result of an action is a test asserting the view, on the mock (`onMock()`, `harness()` in `server/test-harness.ts`), not a shot |
 | A screen (`client/`) | That screen's shot or two, by name: `npm run preview -- doing-sheet,desktop-dark-doing` |
 | The interface between systems and the core (`server/source.ts`, `server/mock/`) | The contract suite: `npm test -- server/contract` |
 | Before a PR | `npm run check`, then the full run (`npm run preview`) and `npm run screenshots` if the UI changed |
@@ -113,7 +113,7 @@ Never connect a browser, SDK client or script to the Paseo daemon that runs you 
 
 ## Keeping it useful
 
-- **New screen states:** when you add a section, chip, action or row state, add a case to the made-up GitHub in `server/mock/preview-github.ts` so the preview shows it. Session states come from `shared/fixture-sessions.ts`. The test "covers every section with the preview's made-up GitHub" in `server/classify.test.ts` counts the sections; update its number.
+- **New screen states:** when you add a section, chip, action or row state, add a case to the made-up GitHub in `server/mock/preview-github.ts` so the preview shows it. Session states come from `shared/fixture-sessions.ts`. The test "covers every section with the preview's made-up GitHub" in `server/classify.test.ts` fails until a new section shows there.
 - **New interactions:** to screenshot one (a modal, Options, a confirm bar), add a scenario: its name and shots in `SCENARIOS` in `preview/shots.mjs`, in the order it should run, and what it does under the same name in `run` in `preview/shoot.mjs`. A scenario starts on the plugin's screen with nothing open, goes to its tab with `tab()`, and leaves things as it found them: close what it opened, clear filters it set, restore config.json in a `finally`. Related shots that build on each other share one scenario. Mark one `last` if it changes the daemon for good, and `desktop` if it needs a pointer. Add a shot only where the look is the point (a screen, sheet, modal, picker, confirm bar, layout); a state or the result of an action is a test, and one mixed screen shows every system, so no per-system copies. Find elements by visible text or accessibility label, and only press things that don't call GitHub. Take every shot through `capture()` (or `shot`, `modalShot`, `bandShot`, `top`), so a selection writes only what it asked for.
 - **No fixed sleeps.** Wait for what the shot shows (`locator.waitFor`), then `settled()`: it returns once nothing in the page has changed for 150 ms, no CSS transition is running and every image has loaded. For state outside the page, such as config.json, poll with `until()`. A `waitForTimeout` costs its full length in every layout and still guesses.
 - **Tabs on phones are icon-only,** so the shooter finds them by `accessibilityLabel` ("Doing, 11"). Keep that label on the `Tab` component.

@@ -1,5 +1,5 @@
 import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
-import { type QueryClient, useQuery } from "@tanstack/react-query";
+import { type QueryClient, useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { type Item, type ItemDetails, type NextUpIssue, ownStack } from "../shared/attention";
 import { repoPlace } from "../shared/identity";
 import type * as rpc from "../shared/rpc";
@@ -65,14 +65,14 @@ export function prefetchDetails(client: QueryClient, { subject, target }: ItemQu
 export const fetchTarget = (client: QueryClient, { target }: ItemQueries): Promise<ItemDetails> => client.fetchQuery(fresh(target));
 
 // Both as one; a part that couldn't be fetched is left out.
-export function joinDetails(subject: ItemDetails | undefined, target: ItemDetails | undefined): ItemDetails | undefined {
+function joinDetails(subject: ItemDetails | undefined, target: ItemDetails | undefined): ItemDetails | undefined {
   if (subject === target) return subject;
   return { size: target?.size, linked: subject?.linked ?? [], failing: target?.failing ?? [], ...(subject?.description ? { description: subject.description } : {}) };
 }
 
-export function useDetails(queries: ItemQueries) {
-  const subject = useQuery(fresh(queries.subject));
-  const target = useQuery(fresh(queries.target));
+// What a sheet shows of the two, as they're fetched.
+type Fetched = Pick<UseQueryResult<ItemDetails>, "data" | "isLoading" | "error">;
+export function shownDetails(subject: Fetched, target: Fetched) {
   return {
     data: joinDetails(subject.data, target.data),
     isLoading: subject.isLoading || target.isLoading,
@@ -80,4 +80,8 @@ export function useDetails(queries: ItemQueries) {
     // The target's alone, for Rerun's line.
     target: { data: target.data, isLoading: target.isLoading },
   };
+}
+
+export function useDetails(queries: ItemQueries) {
+  return shownDetails(useQuery(fresh(queries.subject)), useQuery(fresh(queries.target)));
 }

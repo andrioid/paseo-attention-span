@@ -26,7 +26,7 @@ export interface RerunSummary {
 const matrixName = (name: string) => name.replace(/\s*\(.*\)\s*$/, "") || name;
 
 // Checks in the order they came, a matrix's jobs as one group with a count. Ones that can't rerun stay apart from ones that can.
-export function groupChecks(checks: FailingChecks["checks"]): CheckGroup[] {
+function groupChecks(checks: FailingChecks["checks"]): CheckGroup[] {
   const groups = new Map<string, { base: string; names: string[]; rerunnable: boolean }>();
   for (const check of checks) {
     const base = matrixName(check.name);

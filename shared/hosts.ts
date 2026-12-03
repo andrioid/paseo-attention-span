@@ -158,8 +158,11 @@ export interface HostRow {
   text: string;
   // Something's missing, with what gets past it.
   help: Help | null;
-  // Signed out or with no CLI too, so one I don't use can always be switched off.
+  // Signed out or with no CLI too, so one I don't use can always be switched off. Where the server last said, also while
+  // a tap is saved [SRC-07].
   on: boolean;
+  // A tap on it isn't answered yet.
+  busy: boolean;
   // What's inside shows, and whether the row folds it.
   open: boolean;
   folds: boolean;
@@ -176,8 +179,9 @@ function coverage(of: HostStatus, config: Config): string {
   return [...some(orgs.length, org, many), ...some(repos.length, repo, several)].join(", ") || "everything that involves you";
 }
 
-// Settings' rows. `opened` are the ones I opened: none at first, though a lone host always is.
-export function hostRows(hosts: HostStatus[], config: Config, opened: ReadonlySet<string>): HostRow[] {
+// Settings' rows. `opened` are the ones I opened: none at first, though a lone host always is. `taps` are the switches
+// tapped and not answered yet.
+export function hostRows(hosts: HostStatus[], config: Config, opened: ReadonlySet<string>, taps: HostTap[] = []): HostRow[] {
   return hosts.map((of) => {
     const { host, off, cli, status, covers } = of;
     const missing = need(of);
@@ -195,6 +199,7 @@ export function hostRows(hosts: HostStatus[], config: Config, opened: ReadonlySe
       text,
       help: missing?.help ?? null,
       on: !off,
+      busy: taps.some((tap) => tap.host === host),
       open: inside && (hosts.length === 1 || opened.has(host)),
       folds: inside && hosts.length > 1,
       canAdd: !off && !!status?.login,
@@ -205,15 +210,6 @@ export function hostRows(hosts: HostStatus[], config: Config, opened: ReadonlySe
 export interface HostTap {
   host: string;
   on: boolean;
-}
-
-// The hosts with what I tapped and isn't answered yet: the last tap on each shows. One that failed is no longer among
-// them, so its switch is back where the server last said.
-export function withTaps(hosts: HostStatus[], taps: HostTap[]): HostStatus[] {
-  return hosts.map((of) => {
-    const tap = taps.filter(({ host }) => host === of.host).at(-1);
-    return !tap || tap.on === !of.off ? of : { ...of, off: !tap.on, status: null };
-  });
 }
 
 // What's known of every host, with one just switched as the server answered.

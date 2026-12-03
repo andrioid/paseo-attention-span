@@ -9,7 +9,7 @@ import { ago, linkList } from "../shared/format";
 import { historyClear, isClear, nextUpClear, waitingClear } from "../shared/still";
 import { type FeedbackKind, themeName } from "../shared/feedback";
 import { blocks, hostNotice, waitHint } from "../shared/hosts";
-import { cleanSingle, unreadChanges, wrapItems } from "../shared/wrap-up";
+import { archiveAllClean, unreadChanges, wrapItems } from "../shared/wrap-up";
 import { nudgeLead, tabCounts } from "../shared/item-view";
 import { waitingName } from "../shared/places";
 import { useAttention, useScreenOpened, useSetup } from "./data";
@@ -258,10 +258,8 @@ function AttentionList({
                   {...act.askActions}
                   onArchive={(item, confirm, terminals) => act.archiveRows([item], confirm, item.key, terminals)}
                   onArchiveAll={async () => {
-                    const clean = wrap.filter(cleanSingle);
-                    if (clean.length === 0) return;
-                    const outcome = await act.archiveRows(clean, false);
-                    if (outcome && !outcome.ok && outcome.reason === "unsaved") toast.error("Some sessions have unsaved changes or open terminals. Archive them one by one.");
+                    const said = await archiveAllClean(wrap, (clean) => act.archiveRows(clean, false));
+                    if (said) toast.error(said);
                   }}
                 />
               ) : null}

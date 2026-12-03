@@ -1,5 +1,5 @@
 import type { Comment, Participant, PullRequest, Status, Task, User } from "./adapter";
-import { NoBkt, type RunBkt } from "./bkt";
+import type { RunBkt } from "./bkt";
 import type { CliAnswer } from "../cli";
 import { at, MINUTE } from "../test-harness";
 
@@ -75,31 +75,17 @@ export function bitbucket() {
     // Repositories that answer with this status.
     failing: new Map<string, number>(),
     asked: [] as string[],
-    missing: false,
     // The workspace's members, the branch's default strategy, merges asked with which, and whether a merge meets a moved ref.
     members: [me, bob, carol],
     strategy: "squash",
     merged: [] as { id: number; strategy?: string }[],
     moves: false,
     blocking: [] as { type: string; check?: { kind: string } }[],
-    // Its merge checks answered without the checks; a change answered with nothing and not made.
-    noChecks: false,
-    ignores: false,
-    // How many requests ran at once, at most.
-    running: 0,
-    most: 0,
   };
   const error = (status: number, said: string): CliAnswer => ({ code: 1, stdout: "", stderr: `Error: ${status} ${said}` });
   const run: RunBkt = async (args) => {
-    site.running++;
-    site.most = Math.max(site.most, site.running);
-    try {
-      await Promise.resolve();
-      if (site.missing) throw new NoBkt();
-      return answering(args);
-    } finally {
-      site.running--;
-    }
+    await Promise.resolve();
+    return answering(args);
   };
   // What bkt answers to `args`, said at once.
   const answering = (args: string[]): CliAnswer => {
@@ -160,7 +146,6 @@ export function bitbucket() {
     if (pr) {
       const part = one[3];
       if (!part && method === "PUT") {
-        if (site.ignores) return answer({});
         if (body.draft !== undefined) pr.pr.draft = body.draft;
         if (body.reviewers) pr.pr.reviewers = site.members.filter((user) => body.reviewers.some((one: User) => one.uuid === user.uuid));
         return answer(pr.pr);
@@ -182,7 +167,6 @@ export function bitbucket() {
       if (part === "statuses") return answer({ values: pr.statuses });
       if (part === "activity") return answer({ values: pr.pushes.toReversed().map(({ at: date, head }) => ({ update: { date, source: { commit: { hash: head } } } })) });
       if (part === "diffstat") return answer({ values: [{ lines_added: 3, lines_removed: 1 }] });
-      if (part === "mergeability/checks" && site.noChecks) return answer({});
       if (part === "mergeability/checks")
         return answer({
           values: [
