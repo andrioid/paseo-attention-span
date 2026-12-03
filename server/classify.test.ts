@@ -5,7 +5,7 @@ import { EMPTY_LEDGER } from "./changes";
 import { fixtureChanges, fixtureGotIt } from "./mock/preview";
 import type { MockHas } from "./mock/source";
 import type { Change, Conversation, Issue, ItemRef, MergedChange, Message, Person, Review } from "./model";
-import { harness, now, onMock, START } from "./test-harness";
+import { harness, MINUTE, now, onMock, START } from "./test-harness";
 import { changeModel, clock, closedIssueModel, conversationModel, issueModel, mergedChangeModel, messageModel, personAt, sheetActions, sheetDetail } from "../shared/test-builders";
 
 // What Attention Span makes of what a host has, as the screen shows it: the mock GitHub has the facts in Attention Span's own
@@ -1044,5 +1044,127 @@ describe("the preview", () => {
         .filter((id) => id !== "wrap")
         .sort(),
     );
+  });
+});
+
+describe("what isn't known", () => {
+  // A PR of mine that's approved, passing and current, as changeModel makes it, unless `fields` says otherwise.
+  const known = (fields: Partial<Change> = {}) => card({ mine: [changeModel(key(1), me, fields)] });
+
+  it("PRS-04: one whose behind count or checks weren't read is neither offered Merge nor Auto-merge, and no chip says so", async () => {
+    for (const fields of [{ behindBy: undefined }, { behindBy: undefined, checks: "pending" as const }, { checks: undefined }]) {
+      const shown = await known({ ...fields, unread: true, autoMergeAllowed: true });
+      expect([shown.section, offers(shown)]).toEqual(["ready", []]);
+      expect(chips(shown)).not.toContain("CI passed");
+    }
+  });
+
+  it.each(["checks", "conflicts", "mergeBlocked", "behindBy"] as const)("PRS-04, PRS-14: an approved change with unknown %s is neither offered Merge nor said to have passed", async (fact) => {
+    const shown = await known({ [fact]: undefined });
+    expect([shown.section, offers(shown), chips(shown)]).toEqual(["ready", [], ["approved"]]);
+  });
+
+  it("PRS-12, PRS-04: an unknown review decision isn't an approval; with nobody asked, only asking someone is offered", async () => {
+    expect(offers(await known({ decision: "undecided" }))).toEqual(["Request review", "Merge"]);
+    const unknown = await known({ decision: undefined });
+    expect([unknown.section, offers(unknown)]).toEqual(["needs_reviewer", ["Request review"]]);
+  });
+
+  it("PRS-04: one its provider calls approved is ready, though nobody reviewed it and nobody is asked to", async () => {
+    const shown = await known({ decision: "approved", reviews: [], requested: [] });
+    expect([shown.section, offers(shown), chips(shown)]).toEqual(["ready", ["Merge"], ["approved", "CI passed"]]);
+  });
+
+  it("PRS-04, PRS-10: while the provider works out whether it may merge, the card says so and offers neither Merge, Auto-merge nor a block", async () => {
+    const checking = { checking: true, mergeBlocked: undefined };
+    for (const fields of [checking, { checking: true }, { ...checking, checks: "pending" as const, autoMergeAllowed: true }]) {
+      const shown = await known(fields);
+      expect([shown.section, offers(shown)]).toEqual(["ready", []]);
+    }
+    expect((await known({ ...checking, autoMergeAllowed: true })).chips).toEqual([
+      { text: "approved", tone: "good" },
+      { text: "checking if it can merge", tone: "neutral" },
+    ]);
+    const nobodyAsked = await known({ ...checking, decision: "undecided" });
+    expect([offers(nobodyAsked), chips(nobodyAsked)]).toEqual([["Request review"], ["checking if it can merge"]]);
+  });
+
+  it("FRESH-01: one whose verdict is being worked out is asked about again soon, as running checks are, and one that's merely unknown isn't", async () => {
+    for (const [before, again] of [
+      [{ checking: true, mergeBlocked: undefined }, true],
+      [{ mergeBlocked: undefined }, false],
+      [{}, false],
+    ] as const) {
+      const h = await onMock({ mine: [changeModel(key(1), me, before)] });
+      h.serve({ mine: [changeModel(key(1), me, { checks: "failing" })] });
+      await h.advance(5 * MINUTE);
+      expect([before, cardsIn(await now(h.service))[0].section]).toEqual([before, again ? "ci" : "ready"]);
+    }
+  });
+
+  it("PRS-04: a provider that doesn't choose how per merge names no method, whatever is configured", async () => {
+    expect(sheetDetail(await known(), "merge")).toBe("Merges #1 into main (squash) now");
+    const shown = await card({ mine: [changeModel(key(1), me, { mergeMethods: [] })] }, { mergeMethods: { [REPO]: "rebase" } });
+    expect([offers(shown), sheetDetail(shown, "merge")]).toEqual([["Merge"], "Merges #1 into main now"]);
+  });
+
+  it.each([
+    [3, "3 behind main"],
+    [true, "behind main"],
+  ] as const)("PRS-04, UPS-07: behind (%s) is updated first, unless the provider says it may merge; either way the card says so", async (behindBy, text) => {
+    for (const fields of [{ behindBy }, { behindBy, mergesBehind: false }]) expect(chips(await known(fields))).toEqual(["approved", text]);
+    expect(offers(await known({ behindBy, mergesBehind: false }))).toEqual(["Update branch"]);
+    const merges = await known({ behindBy, mergesBehind: true });
+    expect([merges.section, offers(merges), chips(merges)]).toEqual(["ready", ["Merge"], ["approved", text]]);
+    expect(offers(await known({ behindBy, decision: "undecided" }))).toEqual(["Request review"]);
+    expect(offers(await known({ behindBy, decision: "undecided", mergesBehind: true }))).toEqual(["Request review", "Merge"]);
+  });
+
+  it("PRS-04: an unknown behind isn't merged, whatever the provider would merge", async () => {
+    expect(offers(await known({ behindBy: undefined, mergesBehind: true }))).toEqual([]);
+  });
+
+  it("UPS-02: a stacked one behind its parent, counted or not, is out of sync whatever the provider would merge", async () => {
+    const shown = await card({ mine: [changeModel(key(1), me), changeModel(key(2), me, { base: "branch-1", behindBy: true, mergesBehind: true, decision: "undecided" })] });
+    expect(shown.children[0]).toMatchObject({ attention: true, chips: [{ text: "2/2" }, { text: "no reviewer" }, { text: "behind #1" }] });
+  });
+
+  it("REV-02: a review asked for again is marked so, though my review itself isn't known", async () => {
+    expect(chips(await card({ reviews: [changeModel(key(1), alice, { decision: "undecided", requested: [me], askedAgain: {} })] }))).toEqual(["review again"]);
+  });
+});
+
+describe("every state of my PRs", () => {
+  // Every combination of what a PR of mine may be, known or not, each on its own branch off main: the facts a card's section
+  // and actions hang on, in each situation it may be in.
+  const facts: Partial<Change>[] = [];
+  for (const checks of ["passing", "failing", "pending", "none", undefined] as const)
+    for (const decision of ["approved", "changes_requested", "undecided", undefined] as const)
+      for (const conflicts of [false, true, undefined])
+        for (const mergeBlocked of [false, true, undefined]) for (const behindBy of [0, 3, undefined]) facts.push({ checks, decision, conflicts, mergeBlocked, behindBy });
+  const situations: Partial<Change>[] = [];
+  for (const draft of [false, true])
+    for (const [autoMergeAllowed, autoMerge] of [
+      [false, false],
+      [true, false],
+      [true, true],
+    ])
+      for (const requested of [[], [bob]]) for (const checking of [false, true]) situations.push({ draft, autoMergeAllowed, autoMerge, requested, checking });
+  const unknown = (state: Partial<Change>) => state.checking || [state.checks, state.decision, state.conflicts, state.mergeBlocked, state.behindBy].includes(undefined);
+
+  it("ATT-02, PRS-04, PRS-10: each is on the screen, and none whose verdict isn't known is offered Merge or Auto-merge", async () => {
+    const offered = { Merge: 0, "Auto-merge": 0 };
+    for (const situation of situations) {
+      const states = facts.map((fact) => ({ ...situation, ...fact }));
+      const shown = new Map((await cards({ mine: states.map((state, index) => pr(index + 1, state)) })).map((item) => [item.number, offers(item)]));
+      expect(shown.size).toBe(states.length);
+      for (const [index, state] of states.entries())
+        for (const offer of shown.get(index + 1)!.filter((offer) => offer === "Merge" || offer === "Auto-merge")) {
+          expect(unknown(state), JSON.stringify(state)).toBe(false);
+          offered[offer]++;
+        }
+    }
+    expect(offered.Merge).toBeGreaterThan(0);
+    expect(offered["Auto-merge"]).toBeGreaterThan(0);
   });
 });
