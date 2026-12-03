@@ -2,7 +2,12 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { createStore, type Store } from "./store";
+import type { AttentionView } from "../shared/attention";
+import { GITHUB_HOST } from "../shared/identity";
+import { changeModel, endedModel, personAt } from "../shared/test-builders";
+import { mockHost } from "./mock/source";
+import { createStore, STATE_VERSION, type Store } from "./store";
+import { at, doing, harness, HOST, inFiles, MINUTE, notes, ours } from "./test-harness";
 
 let home: string;
 let store: Store;
@@ -31,6 +36,47 @@ describe("local files", () => {
     await store.moveOldFiles();
     expect(JSON.parse(await readFile(join(oldDir(), "config.json"), "utf8"))).toEqual({ orgs: ["old"] });
     expect((await store.loadConfig()).orgs).toEqual([]);
+  });
+});
+
+// What shows after a start from state.json as another version saved it, on GitHub and a mock GitLab, each with two PRs of
+// mine, #5 and #7, and #6 merged by dave an hour ago.
+describe("a state saved by another version", () => {
+  const world = (host: string, key: (key: string) => string) => ({
+    login: "me",
+    live: {
+      mine: [5, 7].map((number) => changeModel(key(`acme/shop#${number}`), personAt("me", host), { id: `${host}-${number}` })),
+      ended: [endedModel(key("acme/shop#6"), personAt("dave", host), { id: `${host}-6`, mergedAt: at(-60 * MINUTE), closedAt: at(-60 * MINUTE) })],
+    },
+  });
+  const started = async (files: Store) => {
+    const h = harness({ refreshMinutes: 60 }, { gitHub: world(GITHUB_HOST, (key) => key), mocks: (clock) => [mockHost("gitlab", HOST, clock, { has: world(HOST, ours) })], files });
+    await h.start();
+    return h;
+  };
+  const shown = (view: AttentionView) => ({
+    doing: doing(view),
+    unread: notes(view).map((note) => note.change?.key),
+    kept: view.kept?.map((row) => row.name),
+  });
+  const fixture = async () => JSON.parse(await readFile(join(import.meta.dirname, "fixtures", "state-version-1.json"), "utf8")) as unknown;
+
+  it("PRIV-01, ATT-08, HIS-07, ATT-22: version 1's dismissals, Got its and kept rows hold on each host once its lists are fetched again, and after a restart", async () => {
+    const h = await started(await inFiles(await fixture()));
+    const kept = { doing: ["acme/shop#7", ours("acme/shop#7")], unread: [], kept: ["tax-tables", "rates"] };
+    expect(shown(await h.service.get("live"))).toEqual(kept);
+    const again = h.restarted();
+    await again.start();
+    expect(shown(await again.get("live"))).toEqual(kept);
+  });
+
+  it.each([
+    ["a newer version's", { version: STATE_VERSION + 1, hosts: { [GITHUB_HOST]: { dismissed: { "acme/shop#5": { at: "9999", section: "ready" } } } } }],
+    ["one from before versions", { dismissed: { "acme/shop#5": { at: "9999", section: "ready" } } }],
+    ["one that isn't an object", ["acme/shop#5"]],
+  ])("PRIV-01: %s starts fresh", async (_what, file) => {
+    const h = await started(await inFiles(file));
+    expect(shown(await h.service.get("live"))).toEqual({ doing: ["acme/shop#5", "acme/shop#7", ours("acme/shop#5"), ours("acme/shop#7")], unread: ["acme/shop#6", ours("acme/shop#6")], kept: [] });
   });
 });
 

@@ -25,7 +25,7 @@ import { type Able, type Adapter, canDo, type Source, supportsOf } from "./sourc
 import { NoAnswer } from "./cli";
 import { SYSTEMS } from "../shared/systems";
 import { type Change, SourceFeeds } from "./source-feeds";
-import { type Dismissed, type Memory, SourceState, State, toMemory, toSaved } from "./store";
+import { type Dismissed, SourceState, State } from "./store";
 import { buildView, dismissedIn, dismissing } from "./view";
 import { hostOfKey, ownIds, type ProviderId, repoPlace } from "../shared/identity";
 import { keySet, uniqueKeys } from "../shared/names";
@@ -41,7 +41,7 @@ const LATE_MS = 10_000;
 // One list of every source: what's saved, the schedule, and what isn't any one source's. Each source's own is its feeds'
 // (source-feeds.ts) [FRESH-01, PRIV-01].
 export class AttentionService {
-  private state!: Memory;
+  private state!: State;
   // One per source listed; a saved source that isn't listed any more stays saved, and isn't shown.
   private sources: SourceFeeds[] = [];
   // What each adapter last listed, why it couldn't when last asked, and the asking under way.
@@ -158,7 +158,7 @@ export class AttentionService {
 
   // Each source listed keeps its own part of the state, the same one that's saved.
   private load(saved: State): void {
-    this.state = toMemory(saved);
+    this.state = saved;
     for (const feeds of this.sources) feeds.state = this.state.hosts[feeds.host] ??= SourceState.parse({});
   }
 
@@ -676,7 +676,7 @@ export class AttentionService {
   // saves, so it counts here.
   private save(): Promise<void> {
     this.changed();
-    this.saving = this.saving.catch(() => {}).then(() => this.port.store.saveState(toSaved(this.state)));
+    this.saving = this.saving.catch(() => {}).then(() => this.port.store.saveState(this.state));
     return this.saving;
   }
 

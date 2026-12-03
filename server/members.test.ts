@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { GITHUB_HOST } from "../shared/identity";
 import type { AttentionView } from "../shared/attention";
 import { changeModel, conversationModel, personAt } from "../shared/test-builders";
 import type { Change as ChangeModel, Message } from "./model";
@@ -178,7 +179,8 @@ describe("a dismissed change", () => {
     const old = pushed(days);
     const first = await onMock({ mine: [pr(A, old)] });
     await first.service.dismiss(key(A));
-    const state = { ...JSON.parse(JSON.stringify(first.saved.at(-1))), live: null, history: null };
+    const state = JSON.parse(JSON.stringify(first.saved.at(-1)));
+    Object.assign(state.hosts[GITHUB_HOST], { live: null, history: null });
     const h = await onMock({}, { state });
     expect(shown(await h.refresh({ mine: [pr(A, old)] }))).toEqual(later);
     // One that's still there stays dismissed, however old.

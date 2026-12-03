@@ -4,6 +4,7 @@ import { GITHUB_HOST } from "../shared/identity";
 import { EMPTY_LEDGER } from "./changes";
 import { REPO } from "./mock/preview-github";
 import { mockAdapter, mockHost } from "./mock/source";
+import { STATE_VERSION } from "./store";
 import { fixtureHas, noted, notedOn, plugin, settle, START } from "./test-harness";
 
 // A session Attention Span started, archived in Paseo itself: History's notes on its work are acknowledged once no other
@@ -49,7 +50,10 @@ async function watching() {
   const [reopened, merged] = noted.events;
   const onPr = { ...reopened, id: `reopened:F_103:${AT}`, subjectId: "F_103", key: PR, number: 103, title: "PR 103", url: `https://github.com/${PR}` };
   const github = mockHost("github", GITHUB_HOST, Date.now, { has: fixtureHas(GITHUB_HOST, new Date(START)) });
-  const h = await plugin({ adapters: [mockAdapter("github", Date.now, { hosts: [github] })], state: { changes: { ...EMPTY_LEDGER, events: [onPr, merged] } } });
+  const h = await plugin({
+    adapters: [mockAdapter("github", Date.now, { hosts: [github] })],
+    state: { version: STATE_VERSION, hosts: { [GITHUB_HOST]: { changes: { ...EMPTY_LEDGER, events: [onPr, merged] } } } },
+  });
   const notes = async (paseo: unknown = paseoWith([])) => notedOn(await h.ask<AttentionView>("attention.get", { cached: true }, paseo));
   // Once the start's refreshes are in.
   await vi.waitFor(async () =>

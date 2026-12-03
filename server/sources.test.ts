@@ -370,7 +370,7 @@ describe("what a source can't do", () => {
 });
 
 describe("what others did", () => {
-  const bothNoted = () => both({ state: { changes: noted, hosts: { [HOST]: { changes: onHost(HOST, noted) } } } });
+  const bothNoted = () => both({ state: { hosts: { [GITHUB_HOST]: { changes: noted }, [HOST]: { changes: onHost(HOST, noted) } } } });
 
   it.each([KEY, OTHER_KEY])("HIS-07: Got it on %s's host leaves the other's note, though their providers' ids are the same, also after a restart, until Undo", async (key) => {
     const h = await bothNoted();
@@ -400,7 +400,7 @@ describe("what others did", () => {
 
   it("HIS-06: work out of my hands on one is still my finished work on the other", async () => {
     const [handed] = fixtureChanges(new Date(START)).filter((event) => event.kind === "took_over");
-    const { service, github, other, start } = await both({ state: { changes: { ...EMPTY_LEDGER, events: [handed] } }, start: false });
+    const { service, github, other, start } = await both({ state: { hosts: { [GITHUB_HOST]: { changes: { ...EMPTY_LEDGER, events: [handed] } } } }, start: false });
     github.has.history = { merged: [mergedChangeModel(handed.key, at(-MINUTE), { title: "Split", url: "u" })] };
     other.has.history = { merged: [mergedModel(handed.number)] };
     await start();

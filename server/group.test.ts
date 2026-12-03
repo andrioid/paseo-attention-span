@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { GITHUB_HOST } from "../shared/identity";
 import { type AttentionView, itemSessions } from "../shared/attention";
 import { withInProgress } from "../shared/in-progress";
 import { agent, changeModel, conversationModel, endedModel, issueModel, mergedChangeModel, messageModel, paseoAgent, personAt, startedAgent } from "../shared/test-builders";
@@ -204,7 +205,8 @@ describe("a source failing, starting or off", () => {
 
   it("FRESH-01: one that's starting groups once it has answered, and what it then no longer knows doesn't lead", async () => {
     const h = await grouped([pr(A, "OPS-87")]);
-    const state = { ...JSON.parse(JSON.stringify(h.saved.at(-1))), hosts: {} };
+    const saved = JSON.parse(JSON.stringify(h.saved.at(-1)));
+    const state = { ...saved, hosts: { [GITHUB_HOST]: saved.hosts[GITHUB_HOST] } };
     const facts = assigned(87);
     const next = await grouped([pr(A, "OPS-87")], facts, { state });
     expect(await shown(next)).toEqual([ops(87)]);

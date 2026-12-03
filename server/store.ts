@@ -2,13 +2,13 @@ import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { type Attention, changeKeys, type CloseAsk, type HistoryFilter, type Item, memberKeys, type RememberedGroups, type SectionId, SECTIONS } from "../shared/attention";
+import { type Attention, type CloseAsk, type HistoryFilter, type Item, type RememberedGroups, type SectionId, SECTIONS } from "../shared/attention";
 import { AttentionConfig, COVERAGE_KEYS, FIELD_ROLES, type FieldRole } from "../shared/config";
 import type { KeptRow } from "../shared/archive";
-import { GITHUB_HOST, hostOfKey, parseKey, type ProviderId, PROVIDERS } from "../shared/identity";
+import { GITHUB_HOST, type ProviderId, PROVIDERS } from "../shared/identity";
 import type { OthersChange } from "../shared/changes";
 import { type ChangeLedger, EMPTY_LEDGER } from "./changes";
-import { isDismissed, nothingNew, onEveryChange, type Pending } from "./view";
+import type { Pending } from "./view";
 import { sameName } from "../shared/names";
 
 // Local files in ~/.config/paseo-attention-span/ [PRIV-01], or a folder chosen by environment variable.
@@ -19,62 +19,36 @@ export const OLD_DIR = CHOSEN_DIR ? undefined : join(homedir(), ".config", "pase
 
 const knownSections = (items: unknown): boolean => Array.isArray(items) && items.every((item) => Object.hasOwn(SECTIONS, (item as Item)?.section));
 
-// The shape of the cached feeds below, raised whenever a field the screen needs is added or changes meaning. A state saved
-// without one is from before versions, in the shape of 1. Feeds of any other version are dropped and fetched again; what I
-// chose or did isn't cached, so it's kept whatever the version, as its keys are spelled the same (shared/identity.ts).
-export const CACHE_VERSION = 1;
+// The shape of state.json, raised whenever what's saved changes. A file of another version keeps only what I chose; the rest
+// is fetched again. One of 1, from before this was raised, says so as `cacheVersion` and has GitHub's part at the top.
+export const STATE_VERSION = 2;
 
 // A dismissed change, or issue with a reason of its own: its card then, the card's section, others' activity, and my latest
-// words or push, and the change's own section where that's another [ATT-08]. An earlier version saved only a card's key, and
-// not which card it was. `account` is whose it is, once another has been signed in since.
+// words or push, and the change's own section where that's another [ATT-08]. `account` is whose it is, once another has
+// been signed in since.
 const [text, section] = [z.string(), z.custom<SectionId>()];
 const dismissal = z.object({ at: text, section, mine: text.optional(), card: text.optional(), own: section.optional(), account: text.optional() });
-// As saved. `instead` is on an entry that's only there for an earlier version, which looks at a card's key alone and leaves
-// this out: the one it's in place of, if any.
-const savedDismissal = dismissal.extend({ instead: dismissal.nullable().optional() });
 export type Dismissal = z.infer<typeof dismissal>;
 export type Dismissed = Record<string, Dismissal>;
 
-// Each card hidden or shown in an earlier version as it is here, where its own entry wouldn't do that: one that hides it, or one
-// that's older than anything on it.
-function forEarlier(dismissed: Dismissed, items: Item[]): Record<string, z.infer<typeof savedDismissal>> {
-  const hides = (item: Item, entry?: Dismissal) => entry?.section === item.section && nothingNew(entry, item);
-  const entries = items.flatMap((item) => {
-    const { key, section, othersActivityAt, mineAt: mine } = item;
-    const hidden = isDismissed(item, dismissed);
-    if (hidden === !!hides(item, dismissed[key])) return [];
-    return [[key, { at: hidden ? othersActivityAt : "", section, mine, instead: dismissed[key] ?? null }] as const];
-  });
-  return { ...dismissed, ...Object.fromEntries(entries) };
-}
-
-// What's pending on a change, by the card it's on now, which is where an earlier version looks; one per card, as it has no
-// more. A merge or close takes a whole card off there, so only the one it was done from.
-function pendingForEarlier(pending: SourceState["pending"], items: Item[]): SourceState["pending"] {
-  const saved = { ...pending };
-  for (const [on, entry] of Object.entries(pending)) {
-    const card = items.find((item) => memberKeys(item).includes(on))?.key ?? entry.card;
-    if (!card || card in saved || hostOfKey(card) !== GITHUB_HOST || (entry.effect.kind !== "chip" && card !== entry.card)) continue;
-    delete saved[on];
-    saved[card] = { ...entry, on } as Pending;
-  }
-  return saved;
-}
-
-// What a cached feed's refresh went without, and whether nothing's in doubt by it: one saved as text alone is.
+// What a cached feed's refresh went without, and whether nothing's in doubt by it.
 const partly = z
-  .array(z.object({ text: z.string(), settled: z.boolean().optional() }).or(z.string().transform((text) => ({ text }))))
+  .array(z.object({ text: z.string(), settled: z.boolean().optional() }))
   .optional()
   .catch(undefined);
 
-// What's kept for one source: what I did to its items, and its cached feeds. What it's keyed by is the source's own.
-const sourceFields = {
-  // The login its cached feeds, pending changes and notes are from; a state from before this was saved has it in its live feed.
+// What's kept for one source: what I did to its items, and its cached feeds. What it's keyed by is the source's own. One that
+// no longer parses loses only itself, and only what's broken in it.
+export const SourceState = z.object({
+  // The login its cached feeds, pending changes and notes are from.
   account: z.string().optional().catch(undefined),
-  // What it was listed with, as its name doesn't say, and whether its adapter lists another since. None on GitHub.
+  // What it was listed with, as its name doesn't say, and whether its adapter lists another since.
   provider: z.enum(PROVIDERS).optional().catch(undefined),
   unlisted: z.boolean().optional().catch(undefined),
-  dismissed: z.record(z.string(), savedDismissal).default(() => ({})),
+  dismissed: z
+    .record(z.string(), dismissal)
+    .default(() => ({}))
+    .catch(() => ({})),
   // Item key -> what I just changed there, until a fetch shows it [FRESH-02].
   pending: z
     .record(
@@ -101,8 +75,7 @@ const sourceFields = {
     .default(() => EMPTY_LEDGER)
     .catch(() => EMPTY_LEDGER),
   // Key -> an open change's head when last seen, when it was first seen to differ from the one before, and when it was last
-  // seen (not in an earlier version's), where the source doesn't know when it's pushed, with what went wrong there, and from an
-  // earlier head. None on GitHub.
+  // seen, where the source doesn't know when it's pushed, with what went wrong there, and from an earlier head. None on GitHub.
   heads: z
     .record(z.string(), z.object({ head: z.string(), pushedAt: z.string().optional(), at: z.string().optional(), error: z.string().optional(), old: z.string().optional() }))
     .optional()
@@ -127,7 +100,7 @@ const sourceFields = {
     )
     .default(() => ({}))
     .catch(() => ({})),
-  // The last fetch of each feed. A cache from an older version is dropped rather than shown wrong, like one with an item in a
+  // The last fetch of each feed. One that no longer parses is dropped rather than shown wrong, like one with an item in a
   // section that's gone (Waiting too long was one) [ATT-11].
   live: z
     .object({
@@ -152,17 +125,12 @@ const sourceFields = {
     })
     .nullable()
     .catch(null),
-};
-
-// A source beside GitHub: one that no longer parses loses only itself, and only what's broken in it.
-export const SourceState = z.object({ ...sourceFields, dismissed: sourceFields.dismissed.catch(() => ({})) });
+});
 export type SourceState = z.infer<typeof SourceState>;
 
-// state.json. GitHub's own is at the top, as it was saved before there were other sources, so an older version still reads
-// it; the others' are beside it, by host, which an older version leaves out.
+// state.json, as it's kept in memory too: every source's alike, by host, whether it's listed now or only saved.
 export const State = z.object({
-  cacheVersion: z.number().default(CACHE_VERSION).catch(0),
-  ...sourceFields,
+  version: z.literal(STATE_VERSION).default(STATE_VERSION),
   hosts: z
     .record(
       z.string(),
@@ -204,50 +172,45 @@ export const State = z.object({
 });
 export type State = z.infer<typeof State>;
 
-function accountOf({ account, live }: Pick<SourceState, "account" | "live">): string | undefined {
-  return account ?? (typeof live?.attention.login === "string" && live.attention.login ? live.attention.login : undefined);
+// What's kept of a state.json of version 1: what I chose, by host [PRIV-01]. GitHub's part is at the top, where an entry of
+// its dismissals with `instead` was only there for a version before that one: the entry it's in place of, if any.
+const chosen = z
+  .object({
+    provider: SourceState.shape.provider,
+    unlisted: SourceState.shape.unlisted,
+    dismissed: z
+      .record(z.string(), dismissal.extend({ instead: dismissal.nullable().optional() }))
+      .default(() => ({}))
+      .catch(() => ({})),
+    changes: z
+      .object({ gotIt: z.array(z.string()) })
+      .default({ gotIt: [] })
+      .catch({ gotIt: [] }),
+    keptOpen: SourceState.shape.keptOpen,
+  })
+  .catch(() => ({ dismissed: {}, changes: { gotIt: [] }, keptOpen: {} }));
+const OWN_CHOICES = ["scopes", "sources", "projectFilter", "unclaimedByRepo", "historyFilter", "timeZone", "skippedUpdate", "announced", "kept", "newIssue"] as const;
+
+function fromVersion1(file: Record<string, unknown>): State {
+  const others = file.hosts && typeof file.hosts === "object" ? (file.hosts as Record<string, unknown>) : {};
+  const hosts = Object.entries({ ...others, [GITHUB_HOST]: file }).map(([host, source]) => {
+    const { dismissed, changes, ...rest } = chosen.parse(source);
+    const entries = Object.entries(dismissed).flatMap(([key, { instead, ...entry }]) => (instead === null ? [] : [[key, instead ?? entry]]));
+    return [host, { ...rest, dismissed: Object.fromEntries(entries), changes: { ...EMPTY_LEDGER, gotIt: changes.gotIt } }];
+  });
+  const own = Object.fromEntries(OWN_CHOICES.filter((field) => field in file).map((field) => [field, file[field]]));
+  const parsed = State.safeParse({ ...own, hosts: Object.fromEntries(hosts) });
+  return parsed.success ? parsed.data : State.parse({});
 }
 
-// The state in memory: every source's alike, by host, whether it's listed now or only saved.
-export type Memory = Omit<State, keyof SourceState | "hosts"> & { hosts: Record<string, SourceState> };
-
-// Done to an issue itself, whatever its card's actions are on.
-const isClaim = ({ effect }: Pending) => effect.kind === "claimed" || effect.kind === "unclaimed";
-
-// What an earlier version did to its cards: a card's target didn't name its change, and what's pending was kept by the card it
-// was done from, some with the change (`on`).
-function upgraded(source: SourceState): SourceState {
-  const items = source.live?.attention.items ?? [];
-  for (const { target, ...card } of items)
-    if (target.kind === "pr") target.key ??= changeKeys(card).find((key) => sameName(parseKey(key)?.repo, target.repo) && parseKey(key)?.number === target.number);
-  const pending = Object.entries(source.pending).map(([card, { on, ...entry }]: [string, Pending & { on?: string }]) =>
-    entry.card && !on ? [card, entry] : [on ?? (isClaim(entry) ? undefined : items.find(({ key }) => key === card)?.target.key) ?? card, { card, ...entry }],
-  );
-  return { ...source, pending: Object.fromEntries(pending) };
-}
-
-export function toMemory({ hosts, ...state }: State): Memory {
-  const github = Object.fromEntries(Object.keys(sourceFields).map((field) => [field, state[field as keyof SourceState]])) as SourceState;
-  github.account = accountOf(state);
-  const dismissed = Object.entries(state.dismissed).flatMap(([key, { instead, ...entry }]) => (instead === null ? [] : [[key, instead ?? entry]]));
-  github.dismissed = onEveryChange(Object.fromEntries(dismissed), [...(state.live?.attention.items ?? []), ...(state.history?.items ?? [])]);
-  const own = Object.fromEntries(Object.entries(state).filter(([field]) => !(field in sourceFields))) as Omit<Memory, "hosts">;
-  return { ...own, hosts: Object.fromEntries(Object.entries({ ...hosts, [GITHUB_HOST]: github }).map(([host, source]) => [host, upgraded(source)])) };
-}
-
-export function toSaved({ hosts, ...own }: Memory): State {
-  // GitHub's at the top says neither its provider nor whether it's listed, as before there were others: it's always GitHub's.
-  const {
-    [GITHUB_HOST]: { provider, unlisted, ...github },
-    ...others
-  } = hosts;
-  return {
-    ...own,
-    ...github,
-    dismissed: forEarlier(github.dismissed, github.live?.attention.items ?? []),
-    pending: pendingForEarlier(github.pending, github.live?.attention.items ?? []),
-    hosts: others,
-  };
+// state.json as read: one of this version as it is, one of version 1 by what I chose there, and any other, or one that
+// doesn't parse, as none [PRIV-01].
+function readState(file: unknown): State {
+  if (!file || typeof file !== "object") return State.parse({});
+  const { version, cacheVersion } = file as Record<string, unknown>;
+  if (version === undefined && cacheVersion === 1) return fromVersion1(file as Record<string, unknown>);
+  const parsed = version === STATE_VERSION ? State.safeParse(file) : undefined;
+  return parsed?.success ? parsed.data : State.parse({});
 }
 
 async function exists(path: string): Promise<boolean> {
@@ -382,12 +345,7 @@ export function createStore(dir: string, oldDir?: string) {
   }
 
   async function loadState(): Promise<State> {
-    const parsed = State.safeParse(await readJson(state).catch(() => ({})));
-    // A cache that no longer parses (e.g. after an update) is simply dropped.
-    if (!parsed.success) return State.parse({});
-    if (parsed.data.cacheVersion === CACHE_VERSION) return parsed.data;
-    const hosts = Object.fromEntries(Object.entries(parsed.data.hosts).map(([host, source]) => [host, { ...source, live: null, history: null }]));
-    return { ...parsed.data, account: accountOf(parsed.data), cacheVersion: CACHE_VERSION, live: null, history: null, hosts };
+    return readState(await readJson(state).catch(() => ({})));
   }
 
   async function saveState(saved: State): Promise<void> {

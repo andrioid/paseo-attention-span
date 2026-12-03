@@ -336,9 +336,6 @@ describe("a refresh partly updated", () => {
       return now(silent.service);
     };
     expect(calm(await restarted(saved))).toBe(settled);
-    // As saved before it was known whether anything is in doubt.
-    const old = await restarted({ ...saved, [feed]: { ...saved[feed], partly: saved[feed].partly.map(({ text }: { text: string }) => text) } });
-    expect([calm(old), problems(old, feed)]).toEqual([false, problems(view, feed)]);
     // Still so after a restart, and beside a later failure, as the list is the same.
     const again = harness({ refreshMinutes: 600 }, { gitHub: { down: { live: "down", history: "down" } }, state: saved });
     await again.start();

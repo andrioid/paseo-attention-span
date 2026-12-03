@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { GITHUB_HOST } from "../shared/identity";
 import { type AttentionView, type Item, itemSessions, projectFilterIds, SECTIONS } from "../shared/attention";
 import { closedBranches, linkedSessions } from "../shared/linked-sessions";
 import { EMPTY_LEDGER } from "./changes";
@@ -1035,7 +1036,7 @@ describe("next up", () => {
 describe("the preview", () => {
   it("covers every section with the preview's made-up GitHub and what others did there", async () => {
     // Changed by others comes from what an earlier refresh noted, not the searches [HIS-06, HIS-07].
-    const h = harness({}, { state: { changes: { ...EMPTY_LEDGER, events: fixtureChanges(NOW), gotIt: fixtureGotIt(NOW) } } });
+    const h = harness({}, { state: { hosts: { [GITHUB_HOST]: { changes: { ...EMPTY_LEDGER, events: fixtureChanges(NOW), gotIt: fixtureGotIt(NOW) } } } } });
     await h.start();
     const view = await now(h.service);
     // Every section but Wrap up, which the screen builds from its sessions [ATT-22].
