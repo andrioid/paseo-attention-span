@@ -2,13 +2,13 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { onTestFinished, vi } from "vitest";
-import { type AttentionView, EVERY_ACTION } from "../shared/attention";
+import type { AttentionView } from "../shared/attention";
 import { AttentionConfig } from "../shared/config";
 import { GITHUB_HOST, type ProviderId } from "../shared/identity";
 import { gitHub as madeUpGitHub, REPO } from "./mock/preview-github";
 import type { Port } from "./port";
 import { AttentionService } from "./service";
-import { type Adapter, alwaysListed, methodsOf, type Source } from "./source";
+import { type Adapter, alwaysListed, type Source } from "./source";
 import { mockAdapter, type MockHas, mockHost, type MockHost } from "./mock/source";
 import { createStore, State, type Store } from "./store";
 
@@ -51,13 +51,6 @@ export const issuesHost = (host: string, live: MockHas["live"], now: () => numbe
 // Mock hosts' adapters, one per system.
 const adaptersOf = (mocks: MockHost[], now: () => number): Adapter[] =>
   [...new Set(mocks.map(({ provider }) => provider))].map((provider) => mockAdapter(provider, now, { hosts: mocks.filter((mock) => mock.provider === provider) }));
-
-// The same adapter, with sources that can do everything.
-const everything: Partial<Source> = {
-  ...Object.fromEntries(EVERY_ACTION.flatMap(methodsOf).map((method) => [method, async () => {}])),
-  reviewerChoices: async (_target, recent) => ({ suggested: [], recent, teams: [] }),
-};
-export const allowing = (adapter: Adapter): Adapter => ({ ...adapter, source: (host) => ({ ...everything, ...adapter.source(host) }) });
 
 // The same hosts, with what they have, never answering a refresh.
 const quietly = (mocks: MockHost[]) => (clock: () => number) =>
@@ -190,7 +183,6 @@ export async function inFiles(state?: unknown): Promise<Store> {
 
 export const SETTLES = 5_000;
 export const at = (ms: number) => new Date(START + ms).toISOString();
-export const never = () => new Promise<never>(() => {});
 
 export const now = (service: AttentionService) => service.get(undefined, true);
 export const doing = (view: AttentionView) => view.doing.flatMap((section) => section.items.map((item) => item.key));

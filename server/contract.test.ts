@@ -4,6 +4,8 @@ import { bitbucket, made, user } from "./bitbucket/fake";
 import { bitbucketCloud } from "./bitbucket/source";
 import { ended, gitHub, pr, SHOP } from "./github/fake";
 import { gitHubOnGh } from "./github/source";
+import { ended as endedMr, gitLab, mr } from "./gitlab/fake";
+import { gitLabHost } from "./gitlab/source";
 import { item, jira, ME, mine, user as jiraUser } from "./jira/fake";
 import { jiraSite } from "./jira/source";
 import type { Adapter, Source } from "./source";
@@ -77,6 +79,38 @@ function onBitbucket(): System {
   };
 }
 
+function onGitLab(): System {
+  const { site, run } = gitLab();
+  return {
+    key: (n) => `gitlab.com/group/app!${n}`,
+    adapter: (clock) =>
+      gitLabHost(async (args, options) => {
+        // glab reading its own config asks nothing of GitLab.
+        if (args[0] !== "config") state.asked++;
+        Object.assign(site, { limited: state.limited, broken: state.broken ? "mine" : null, refuse: state.refused ? "405 Method Not Allowed" : null });
+        return run(args, options);
+      }, clock),
+    serve({ login = "me", open = [1, 2], ended: done = [] }) {
+      site.login = login;
+      const closed = ends(done).filter(([, , merged]) => !merged);
+      site.lists = {
+        mine: { mine: { nodes: open.map((n) => mr(n, { author: { username: login } })) } },
+        ended: {
+          merged: {
+            nodes: ends(done)
+              .filter(([, , merged]) => merged)
+              .map(([n, by]) => endedMr(n, by)),
+          },
+          closed: { nodes: closed.map(([n, by]) => endedMr(n, by, false)) },
+        },
+      };
+      for (const [n, by] of closed) site.rest[`projects/group%2Fapp/merge_requests/${n}`] = { closed_by: { username: by } };
+      for (const n of open) site.rest[`projects/group%2Fapp/merge_requests/${n}`] = { state: "opened", detailed_merge_status: "need_rebase" };
+    },
+    tap: (source, target) => source.merge!(target),
+  };
+}
+
 function onJira(): System {
   const { site, run } = jira([]);
   const error = { message: "Something went wrong.", statusCode: 500 };
@@ -103,6 +137,7 @@ const listed = (view: AttentionView) =>
 
 describe.each([
   ["GitHub", onGitHub],
+  ["GitLab", onGitLab],
   ["Bitbucket", onBitbucket],
   ["Jira", onJira],
 ] as const)("%s", (name, made) => {
