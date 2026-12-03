@@ -395,7 +395,8 @@ async function onFiles() {
   const files = await inFiles();
   const h = onMockGitHub({}, { files });
   await h.start();
-  // Once what the start saved is written: saves go in turn.
+  // Once the start's fetches are in and what they saved is written: saves go in turn.
+  await Promise.all([h.service.refresh("live"), h.service.refresh("history")]);
   await h.service.setScopes([]);
   return { ...h, files };
 }
