@@ -172,10 +172,12 @@ export const State = z.object({
 });
 export type State = z.infer<typeof State>;
 
-// What's kept of a state.json of version 1: what I chose, by host [PRIV-01]. GitHub's part is at the top, where an entry of
-// its dismissals with `instead` was only there for a version before that one: the entry it's in place of, if any.
+// What's kept of a state.json of version 1: what I chose, by host, and whose it is, so another account's first refresh
+// doesn't take it for theirs [PRIV-01, ATT-08]. GitHub's part is at the top, where an entry of its dismissals with
+// `instead` was only there for a version before that one: the entry it's in place of, if any.
 const chosen = z
   .object({
+    account: SourceState.shape.account,
     provider: SourceState.shape.provider,
     unlisted: SourceState.shape.unlisted,
     dismissed: z

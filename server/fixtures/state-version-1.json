@@ -1,5 +1,6 @@
 {
   "cacheVersion": 1,
+  "account": "me",
   "dismissed": {
     "acme/shop#5": { "at": "1970-01-01T00:00:00Z", "section": "ready", "card": "acme/shop#5", "mine": "2026-10-27T00:00:00Z" }
   },
@@ -11,6 +12,7 @@
   "hosts": {
     "git.example.com": {
       "provider": "gitlab",
+      "account": "me",
       "dismissed": { "git.example.com/acme/shop#5": { "at": "1970-01-01T00:00:00Z", "section": "ready", "card": "git.example.com/acme/shop#5", "mine": "2026-10-27T00:00:00Z" } },
       "changes": { "gotIt": ["merged:git.example.com-6:2026-11-14T11:00:00.000Z"] }
     }

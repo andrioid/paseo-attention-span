@@ -7,7 +7,7 @@ import { GITHUB_HOST } from "../shared/identity";
 import { changeModel, endedModel, personAt } from "../shared/test-builders";
 import { mockHost } from "./mock/source";
 import { createStore, STATE_VERSION, type Store } from "./store";
-import { at, doing, harness, HOST, inFiles, MINUTE, notes, ours } from "./test-harness";
+import { at, doing, harness, HOST, inFiles, MINUTE, notes, ours, settle } from "./test-harness";
 
 let home: string;
 let store: Store;
@@ -49,8 +49,9 @@ describe("a state saved by another version", () => {
       ended: [endedModel(key("acme/shop#6"), personAt("dave", host), { id: `${host}-6`, mergedAt: at(-60 * MINUTE), closedAt: at(-60 * MINUTE) })],
     },
   });
+  const setUp = (files: Store) => harness({ refreshMinutes: 60 }, { gitHub: world(GITHUB_HOST, (key) => key), mocks: (clock) => [mockHost("gitlab", HOST, clock, { has: world(HOST, ours) })], files });
   const started = async (files: Store) => {
-    const h = harness({ refreshMinutes: 60 }, { gitHub: world(GITHUB_HOST, (key) => key), mocks: (clock) => [mockHost("gitlab", HOST, clock, { has: world(HOST, ours) })], files });
+    const h = setUp(files);
     await h.start();
     return h;
   };
@@ -59,6 +60,7 @@ describe("a state saved by another version", () => {
     unread: notes(view).map((note) => note.change?.key),
     kept: view.kept?.map((row) => row.name),
   });
+  const WEEK = 7 * 24 * 60 * MINUTE;
   const fixture = async () => JSON.parse(await readFile(join(import.meta.dirname, "fixtures", "state-version-1.json"), "utf8")) as unknown;
 
   it("PRIV-01, ATT-08, HIS-07, ATT-22: version 1's dismissals, Got its and kept rows hold on each host once its lists are fetched again, and after a restart", async () => {
@@ -68,6 +70,20 @@ describe("a state saved by another version", () => {
     const again = h.restarted();
     await again.start();
     expect(shown(await again.get("live"))).toEqual(kept);
+  });
+
+  it("PRIV-01, ATT-08: version 1's dismissals older than History's weeks are still mine after another account signed in first", async () => {
+    const h = setUp(await inFiles(await fixture()));
+    h.jump(6 * WEEK);
+    const hosts = [h.github, ...h.mocks];
+    const mine = hosts.map((host) => host.has.live);
+    for (const host of hosts) Object.assign(host.has, { login: "someone", live: {} });
+    await h.start();
+    expect(doing(await h.service.get("live"))).toEqual([]);
+    hosts.forEach((host, at) => Object.assign(host.has, { login: "me", live: mine[at] }));
+    await h.service.get("live");
+    await settle();
+    expect(doing(await h.service.get("live"))).toEqual(["acme/shop#7", ours("acme/shop#7")]);
   });
 
   it.each([
