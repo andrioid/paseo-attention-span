@@ -3,6 +3,7 @@ import { type AttentionView, loginAt, type SourceAction } from "../shared/attent
 import { asksReviewers, issueOffers, sheetPlan } from "../shared/item-view";
 import { wrapItems } from "../shared/wrap-up";
 import { renderPrompt } from "../shared/prompts";
+import { feedLine, waitHint } from "../shared/hosts";
 import { historyClear, isClear, nextUpClear, waitingClear } from "../shared/still";
 import { agent, changeModel, endedModel, issueModel, mergedChangeModel, paseoAgent, personAt, sheetDetail, startedAgent } from "../shared/test-builders";
 import { GITHUB_HOST } from "../shared/identity";
@@ -209,6 +210,41 @@ describe("one source failing", () => {
     for (const side of [own, not]) nothing(side);
     await service.get("live");
     for (const of of [String, ours]) expect(service.groupKeysOf(of(`${REPO}#103`))).toContain(of(`${REPO}#104`));
+  });
+});
+
+describe("hosts asking to wait", () => {
+  it("GH-01: the header names the host that asked, until when, and the hosts that update as usual; the line above the lists says nothing of it", async () => {
+    const { service, other, jump } = await both();
+    other.wait(40_000);
+    jump(MINUTE);
+    const view = await service.get("live");
+    expect(waitHint(view.feeds.live)).toMatch(/^GitLab asked for no more requests until \d.*, so its cards may be behind\. GitHub updates as usual\.$/);
+    expect(feedLine(view.feeds.live)).toBeNull();
+  });
+
+  it("GH-01: each host that asked is named with its own time, and none else when none is left", async () => {
+    const { service, github, other, jump } = await both();
+    github.wait(60_000);
+    other.wait(40_000);
+    jump(MINUTE);
+    const view = await service.get("live");
+    expect(waitHint(view.feeds.live)).toMatch(/^GitHub asked for no more requests until \d.* and GitLab until \d.*, so their cards may be behind\.$/);
+    expect(feedLine(view.feeds.live)).toBeNull();
+  });
+
+  it("GH-01: beside something another host left out, the line stays, saying it's waiting; beside another's failure, that it couldn't update", async () => {
+    const partly = await both();
+    partly.other.wait(40_000);
+    partly.github.partly("Something's missing.");
+    partly.jump(MINUTE);
+    expect(feedLine((await partly.service.get("live")).feeds.live)?.text).toBe("Waiting to update");
+    const failed = await both();
+    failed.other.wait(40_000);
+    failed.fail("github");
+    failed.jump(MINUTE);
+    const view = await failed.service.get("live");
+    expect([waitHint(view.feeds.live), feedLine(view.feeds.live)?.text]).toEqual([expect.stringMatching(/^GitLab asked/), "Couldn't update"]);
   });
 });
 
