@@ -1,17 +1,35 @@
 import { describe, expect, it } from "vitest";
-import { type Item, itemSessions, projectFilterIds, SECTIONS } from "../shared/attention";
+import { type AttentionView, type Item, itemSessions, projectFilterIds, SECTIONS } from "../shared/attention";
 import { closedBranches, linkedSessions } from "../shared/linked-sessions";
 import { AttentionConfig } from "../shared/config";
 import { changeItems, EMPTY_LEDGER } from "./changes";
 import * as classifier from "./classify";
 import { fixtureChanges, fixtureGotIt } from "./mock/preview";
 import { gitHub } from "./mock/preview-github";
+import type { MockHas } from "./mock/source";
 import type { Change, Conversation, HistoryData, Issue, ItemRef, LiveData, MergedChange, Message, Person, Review } from "./model";
-import { changeModel, clock, closedIssueModel, conversationModel, historyModel, issueModel, item, liveModel, mergedChangeModel, messageModel, personAt } from "../shared/test-builders";
+import { harness, now, START } from "./test-harness";
+import {
+  changeModel,
+  clock,
+  closedIssueModel,
+  conversationModel,
+  historyModel,
+  issueModel,
+  item,
+  liveModel,
+  mergedChangeModel,
+  messageModel,
+  personAt,
+  sheetActions,
+  sheetDetail,
+} from "../shared/test-builders";
 
-// The classifier on Attention Span's own models; how what GitHub has becomes them is server/github/live.test.ts's.
+// What Attention Span makes of what a host has, as the screen shows it: the mock GitHub has the facts in Attention Span's own
+// models, the service refreshes, and the view says where each card is, with which chips, and what its sheet offers. How
+// GitHub's answers become those models is server/github's.
 
-const NOW = new Date("2026-10-28T12:00:00Z"); // a Wednesday
+const NOW = new Date(START);
 const REPO = "acme/shop";
 const config = AttentionConfig.parse({ orgs: ["acme"] });
 const { daysAgo } = clock(NOW);
@@ -72,22 +90,33 @@ const pickable = (number: number, values: Record<string, string>, fields: Partia
 const created = (days: number) => ({ createdAt: daysAgo(days) });
 const issue50: ItemRef = { key: key(50), repo: REPO, number: 50, title: "Issue 50", url: "https://x/50" };
 const closes = { linkedIssues: [issue50] };
-
-const run = (parts: Partial<Omit<LiveData, "viewer">>, given = config) => classifier.classify({ data: liveModel(me, parts), config: given, now: NOW });
-const classifyHistory = (fields: Partial<HistoryData>) => classifier.classifyHistory(historyModel(me, fields));
-const classifyCloseAsks = (fields: Partial<HistoryData>) => classifier.classifyCloseAsks(historyModel(me, fields));
 const asked = { requested: [bob] };
-const follow = AttentionConfig.parse({ orgs: ["acme"], followThreads: true });
-const onlyQuestions = AttentionConfig.parse({ orgs: ["acme"], onlyQuestionsWait: true });
 
-describe("doing", () => {
-  it("ATT-02: puts each item once, under its most urgent reason, in section order", () => {
-    const attention = run({
+// What the screen shows once GitHub has `live`, and `history`, as the service refreshed them.
+async function shows(live: MockHas["live"], { config = {}, history = {} }: { config?: Record<string, unknown>; history?: MockHas["history"] } = {}): Promise<AttentionView> {
+  const h = harness({ orgs: ["acme"], refreshMinutes: 600, ...config }, { gitHub: { live, history } });
+  await h.start();
+  return now(h.service);
+}
+// Every card on Doing and Waiting, once each, in the order they show.
+const cardsIn = (view: AttentionView): Item[] => {
+  const seen = new Set<string>();
+  return [...view.doing.flatMap((section) => section.items), ...view.waiting.flatMap((group) => group.items)].filter((item) => !seen.has(item.key) && !!seen.add(item.key));
+};
+const cards = async (live: MockHas["live"], config: Record<string, unknown> = {}) => cardsIn(await shows(live, { config }));
+const card = async (live: MockHas["live"], config: Record<string, unknown> = {}) => (await cards(live, config))[0];
+// My one PR's card.
+const mine = (number: number, fields: Partial<Change> = {}, checks: Change["checks"] = "passing", config: Record<string, unknown> = {}) => card({ mine: [pr(number, fields, checks)] }, config);
+// What the card's sheet offers, in its words.
+const offers = (item: Item) => sheetActions(item);
+
+describe("Doing", () => {
+  it("ATT-02: puts each card once, under its most urgent reason, in section order, newest news from others first", async () => {
+    const shown = await cards({
       mine: [pr(1, { decision: "approved" }), pr(2, {}, "failing"), pr(3, { decision: "changes_requested", reviews: [review(alice, "changes_requested", 0.5)] }, "failing")],
       reviews: [pr(9, { author: alice })],
     });
-    // Newest activity by others first within a section.
-    expect(sections(attention.items)).toEqual([
+    expect(sections(shown)).toEqual([
       [9, "review"],
       [3, "ci"],
       [2, "ci"],
@@ -95,142 +124,168 @@ describe("doing", () => {
     ]);
   });
 
-  it("REV-01, ATT-19: lists PRs requesting my review, showing the author as the author", () => {
-    const [item] = run({ reviews: [pr(9, { author: alice })] }).items;
-    expect(item).toMatchObject({ section: "review", actions: ["review"], person: { login: "alice", avatarUrl: alice.avatarUrl, role: "author" } });
+  it("ATT-02, MEN-01: someone waiting on me comes first, on a draft too", async () => {
+    const waiting = mention(4, [comment(alice, "@me which one?", 0.5)], { kind: "pr" });
+    expect(sections(await cards({ mine: [pr(4, { draft: true }, "failing")], mentions: [waiting] }))).toEqual([[4, "reply"]]);
   });
 
-  it("ATT-19: a review bot's comments left to address say so; someone waiting on me is a quote, without a role", () => {
-    const [bots] = run({ mine: [pr(1, { threads: [thread(bot, 1)] })] }).items;
-    expect(bots).toMatchObject({ section: "changes", person: { login: "review bot", bot: true, role: "changes" } });
-    const [mentioned] = run({ mine: [pr(2)], mentions: [mention(2, [comment(alice, "@me which one?", 0.5)], { kind: "pr" })] }).items;
-    expect(mentioned.section).toBe("reply");
-    expect(mentioned.person).toMatchObject({ login: "alice" });
+  it("REV-01, ATT-19: lists PRs requesting my review, showing the author as the author", async () => {
+    const shown = await card({ reviews: [pr(9, { author: alice })] });
+    expect(shown).toMatchObject({ section: "review", person: { login: "alice", avatarUrl: alice.avatarUrl, role: "author" } });
+    expect(offers(shown)).toEqual(["Review"]);
+  });
+
+  it("ATT-19: a review bot's comments left to address say so; someone waiting on me is a quote, without a role", async () => {
+    expect(await mine(1, { threads: [thread(bot, 1)] })).toMatchObject({ section: "changes", person: { login: "review bot", bot: true, role: "changes" } });
+    const mentioned = await card({ mine: [pr(2)], mentions: [mention(2, [comment(alice, "@me which one?", 0.5)], { kind: "pr" })] });
+    expect(mentioned).toMatchObject({ section: "reply", person: { login: "alice" } });
     expect(mentioned.person?.role).toBeUndefined();
   });
 
-  it("PRS-01, PRS-09: lists my PRs with failing checks with Fix, and Rerun beside it", () => {
-    const [item] = run({ mine: [pr(2, {}, "failing")] }).items;
-    expect(item).toMatchObject({ section: "ci", actions: ["fix", "rerun"] });
-    expect(item.chips).toContainEqual({ text: "CI failing", tone: "bad" });
+  it("PRS-01, PRS-09: a PR of mine with failing checks offers Fix, and Rerun beside it, flagged as failing", async () => {
+    const shown = await mine(2, {}, "failing");
+    expect(shown.section).toBe("ci");
+    expect(offers(shown)).toEqual(["Fix CI", "Rerun failed jobs"]);
+    expect(shown.chips).toContainEqual({ text: "CI failing", tone: "bad" });
   });
 
-  it("PRS-02: lists unresolved threads waiting on me; a thread I answered waits on the reviewer I asked again", () => {
-    expect(run({ mine: [pr(3, { threads: [thread(alice, 1)] })] }).items[0]).toMatchObject({ section: "changes", actions: ["address"] });
-    const answered = { reviews: [review(alice, "commented", 1.5)], threads: [thread(me, 1)] };
-    expect(sections(run({ mine: [pr(3, { ...answered, requested: [alice] })] }).items)).toEqual([[3, "wait_reviewer"]]);
-  });
-
-  it("PRS-02: requested changes followed by a new push wait on that reviewer", () => {
-    const [item] = run({ mine: [pr(3, { decision: "changes_requested", reviews: [review(alice, "changes_requested", 1.5)] })] }).items;
-    expect(item).toMatchObject({ section: "wait_reviewer", person: undefined, waitingOn: [{ login: "alice", team: false }] });
+  it("PRS-02: unresolved threads wait on me; once I answered, or pushed after changes were asked, it waits on that reviewer", async () => {
+    const threads = await mine(3, { threads: [thread(alice, 1)] });
+    expect([threads.section, offers(threads)]).toEqual(["changes", ["Address comments"]]);
+    const answered = { reviews: [review(alice, "commented", 1.5)], threads: [thread(me, 1)], requested: [alice] };
+    expect((await mine(3, answered)).section).toBe("wait_reviewer");
+    const pushedSince = await mine(3, { decision: "changes_requested", reviews: [review(alice, "changes_requested", 1.5)] });
+    expect(pushedSince).toMatchObject({ section: "wait_reviewer", person: undefined, waitingOn: [{ login: "alice", team: false }] });
   });
 });
 
 describe("ready to merge and behind base", () => {
-  it("PRS-03, PRS-04: offers Merge only when CI passed against the current base", () => {
-    const [item] = run({ mine: [pr(1, { decision: "approved" })] }).items;
-    expect(item).toMatchObject({ section: "ready", actions: ["merge"], target: { mergeMethod: "squash" } });
-    expect(chips(item)).toEqual(["approved", "CI passed"]);
-    // With no checks too, where nothing says none ran.
-    expect(chips(run({ mine: [pr(1, { decision: "approved" }, "none")] }).items[0])).toEqual(["approved", "CI passed"]);
+  const approved = { decision: "approved" as const };
+  it.each<[string, Partial<Change>, Change["checks"], string[], string[]]>([
+    ["PRS-03, PRS-04: approved and passed against the current base offers Merge", approved, "passing", ["Merge"], ["approved", "CI passed"]],
+    ["PRS-04: with no checks at all, where nothing says none ran, it's passed too", approved, "none", ["Merge"], ["approved", "CI passed"]],
+    ["PRS-10: waiting on CI, it offers Auto-merge where the repo allows it", { ...approved, autoMergeAllowed: true }, "pending", ["Auto-merge"], ["approved", "CI running"]],
+    ["PRS-10: waiting on CI where the repo doesn't, nothing yet", approved, "pending", [], ["approved", "CI running"]],
+    ["UPS-03, PRS-04: behind its base, it offers Update instead of Merge", { ...approved, behindBy: 1 }, "passing", ["Update branch"], ["approved", "1 behind main"]],
+    ["PRS-13: blocked only while CI runs is CI, not a rule", { ...approved, mergeBlocked: true }, "pending", [], ["approved", "CI running"]],
+    ["PRS-12: a bot's approval is an approval, when the repo counts it", { ...approved, reviews: [review(bot, "approved", 1)] }, "passing", ["Merge"], ["approved", "CI passed"]],
+    [
+      "PRS-14: with required checks passing, failing optional ones leave it ready",
+      { ...approved, requiredChecks: { required: 2, failing: 0, pending: 0 } },
+      "failing",
+      ["Merge"],
+      ["approved", "optional checks failing"],
+    ],
+    [
+      "PRS-14: with required checks passing, optional ones running don't hold up Merge",
+      { ...approved, requiredChecks: { required: 1, failing: 0, pending: 0 } },
+      "pending",
+      ["Merge"],
+      ["approved", "required checks passed"],
+    ],
+    ["PRS-14: a required check still running holds it up", { ...approved, requiredChecks: { required: 2, failing: 0, pending: 1 } }, "pending", [], ["approved", "CI running"]],
+    [
+      "PRS-14: a required check that hasn't reported yet shows as CI running",
+      { ...approved, mergeBlocked: true, requiredChecks: { required: 1, failing: 0, pending: 0 } },
+      "pending",
+      [],
+      ["approved", "CI running"],
+    ],
+  ])("%s", async (_name, fields, checks, offered, shownChips) => {
+    const shown = await mine(1, fields, checks);
+    expect([shown.section, offers(shown), chips(shown)]).toEqual(["ready", offered, shownChips]);
   });
 
-  it("PRS-10: an approved PR waiting on CI offers Auto-merge where the repo allows it", () => {
-    expect(run({ mine: [pr(1, { decision: "approved", autoMergeAllowed: true }, "pending")] }).items[0]).toMatchObject({ section: "ready", actions: ["automerge"] });
-    expect(run({ mine: [pr(1, { decision: "approved" }, "pending")] }).items[0]).toMatchObject({ section: "ready", actions: [] });
+  it.each([
+    ["PRS-14: a failing required check", { requiredChecks: { required: 2, failing: 1, pending: 0 } }],
+    ["PRS-14: where the repo requires no checks, any failing one", { requiredChecks: { required: 0, failing: 0, pending: 0 } }],
+    ["PRS-14: where what's required isn't known, any failing one", {}],
+  ])("%s puts an approved PR in CI failing", async (_name, fields) => {
+    expect((await mine(1, { decision: "approved", ...fields }, "failing")).section).toBe("ci");
   });
 
-  it("PRS-10, WAI-01: with auto-merge on, a PR waiting on CI waits in CI running, which says why rather than a missing request", () => {
-    const [item] = run({ mine: [pr(1, { decision: "approved", autoMerge: true }, "pending")] }).items;
-    expect(item).toMatchObject({ section: "wait_ci", wait: { reason: undefined } });
-    expect(chips(item)).toEqual(expect.arrayContaining(["auto-merge on", "CI running"]));
+  it("PRS-10, WAI-01: with auto-merge on, a PR waiting on CI waits in CI running, which says why rather than a missing request", async () => {
+    const shown = await mine(1, { decision: "approved", autoMerge: true }, "pending");
+    expect(shown).toMatchObject({ section: "wait_ci", wait: { reason: undefined } });
+    expect(chips(shown)).toEqual(expect.arrayContaining(["auto-merge on", "CI running"]));
   });
 
-  it("UPS-03, PRS-04: a ready PR behind its base offers Update instead of Merge", () => {
-    const [item] = run({ mine: [pr(1, { decision: "approved", behindBy: 1 })] }).items;
-    expect(item.actions).toEqual(["update"]);
-    expect(item.chips).toEqual([
-      { text: "approved", tone: "good" },
-      { text: "1 behind main", tone: "neutral" },
-    ]);
-  });
-
-  it("UPS-07: the behind chip stays neutral however far behind; only conflicts are flagged", () => {
-    const [item] = run({ mine: [pr(1, { conflicts: true, behindBy: 2307 })] }).items;
-    expect(item.chips).toEqual([
+  it("UPS-01, UPS-07: a PR that conflicts with its base needs upstream, with Rebase; the behind chip stays neutral however far behind", async () => {
+    const shown = await mine(1, { conflicts: true, behindBy: 2307 });
+    expect([shown.section, offers(shown)]).toEqual(["upstream", ["Rebase"]]);
+    expect(shown.chips).toEqual([
       { text: "conflicts", tone: "bad" },
       { text: "2307 behind main", tone: "neutral" },
     ]);
   });
 
-  it("UPS-07: being behind alone never puts a PR in Doing", () => {
-    expect(sections(run({ mine: [pr(1, { ...asked, behindBy: 400 })] }).items)).toEqual([[1, "wait_review"]]);
+  it("UPS-07: being behind alone never puts a PR in Doing", async () => {
+    expect((await mine(1, { ...asked, behindBy: 400 })).section).toBe("wait_review");
   });
 
-  it("UPS-01: a PR that conflicts with its base needs upstream, with Rebase", () => {
-    const [item] = run({ mine: [pr(1, { conflicts: true, behindBy: 139 })] }).items;
-    expect(item).toMatchObject({ section: "upstream", actions: ["rebase"] });
-    expect(chips(item)).toEqual(["conflicts", "139 behind main"]);
+  it("PRS-13: approved and green but blocked by a repo rule, it waits for review without Merge or a person, however long", async () => {
+    const shown = await mine(1, { decision: "approved", mergeBlocked: true, ...pushed(30), threads: [thread(me, 20)] });
+    expect(shown).toMatchObject({ section: "wait_review", person: undefined, waitingOn: undefined, wait: { reason: undefined, since: daysAgo(20) } });
+    expect([offers(shown), chips(shown), shown.wait?.tooLong]).toEqual([[], ["approved", "blocked by repo rules"], undefined]);
   });
 
-  it("PRS-13: approved and green but blocked by a repo rule, it waits for review without Merge or a person", () => {
-    const [item] = run({ mine: [pr(1, { decision: "approved", mergeBlocked: true })] }).items;
-    expect(item).toMatchObject({ section: "wait_review", actions: [], person: undefined, waitingOn: undefined, wait: { reason: undefined, since: daysAgo(1) } });
-    expect(chips(item)).toEqual(["approved", "blocked by repo rules"]);
+  it("PRS-13: what we already know explains a block, so it doesn't count as a rule", async () => {
+    expect(chips(await mine(1, { mergeBlocked: true, ...asked }))).not.toContain("blocked by repo rules");
   });
 
-  it("PRS-13: blocked by a rule never counts as waiting too long, even after I replied", () => {
-    const old = { decision: "approved" as const, mergeBlocked: true, ...pushed(30), threads: [thread(me, 20)] };
-    const { items } = run({ mine: [pr(1, old)] });
-    expect(sections(items)).toEqual([[1, "wait_review"]]);
-    expect(items[0].wait?.tooLong).toBeUndefined();
+  it("PRS-04: merges by the method from config, else the first the repo allows", async () => {
+    expect(sheetDetail(await mine(1, { decision: "approved", mergeMethods: ["merge", "rebase"] }), "merge")).toBe("Merges #1 into main (merge) now");
+    expect(sheetDetail(await mine(1, { decision: "approved" }, "passing", { mergeMethods: { [REPO]: "rebase" } }), "merge")).toBe("Merges #1 into main (rebase) now");
+  });
+});
+
+describe("needs a reviewer", () => {
+  it.each<[string, Partial<Change>, Change["checks"], string[]]>([
+    ["PRS-12: nobody asked, it's mine, with Merge once CI passed on the current base", {}, "passing", ["Request review", "Merge"]],
+    ["PRS-12: nobody asked and behind its base, no Merge", { behindBy: 2 }, "passing", ["Request review"]],
+    ["PRS-12, PRS-13: nobody asked, Merge only when the repo's rules allow it", { mergeBlocked: true }, "passing", ["Request review"]],
+    ["PRS-12: nobody asked, it stays mine while CI runs", {}, "pending", ["Request review"]],
+    ["PRS-12: nobody asked, it never waits too long", pushed(9), "passing", ["Request review", "Merge"]],
+    ["PRS-12: my own review doesn't count as asking", { reviews: [review(me, "commented", 1)] }, "passing", ["Request review", "Merge"]],
+    ["PRS-12: a person's review that only commented, with nobody asked again, is mine to re-request", { reviews: [review(alice, "commented", 1)] }, "passing", ["Request review", "Merge"]],
+    ["PRS-12: so is a bot's", { reviews: [review(bot, "commented", 1)], mergeBlocked: true }, "passing", ["Request review"]],
+  ])("%s", async (_name, fields, checks, offered) => {
+    const shown = await mine(1, fields, checks);
+    expect([shown.section, offers(shown), shown.person, shown.wait?.tooLong]).toEqual(["needs_reviewer", offered, undefined, undefined]);
   });
 
-  it("PRS-13: what we already know explains a block, so it doesn't count as a rule", () => {
-    const blocked = { decision: "approved" as const, mergeBlocked: true };
-    expect(run({ mine: [pr(1, blocked, "pending")] }).items[0]).toMatchObject({ section: "ready" });
-    expect(run({ mine: [pr(1, { ...blocked, decision: "undecided", ...asked })] }).items[0].chips.map((c) => c.text)).not.toContain("blocked by repo rules");
+  it("PRS-12: while CI runs, the card says so", async () => {
+    expect(chips(await mine(1, {}, "pending"))).toContain("CI running");
   });
 
-  it("PRS-12, PRS-13: where nobody reviews, Merge is offered only when the rules allow it", () => {
-    expect(run({ mine: [pr(1)] }).items[0].actions).toEqual(["request_review", "merge"]);
-    expect(run({ mine: [pr(1, { mergeBlocked: true })] }).items[0].actions).toEqual(["request_review"]);
+  it.each([
+    ["WAI-01, PRS-12: a request to a team, showing the team", { requested: [team] }, [{ login: "acme/frontend", avatarUrl: "https://avatars/t", team: true }]],
+    ["PRS-12: a request I can't see the reviewer of", { requested: [null] }, undefined],
+  ])("%s waits for review", async (_name, fields, waitingOn) => {
+    const shown = await mine(1, fields);
+    expect(shown.section).toBe("wait_review");
+    if (waitingOn) expect(shown.waitingOn).toMatchObject(waitingOn);
   });
 
-  it("PRS-14: with required checks passing, failing optional ones leave it ready", () => {
-    const [item] = run({ mine: [pr(1, { decision: "approved", requiredChecks: { required: 2, failing: 0, pending: 0 } }, "failing")] }).items;
-    expect(item).toMatchObject({ section: "ready", actions: ["merge"] });
-    expect(chips(item)).toEqual(["approved", "optional checks failing"]);
+  it("ATT-04, PRS-12: the bottom PR decides; a PR above it nobody was asked on says so", async () => {
+    const shown = await card({ mine: [pr(10, asked), pr(11, { base: "branch-10" })] });
+    expect(shown.section).toBe("wait_review");
+    expect(chips(shown.children[0])).toContain("no reviewer");
   });
 
-  it("PRS-14: with required checks passing, optional ones still running don't hold up Merge", () => {
-    const [item] = run({ mine: [pr(1, { decision: "approved", requiredChecks: { required: 1, failing: 0, pending: 0 } }, "pending")] }).items;
-    expect(item).toMatchObject({ section: "ready", actions: ["merge"] });
-    expect(chips(item)).toEqual(["approved", "required checks passed"]);
-  });
-
-  it("PRS-14: a failing or running required check counts as before", () => {
-    expect(run({ mine: [pr(1, { decision: "approved", requiredChecks: { required: 2, failing: 1, pending: 0 } }, "failing")] }).items[0].section).toBe("ci");
-    const running = { decision: "approved" as const, requiredChecks: { required: 2, failing: 0, pending: 1 } };
-    expect(run({ mine: [pr(1, running, "pending")] }).items[0]).toMatchObject({ section: "ready", actions: [] });
-  });
-
-  it("PRS-14: a required check that hasn't reported yet shows as GitHub blocking while CI runs", () => {
-    const [item] = run({ mine: [pr(1, { decision: "approved", mergeBlocked: true, requiredChecks: { required: 1, failing: 0, pending: 0 } }, "pending")] }).items;
-    expect(item).toMatchObject({ section: "ready", actions: [] });
-    expect(chips(item)).toContain("CI running");
-  });
-
-  it("PRS-14: where the repo requires no checks, every check counts", () => {
-    expect(run({ mine: [pr(1, { decision: "approved", requiredChecks: { required: 0, failing: 0, pending: 0 } }, "failing")] }).items[0].section).toBe("ci");
-    expect(run({ mine: [pr(1, { decision: "approved" }, "failing")] }).items[0].section).toBe("ci");
-  });
-
-  it("PRS-04: uses the merge method from config, else the first the repo allows", () => {
-    expect(run({ mine: [pr(1, { decision: "approved", mergeMethods: ["merge", "rebase"] })] }).items[0].target.mergeMethod).toBe("merge");
-    const configured = run({ mine: [pr(1, { decision: "approved" })] }, AttentionConfig.parse({ mergeMethods: { [REPO]: "rebase" } }));
-    expect(configured.items[0].target.mergeMethod).toBe("rebase");
+  it("PRS-12: Request review offers who reviewed or was asked on my PRs in the repo, latest first, without me or bots", async () => {
+    const h = harness(
+      { orgs: ["acme"] },
+      {
+        gitHub: {
+          live: {
+            mine: [pr(1, { reviews: [review(alice, "approved", 3), review(me, "commented", 1), review(bot, "commented", 1)] }), pr(2, { reviews: [review(bob, "commented", 1)], requested: [alice] })],
+          },
+        },
+      },
+    );
+    await h.start();
+    expect(h.service.reviewers(REPO).recent.map((reviewer) => reviewer.login)).toEqual(["bob", "alice"]);
   });
 });
 
@@ -239,33 +294,24 @@ describe("stacks", () => {
   const middle = pr(11, { base: "a", head: "b", draft: true, decision: "approved" });
   const top = pr(12, { base: "b", head: "c", draft: true });
 
-  it("ATT-04: shows a stack as one item led by its bottom PR", () => {
-    const attention = run({ mine: [top, bottom, { ...middle, behindBy: 279 }] });
-    expect(attention.items).toHaveLength(1);
-    const [item] = attention.items;
-    expect(item.number).toBe(10);
-    expect(item.children.map((child) => [child.number, child.draft, chips(child)])).toEqual([
-      [11, true, ["2/3", "approved", "279 behind #10"]],
-      [12, true, ["3/3"]],
-    ]);
-    // Only the child behind its parent needs attention when the stack is collapsed.
-    expect(item.children.map((child) => child.attention)).toEqual([true, false]);
-    expect(item.target.stack).toEqual([
-      { number: 10, head: "a", base: "main" },
-      { number: 11, head: "b", base: "a" },
-      { number: 12, head: "c", base: "b" },
+  it("ATT-04: shows a stack as one card led by its bottom PR; only a child behind its parent needs attention", async () => {
+    const shown = await cards({ mine: [top, bottom, { ...middle, behindBy: 279 }] });
+    expect(shown.map((item) => item.number)).toEqual([10]);
+    expect(shown[0].children.map((child) => [child.number, child.draft, chips(child), child.attention])).toEqual([
+      [11, true, ["2/3", "approved", "279 behind #10"], true],
+      [12, true, ["3/3"], false],
     ]);
   });
 
-  it("UPS-02, UPS-04: a stacked PR behind its parent puts the stack under Needs upstream with Rebase", () => {
-    const [item] = run({ mine: [bottom, { ...middle, behindBy: 3 }, top] }).items;
-    expect(item).toMatchObject({ section: "upstream", actions: ["rebase"] });
-    expect(chips(item)).toContain("stack of 3");
+  it("UPS-02, UPS-04: a stacked PR behind its parent puts the stack under Needs upstream with Rebase stack", async () => {
+    const shown = await card({ mine: [bottom, { ...middle, behindBy: 3 }, top] });
+    expect([shown.section, offers(shown)]).toEqual(["upstream", ["Rebase stack"]]);
+    expect(chips(shown)).toContain("stack of 3");
   });
 
-  it("UPS-03: a stacked ready PR behind its base gets Rebase, not Update", () => {
-    const [item] = run({ mine: [pr(10, { head: "a", decision: "approved", behindBy: 2 }), middle] }).items;
-    expect(item).toMatchObject({ section: "ready", actions: ["rebase"] });
+  it("UPS-03: a stacked ready PR behind its base gets Rebase, not Update", async () => {
+    const shown = await card({ mine: [pr(10, { head: "a", decision: "approved", behindBy: 2 }), middle] });
+    expect([shown.section, offers(shown)]).toEqual(["ready", ["Rebase stack"]]);
   });
 });
 
@@ -275,209 +321,203 @@ describe("stacks whoever opened them", () => {
   const hersTop = pr(21, { author: alice, base: "x", head: "y" });
   const minesOnHers = pr(22, { base: "y", head: "z" }, "failing");
 
-  it("ATT-04, REV-01: a stack asking for my review is one item with one Review for all of it", () => {
-    const attention = run({ reviews: [hersTop, hers] });
-    expect(attention.items).toHaveLength(1);
-    const [item] = attention.items;
-    expect(item).toMatchObject({ key: key(20), number: 20, section: "review", actions: ["review"], person: { login: "alice" }, target: { number: 20 } });
-    expect(item.children.map((child) => [child.number, chips(child)])).toEqual([[21, ["2/2"]]]);
-    expect(chips(item)).toEqual(["stack of 2"]);
-    expect(item.target.stack).toEqual([
-      { number: 20, head: "x", base: "main", review: true },
-      { number: 21, head: "y", base: "x", review: true },
-    ]);
+  it("ATT-04, REV-01: a stack asking for my review is one card with one Review for all of it", async () => {
+    const shown = await cards({ reviews: [hersTop, hers] });
+    expect(shown).toHaveLength(1);
+    expect(shown[0]).toMatchObject({ number: 20, section: "review", person: { login: "alice" } });
+    expect([offers(shown[0]), chips(shown[0])]).toEqual([["Review stack"], ["stack of 2"]]);
+    expect(sheetDetail(shown[0], "review")).toBe("An agent reviews #20, #21 in a checkout of the stack's top and reports back. Nothing is posted");
+    expect(shown[0].children.map((child) => [child.number, chips(child)])).toEqual([[21, ["2/2"]]]);
   });
 
-  it("ATT-04: shows CI failing on a stack asking for my review when any PR in it fails", () => {
-    expect(chips(run({ reviews: [hers, pr(21, { author: alice, base: "x" }, "failing")] }).items[0])).toEqual(["CI failing", "stack of 2"]);
+  it("ATT-04: shows CI failing on a stack asking for my review when any PR in it fails", async () => {
+    expect(chips(await card({ reviews: [hers, pr(21, { author: alice, base: "x" }, "failing")] }))).toEqual(["CI failing", "stack of 2"]);
   });
 
-  it("ATT-04, MEN-01: a mention on an upper PR of the stack makes the whole stack a reply", () => {
+  it("ATT-04, MEN-01: a mention on an upper PR of the stack makes the whole stack a reply", async () => {
     const mentioned = mention(21, [comment(bob, "@me can you look at this one first?", 0.5)], { kind: "pr" });
-    const attention = run({ reviews: [hers, hersTop], mentions: [mentioned] });
-    expect(attention.items).toHaveLength(1);
-    expect(attention.items[0]).toMatchObject({ number: 20, section: "reply", actions: ["reply", "acknowledge", "review"], person: { login: "bob" } });
+    const shown = await cards({ reviews: [hers, hersTop], mentions: [mentioned] });
+    expect(shown).toHaveLength(1);
+    expect(shown[0]).toMatchObject({ number: 20, section: "reply", person: { login: "bob" } });
+    expect(offers(shown[0])).toEqual(["Reply ↗", "Acknowledge", "Review stack"]);
   });
 
-  it("ATT-04: my PR on someone else's asking for my review is one item: Review first, then my actions on my PR", () => {
-    const attention = run({ mine: [minesOnHers], reviews: [hers, hersTop] });
-    expect(attention.items).toHaveLength(1);
-    const [item] = attention.items;
-    // Led by the stack's bottom; GitHub actions act on my PR.
-    expect(item).toMatchObject({ number: 20, section: "review", actions: ["review", "fix", "rerun"], target: { number: 22, headRefName: "z" } });
-    expect(item.children.map((child) => child.number)).toEqual([21, 22]);
-    expect(item.target.stack?.map((p) => [p.number, !!p.review])).toEqual([
-      [20, true],
-      [21, true],
-      [22, false],
-    ]);
-    expect(chips(item)).toEqual(["stack of 3"]);
+  it("ATT-04: my PR on someone else's asking for my review is one card: Review first, then my actions on my PR", async () => {
+    const shown = await cards({ mine: [minesOnHers], reviews: [hers, hersTop] });
+    expect(shown).toHaveLength(1);
+    expect(shown[0]).toMatchObject({ number: 20, section: "review" });
+    expect(offers(shown[0])).toEqual(["Review stack", "Fix CI", "Rerun failed jobs"]);
+    expect(sheetDetail(shown[0], "review")).toContain("#20, #21 in a checkout");
+    expect(shown[0].children.map((child) => child.number)).toEqual([21, 22]);
+    expect(chips(shown[0])).toEqual(["stack of 3"]);
   });
 
-  it("ATT-04: someone else's PR on mine is one item, the more urgent part leading", () => {
+  it("ATT-04: someone else's PR on mine is one card, the more urgent part leading", async () => {
     const mine = pr(30, { head: "m" }, "failing");
     const theirs = pr(31, { author: alice, base: "m" });
-    const [item, ...rest] = run({ mine: [mine], reviews: [theirs] }).items;
-    expect(rest).toEqual([]);
-    expect(item).toMatchObject({ number: 30, section: "review", actions: ["review", "fix", "rerun"], target: { number: 30 } });
+    const shown = await cards({ mine: [mine], reviews: [theirs] });
+    expect(shown.map((item) => [item.number, item.section, offers(item)])).toEqual([[30, "review", ["Review stack", "Fix CI", "Rerun failed jobs"]]]);
     // A mention on my PR outranks the review.
     const mentioned = mention(30, [comment(bob, "@me ping", 0.5)], { kind: "pr" });
-    expect(run({ mine: [mine], reviews: [theirs], mentions: [mentioned] }).items[0]).toMatchObject({ section: "reply", actions: ["reply", "acknowledge", "review"] });
+    const replied = await card({ mine: [mine], reviews: [theirs], mentions: [mentioned] });
+    expect([replied.section, offers(replied)]).toEqual(["reply", ["Reply ↗", "Acknowledge", "Review stack"]]);
   });
 
-  it("ATT-04, UPS-02: my PR behind the PR of someone else's it builds on says so", () => {
-    const [item] = run({ mine: [{ ...minesOnHers, behindBy: 2 }], reviews: [hers, hersTop] }).items;
-    expect(item.children.find((child) => child.number === 22)).toMatchObject({ attention: true });
-    expect(chips(item.children.find((child) => child.number === 22)!)).toContain("2 behind #21");
+  it("ATT-04, UPS-02: my PR behind the PR of someone else's it builds on says so", async () => {
+    const shown = await card({ mine: [{ ...minesOnHers, behindBy: 2 }], reviews: [hers, hersTop] });
+    const child = shown.children.find((one) => one.number === 22)!;
+    expect(child.attention).toBe(true);
+    expect(chips(child)).toContain("2 behind #21");
   });
 
-  it("ATT-04: a PR from a fork never parents another, whatever its branch is called", () => {
+  it("ATT-04: a PR from a fork never parents another, whatever its branch is called", async () => {
     const fork = pr(40, { author: alice, head: "main-fix", fromFork: true });
     const other = pr(41, { author: bob, base: "main-fix" });
-    expect(
-      run({ reviews: [fork, other] })
-        .items.map((item) => item.number)
-        .sort((a, b) => a - b),
-    ).toEqual([40, 41]);
+    expect((await cards({ reviews: [fork, other] })).map((item) => item.number).sort((a, b) => a - b)).toEqual([40, 41]);
   });
 
-  it("REV-01: a stack only asking for my review stays a pull request, even if it closes an issue", () => {
-    expect(run({ reviews: [pr(20, { author: alice, ...closes })] }).items[0]).toMatchObject({ kind: "pr", number: 20 });
+  it("REV-01: a stack only asking for my review stays a pull request, even if it closes an issue", async () => {
+    expect(await card({ reviews: [pr(20, { author: alice, ...closes })] })).toMatchObject({ kind: "pr", number: 20 });
   });
 
-  it("SES-03, SES-08: a session on any PR in the stack shows on its item", () => {
-    const [item] = run({ reviews: [hers, hersTop] }).items;
+  it("SES-03, SES-08: a session on any PR in the stack shows on its card", async () => {
+    const shown = await card({ reviews: [hers, hersTop] });
     // Started from Paseo on the top PR, outside Attention Span.
     const linked = linkedSessions([], [{ id: "a", status: "running", workspaceId: "w" }], [{ id: "w", workspaceKind: "worktree", githubRuntime: { pullRequest: { url: hersTop.url } } }]);
-    expect(itemSessions(linked, item).map((agent) => agent.id)).toEqual(["a"]);
+    expect(itemSessions(linked, shown).map((agent) => agent.id)).toEqual(["a"]);
   });
 });
 
 describe("review asked for again", () => {
-  const mine = (state: Review["state"], days: number, oid = "reviewed") => review(me, state, days, oid);
+  const mineReview = (state: Review["state"], days: number, oid = "reviewed") => review(me, state, days, oid);
   // Asked for my review again, after these reviews.
   const again = (number: number, reviews: Review[], fields: Partial<Change> = {}) => pr(number, { author: alice, reviews, askedAgain: {}, ...fields });
+  const reviewing = (...prs: Change[]) => card({ reviews: prs });
 
-  it("REV-02: a request after my review is marked review again, with when and on which commit I reviewed it", () => {
-    const [item] = run({ reviews: [again(1, [mine("changes_requested", 2)])] }).items;
-    expect(item).toMatchObject({ section: "review", actions: ["review"] });
-    expect(chips(item)).toEqual(["review again"]);
-    expect(item.target.stack).toEqual([{ number: 1, head: "branch-1", base: "main", review: true, reviewed: { at: daysAgo(2), oid: "reviewed" } }]);
+  it.each(["changes_requested", "commented", "approved", "dismissed"] as const)(
+    "REV-02: after a review of mine (%s), it's marked review again, and the sheet reviews what changed since",
+    async (state) => {
+      const shown = await reviewing(again(1, [mineReview(state, 2)]));
+      expect([shown.section, chips(shown), offers(shown)]).toEqual(["review", ["review again"], ["Review again"]]);
+      expect(sheetDetail(shown, "review")).toBe("An agent reviews what changed since your last review and checks your earlier comments. Nothing is posted");
+      // The session starts from the commit I reviewed.
+      expect(shown.target.stack?.[0].reviewed).toEqual({ at: daysAgo(2), oid: "reviewed" });
+    },
+  );
+
+  it("REV-02: a review GitHub kept no commit for still counts, without one", async () => {
+    expect((await reviewing(again(1, [review(me, "commented", 1)]))).target.stack?.[0].reviewed).toEqual({ at: daysAgo(1) });
   });
 
-  it("REV-02: any review of mine counts, a comment or a dismissed one too", () => {
-    for (const state of ["commented", "approved", "dismissed"] as const) {
-      expect(chips(run({ reviews: [again(1, [mine(state, 1)])] }).items[0])).toEqual(["review again"]);
-    }
+  it.each([
+    ["a first request", pr(1, { author: alice })],
+    ["one where only others reviewed", pr(1, { author: alice, reviews: [review(bob, "approved", 1, "x")] })],
+    ["one I merely reviewed, that the provider doesn't say is asked again", pr(1, { author: alice, reviews: [mineReview("commented", 1)] })],
+  ])("REV-01, REV-02: %s is a plain review", async (_name, change) => {
+    const shown = await reviewing(change);
+    expect([chips(shown), offers(shown)]).toEqual([[], ["Review"]]);
   });
 
-  it("REV-01, REV-02: a first request, or one where only others reviewed, is a plain review", () => {
-    for (const first of [pr(1, { author: alice }), pr(1, { author: alice, reviews: [review(bob, "approved", 1, "x")] })]) {
-      const [item] = run({ reviews: [first] }).items;
-      expect(chips(item)).toEqual([]);
-      expect(item.target.stack?.[0].reviewed).toBeUndefined();
-    }
-  });
-
-  it("REV-02: a review GitHub kept no commit for still counts, without one", () => {
-    const [item] = run({ reviews: [again(1, [review(me, "commented", 1)])] }).items;
-    expect(item.target.stack?.[0].reviewed).toEqual({ at: daysAgo(1) });
-  });
-
-  it("REV-02, ATT-04: in a stack, only the PRs I reviewed before carry it; the stack is marked once", () => {
-    const hers = again(20, [mine("commented", 3, "old20")], { head: "x" });
-    const hersTop = pr(21, { author: alice, base: "x", head: "y" });
-    const [item] = run({ reviews: [hers, hersTop] }).items;
-    expect(chips(item)).toEqual(["review again", "stack of 2"]);
-    expect(item.target.stack?.map((p) => [p.number, p.reviewed?.oid])).toEqual([
+  it("REV-02, ATT-04: in a stack, only the PRs I reviewed before carry it; the stack is marked once", async () => {
+    const shown = await reviewing(again(20, [mineReview("commented", 3, "old20")], { head: "x" }), pr(21, { author: alice, base: "x", head: "y" }));
+    expect([chips(shown), offers(shown)]).toEqual([["review again", "stack of 2"], ["Review stack again"]]);
+    expect(shown.target.stack?.map((p) => [p.number, p.reviewed?.oid])).toEqual([
       [20, "old20"],
       [21, undefined],
     ]);
   });
 
-  it("REV-02: my own PRs aren't reviews, whoever reviewed them", () => {
-    const [item] = run({ mine: [pr(1, { reviews: [mine("commented", 1)], ...asked })] }).items;
-    expect(chips(item)).not.toContain("review again");
-    expect(item.target.stack?.[0].reviewed).toBeUndefined();
+  it("REV-02, ATT-08: asking again is others' latest activity, where its time is known", async () => {
+    const reviewed = [mineReview("commented", 2)];
+    expect((await reviewing(again(1, reviewed, { updatedAt: daysAgo(1) }))).othersActivityAt).toBe(daysAgo(1));
+    expect((await reviewing(again(1, reviewed, { updatedAt: daysAgo(1), askedAgain: { since: daysAgo(0.5) } }))).othersActivityAt).toBe(daysAgo(0.5));
+  });
+
+  it("REV-02: my own PRs aren't reviews, whoever reviewed them", async () => {
+    const shown = await mine(1, { reviews: [mineReview("commented", 1)], ...asked });
+    expect(chips(shown)).not.toContain("review again");
+    expect(offers(shown)).not.toContain("Review again");
   });
 });
 
 describe("drafts", () => {
-  it("PRS-05: lists my drafts after everything that isn't a draft", () => {
-    expect(run({ mine: [pr(1, { draft: true }), pr(2, {}, "failing")] }).items.map((item) => item.section)).toEqual(["ci", "drafts"]);
+  it("PRS-05: lists my drafts after everything that isn't a draft", async () => {
+    expect((await cards({ mine: [pr(1, { draft: true }), pr(2, {}, "failing")] })).map((item) => item.section)).toEqual(["ci", "drafts"]);
   });
 
-  it("PRS-06: other people's drafts show only where they ask something of me", () => {
-    const draft = pr(90, { author: alice, draft: true });
-    expect(sections(run({ reviews: [draft] }).items)).toEqual([[90, "review"]]);
-    const busy = issue(90, [comment(alice, "wip, pushing more tonight", 1)], { title: "Draft", kind: "pr" });
-    expect(run({ involved: [busy] }).items).toEqual([]);
+  it("PRS-06: other people's drafts show only where they ask something of me", async () => {
+    expect(sections(await cards({ reviews: [pr(90, { author: alice, draft: true })] }))).toEqual([[90, "review"]]);
+    expect(await cards({ involved: [issue(90, [comment(alice, "wip, pushing more tonight", 1)], { title: "Draft", kind: "pr" })] })).toEqual([]);
   });
 
-  it("PRS-11: a healthy draft offers Ready for review; a failing one, Fix and Rerun", () => {
-    expect(run({ mine: [pr(1, { draft: true })] }).items[0].actions).toEqual(["ready"]);
-    expect(run({ mine: [pr(1, { draft: true }, "pending")] }).items[0].actions).toEqual(["ready"]);
-    expect(run({ mine: [pr(1, { draft: true }, "failing")] }).items[0].actions).toEqual(["fix", "rerun"]);
-    expect(run({ mine: [pr(1, { draft: true, conflicts: true })] }).items[0].actions).toEqual(["rebase"]);
+  it.each<[string, Partial<Change>, Change["checks"], string[]]>([
+    ["PRS-11: a healthy draft offers Ready for review", {}, "passing", ["Ready for review"]],
+    ["PRS-11: so does one whose CI runs", {}, "pending", ["Ready for review"]],
+    ["PRS-11: a failing one, Fix and Rerun", {}, "failing", ["Fix CI", "Rerun failed jobs"]],
+    ["PRS-11: a conflicting one, Rebase", { conflicts: true }, "passing", ["Rebase"]],
+    ["PRS-07: one untouched for 30 days, Refresh and Close", { updatedAt: daysAgo(60), conflicts: true }, "passing", ["Refresh draft", "Close draft"]],
+  ])("%s", async (_name, fields, checks, offered) => {
+    const shown = await mine(1, { draft: true, ...fields }, checks);
+    expect([shown.section, offers(shown)]).toEqual(["drafts", offered]);
   });
 
-  it("PRS-07: a draft untouched for 30 days offers Refresh and Close", () => {
-    const [item] = run({ mine: [pr(1, { draft: true, updatedAt: daysAgo(60), conflicts: true })] }).items;
-    expect(item).toMatchObject({ draft: true, actions: ["refresh", "close"] });
-    expect(chips(item)).toContain("untouched 2 months");
+  it("PRS-07: a stale draft says how long it's been untouched", async () => {
+    expect(chips(await mine(1, { draft: true, updatedAt: daysAgo(60) }))).toContain("untouched 2 months");
   });
 
-  it("PRS-08: leaves out my PRs assigned to someone else", () => {
+  it("PRS-08: leaves out my PRs assigned to someone else", async () => {
     const handedOver = pr(1, { draft: true, assignees: [alice] });
     const shared = pr(2, { draft: true, assignees: [alice, me] });
-    expect(run({ mine: [handedOver, shared] }).items.map((item) => item.number)).toEqual([2]);
+    expect((await cards({ mine: [handedOver, shared] })).map((item) => item.number)).toEqual([2]);
   });
 });
 
 describe("issues", () => {
-  it("ATT-03: a mention on the issue makes it a reply, without the waiting PR's duration chip", () => {
-    const attention = run({ mine: [pr(1, closes)], mentions: [mention(50, [comment(bob, "@me weekends too?", 0.5)])] });
-    expect(attention.items[0]).toMatchObject({ kind: "issue", number: 50, section: "reply", person: { login: "bob" } });
-    expect(chips(attention.items[0])).toEqual(["PR #1"]);
+  it("ATT-03: groups PRs under the issue they close, led by the issue, and Next up leaves it out", async () => {
+    const view = await shows({ mine: [pr(1, closes, "failing"), pr(2, { ...closes, decision: "approved" })], assigned: [pickable(50, {})] });
+    const [shown, ...rest] = cardsIn(view);
+    expect(rest).toEqual([]);
+    expect(shown).toMatchObject({ kind: "issue", number: 50, section: "ci", target: { number: 1 } });
+    expect(offers(shown)).toEqual(["Fix CI", "Rerun failed jobs"]);
+    expect(shown.children.map((child) => child.number)).toEqual([1, 2]);
+    expect(view.assigned).toEqual([]);
   });
 
-  it("ATT-03: groups PRs under the issue they close, led by the issue", () => {
-    const attention = run({ mine: [pr(1, closes, "failing"), pr(2, { ...closes, decision: "approved" })], assigned: [pickable(50, {})] });
-    expect(attention.items).toHaveLength(1);
-    expect(attention.items[0]).toMatchObject({ kind: "issue", number: 50, section: "ci", actions: ["fix", "rerun"], target: { number: 1 } });
-    expect(attention.items[0].children.map((child) => child.number)).toEqual([1, 2]);
-    expect(attention.assigned).toEqual([]); // already in progress
+  it("ATT-03: a mention on the issue makes it a reply, without the waiting PR's duration chip", async () => {
+    const shown = await card({ mine: [pr(1, closes)], mentions: [mention(50, [comment(bob, "@me weekends too?", 0.5)])] });
+    expect(shown).toMatchObject({ kind: "issue", number: 50, section: "reply", person: { login: "bob" } });
+    expect(chips(shown)).toEqual(["PR #1"]);
   });
 
   describe("a stack GitHub links to no issue", () => {
     const issues = { [key(50)]: issue50 };
     const bottom = (closing: string[] = []) => pr(10, { head: "a", closing });
     const top = (closing: string[] = []) => pr(11, { base: "a", closing });
+    const led = async (live: MockHas["live"]) => (await cards(live)).map((item) => [item.kind, item.number, item.children.map((child) => child.number)]);
 
-    it("ATT-03: groups it under the issue its top PR closes", () => {
-      const [item, ...rest] = run({ mine: [bottom(), top([key(50)])], assigned: [pickable(50, {})], issues }).items;
-      expect(rest).toEqual([]);
-      expect(item).toMatchObject({ kind: "issue", number: 50, title: "Issue 50", target: { number: 10 } });
-      expect(item.children.map((child) => child.number)).toEqual([10, 11]);
-    });
-
-    it("ATT-03: leaves it alone when its descriptions close nothing, though an open issue is known", () => {
-      expect(run({ mine: [bottom(), top()], issues }).items[0]).toMatchObject({ kind: "pr", number: 10 });
-    });
-
-    it("ATT-03: leaves it alone when what it closes isn't an open issue", () => {
-      expect(run({ mine: [bottom([key(50)]), top()] }).items[0]).toMatchObject({ kind: "pr", number: 10 });
-    });
-
-    it("ATT-03: puts PRs that each close the issue under one item, and one that doesn't beside them", () => {
-      const attention = run({ mine: [pr(1, { closing: [key(50)] }), pr(2, { closing: [key(50)] }), pr(3)], issues });
-      expect(attention.items.map((item) => [item.number, item.children.map((child) => child.number)])).toEqual([
-        [50, [1, 2]],
-        [3, []],
-      ]);
+    it.each<[string, MockHas["live"], (string | number | number[])[][]]>([
+      ["groups it under the issue its top PR closes", { mine: [bottom(), top([key(50)])], assigned: [pickable(50, {})], issues }, [["issue", 50, [10, 11]]]],
+      ["leaves it alone when its descriptions close nothing, though an open issue is known", { mine: [bottom(), top()], issues }, [["pr", 10, [11]]]],
+      ["leaves it alone when what it closes isn't an open issue", { mine: [bottom([key(50)]), top()] }, [["pr", 10, [11]]]],
+      [
+        "puts PRs that each close the issue under one card, and one that doesn't beside them",
+        { mine: [pr(1, { closing: [key(50)] }), pr(2, { closing: [key(50)] }), pr(3)], issues },
+        [
+          ["issue", 50, [1, 2]],
+          ["pr", 3, []],
+        ],
+      ],
+    ])("ATT-03: %s", async (_name, live, expected) => {
+      expect(await led(live)).toEqual(expected);
     });
   });
 });
+
+const run = (parts: Partial<Omit<LiveData, "viewer">>, given = config) => classifier.classify({ data: liveModel(me, parts), config: given, now: NOW });
+const classifyHistory = (fields: Partial<HistoryData>) => classifier.classifyHistory(historyModel(me, fields));
+const classifyCloseAsks = (fields: Partial<HistoryData>) => classifier.classifyCloseAsks(historyModel(me, fields));
+const follow = AttentionConfig.parse({ orgs: ["acme"], followThreads: true });
+const onlyQuestions = AttentionConfig.parse({ orgs: ["acme"], onlyQuestionsWait: true });
 
 describe("waiting", () => {
   it("WAI-01: groups my work by what it waits for, with who I'm waiting on", () => {
@@ -735,58 +775,6 @@ describe("answered", () => {
     });
     expect(attention.items).toHaveLength(1);
     expect(attention.items[0]).toMatchObject({ kind: "issue", section: "answered", person: { login: "alice" }, actions: ["reply", "acknowledge"] });
-  });
-});
-
-describe("needs a reviewer", () => {
-  it("PRS-12: a PR nobody was asked to review is mine, with Merge once CI passed on the current base", () => {
-    const [item] = run({ mine: [pr(1)] }).items;
-    expect(item).toMatchObject({ section: "needs_reviewer", actions: ["request_review", "merge"], person: undefined });
-    expect(run({ mine: [pr(1, { behindBy: 2 })] }).items[0].actions).toEqual(["request_review"]);
-  });
-
-  it("PRS-12: stays mine while CI runs, and never waits too long", () => {
-    expect(run({ mine: [pr(1, {}, "pending")] }).items[0]).toMatchObject({ section: "needs_reviewer", actions: ["request_review"] });
-    expect(chips(run({ mine: [pr(1, {}, "pending")] }).items[0])).toContain("CI running");
-    expect(sections(run({ mine: [pr(1, pushed(9))] }).items)).toEqual([[1, "needs_reviewer"]]);
-  });
-
-  it("WAI-01, PRS-12: a request to a team waits for review, showing the team", () => {
-    const [item] = run({ mine: [pr(1, { requested: [team] })] }).items;
-    expect(item).toMatchObject({ section: "wait_review", waitingOn: [{ login: "acme/frontend", avatarUrl: "https://avatars/t", team: true }] });
-  });
-
-  it("PRS-12: a request I can't see the reviewer of still counts", () => {
-    expect(run({ mine: [pr(1, { requested: [null] })] }).items[0].section).toBe("wait_review");
-  });
-
-  it("PRS-12: a review that only commented, by a person or a bot, with nobody asked again, is mine to re-request", () => {
-    for (const author of [alice, bot]) {
-      const reviews = [review(author, "commented", 1)];
-      expect(run({ mine: [pr(1, { reviews, mergeBlocked: true })] }).items[0]).toMatchObject({ section: "needs_reviewer", actions: ["request_review"] });
-      expect(run({ mine: [pr(1, { reviews })] }).items[0].actions).toEqual(["request_review", "merge"]);
-    }
-  });
-
-  it("PRS-12: a bot's approval is an approval, when the repo counts it", () => {
-    expect(run({ mine: [pr(1, { reviews: [review(bot, "approved", 1)], decision: "approved" })] }).items[0]).toMatchObject({ section: "ready", actions: ["merge"] });
-  });
-
-  it("PRS-12: my own review doesn't count as asking", () => {
-    expect(run({ mine: [pr(1, { reviews: [review(me, "commented", 1)] })] }).items[0].section).toBe("needs_reviewer");
-  });
-
-  it("ATT-04, PRS-12: the bottom PR decides; a PR above it nobody was asked on says so", () => {
-    const top = pr(11, { base: "branch-10" });
-    const [item] = run({ mine: [pr(10, asked), top] }).items;
-    expect(item.section).toBe("wait_review");
-    expect(chips(item.children[0])).toContain("no reviewer");
-  });
-
-  it("PRS-12: offers who reviewed or was asked on my PRs in the repo, latest first, without me or bots", () => {
-    const reviews = [review(alice, "approved", 3), review(me, "commented", 1), review(bot, "commented", 1)];
-    const attention = run({ mine: [pr(1, { reviews }), pr(2, { reviews: [review(bob, "commented", 1)], requested: [alice] })] });
-    expect(attention.reviewers?.[REPO]?.map((reviewer) => reviewer.login)).toEqual(["bob", "alice"]);
   });
 });
 

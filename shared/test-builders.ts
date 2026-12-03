@@ -189,3 +189,8 @@ export function sheetDetail(item: Item, action: ActionId, viewer: Viewer | null 
   const step = sheetPlan(item, [], viewer).find((step) => (step.kind === "ask" || step.kind === "action") && step.action === action);
   return step && "detail" in step ? step.detail : undefined;
 }
+
+// What an item's sheet offers to do, in its words, in its order.
+export function sheetActions(item: Item, viewer: Viewer | null = null): string[] {
+  return sheetPlan(item, [], viewer).flatMap((step) => (step.kind === "ask" || step.kind === "action" || step.kind === "rerun" ? [step.label] : []));
+}
