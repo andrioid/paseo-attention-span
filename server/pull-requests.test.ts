@@ -146,10 +146,11 @@ describe("taps on my pull requests", () => {
   });
 
   it("PRS-11, FRESH-04: a draft made ready stays out of drafts when another tap follows before a fetch (#118)", async () => {
-    const a = await withMine(pr(1, { draft: true, checks: "failing" }));
+    const a = await withMine(pr(1, { ...approved, draft: true, behindBy: 3, mergesBehind: false }));
     await a.tap(() => on(a).act(at1(a), "ready"));
-    await a.tap(() => on(a).rerun(at1(a), [{ pr: 1, checks: [{ name: "unit", rerunnable: true }], runs: [{ id: 7, attempt: 1 }] }]));
-    expect([at1(a).section, chipsOf(a)]).toEqual(["ci", expect.arrayContaining(["rerunning"])]);
+    expect(sheetActions(at1(a))).toEqual(["Update branch"]);
+    await a.tap(() => on(a).act(at1(a), "update"));
+    expect([at1(a).section, chipsOf(a)]).toEqual(["ready", expect.arrayContaining(["updating"])]);
   });
 
   it("PRS-11: a draft is never offered Merge or Auto-merge, approved and passing or not (7dee50f)", async () => {
