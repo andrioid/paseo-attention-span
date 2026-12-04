@@ -16,6 +16,8 @@ import { applyPending, doneItem, type Effect, isPending, onEveryChange, type Pen
 const HISTORY_MAX_AGE_SECONDS = 24 * 60 * 60;
 // A failed refresh is retried at most this often, except on ⟳.
 const RETRY_MS = 5 * 60_000;
+// How long a dismissed change no answer lists is remembered.
+const FORGET_DISMISSED_MS = 24 * 60 * 60_000;
 // So is a partly updated History, this many times; then it waits for its day, as a lasting problem mustn't fetch it for ever
 // [GH-01].
 const HISTORY_RETRIES = 3;
@@ -412,17 +414,20 @@ export class SourceFeeds {
 
   // Takes a feed that was fetched, and forgets what it settles.
   private fetched(feed: Pick<SourceState, "live"> | Pick<SourceState, "history">): void {
-    const before = this.items();
     Object.assign(this.state, feed);
     const items = this.items();
     this.state.dismissed = onEveryChange(this.state.dismissed, items);
-    // Dismissals of changes on no card any more, whatever led them: listed until now, or nothing on them in History's weeks.
-    // What's another account's comes back with it.
+    // Dismissals of changes on no card any more, whatever led them, once they've been left out a day: one answer may leave out
+    // what the next has again. Only while neither feed went without anything is one forgotten; what's another account's comes back with it [ATT-08].
     const now = this.now();
-    const [keys, listed] = [items, before].map((of) => new Set(of.flatMap(memberKeys)));
-    const since = "live" in feed ? historySince(new Date(now), this.service.config().historyWeeks, this.service.timeZone()) : "";
-    for (const [key, { at, mine = "", account = this.state.account }] of Object.entries(this.state.dismissed))
-      if (!keys.has(key) && (listed.has(key) || (at < since && mine < since)) && (!account || sameName(account, this.state.account))) delete this.state.dismissed[key];
+    const keys = new Set(items.flatMap(memberKeys));
+    const whole = !this.state.live?.partly?.length && !this.state.history?.partly?.length;
+    for (const [key, entry] of Object.entries(this.state.dismissed)) {
+      if (keys.has(key)) delete entry.left;
+      else if (entry.account && !sameName(entry.account, this.state.account)) continue;
+      else if (!entry.left) entry.left = new Date(now).toISOString();
+      else if (whole && now - Date.parse(entry.left) >= FORGET_DISMISSED_MS) delete this.state.dismissed[key];
+    }
     // And changes the source now shows for itself.
     for (const [key, pending] of Object.entries(this.state.pending)) if (!this.waits(pending, now)) delete this.state.pending[key];
   }
