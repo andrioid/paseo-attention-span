@@ -104,7 +104,7 @@ export class SourceFeeds {
   private wants: Want[] = [];
   private extra: { at: number; cancel: () => void } | null = null;
   // The live answer the cards were last sorted from, kept to sort them again after a tap; not saved [FRESH-04].
-  private found: { data: LiveData; now: Date; extra: Partial<Attention> } | null = null;
+  private found: { data: LiveData; now: Date } | null = null;
   private lastExtraAt = -Infinity;
   // How often the account changed, so a fetch knows whether it did while it ran.
   private accounts = 0;
@@ -291,13 +291,13 @@ export class SourceFeeds {
     const finished = ownClosed(found.data);
     const untold: string[] = [];
     const data = this.withPushes(found.data, now);
-    const extra: Partial<Attention> = {
+    const attention: Attention = {
+      ...classify({ data, config: this.service.config(), now, untold: (key) => untold.push(key) }),
       ...(found.unclaimedFrom ? { unclaimedFrom: found.unclaimedFrom } : {}),
       ...(finished.length ? { ownClosed: finished } : {}),
       ...(askOff.length ? { askOff } : {}),
     };
-    const attention: Attention = { ...classify({ data, config: this.service.config(), now, untold: (key) => untold.push(key) }), ...extra };
-    this.found = { data, now, extra };
+    this.found = { data, now };
     // Only where Merge is offered at all.
     if (untold.length && canDo(this.source, "merge")) partly(cantTellMerge(untold));
     this.fetched({ live: { fetchedAt: now.toISOString(), attention, ...went() } });
@@ -527,10 +527,16 @@ export class SourceFeeds {
     const before = this.state.pending[key];
     const wasClosed = key in this.state.closedAsks;
     const at = new Date(this.now()).toISOString();
-    // Another tap on what an earlier one changed, before a fetch showed it, changes it further.
-    const further = (effect: Effect): Effect =>
-      effect.kind === "facts" && before?.effect.kind === "facts" && this.waits(before, this.now()) ? { ...effect, facts: [...before.effect.facts, ...effect.facts] } : effect;
+    // Another tap on a change before a fetch showed what an earlier one changed on it keeps that, and adds to it: a chip of its
+    // own, or more changed; Undo of a chip leaves the earlier changes.
+    const earlier = before?.effect.kind === "facts" && this.waits(before, this.now()) ? before.effect.facts : [];
+    const further = (effect: Effect): Effect => {
+      if (effect.kind === "facts") return { ...effect, facts: [...earlier, ...effect.facts] };
+      if (!earlier.length) return effect;
+      return effect.kind === "chip" ? { kind: "facts", facts: earlier, chip: effect.chip } : effect;
+    };
     if (change && change.kind !== "fetched") this.state.pending[key] = { at, card, effect: change.kind === "finished" ? this.finished(key, card, at, change.notPlanned) : further(change) };
+    else if (!change && earlier.length) this.state.pending[key] = { at, card, effect: { kind: "facts", facts: earlier } };
     else if (!change) delete this.state.pending[key];
     // History's search only finds closed issues assigned to me, so one Wrap up asked to close is kept here, its merged PRs
     // under it, for its week and its sessions' row; Undo forgets it [ATT-24, HIS-01].
@@ -615,13 +621,15 @@ export class SourceFeeds {
   private sortedAgain(pending: Record<string, Pending>): Attention | null {
     const changed = Object.entries(pending).flatMap(([key, { effect }]) => (effect.kind === "facts" ? [[key, effect.facts] as const] : []));
     if (!this.found || changed.length === 0) return null;
-    const { data, now, extra } = this.found;
+    const { data, now } = this.found;
     const facts = new Map(changed);
     const as = (change: ChangeFacts) => {
       const these = facts.get(change.key);
       return these ? these.reduce((so, one) => withFacts(so, one, data.viewer.host), change) : change;
     };
-    return { ...classify({ data: { ...data, mine: data.mine.map(as), reviews: data.reviews.map(as) }, config: this.service.config(), now, untold: () => {} }), ...extra };
+    // Only the cards: what else the cached feed has may have been settled since.
+    const live = this.state.live?.attention;
+    return live ? { ...live, ...classify({ data: { ...data, mine: data.mine.map(as), reviews: data.reviews.map(as) }, config: this.service.config(), now, untold: () => {} }) } : null;
   }
 
   // A card with only what can be done here. Left out as it's shown rather than as it's fetched, so that what's supported since

@@ -145,6 +145,13 @@ describe("taps on my pull requests", () => {
     expect([onGitHub(a)?.requested.map((who) => who?.login), at1(a).section, at1(a).waitingOn?.map((who) => who.login)]).toEqual([["bob"], "wait_review", ["bob"]]);
   });
 
+  it("PRS-11, FRESH-04: a draft made ready stays out of drafts when another tap follows before a fetch (#118)", async () => {
+    const a = await withMine(pr(1, { draft: true, checks: "failing" }));
+    await a.tap(() => on(a).act(at1(a), "ready"));
+    await a.tap(() => on(a).rerun(at1(a), [{ pr: 1, checks: [{ name: "unit", rerunnable: true }], runs: [{ id: 7, attempt: 1 }] }]));
+    expect([at1(a).section, chipsOf(a)]).toEqual(["ci", expect.arrayContaining(["rerunning"])]);
+  });
+
   it("PRS-11: a draft is never offered Merge or Auto-merge, approved and passing or not (7dee50f)", async () => {
     for (const checks of ["passing", "pending"] as const) expect(sheetActions(await mine({ ...approved, draft: true, checks, autoMergeAllowed: true }))).toEqual(["Ready for review"]);
   });
