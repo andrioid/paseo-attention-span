@@ -25,9 +25,10 @@ export const SECTIONS = {
   // Someone answered my question without mentioning me [ATT-16].
   answered: { tab: "doing", title: "Answered" },
   review: { tab: "doing", title: "Review requested" },
+  // What I can finish comes before what needs fixing.
+  ready: { tab: "doing", title: "Ready to merge" },
   ci: { tab: "doing", title: "CI failing" },
   changes: { tab: "doing", title: "Changes requested" },
-  ready: { tab: "doing", title: "Ready to merge" },
   upstream: { tab: "doing", title: "Needs upstream" },
   // Nobody has the next move until I ask someone [PRS-12].
   needs_reviewer: { tab: "doing", title: "Needs a reviewer" },
