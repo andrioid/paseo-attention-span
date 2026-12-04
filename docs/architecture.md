@@ -98,9 +98,9 @@ Top to bottom. Each item appears once, under its most urgent reason [ATT-02]. `s
 | Waiting for your reply | Open threads with a mention waiting on me [MEN-01] |
 | Answered | Issues and PRs I opened where a person commented in the conversation after me, within `mentionDays` (default 30), without mentioning me, and I haven't 👍'd it; opening a thread counts as my last word until I comment. Replies after mine on other people's threads count only with `followThreads` on (Settings → Replies → Follow threads I've commented on, off by default); then my comment must be among the thread's last 10. Reply and Acknowledge clear it, and so does Dismiss until someone comments again [ATT-16, ATT-17, MEN-02] |
 | Review requested | PRs requesting my review by name, not via a team [REV-01]. One asked again after I reviewed it has a *review again* chip: GitHub drops my request once I review, so a request alongside a review of mine in `latestReviews` is a re-request, and a push without one doesn't list it [REV-02] |
+| Ready to merge | My approved PRs without conflicts or failing checks or a job to start by hand, that GitHub's rules let me merge [PRS-03, PRS-13] |
 | CI failing | My PRs with failing checks [PRS-01], or whose merge waits for a pipeline's job I start by hand: a "manual job to start" chip instead, and Open pipeline ↗ instead of Fix and Rerun |
 | Changes requested | My PRs with requested changes or unresolved threads [PRS-02] |
-| Ready to merge | My approved PRs without conflicts or failing checks, that GitHub's rules let me merge [PRS-03, PRS-13] |
 | Needs upstream | My PRs with conflicts or an out-of-sync stack [UPS-01, UPS-02] |
 | Needs a reviewer | My PRs nobody has been asked to review, even while CI runs [PRS-12]. Only what GitHub records counts as asked: a pending request, an approval or requested changes. GitHub drops a reviewer's request once they review, so a review that only commented, by a person or a bot, leaves it here to re-request; the repo, not us, decides whose approval counts |
 | In progress | My drafts, with their own state tags, and issues I started a session on that no other card shows yet [PRS-05, PRS-06, SES-11] |

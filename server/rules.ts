@@ -82,12 +82,15 @@ function draftActions(s: PrState): ActionId[] {
 export const PR_RULES: Rules<PrState> = {
   reply: { when: (s) => !!s.waiting, actions: (s) => replyActions(s.waiting) },
   answered: { when: (s) => !!s.answer, actions: (s) => replyActions(s.answer) },
+  // Auto-merge waiting on CI leaves nothing for me to do. A job to start by hand comes first.
+  // Blocked while CI runs counts as waiting on CI, which auto-merge covers [PRS-10, PRS-13].
+  ready: {
+    when: (s) => !s.draft && s.approved && !s.conflicts && !s.ciFailing && !s.manualJob && !s.changes && !(s.autoMerge && s.ciPending) && !rulesBlock(s),
+    actions: readyActions,
+  },
   // Rerun is for flaky checks, without an agent [PRS-09]. A job to start by hand has nothing to fix or rerun.
   ci: { when: (s) => !s.draft && (s.ciFailing || s.manualJob), actions: (s) => (s.ciFailing ? ["fix", "rerun"] : ["start_job"]) },
   changes: { when: (s) => !s.draft && s.changes, actions: () => ["address"] },
-  // Auto-merge waiting on CI leaves nothing for me to do.
-  // Blocked while CI runs counts as waiting on CI, which auto-merge covers [PRS-10, PRS-13].
-  ready: { when: (s) => !s.draft && s.approved && !s.conflicts && !s.ciFailing && !s.changes && !(s.autoMerge && s.ciPending) && !rulesBlock(s), actions: readyActions },
   upstream: { when: (s) => !s.draft && s.blocked, actions: () => ["rebase"] },
   // Mine until I ask someone, even while CI runs. Merge, for repos where nobody reviews, once CI passed on the current base
   // and the repo's rules allow it [PRS-12, PRS-04, PRS-13].

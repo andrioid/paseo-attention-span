@@ -38,27 +38,29 @@ const sheet = (item: Item, view: AttentionView | null = null, sessions = itemSes
   );
 
 describe("what needs me", () => {
-  it("ATT-02, ATT-05: each card is once under its most urgent reason, in section order, saying so on it", async () => {
+  it("ATT-02, ATT-05: each card is once under its most urgent reason, in section order, what I can merge before what needs fixing, saying so on it", async () => {
     const view = await shown({
       mine: [
         pr(1, { decision: "approved" }),
         pr(2, { checks: "failing" }),
         pr(3, { checks: "failing", decision: "changes_requested", reviews: [{ by: alice, state: "changes_requested", at: daysAgo(0.5) }] }),
+        pr(4, { decision: "approved", manualJob: { url: "https://ci.example/pipelines/4" } }),
       ],
       reviews: [pr(9, { author: alice })],
     });
     expect(placed(cards(view))).toEqual([
       [9, "review"],
+      [1, "ready"],
       [3, "ci"],
       [2, "ci"],
-      [1, "ready"],
+      [4, "ci"],
     ]);
     expect(card(view, 2)?.chips).toContainEqual({ text: "CI failing", tone: "bad" });
   });
 
   it("ATT-03: an issue and the PRs that close it are one card led by the issue, acting on the most urgent PR, and Next up leaves it out", async () => {
     const view = await shown({ mine: [pr(1, { linkedIssues: [issue50], checks: "failing" }), pr(2, { linkedIssues: [issue50], decision: "approved" })], assigned: [issueModel(key(50))] });
-    expect(cards(view).map((item) => [item.kind, item.number, item.section, item.target.number, item.children.map((child) => child.number)])).toEqual([["issue", 50, "ci", 1, [1, 2]]]);
+    expect(cards(view).map((item) => [item.kind, item.number, item.section, item.target.number, item.children.map((child) => child.number)])).toEqual([["issue", 50, "ready", 2, [1, 2]]]);
     expect(view.assigned).toEqual([]);
   });
 
