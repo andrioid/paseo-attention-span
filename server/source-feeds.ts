@@ -418,10 +418,10 @@ export class SourceFeeds {
     const items = this.items();
     this.state.dismissed = onEveryChange(this.state.dismissed, items);
     // Dismissals of changes on no card any more, whatever led them, once they've been left out a day: one answer may leave out
-    // what the next has again. Only a whole answer forgets one; what's another account's comes back with it [ATT-08].
+    // what the next has again. Only while neither feed went without anything is one forgotten; what's another account's comes back with it [ATT-08].
     const now = this.now();
     const keys = new Set(items.flatMap(memberKeys));
-    const whole = !Object.values(feed)[0]?.partly?.length;
+    const whole = !this.state.live?.partly?.length && !this.state.history?.partly?.length;
     for (const [key, entry] of Object.entries(this.state.dismissed)) {
       if (keys.has(key)) delete entry.left;
       else if (entry.account && !sameName(entry.account, this.state.account)) continue;
