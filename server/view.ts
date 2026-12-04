@@ -53,6 +53,14 @@ export interface ViewMeta {
   revision: number;
 }
 
+// What a tap changed on a change itself, which its card is sorted again with [FRESH-04].
+export interface Facts {
+  draft?: boolean;
+  autoMerge?: boolean;
+  // Logins, a team by its path.
+  reviewers?: { logins: string[]; on: boolean };
+}
+
 // What a tap on GitHub changed, shown until a fetch can show it for itself [FRESH-02].
 // Only where the outcome is certain does a card move; otherwise it stays, with a chip saying what's under way.
 export type Effect =
@@ -61,7 +69,10 @@ export type Effect =
   | { kind: "done"; item: Item }
   | { kind: "claimed" }
   | { kind: "unclaimed" }
-  | { kind: "chip"; chip: Chip };
+  | { kind: "chip"; chip: Chip }
+  // Sorted again with what each tap changed, in order, where the fetch they were done on is at hand; the chip says so where
+  // it isn't, as after a restart.
+  | { kind: "facts"; facts: Facts[]; chip?: Chip };
 
 export interface Pending {
   at: string;
@@ -116,7 +127,8 @@ function onItsCard(items: Item[], key: string, { effect, card: from = key }: Pen
   const card = items.find((item) => memberKeys(item).includes(key)) ?? items.find((item) => item.key === from);
   if (!card) return items;
   const put = (now: Item[]) => items.flatMap((item) => (item === card ? now : [item]));
-  if (effect.kind === "chip") return card.chips.some(({ text }) => text === effect.chip.text) ? items : put([{ ...card, chips: [...card.chips, effect.chip] }]);
+  const chip = effect.kind === "chip" || effect.kind === "facts" ? effect.chip : undefined;
+  if (chip) return card.chips.some(({ text }) => text === chip.text) ? items : put([{ ...card, chips: [...card.chips, chip] }]);
   if (effect.kind !== "gone" && effect.kind !== "done") return items;
   const children = card.children.filter((child) => child.key !== key);
   const changes = changesOn(card).filter((change) => change.key !== key);

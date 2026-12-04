@@ -5,12 +5,12 @@ import { rememberGroups } from "../shared/wrap-up";
 import { cantTellMerge, named, sameName } from "../shared/names";
 import { acknowledge, changeCandidates, type ChangeLedger, EMPTY_LEDGER, nextLedger, ownClosed, reopenCandidates, withGotIt } from "./changes";
 import { classify, classifyCloseAsks, classifyHistory } from "./classify";
-import type { Change as ChangeFacts, LiveData } from "./model";
+import type { Change as ChangeFacts, LiveData, Person } from "./model";
 import type { Port } from "./port";
 import { historySince } from "./time-zone";
 import { canDo, OtherAccount, type Partly, type Source, Waiting } from "./source";
 import { SourceState } from "./store";
-import { applyPending, doneItem, type Effect, isPending, onEveryChange, type Pending, takenOff } from "./view";
+import { applyPending, doneItem, type Effect, type Facts, isPending, onEveryChange, type Pending, takenOff } from "./view";
 
 // History changes only when I finish something, so it's fetched daily, on ⟳ in its tab and after a merge.
 const HISTORY_MAX_AGE_SECONDS = 24 * 60 * 60;
@@ -103,6 +103,8 @@ export class SourceFeeds {
   // Extra live refreshes still wanted, the one waiting for its time, and when the last one began [FRESH-01, FRESH-04].
   private wants: Want[] = [];
   private extra: { at: number; cancel: () => void } | null = null;
+  // The live answer the cards were last sorted from, kept to sort them again after a tap; not saved [FRESH-04].
+  private found: { data: LiveData; now: Date; extra: Partial<Attention> } | null = null;
   private lastExtraAt = -Infinity;
   // How often the account changed, so a fetch knows whether it did while it ran.
   private accounts = 0;
@@ -288,12 +290,14 @@ export class SourceFeeds {
     if (!this.from(login, "live", accounts)) return;
     const finished = ownClosed(found.data);
     const untold: string[] = [];
-    const attention: Attention = {
-      ...classify({ data: this.withPushes(found.data, now), config: this.service.config(), now, untold: (key) => untold.push(key) }),
+    const data = this.withPushes(found.data, now);
+    const extra: Partial<Attention> = {
       ...(found.unclaimedFrom ? { unclaimedFrom: found.unclaimedFrom } : {}),
       ...(finished.length ? { ownClosed: finished } : {}),
       ...(askOff.length ? { askOff } : {}),
     };
+    const attention: Attention = { ...classify({ data, config: this.service.config(), now, untold: (key) => untold.push(key) }), ...extra };
+    this.found = { data, now, extra };
     // Only where Merge is offered at all.
     if (untold.length && canDo(this.source, "merge")) partly(cantTellMerge(untold));
     this.fetched({ live: { fetchedAt: now.toISOString(), attention, ...went() } });
@@ -403,6 +407,7 @@ export class SourceFeeds {
     this.accounts += 1;
     for (const entry of Object.values(this.state.dismissed)) entry.account ??= account;
     Object.assign(this.state, { live: null, history: null, pending: {}, changes: EMPTY_LEDGER, closedAsks: {}, heads: undefined } satisfies Partial<SourceState>);
+    this.found = null;
     this.historyAskedFor.clear();
     this.service.changed();
     // Once in a while: two feeds that never agree on who I am mustn't fetch each other for ever. The schedule does it then.
@@ -522,7 +527,10 @@ export class SourceFeeds {
     const before = this.state.pending[key];
     const wasClosed = key in this.state.closedAsks;
     const at = new Date(this.now()).toISOString();
-    if (change && change.kind !== "fetched") this.state.pending[key] = { at, card, effect: change.kind === "finished" ? this.finished(key, card, at, change.notPlanned) : change };
+    // Another tap on what an earlier one changed, before a fetch showed it, changes it further.
+    const further = (effect: Effect): Effect =>
+      effect.kind === "facts" && before?.effect.kind === "facts" && this.waits(before, this.now()) ? { ...effect, facts: [...before.effect.facts, ...effect.facts] } : effect;
+    if (change && change.kind !== "fetched") this.state.pending[key] = { at, card, effect: change.kind === "finished" ? this.finished(key, card, at, change.notPlanned) : further(change) };
     else if (!change) delete this.state.pending[key];
     // History's search only finds closed issues assigned to me, so one Wrap up asked to close is kept here, its merged PRs
     // under it, for its week and its sessions' row; Undo forgets it [ATT-24, HIS-01].
@@ -598,8 +606,22 @@ export class SourceFeeds {
 
   shown(now: number): Shown {
     const pending = Object.fromEntries(Object.entries(this.state.pending).filter(([, entry]) => this.waits(entry, now)));
-    const { attention, history } = applyPending(this.state.live?.attention ?? null, this.historyItems(), pending);
+    const { attention, history } = applyPending(this.sortedAgain(pending) ?? this.state.live?.attention ?? null, this.historyItems(), pending);
     return { attention: attention && { ...attention, items: attention.items.map((item) => this.supported(item)) }, history, closeAsks: this.closeAsks(pending), pending: Object.keys(pending).length };
+  }
+
+  // The live feed's cards sorted again with what taps changed on their changes, where the answer it was made of is at hand
+  // [FRESH-04].
+  private sortedAgain(pending: Record<string, Pending>): Attention | null {
+    const changed = Object.entries(pending).flatMap(([key, { effect }]) => (effect.kind === "facts" ? [[key, effect.facts] as const] : []));
+    if (!this.found || changed.length === 0) return null;
+    const { data, now, extra } = this.found;
+    const facts = new Map(changed);
+    const as = (change: ChangeFacts) => {
+      const these = facts.get(change.key);
+      return these ? these.reduce((so, one) => withFacts(so, one, data.viewer.host), change) : change;
+    };
+    return { ...classify({ data: { ...data, mine: data.mine.map(as), reviews: data.reviews.map(as) }, config: this.service.config(), now, untold: () => {} }), ...extra };
   }
 
   // A card with only what can be done here. Left out as it's shown rather than as it's fetched, so that what's supported since
@@ -636,4 +658,20 @@ export class SourceFeeds {
     const under = new Set(closed.flatMap((item) => item.children.map((child) => child.key)));
     return [...closed, ...items.filter((item) => !under.has(item.key))];
   }
+}
+
+// A change as a tap left it.
+function withFacts(change: ChangeFacts, { draft, autoMerge, reviewers }: Facts, host: string): ChangeFacts {
+  const named = (who: Person | null) => !!who && !!reviewers?.logins.some((login) => sameName(login, who.login));
+  const requested = !reviewers
+    ? change.requested
+    : reviewers.on
+      ? [
+          ...change.requested,
+          ...reviewers.logins
+            .filter((login) => !change.requested.some((who) => who && sameName(login, who.login)))
+            .map((login): Person => ({ host, login, ...(login.includes("/") ? { kind: "team" as const } : {}) })),
+        ]
+      : change.requested.filter((who) => !named(who));
+  return { ...change, requested, ...(draft === undefined ? {} : { draft }), ...(autoMerge === undefined ? {} : { autoMerge }) };
 }

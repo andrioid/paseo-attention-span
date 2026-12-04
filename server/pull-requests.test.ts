@@ -125,16 +125,24 @@ describe("taps on my pull requests", () => {
     const a = await withMine(pr(1, { ...approved, checks: "pending", autoMergeAllowed: true }));
     expect(sheetActions(at1(a))).toEqual(["Auto-merge"]);
     await a.tap(() => on(a).act(at1(a), "automerge"));
-    expect([onGitHub(a)?.autoMerge, chipsOf(a)]).toEqual([true, expect.arrayContaining(["auto-merge on"])]);
-    expect((await refreshed(a)).section).toBe("wait_ci");
+    expect([onGitHub(a)?.autoMerge, at1(a).section, sheetActions(at1(a)), chipsOf(a)]).toEqual([true, "wait_ci", [], expect.arrayContaining(["auto-merge on"])]);
+  });
+
+  it("PRS-10, FRESH-04: Undo of Auto-merge puts the card back where it was, offering Auto-merge again, before any fetch (#114)", async () => {
+    const a = await withMine(pr(1, { ...approved, checks: "pending", autoMergeAllowed: true }));
+    const before = [at1(a).section, sheetActions(at1(a))];
+    await a.tap(() => on(a).act(at1(a), "automerge"));
+    await a.tap(() => a.actions.undo(a.actions.state().undoable[0]));
+    expect([onGitHub(a)?.autoMerge, at1(a).section, sheetActions(at1(a))]).toEqual([false, ...before]);
   });
 
   it("PRS-11: a healthy draft is made ready and asked of reviewers in one go, and waits on them", async () => {
     const a = await withMine(pr(1, { draft: true }));
     expect([sheetActions(at1(a)), sheetDetail(at1(a), "ready", a.view())]).toEqual([["Ready for review"], "Takes #1 out of draft, then asks who should review it"]);
     await a.tap(() => on(a).act(at1(a), "ready"));
+    expect([onGitHub(a)?.draft, at1(a).section]).toEqual([false, "needs_reviewer"]);
     await a.tap(() => on(a).requestReviewers(at1(a), ["bob"]));
-    expect([onGitHub(a)?.draft, onGitHub(a)?.requested.map((who) => who?.login), (await refreshed(a)).section]).toEqual([false, ["bob"], "wait_review"]);
+    expect([onGitHub(a)?.requested.map((who) => who?.login), at1(a).section, at1(a).waitingOn?.map((who) => who.login)]).toEqual([["bob"], "wait_review", ["bob"]]);
   });
 
   it("PRS-11: a draft is never offered Merge or Auto-merge, approved and passing or not (7dee50f)", async () => {
@@ -146,10 +154,9 @@ describe("taps on my pull requests", () => {
     expect(sheetActions(await mine({ checks: "pending" }))).toEqual(["Request review"]);
     const a = await withMine(pr(1));
     await a.tap(() => on(a).requestReviewers(at1(a), ["bob"]));
-    expect([onGitHub(a)?.requested.map((who) => who?.login), chipsOf(a), a.undoRows()]).toEqual([["bob"], ["review requested"], ["Asked bob to review PR 1"]]);
-    expect((await refreshed(a)).section).toBe("wait_review");
+    expect([onGitHub(a)?.requested.map((who) => who?.login), at1(a).section, a.undoRows()]).toEqual([["bob"], "wait_review", ["Asked bob to review PR 1"]]);
     await a.tap(() => a.actions.undo(a.actions.state().undoable[0]));
-    expect([onGitHub(a)?.requested, (await refreshed(a)).section]).toEqual([[], "needs_reviewer"]);
+    expect([onGitHub(a)?.requested, at1(a).section, (await refreshed(a)).section]).toEqual([[], "needs_reviewer", "needs_reviewer"]);
   });
 });
 
