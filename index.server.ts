@@ -6,6 +6,7 @@ import { FIXTURE } from "./server/fixture-mode";
 import { realPort } from "./server/port";
 import { configStatus, setupStatus } from "./server/setup-status";
 import { AttentionService, type Change } from "./server/service";
+import type { Facts } from "./server/view";
 import { contextText } from "./server/session-context";
 import type { Able, Source } from "./server/source";
 import { createStore, DIR, OLD_DIR } from "./server/store";
@@ -37,7 +38,10 @@ export default function contribute(server: PluginServerContext) {
   };
   // A setting's host; an app from before every host had settings leaves GitHub's unnamed.
   const orGitHub = (host: string | undefined) => host ?? GITHUB_HOST;
-  const chip = (text: string, tone: Chip["tone"] = "neutral", icon?: Chip["icon"]): Change => ({ kind: "chip", chip: { text, tone, ...(icon ? { icon } : {}) } });
+  const tag = (text: string, tone: Chip["tone"] = "neutral", icon?: Chip["icon"]): Chip => ({ text, tone, ...(icon ? { icon } : {}) });
+  const chip = (...of: Parameters<typeof tag>): Change => ({ kind: "chip", chip: tag(...of) });
+  // What the tap changed on the change, its card sorted again with it, and what's said meanwhile where that can't be [FRESH-04].
+  const facts = (changed: Facts, said?: Chip): Change => ({ kind: "facts", facts: [changed], ...(said ? { chip: said } : {}) });
 
   // The app asks for the list on load and every few minutes; its Paseo connection lets refreshes see my projects [NXT-08],
   // and its time zone sets History's weeks [HIS-01].
@@ -115,10 +119,14 @@ export default function contribute(server: PluginServerContext) {
     act(key, target, "closeIssue", (at) => at.closeIssue(target, reason, comment), { kind: "finished", notPlanned: reason === "not_planned" }),
   );
   server.handle(rpc.reopenIssue, ({ key, target }) => act(key, target, "closeIssue", (at) => at.reopenIssue(target), null));
-  server.handle(rpc.setReady, ({ key, target, ready }) => act(key, target, "setReady", (at) => at.setReady(target, ready), ready ? chip("ready for review", "good") : null));
-  server.handle(rpc.setAutoMerge, ({ key, target, on }) => act(key, target, "setAutoMerge", (at) => at.setAutoMerge(on ? seen(target) : target, on), on ? chip("auto-merge on", "good") : null));
+  server.handle(rpc.setReady, ({ key, target, ready }) =>
+    act(key, target, "setReady", (at) => at.setReady(target, ready), facts({ draft: !ready }, ready ? tag("ready for review", "good") : undefined)),
+  );
+  server.handle(rpc.setAutoMerge, ({ key, target, on }) =>
+    act(key, target, "setAutoMerge", (at) => at.setAutoMerge(on ? seen(target) : target, on), facts({ autoMerge: on }, on ? tag("auto-merge on", "good") : undefined)),
+  );
   server.handle(rpc.requestReviewers, ({ key, target, reviewers, on }) =>
-    act(key, target, "requestReviewers", (at) => at.requestReviewers(target, reviewers, on), on ? chip("review requested", "good") : null),
+    act(key, target, "requestReviewers", (at) => at.requestReviewers(target, reviewers, on), facts({ reviewers: { logins: reviewers, on } }, on ? tag("review requested", "good") : undefined)),
   );
   server.handle(rpc.reviewerChoices, ({ target }) =>
     ready(async () => {
