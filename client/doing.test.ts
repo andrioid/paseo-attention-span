@@ -133,6 +133,18 @@ describe("dismissing", () => {
     expect(placed(cards(back))).toEqual([[70, "answered"]]);
   });
 
+  it("ATT-08: a dismissed card left out of one refresh stays dismissed when it's back; gone a day, it's forgotten (#87)", async () => {
+    const asking = [said(me, "@bob which shops?", 30)];
+    const h = await onMock({ involved: [thread(70, me, asking)] });
+    await h.service.dismiss(key(70));
+    await h.refresh({});
+    expect(cards(await h.refresh({ involved: [thread(70, me, asking)] }))).toEqual([]);
+    await h.refresh({});
+    h.jump(DAY);
+    await h.refresh({});
+    expect(placed(cards(await h.refresh({ involved: [thread(70, me, asking)] })))).toEqual([[70, "wait_answer"]]);
+  });
+
   it("ATT-08, ATT-14: Dismiss takes the card away with an Undo row, and Undo brings it back, also after the next poll", async () => {
     const a = await app({ has: { live: { mine: [changeModel(key(3), me, { title: "PR 3", decision: "undecided" })] } } });
     await a.tap(() => a.actions.itemActions(a.view(), a.sessions()).dismiss(card(a.view(), 3)!));

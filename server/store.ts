@@ -25,9 +25,9 @@ export const STATE_VERSION = 2;
 
 // A dismissed change, or issue with a reason of its own: its card then, the card's section, others' activity, and my latest
 // words or push, and the change's own section where that's another [ATT-08]. `account` is whose it is, once another has
-// been signed in since.
+// been signed in since; `left`, since when no answer has listed it.
 const [text, section] = [z.string(), z.custom<SectionId>()];
-const dismissal = z.object({ at: text, section, mine: text.optional(), card: text.optional(), own: section.optional(), account: text.optional() });
+const dismissal = z.object({ at: text, section, mine: text.optional(), card: text.optional(), own: section.optional(), account: text.optional(), left: text.optional() });
 export type Dismissal = z.infer<typeof dismissal>;
 export type Dismissed = Record<string, Dismissal>;
 
