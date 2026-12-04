@@ -4,7 +4,7 @@
 
 My work is spread across a pile of repositories, a queue of reviews and a handful of agents doing who-knows-what in their worktrees. Every time I went to GitHub to check what needed me, I came back twenty minutes later having read three unrelated threads and forgotten what I was doing. So I built this instead.
 
-It's a [Paseo](https://paseo.sh) plugin that boils GitHub and GitLab down to a short list of what actually needs you, says why, and starts an agent session when you want help with it.
+It's a [Paseo](https://paseo.sh) plugin that boils GitHub, GitLab, Bitbucket and Jira down to one short list of what actually needs you, says why, and starts an agent session when you want help with it.
 
 ![Doing](docs/screenshots/desktop-dark-doing.png)
 

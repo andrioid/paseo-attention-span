@@ -13,6 +13,7 @@ export const gitlab: SystemInfo = {
   covers: { org: "group", anOrg: "a group", orgs: "groups", repo: "project", aRepo: "a project", repos: "projects", both: "groups and projects", mine: "My projects" },
   shows: "involved",
   issues: true,
+  code: true,
   nested: true,
   ranks: "scopes",
   boards: false,

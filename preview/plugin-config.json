@@ -1,11 +1,11 @@
 {
-  "orgs": ["acme"],
+  "orgs": ["piedpiper"],
   "nextUp": {
     "mine": true,
-    "orgs": ["acme"],
+    "orgs": ["piedpiper"],
     "effort": { "field": "Effort", "order": ["Tiny", "Small", "Medium", "Large"] }
   },
-  "gitlab": { "groups": ["acme", "ops"], "nextUp": { "groups": ["acme"] } },
-  "bitbucket": { "repositories": ["acme/payments"] },
+  "gitlab": { "groups": ["piedpiper", "infra"], "nextUp": { "groups": ["piedpiper"] } },
+  "bitbucket": { "repositories": ["aviato/pipercoin"] },
   "jira": { "nextUp": { "projects": ["OPS"] } }
 }

@@ -35,6 +35,8 @@ const hostPaths = [gitLabPath, marker("bitbucket"), marker("jira")];
 const quietPath = marker("quiet");
 // The sessions started on issues are gone, as if archived, so Doing can clear [SES-11].
 const noStartedPath = marker("no-started");
+// Wrap up has its every case, not just a row from each host [ATT-22].
+const fullWrapUpPath = marker("full-wrap-up");
 // gh is signed out [SRC-07].
 const signedOutPath = marker("signed-out");
 // GitHub's last refresh went without something.
@@ -85,13 +87,6 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
   let unsettled = 0;
   const settled = async () => {
     if (await settledIn(page)) unsettled++;
-  };
-  // Poll a condition on this side (config.json, a count), failing with what was awaited.
-  const until = async (condition, what, timeout = 10000) => {
-    for (const end = Date.now() + timeout; !(await condition());) {
-      if (Date.now() > end) throw new Error(`Timed out waiting for ${what}`);
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
   };
   // Every screenshot goes through here, so a selection writes only what it asked for. `clip` is computed only then.
   const capture = async (name, clip) => {
@@ -152,7 +147,7 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
   let noticed = false;
   const start = async () => {
     await writeFile(configPath, originalConfig);
-    for (const path of [quietPath, noStartedPath, signedOutPath, partlyPath]) await rm(path, { force: true });
+    for (const path of [quietPath, noStartedPath, fullWrapUpPath, signedOutPath, partlyPath]) await rm(path, { force: true });
     for (const path of hostPaths) await writeFile(path, "");
     // The container's daemon serves the web app and is the only host it knows.
     await page.goto("http://127.0.0.1:6767/", { waitUntil: "domcontentloaded" });
@@ -277,11 +272,27 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
       await tab("Doing");
       await bandShot("doing-in-progress", "In progress", "Enjoying Attention Span");
     },
+    // Every case Wrap up has: taken over, a review's, several sessions, and worktrees that stayed [ATT-22].
+    "wrap-all": async () => {
+      try {
+        await writeFile(fullWrapUpPath, "");
+        await tab("Doing");
+        await page.getByRole("button", { name: "Refresh now" }).click();
+        await page.getByRole("button", { name: "Details for #186", exact: true }).waitFor({ timeout: 15000 });
+        await settled();
+        await bandShot("doing-wrap-all", "Wrap up", "Waiting for your reply");
+      } finally {
+        await rm(fullWrapUpPath, { force: true });
+        await page.getByRole("button", { name: "Refresh now" }).click();
+        await page.getByRole("button", { name: "Details for #186", exact: true }).waitFor({ state: "detached", timeout: 15000 });
+        await settled();
+      }
+    },
     // Wrap up's sheets: a row with a dirty session, and the issue it asks to close [ATT-22, ATT-24].
     "wrap-details": async () => {
       await tab("Doing");
       for (const [number, name] of [
-        [186, "doing-wrap-sheet"],
+        [19, "doing-wrap-sheet"],
         [152, "doing-wrap-ask-sheet"],
       ]) {
         await page.getByRole("button", { name: `Details for #${number}`, exact: true }).click();
@@ -294,7 +305,7 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
     // A dirty session asks first, shaped like Paseo's own confirmation.
     "wrap-confirm": async () => {
       await tab("Doing");
-      await page.getByRole("button", { name: "Archive the session on #186" }).click();
+      await page.getByRole("button", { name: "Archive the session on #19" }).click();
       await page.getByText("Closes terminals: dev, shell").waitFor({ timeout: 10000 });
       await settled();
       await modalShot("doing-wrap-dirty");
@@ -303,12 +314,12 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
     // A face's words on hover, floating over the card so nothing moves [ATT-19].
     hint: async () => {
       await tab("Doing");
-      const face = page.getByLabel(/^Waiting on bob since/).first();
+      const face = page.getByLabel(/^Waiting on dinesh since/).first();
       await face.scrollIntoViewIfNeeded();
       await face.hover();
       // Hints show after a rest longer than settled() waits, so wait for the words.
       await page
-        .getByText(/^Waiting on bob since/)
+        .getByText(/^Waiting on dinesh since/)
         .first()
         .waitFor({ timeout: 5000 });
       await settled();
@@ -317,17 +328,17 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
       await settled();
     },
     // Who a question waits on, each by name in its sheet [WAI-02].
-    "waiting-sheet": sheet("Waiting", "Invoice totals round wrong", "waiting-sheet"),
-    "doing-sheet": sheet("Doing", "Show delivery dates on the order page", "doing-sheet"),
+    "waiting-sheet": sheet("Waiting", "Compression ratios round wrong", "waiting-sheet"),
+    "doing-sheet": sheet("Doing", "Show the Weissman score on the upload page", "doing-sheet"),
     // An issue led card: its stack of PRs, each opening on GitHub [ATT-03, ATT-12].
-    "doing-issue-sheet": sheet("Doing", "Supplier prices are a week out of date", "doing-issue-sheet"),
+    "doing-issue-sheet": sheet("Doing", "The compression index is a week out of date", "doing-issue-sheet"),
     "doing-review-sheet": sheet("Doing", "Add a status page", "doing-review-sheet"),
     // Who should review a PR nobody was asked on: suggestions, recent reviewers, teams, a typed name [PRS-12].
     reviewers: async () => {
       await tab("Doing");
       await page.getByRole("button", { name: "Request review", exact: true }).first().click();
       await page.getByText("Suggested by GitHub").waitFor({ timeout: 10000 });
-      await page.getByRole("checkbox", { name: "carol" }).click();
+      await page.getByRole("checkbox", { name: "jared" }).click();
       await settled();
       await modalShot("doing-reviewers");
       await page.getByRole("button", { name: "Cancel" }).last().click();
@@ -382,7 +393,7 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
       await modalShot("history-filter");
       await done();
     },
-    "next-up-sheet": sheet("Next up", "Price list import skips quoted rows", "next-up-sheet"),
+    "next-up-sheet": sheet("Next up", "Folder import skips hidden files", "next-up-sheet"),
     // Close asks first, on the card: reason and an optional comment [NXT-11]. Cancelled.
     "next-up-close": async () => {
       await tab("Next up");
@@ -400,8 +411,8 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
       await page.getByRole("button", { name: "New issue" }).click();
       await page.getByText("What should the issue be about?").waitFor({ timeout: 10000 });
       await page.getByPlaceholder(/Export fails/).fill("Export fails when a month has no entries");
-      await page.getByRole("button", { name: "acme/shop", exact: true }).click();
-      await page.getByRole("button", { name: /^acme\/shop · Default profile$/ }).click();
+      await page.getByRole("button", { name: "piedpiper/middle-out", exact: true }).click();
+      await page.getByRole("button", { name: /^piedpiper\/middle-out · Default profile$/ }).click();
       await page.getByText("Agent profile").waitFor({ timeout: 10000 });
       await settled();
       await modalShot("next-up-new-issue");
@@ -413,7 +424,7 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
       const toggle = page.getByRole("button", { name: "Group by repo" });
       await toggle.click();
       await page
-        .getByRole("heading", { name: /^acme\/shop/ })
+        .getByRole("heading", { name: /^piedpiper\/middle-out/ })
         .first()
         .waitFor({ timeout: 10000 });
       const unclaimed = page.locator("text=/^Unclaimed/ >> visible=true").first();
@@ -426,7 +437,7 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
       });
       await toggle.click();
       await page
-        .getByRole("heading", { name: /^acme\/shop/ })
+        .getByRole("heading", { name: /^piedpiper\/middle-out/ })
         .first()
         .waitFor({ state: "hidden", timeout: 10000 });
       await settled();
@@ -448,22 +459,22 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
         await page.getByRole("button", { name: "Open github.com" }).click();
         const addRepo = page.getByLabel("Add a repository").first();
         await addRepo.waitFor({ timeout: 15000 });
-        await addRepo.fill("acme/web");
+        await addRepo.fill("piedpiper/web");
         await addRepo.press("Enter");
-        await page.getByText("acme/web", { exact: true }).waitFor({ timeout: 10000 });
+        await page.getByText("piedpiper/web", { exact: true }).waitFor({ timeout: 10000 });
         await settled();
         await top("settings");
         // The viewport is tall, so clip a band from the group down rather than scroll to it.
         const from = (group, height) => async () => ({ ...fold(), y: Math.max(0, (await page.getByText(group, { exact: true }).last().boundingBox()).y - 24), height });
         const addNextUpRepo = page.getByLabel("Add a repository").last();
-        await addNextUpRepo.fill("me/tool");
+        await addNextUpRepo.fill("richard/tool");
         await addNextUpRepo.press("Enter");
-        await page.getByText("me/tool", { exact: true }).waitFor({ timeout: 10000 });
+        await page.getByText("richard/tool", { exact: true }).waitFor({ timeout: 10000 });
         await settled();
         await capture("settings-next-up", from("Next up", 560));
         // Only orgs I belong to, minus those already added [NXT-04].
         await page.getByText("Choose…", { exact: true }).first().click();
-        await page.getByText("globex", { exact: true }).waitFor({ timeout: 10000 });
+        await page.getByText("hooli", { exact: true }).waitFor({ timeout: 10000 });
         await settled();
         await capture("settings-org-picker", from("Next up", 560));
         await page.keyboard.press("Escape");
@@ -568,14 +579,6 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
         await page.getByRole("button", { name: "Refresh now" }).click();
         await page.getByText("Plan single sign-on for partners").waitFor({ state: "detached", timeout: 15000 });
         await settled();
-        // Kept worktrees are the preview's own and stay: dismiss them [ATT-22].
-        const details = page.getByRole("button", { name: /^Details for #/ });
-        for (let left = await details.count(); left > 0; left = await details.count()) {
-          const title = await details.first().getAttribute("aria-label");
-          await details.first().click();
-          await page.getByRole("button", { name: "Dismiss", exact: true }).last().click();
-          await until(async () => (await details.count()) < left, `"${title}" to leave Doing after Dismiss`);
-        }
         await page.setViewportSize({ width: tall.width, height: layout.isMobile ? 844 : 900 });
         await tab("Waiting"); // clears the Undo rows
         await tab("Doing");
@@ -597,15 +600,15 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
         // Both feeds back to the full content: History's too, as Wrap up is made from its finished work.
         await tab("History");
         await page.getByRole("button", { name: "Refresh now" }).click();
-        await page.getByText("Order list takes 8 seconds").first().waitFor({ timeout: 15000 });
+        await page.getByText("File list takes 8 seconds").first().waitFor({ timeout: 15000 });
         await start();
       }
     },
     // An issue kept apart from its code: Start asks where the code lives [SES-07]. Cancelled.
     "code-repo": async () => {
       await tab("Next up");
-      await page.getByRole("button", { name: "Start Price list import skips quoted rows" }).click();
-      await page.getByText("Where does the code for acme/issues live?").waitFor({ timeout: 15000 });
+      await page.getByRole("button", { name: "Start Folder import skips hidden files" }).click();
+      await page.getByText("Where does the code for piedpiper/issues live?").waitFor({ timeout: 15000 });
       await settled();
       await modalShot("next-up-code-repo");
       await page.getByRole("button", { name: "Cancel" }).last().click();

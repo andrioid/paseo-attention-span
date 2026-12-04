@@ -5,7 +5,7 @@ import { ITEM_LABEL, KIND_LABEL, LABEL, type SessionWorkspaceEntry } from "./ite
 import { PARENT_AGENT_LABEL, type PaseoAgentEntry } from "./linked-sessions";
 
 // The made-up GitHub's repo, as in server/mock/preview-github.ts.
-const REPO = "acme/shop";
+const REPO = "piedpiper/middle-out";
 
 interface Session {
   id: string;
@@ -18,6 +18,8 @@ interface Session {
   workspace?: Worktree;
   // Sub-agents it started, idle.
   subAgents?: number;
+  // Shown only while the view asks for the full Wrap up, so the tabs' Wrap up is short and the edge cases still get a shot.
+  fullWrapUp?: true;
 }
 
 interface Worktree {
@@ -41,35 +43,75 @@ const SESSIONS: Session[] = [
   { id: "agent-102", itemKey: `${REPO}#102`, kind: "address", status: "idle", minutesAgo: 30, requiresAttention: true },
   { id: "agent-108", itemKey: `${REPO}#108`, kind: "rebase", status: "error", minutesAgo: 90 },
   // Started on assigned #150, and on someone else's issue Next up doesn't know, which needs me: In progress [SES-11].
-  { id: "agent-150", itemKey: `${REPO}#150`, kind: "start", status: "idle", minutesAgo: 300, title: "Orders export times out for big shops" },
-  { id: "agent-205", itemKey: "acme/platform#205", kind: "start", status: "idle", minutesAgo: 8, requiresAttention: true, title: "Plan single sign-on for partners" },
+  { id: "agent-150", itemKey: `${REPO}#150`, kind: "start", status: "idle", minutesAgo: 300, title: "Usage export times out for big teams" },
+  { id: "agent-205", itemKey: "piedpiper/platform#205", kind: "start", status: "idle", minutesAgo: 8, requiresAttention: true, title: "Plan single sign-on for partners" },
   { id: "agent-90", itemKey: `${REPO}#90`, status: "idle", minutesAgo: 120, requiresAttention: true },
   { id: "agent-103", itemKey: `${REPO}#103`, kind: "rebase", status: "running", minutesAgo: 6 },
   { id: "agent-113", itemKey: `${REPO}#113`, kind: "fix", status: "running", minutesAgo: 2 },
   { id: "agent-120", itemKey: `${REPO}#120`, status: "running", minutesAgo: 3 },
   { id: "agent-197", itemKey: `${REPO}#197`, status: "idle", minutesAgo: 15 },
-  { id: "agent-198", itemKey: `${REPO}#198`, kind: "review", status: "idle", minutesAgo: 2880, title: "Review PR 198: Show shipping estimates at checkout" },
+  { id: "agent-198", itemKey: `${REPO}#198`, kind: "review", status: "idle", minutesAgo: 2880, title: "Review PR 198: Show upload estimates in the client" },
   // On a merge request, which only shows with GitLab on.
-  { id: "agent-gl-31", itemKey: "gitlab.com/acme/shop!31", kind: "address", status: "running", minutesAgo: 5, title: "MR 31: Cache the tax tables" },
-  // Wrap up: finished work whose sessions are all idle [ATT-22].
-  { id: "agent-183", itemKey: `${REPO}#183`, kind: "fix", status: "idle", minutesAgo: 20, workspace: worktree("retry-webhooks", false, 0), title: "Retry webhooks" },
+  { id: "agent-gl-31", itemKey: "gitlab.com/piedpiper/middle-out!31", kind: "address", status: "running", minutesAgo: 5, title: "MR 31: Cache the codec tables" },
+  // Wrap up: finished work whose sessions are all idle [ATT-22], one row from each host with code.
+  // On a PR under an issue Wrap up asks to close: it joins that row [ATT-24].
+  // A session started from the close-issue prompt stays visible while working, even though it cannot be archived.
+  { id: "agent-195", itemKey: `${REPO}#195`, kind: "fix", status: "running", minutesAgo: 10, workspace: worktree("statement-pdf-download", false, 0), title: "Statement PDF download" },
+  {
+    id: "agent-gl-28",
+    itemKey: "gitlab.com/piedpiper/middle-out!28",
+    kind: "fix",
+    status: "idle",
+    minutesAgo: 30,
+    workspace: worktree("codec-tables-once", false, 0),
+    title: "Load the codec tables once",
+  },
   // Its sheet counts lines and names the terminals archiving closes, as Paseo's own sheet would.
+  {
+    id: "agent-bb-19",
+    itemKey: "bitbucket.org/aviato/pipercoin#19",
+    kind: "fix",
+    status: "idle",
+    minutesAgo: 40,
+    workspace: { ...worktree("pay-out-on-weekends", true, 1), preview: { dirtyFiles: 2, dirtyLines: { added: 12, deleted: 3 }, terminals: ["dev", "shell"] } },
+    title: "Pay out on weekends",
+  },
+  // The rest of Wrap up's cases, in the full Wrap up only.
+  { id: "agent-183", itemKey: `${REPO}#183`, kind: "fix", status: "idle", minutesAgo: 20, workspace: worktree("retry-uploads", false, 0), title: "Retry uploads", fullWrapUp: true },
+  // Taken over by someone else, with unsaved work.
   {
     id: "agent-186",
     itemKey: `${REPO}#186`,
     kind: "fix",
     status: "idle",
     minutesAgo: 40,
-    workspace: { ...worktree("split-invoice-pdf", true, 1), preview: { dirtyFiles: 2, dirtyLines: { added: 12, deleted: 3 }, terminals: ["dev", "shell"] } },
-    title: "Split invoice PDF",
+    workspace: { ...worktree("split-thumbnail-job", true, 1), preview: { dirtyFiles: 1, dirtyLines: { added: 4, deleted: 1 }, terminals: [] } },
+    title: "Split thumbnail job",
+    fullWrapUp: true,
   },
-  { id: "agent-190", itemKey: `${REPO}#190`, kind: "review", status: "idle", minutesAgo: 60, workspace: worktree("add-vat-export", false, 0), title: "Review PR 190: Add the VAT export" },
-  // On a PR under an issue Wrap up asks to close: it joins that row [ATT-24].
-  // A session started from the close-issue prompt stays visible while working, even though it cannot be archived.
-  { id: "agent-195", itemKey: `${REPO}#195`, kind: "fix", status: "running", minutesAgo: 10, workspace: worktree("statement-pdf-download", false, 0), title: "Statement PDF download" },
+  {
+    id: "agent-190",
+    itemKey: `${REPO}#190`,
+    kind: "review",
+    status: "idle",
+    minutesAgo: 60,
+    workspace: worktree("add-usage-export", false, 0),
+    title: "Review PR 190: Add the usage export",
+    fullWrapUp: true,
+  },
   // With a review sub-agent it started, archived along with it.
-  { id: "agent-172", itemKey: `${REPO}#172`, kind: "fix", status: "idle", minutesAgo: 240, workspace: worktree("fix-vat-credit-notes", false, 0), title: "Fix VAT on credit notes", subAgents: 1 },
-  { id: "agent-172b", itemKey: `${REPO}#172`, kind: "address", status: "idle", minutesAgo: 250, workspace: worktree("credit-note-tests"), title: "Credit note tests" },
+  {
+    id: "agent-172",
+    itemKey: `${REPO}#172`,
+    kind: "fix",
+    status: "idle",
+    minutesAgo: 240,
+    workspace: worktree("fix-shared-link-sizes", false, 0),
+    title: "Fix sizes on shared links",
+    subAgents: 1,
+    fullWrapUp: true,
+  },
+  { id: "agent-172b", itemKey: `${REPO}#172`, kind: "address", status: "idle", minutesAgo: 250, workspace: worktree("shared-link-tests"), title: "Shared link tests", fullWrapUp: true },
 ];
 
 export interface FixtureEntries {
@@ -113,3 +155,7 @@ export function fixtureEntries(now: number): FixtureEntries {
 
 // While the view says so, the sessions started on issues are as good as archived, so Doing can clear [SES-11].
 export const startedOnIssue = (agent: PaseoAgentEntry): boolean => agent.labels?.[KIND_LABEL] === "start";
+
+// Sessions, sub-agents included, shown only in the full Wrap up.
+const FULL_WRAP_UP = SESSIONS.filter(({ fullWrapUp }) => fullWrapUp).map(({ id }) => id);
+export const inFullWrapUpOnly = (agent: PaseoAgentEntry): boolean => FULL_WRAP_UP.some((id) => agent.id === id || agent.id.startsWith(`${id}-sub-`));

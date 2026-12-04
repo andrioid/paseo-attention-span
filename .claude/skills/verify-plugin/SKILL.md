@@ -28,7 +28,7 @@ Never connect a browser, SDK client or script to the Paseo daemon that runs you 
    - **Iterate on the shot you're changing, by its name** (the file name without `.png`, from the table below). Only the scenarios that take it run, and only the shots you named are written. `node preview/shots.mjs list` lists every name; an unknown name fails at once and suggests near ones.
    - **Run everything once, when the work is done** and before asking the user to look, then `npm run screenshots` if the UI changed.
    - `preview/run.sh` builds the image (cached after the first time), clears `preview/out/`, and runs one container per layout, two at a time: everything takes about 3 minutes, one shot about 15 seconds. Each container has its own daemon, so nothing one layout changes reaches another. A layout's full output is `preview/out/<layout>.log`.
-   - Each layout prints `ok <layout> in …s`, or `failed <layout> <scenario>: <reason>` for each scenario that failed. After a failure the layout starts over and runs its remaining scenarios, so one failure doesn't hide another. Each scenario's time is in the layout's log. The slowest is `clear` (`doing-clear` and `next-up-setup`), as it dismisses the preview's kept worktree rows through Paseo's sliding sheet.
+   - Each layout prints `ok <layout> in …s`, or `failed <layout> <scenario>: <reason>` for each scenario that failed. After a failure the layout starts over and runs its remaining scenarios, so one failure doesn't hide another. Each scenario's time is in the layout's log. The slowest is `clear` (`doing-clear` and `next-up-setup`), as it refreshes both feeds to a quiet day and back.
    - On failure it saves `<layout>-<scenario>-failure.png` and prints the container daemon's log tail.
 
 3. **Read the screenshots** in `preview/out/` with the Read tool. Each layout is `{desktop,phone}-{dark,light}`, and each gives you:
@@ -43,27 +43,28 @@ Never connect a browser, SDK client or script to the Paseo daemon that runs you 
    | `<layout>-waiting.png` | Waiting by who it waits on, whoever blocks the most first; amber ⌛ ages where a nudge is fair, icon-only Markdown copy on each heading [ATT-11, WAI-03] |
    | `<layout>-next-up.png` | Assigned, then Unclaimed, from GitHub, GitLab and Jira: kind tiles, project and status, priority in its color, effort and scope pills [NXT-15] |
    | `<layout>-doing-in-progress.png` | In progress, last in Doing: someone else's issue as a plain card, an issue started from Next up with "agent idle", then my drafts [PRS-05, SES-11] |
-   | `<layout>-doing-wrap-sheet.png` | The sheet of "Split the invoice PDF job" in Wrap up: Continue session, Archive session, Open PR on GitHub, Dismiss apart [ATT-22] |
-   | `<layout>-doing-wrap-ask-sheet.png` | The sheet of "Customer statements as PDF": "Close #152?", Keep open, its merged PRs, its working session [ATT-24] |
+   | `<layout>-doing-wrap-all.png` | Wrap up with every case (`fixture-full-wrap-up`): taken over, a review's session, several sessions, and worktrees that stayed [ATT-22]. The tabs' Wrap up has one row from each host with code |
+| `<layout>-doing-wrap-sheet.png` | The sheet of Bitbucket's "Pay out on weekends" in Wrap up: Continue session, Open PR on Bitbucket, Archive session apart, and the size [ATT-22] |
+   | `<layout>-doing-wrap-ask-sheet.png` | The sheet of "Usage statements as PDF": "Close #152?", Keep open, its merged PRs, its working session [ATT-24] |
    | `<layout>-doing-wrap-dirty.png` | Archive session on the dirty row: the confirmation shaped like Paseo's, with uncommitted changes, unpushed commit and terminals |
-   | `<layout>-doing-hint.png` | Desktop only: pointing at "⌛ bob · 7h" floats "Waiting on bob since …" beside it; nothing below moves [ATT-19] |
-   | `<layout>-waiting-sheet.png` | The sheet of "Invoice totals round wrong": alice and bob by name, Open issue on GitHub, the start line, Dismiss apart [ATT-08] |
-   | `<layout>-doing-sheet.png` | The sheet of "Show delivery dates on the order page": what the card knows, Fix CI with its working session, Rerun failed jobs, Dismiss apart, the size [PRS-15] |
-   | `<layout>-doing-issue-sheet.png` | The sheet of the issue "Supplier prices are a week out of date": its stack of PRs, Continue session, Rebase stack, Open issue / Open PR [ATT-03, ATT-12] |
+   | `<layout>-doing-hint.png` | Desktop only: pointing at "⌛ dinesh · 7h" floats "Waiting on dinesh since …" beside it; nothing below moves [ATT-19] |
+   | `<layout>-waiting-sheet.png` | The sheet of "Compression ratios round wrong": gilfoyle and dinesh by name, Open issue on GitHub, the start line, Dismiss apart [ATT-08] |
+   | `<layout>-doing-sheet.png` | The sheet of "Show the Weissman score on the upload page": what the card knows, Fix CI with its working session, Rerun failed jobs, Dismiss apart, the size [PRS-15] |
+   | `<layout>-doing-issue-sheet.png` | The sheet of the issue "The compression index is a week out of date": its stack of PRs, Continue session, Rebase stack, Open issue / Open PR [ATT-03, ATT-12] |
    | `<layout>-doing-review-sheet.png` | The sheet of "Add a status page": Continue session (working), Review…, Open PR on GitHub |
-   | `<layout>-doing-reviewers.png` | The reviewer picker: Suggested by GitHub (carol ticked), Recent, Teams, the login field, Request 1 reviewer [PRS-12] |
+   | `<layout>-doing-reviewers.png` | The reviewer picker: Suggested by GitHub (jared ticked), Recent, Teams, the login field, Request 1 reviewer [PRS-12] |
    | `<layout>-doing-options.png` | The Options modal from "Address comments…": workspace, profile, prompt [SES-02] |
    | `<layout>-doing-merge-confirm.png` | The Merge confirmation on the first Ready card (Bitbucket's "Show payout fees"), clipped to a band around it |
    | `<layout>-doing-feedback.png` | Feedback from the bottom of the tab: its three lines [FB-01] |
    | `<layout>-history-filter.png` | History's Filter sheet: Finished always ticked and disabled, Reviewed and Changed by others [HIS-07] |
-   | `<layout>-next-up-sheet.png` | The sheet of "Price list import skips quoted rows": Start…, Open issue, Unclaim and Close issue apart |
+   | `<layout>-next-up-sheet.png` | The sheet of "Folder import skips hidden files": Start…, Open issue, Unclaim and Close issue apart |
    | `<layout>-next-up-close.png` | Close issue: the confirm bar with a comment field, Completed, Not planned, Cancel [NXT-11] |
    | `<layout>-next-up-new-issue.png` | New issue: what it's about, where it goes, profile [ISS-01] |
    | `<layout>-next-up-by-repo.png` | Unclaimed grouped by repository [NXT-14] |
    | `<layout>-next-up-filter.png` | The Filter sheet: Source, Project and Scope, Backend ticked [NXT-03, NXT-09, NXT-12] |
-   | `<layout>-settings.png` | Settings from the gear: General, then Hosts with github.com open after adding `acme/web` [SRC-02] |
-   | `<layout>-settings-next-up.png` | Next up in github.com's row after adding `me/tool`: My repos on, `acme`, `me/tool` [NXT-04] |
-   | `<layout>-settings-org-picker.png` | The org picker, offering only `globex` |
+   | `<layout>-settings.png` | Settings from the gear: General, then Hosts with github.com open after adding `piedpiper/web` [SRC-02] |
+   | `<layout>-settings-next-up.png` | Next up in github.com's row after adding `richard/tool`: My repos on, `piedpiper`, `richard/tool` [NXT-04] |
+   | `<layout>-settings-org-picker.png` | The org picker, offering only `hooli` |
    | `<layout>-settings-fields.png` | Next up fields: Priority and Scope "Picked by its name", Effort as config.json has it, Projects |
    | `<layout>-settings-general.png` | General with Only questions wait on, and its hint [WAI-01] |
    | `<layout>-settings-signed-out.png` | Signed out of GitHub (`fixture-signed-out`): why, with Copy command, the other three hosts signed in below [SRC-07] |
@@ -72,7 +73,7 @@ Never connect a browser, SDK client or script to the Paseo daemon that runs you 
    | `<layout>-host-waiting.png` | GitLab asking for no more requests: a quiet amber ⚠ before ⟳, no line; on desktops its words on hover [GH-01] |
    | `<layout>-doing-clear.png` | Doing with nothing in it: its horizon, at a real screen's height [ATT-18] |
    | `<layout>-next-up-setup.png` | Next up with nowhere to look: no sources in config.json [NXT-13] |
-   | `<layout>-next-up-code-repo.png` | Start on an issue in `acme/issues`, which has no checkout: the picker asking where its code lives [SES-07] |
+   | `<layout>-next-up-code-repo.png` | Start on an issue in `piedpiper/issues`, which has no checkout: the picker asking where its code lives [SES-07] |
 
    Viewports are tall (desktop 1280×3000, phone 390×4200) because the plugin screen scrolls inside its own view; each shot is clipped to where the content ends. Sheets and modals are clipped to a band around the dialog, so their thumbnails stay readable. Faces on cards and in sheets carry an icon tight against the picture saying what they are: ⌛ someone I wait on, ✏️ who opened it, the Changes requested icon for a review bot's comments. Quotes have none [ATT-19]. Their words, and an amber age's, show on hover through `Hint`, floating over the card without moving anything; only the `*-hint`/`*-too-long` shots show them. Look for:
    - text that's unreadable in either theme
@@ -105,7 +106,7 @@ Never connect a browser, SDK client or script to the Paseo daemon that runs you 
 | Plugin config inside the container (Next up sources, and Effort with its own order) | `preview/plugin-config.json` |
 | The preview's port: mock hosts, what the `fixture-<name>` files in the plugin's config folder script, made-up notes and kept worktrees | `server/mock/preview.ts` |
 | Each mock host's made-up content and answers (sheet details, reviewer choices, settings checks); sessions are `shared/fixture-sessions.ts` | `server/mock/preview-{github,gitlab,bitbucket,jira}.ts` |
-| A local repo with the `acme/shop` remote registered as a project, with a worktree workspace on `branch-102`, so Options has a project and a workspace to offer. `acme/issues` has no project on purpose | `preview/entrypoint.sh` |
+| A local repo with the `piedpiper/middle-out` remote registered as a project, with a worktree workspace on `branch-102`, so Options has a project and a workspace to offer. `piedpiper/issues` has no project on purpose | `preview/entrypoint.sh` |
 
 - **Mounts:** Paseo from the host install, read-only (`readlink -f $(command -v paseo)`, three levels up). The repo, read-only. `preview/out`, writable.
 - **Not available inside:** `~/.paseo`, `gh`, the host loopback. Relay is off. The only outside traffic is GitHub avatar images.
@@ -115,7 +116,7 @@ Never connect a browser, SDK client or script to the Paseo daemon that runs you 
 
 - **New screen states:** when you add a section, chip, action or row state, add a case to the made-up GitHub in `server/mock/preview-github.ts` so the preview shows it. Session states come from `shared/fixture-sessions.ts`. The test "covers every section with the preview's made-up GitHub" in `server/classify.test.ts` fails until a new section shows there.
 - **New interactions:** to screenshot one (a modal, Options, a confirm bar), add a scenario: its name and shots in `SCENARIOS` in `preview/shots.mjs`, in the order it should run, and what it does under the same name in `run` in `preview/shoot.mjs`. A scenario starts on the plugin's screen with nothing open, goes to its tab with `tab()`, and leaves things as it found them: close what it opened, clear filters it set, restore config.json in a `finally`. Related shots that build on each other share one scenario. Mark one `last` if it changes the daemon for good, and `desktop` if it needs a pointer. Add a shot only where the look is the point (a screen, sheet, modal, picker, confirm bar, layout); a state or the result of an action is a test, and one mixed screen shows every system, so no per-system copies. Find elements by visible text or accessibility label, and only press things that don't call GitHub. Take every shot through `capture()` (or `shot`, `modalShot`, `bandShot`, `top`), so a selection writes only what it asked for.
-- **No fixed sleeps.** Wait for what the shot shows (`locator.waitFor`), then `settled()`: it returns once nothing in the page has changed for 150 ms, no CSS transition is running and every image has loaded. For state outside the page, such as config.json, poll with `until()`. A `waitForTimeout` costs its full length in every layout and still guesses.
+- **No fixed sleeps.** Wait for what the shot shows (`locator.waitFor`), then `settled()`: it returns once nothing in the page has changed for 150 ms, no CSS transition is running and every image has loaded. A `waitForTimeout` costs its full length in every layout and still guesses.
 - **Tabs on phones are icon-only,** so the shooter finds them by `accessibilityLabel` ("Doing, 11"). Keep that label on the `Tab` component.
 
 ## Troubleshooting

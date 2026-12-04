@@ -25,11 +25,11 @@ paseo daemon status --json | grep -q '"localDaemon": "running"' || { cat /tmp/da
 paseo plugin install /plugin >/dev/null
 
 # A local repo with the fixture's GitHub remote, so sessions find a project, and a workspace on PR 102's branch.
-git init -q -b main /tmp/shop
-git -C /tmp/shop -c user.name=preview -c user.email=preview@example.com commit -q --allow-empty -m init
-git -C /tmp/shop remote add origin https://github.com/acme/shop.git
-git -C /tmp/shop branch branch-102
-paseo project create /tmp/shop >/dev/null
-paseo workspace create --path /tmp/shop --isolation worktree --mode checkout-branch --branch branch-102 --title "Retry webhooks" >/dev/null || echo "workspace setup failed"
+git init -q -b main /tmp/middle-out
+git -C /tmp/middle-out -c user.name=preview -c user.email=preview@example.com commit -q --allow-empty -m init
+git -C /tmp/middle-out remote add origin https://github.com/piedpiper/middle-out.git
+git -C /tmp/middle-out branch branch-102
+paseo project create /tmp/middle-out >/dev/null
+paseo workspace create --path /tmp/middle-out --isolation worktree --mode checkout-branch --branch branch-102 --title "Retry uploads" >/dev/null || echo "workspace setup failed"
 paseo plugin ls
 node /preview/shoot.mjs "$@" || { tail -40 /tmp/daemon.log; exit 1; }

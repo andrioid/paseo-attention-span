@@ -14,6 +14,7 @@ export const jira: SystemInfo = {
   covers: { org: "project", anOrg: "a project", orgs: "projects", repo: "project", aRepo: "a project", repos: "projects", both: "projects", mine: "Assigned to me" },
   shows: "assigned",
   issues: true,
+  code: false,
   nested: false,
   boards: false,
   closeReasons: [],

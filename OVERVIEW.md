@@ -2,6 +2,8 @@ I made Attention Span because my attention was getting spread across too many re
 
 So this goes the other way. You get one short list of the issues and PRs that are actually waiting on you, grouped by *why*, and a button to start a Paseo agent session when you want help. The sidebar entry shows a count, so you can ignore it with confidence.
 
+It reads GitHub, GitLab, Bitbucket and Jira, whichever of them you're signed in to, and puts it all in the same list. Your work doesn't care which system it's on, so I figured the list shouldn't either.
+
 There are four tabs: what needs me now, what's out of my hands, what I'll pick up next, and what I actually got done.
 
 ## Doing
@@ -16,7 +18,7 @@ Every item has one main button that matches why it's there: Reply, Review, Fix C
 
 ![An item's actions](docs/screenshots/desktop-dark-doing-sheet.png)
 
-Mentions clear when you reply or react. Team mentions don't count, because "@everyone-in-backend" isn't really a question for *me*. If something's just an FYI, dismiss it.
+Mentions clear when you reply or react (Bitbucket has no reactions, so there it's a reply). Team mentions don't count, because "@everyone-in-backend" isn't really a question for *me*. If something's just an FYI, dismiss it.
 
 ## Waiting
 
@@ -28,7 +30,7 @@ Otherwise there's nothing to do here, and that's kind of the point. It's tracked
 
 ## Next up
 
-For when your plate is clear. It does happen. Issues assigned to you come first, then unclaimed ones from the repos you point it at. If your org uses issue fields for priority and effort, it ranks by those. It also shows whether someone already has a PR open, which has saved me from redoing a colleague's work more than once.
+For when your plate is clear. It does happen. Issues assigned to you come first, then unclaimed ones from the repos you point it at. It ranks by priority and effort where it can find them: GitHub's issue fields, or GitLab's scoped labels like `priority::1`. Jira issues bring their own priority along. It also shows whether someone already has a PR open, which has saved me from redoing a colleague's work more than once.
 
 **Start** launches an agent that reads the issue and proposes a plan. **New issue** (also in ⌘K) takes a line or two, and an agent turns that into a proper issue. It checks for duplicates and shows you the result before anything is posted.
 
@@ -50,22 +52,30 @@ Sessions start in a worktree with the item's context already in the prompt. Once
 
 ## Setup
 
-- `gh` installed and signed in on the machine running the Paseo daemon, `glab` for GitLab, or both, Atlassian's `twg` if your issues are in Jira, and `bkt` for Bitbucket. The plugin borrows those sign-ins and keeps no token of its own.
-- Your repos registered as Paseo projects with their GitHub or GitLab remote, so it can start sessions in them. Items from other repos still show up; you just open them where they live.
+It works with whichever of these CLIs is signed in on the machine running the Paseo daemon. One is enough. It borrows their sign-ins and keeps no token of its own.
+
+| System | CLI | What shows up | What it can change there |
+|---|---|---|---|
+| GitHub | `gh` | Issues and PRs, in every tab | Merge, close, ready, reviewers, rerun, auto-merge, claim, reactions, and a few more |
+| GitLab | `glab` | Issues and MRs, in every tab | About the same as GitHub |
+| Bitbucket Cloud | `bkt` | PRs in Doing, Waiting and History. It has no issues | Merge, close, ready and reviewers |
+| Jira Cloud | `twg` | Your issues and unclaimed ones in Next up and History, and leading the PRs made for them | Claim and Unclaim. That's it |
+
+- Your repos registered as Paseo projects with their GitHub, GitLab or Bitbucket remote, so it can start sessions in them. Items from other repos still show up; you just open them where they live.
 - Paseo 0.13.0 or later. I've only tested it on Linux, so other platforms are either a pleasant surprise or a bug report.
 
-If `gh` is missing or signed out, or `config.json` won't parse, you get a checklist instead of the lists. If GitLab doesn't show: check `glab auth status` on that machine. If that's fine, its token is probably in a keyring the daemon can't reach. You don't need to configure anything to start. The gear on the screen covers orgs or groups, repos, where Next up looks, and a switch per host. The rest (agent profiles, prompts, merge methods) lives in `~/.config/paseo-attention-span/config.json`, in JSON. Sorry.
+If nothing's signed in, or `config.json` won't parse, you get a checklist instead of the lists. If one system is signed out and another isn't, it says so above the tabs and gets on with the rest. If GitLab doesn't show: check `glab auth status` on that machine. If that's fine, its token is probably in a keyring the daemon can't reach. You don't need to configure anything to start. The gear on the screen covers orgs or groups, repos, where Next up looks, and a switch per host. The rest (agent profiles, prompts, merge methods) lives in `~/.config/paseo-attention-span/config.json`, in JSON. Sorry.
 
 It doesn't read your GitHub notifications or mark GitLab to-dos done. It looks for what needs you, so you can [turn GitHub's off](https://github.com/settings/notifications) without missing anything it would have shown you. I did, and it's been nice.
 
 ## Your data
 
-- **GitHub:** it reads through `gh`, limited to what you've configured. The default 15-minute refresh uses about 7% of the hourly API allowance, and at most about 28% with the extra refreshes after your sessions' turns, while your CI runs and when you open it. I checked.
+- **GitHub:** it reads through `gh`, limited to what you've configured. It stays well inside the hourly API allowance, extra refreshes after your sessions' turns, while your CI runs and when you open it included, and it backs off when GitHub asks it to. I didn't want to be the reason the org hits its rate limit.
 - **GitLab:** it reads through `glab`, on the one host it uses. A refresh sends at most 15 requests, and waits when GitLab asks it to.
-- **Bitbucket:** it reads through `bkt`, a few dozen requests a refresh, and changes nothing there yet.
+- **Bitbucket:** it reads through `bkt`, a few dozen requests a refresh. Merge, Close, Ready and reviewers are all it changes there.
 - **Jira:** it reads issues through `twg`, on the site it's signed in to, and only Claim and Unclaim change anything there.
 - **Local:** a cache and your dismissals live in `~/.config/paseo-attention-span/state.json`. That's it.
 - **Updates:** about twice a day it asks Paseo whether there's a newer version. Nothing installs until you tap Update.
 - **Agent providers:** a session's prompt carries the item's context (comments, review threads, CI logs) to whichever provider your agent profile uses.
 
-It's github.com, the one GitLab your `glab` uses and the one Jira Cloud site of your `twg`, and Bitbucket Cloud. I've only checked gitlab.com; a self-managed one may work, and I'd like to hear either way. If your setup breaks it, I'd honestly like to hear about it.
+It's one host per system: github.com, the GitLab your `glab` uses, Bitbucket Cloud, and the Jira Cloud site your `twg` is on. I've only checked gitlab.com; a self-managed one may work, and I'd like to hear either way. If your setup breaks it, I'd honestly like to hear about it.

@@ -37,6 +37,8 @@ export interface SystemInfo extends Words {
   shows: "involved" | "assigned";
   // Whether it has issues for Next up to suggest, from places chosen in settings.
   issues: boolean;
+  // Whether it holds code, so a Paseo project's git remote can be there.
+  code: boolean;
   // Whether an org holds others, as a group its subgroups: a repository's path then has two parts or more, else exactly two.
   nested: boolean;
   // What Next up ranks issues by, picked in settings: org issue fields, or the scopes of labels.
@@ -69,6 +71,7 @@ const unlisted = (host: string): SystemInfo => ({
   covers: github.covers,
   shows: "involved",
   issues: false,
+  code: true,
   nested: false,
   boards: false,
   closeReasons: [],

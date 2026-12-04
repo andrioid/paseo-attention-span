@@ -135,18 +135,29 @@ export function chooseLabel({ hosts }: Pick<SetupStatus, "hosts">): string {
   return words.size === 1 ? `Choose ${[...words][0]}` : "Choose what's covered";
 }
 
-// …and on my Paseo projects on these hosts, whose items can start sessions there.
+// …and on my Paseo projects on these hosts, whose items can start sessions there. Only hosts that hold code can be a
+// project's remote, and only those that are on are offered when a session starts.
 export function projectsLine({ hosts }: Pick<SetupStatus, "hosts">, repos: string[]): ChecklistLine {
-  const of = hosts.filter(({ off }) => !off);
+  const of = hosts.filter(({ off, provider }) => !off && SYSTEMS[provider].code);
   const on = of.map(({ host }) => host);
+  if (!on.length)
+    return {
+      key: "projects",
+      state: "optional",
+      title: "No host with code is on",
+      detail: `Sessions start in a Paseo project on ${either(CODE.map((provider) => SYSTEMS[provider].provider))}. Switch one on, and add the repos you work in as projects.`,
+    };
   const count = repos.filter((repo) => on.includes(repoPlace(repo).host.toLowerCase())).length;
   const site = of.length === 1 && SYSTEMS[of[0].provider].site;
-  const remote = site ? `a ${site} remote` : `a remote on ${on.length > 1 ? `${on.slice(0, -1).join(", ")} or ${on.at(-1)}` : on[0]}`;
+  const remote = site ? `a ${site} remote` : `a remote on ${either(on)}`;
   if (count) return { key: "projects", state: "done", title: `${count} Paseo ${count === 1 ? "project" : "projects"} with ${remote}` };
   const suggests = hosts.some(({ off, covers }) => !off && covers) ? " and Next up has issues to suggest" : "";
   return { key: "projects", state: "optional", title: `No Paseo projects with ${remote} yet`, detail: `Add the repos you work in as projects, so items can start sessions${suggests}.` };
 }
 
+const CODE = (Object.keys(SYSTEMS) as ProviderId[]).filter((provider) => SYSTEMS[provider].code);
+
+const either = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names.at(-1)}` : names[0]);
 const listed = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]);
 
 // The notice of a host newly listed beside GitHub.
