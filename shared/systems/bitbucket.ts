@@ -23,6 +23,7 @@ export const bitbucket: SystemInfo = {
   },
   shows: "involved",
   issues: false,
+  code: true,
   nested: false,
   boards: false,
   closeReasons: [],

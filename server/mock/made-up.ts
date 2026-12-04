@@ -25,6 +25,9 @@ export interface Dressing {
 
 const DAY = 86_400_000;
 
+// Who's signed in on every made-up host, by the name each shows beside the login.
+export const NAME = "Richard Hendriks";
+
 // Times as of `now`, and people at `host`.
 export function madeUp(host: string, now: Date) {
   const ago = (days: number) => new Date(now.getTime() - days * DAY).toISOString();

@@ -14,6 +14,7 @@ export const github: SystemInfo = {
   site: "GitHub",
   shows: "involved",
   issues: true,
+  code: true,
   nested: false,
   ranks: "fields",
   boards: true,

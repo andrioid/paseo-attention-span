@@ -13,6 +13,7 @@ export const SCENARIOS = [
   { name: "host-notice", shots: ["host-notice"] },
   { name: "tabs", shots: ["doing", "history", "waiting", "next-up"] },
   { name: "in-progress", shots: ["doing-in-progress"] },
+  { name: "wrap-all", shots: ["doing-wrap-all"] },
   { name: "wrap-details", shots: ["doing-wrap-sheet", "doing-wrap-ask-sheet"] },
   { name: "wrap-confirm", shots: ["doing-wrap-dirty"] },
   { name: "hint", shots: ["doing-hint"], desktop: true },

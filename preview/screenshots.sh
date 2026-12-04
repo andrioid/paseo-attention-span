@@ -1,9 +1,9 @@
 #!/bin/sh
-# Copy a curated set of the last full preview's screenshots into docs/screenshots/.
+# Copy the preview's screenshots the docs and the plugin's gallery use into docs/screenshots/, and only those.
 # Refuses unless preview/out/ holds a finished full run of the current source: run npm run preview first.
 set -eu
 cd "$(dirname "$0")"
-names="desktop-dark-doing desktop-dark-doing-wrap-sheet desktop-dark-doing-wrap-dirty desktop-dark-doing-wrap-ask-sheet desktop-dark-doing-clear desktop-dark-next-up-setup desktop-dark-doing-sheet desktop-dark-doing-issue-sheet desktop-dark-doing-review-sheet desktop-dark-doing-reviewers phone-dark-doing-issue-sheet phone-dark-doing-sheet desktop-dark-doing-options desktop-dark-doing-merge-confirm desktop-dark-history desktop-dark-history-filter phone-dark-history desktop-dark-waiting desktop-dark-doing-hint desktop-dark-next-up desktop-dark-next-up-filter desktop-dark-next-up-sheet desktop-dark-next-up-code-repo desktop-light-doing phone-dark-doing phone-light-next-up desktop-dark-setup desktop-dark-settings phone-light-settings"
+names="desktop-dark-doing desktop-dark-doing-sheet desktop-dark-doing-wrap-sheet desktop-dark-waiting desktop-dark-next-up desktop-dark-history desktop-dark-history-filter phone-dark-doing phone-dark-history phone-light-next-up"
 # shellcheck disable=SC2086
 node fingerprint.mjs check $names
 rm -rf ../docs/screenshots && mkdir -p ../docs/screenshots

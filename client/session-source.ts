@@ -2,7 +2,7 @@ import { usePaseo } from "@getpaseo/plugin/client";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import type { AttentionView } from "../shared/attention";
-import { fixtureEntries, startedOnIssue } from "../shared/fixture-sessions";
+import { fixtureEntries, inFullWrapUpOnly, startedOnIssue } from "../shared/fixture-sessions";
 import type { SessionWorkspaceEntry } from "../shared/item-sessions";
 import type { PaseoAgentEntry } from "../shared/linked-sessions";
 import { everyPage, type Page } from "../shared/paging";
@@ -182,18 +182,24 @@ function ownedTogether(owned: Owned[], restoredAs: (id: string) => void): Sessio
 // What a start or an archive makes isn't streamed: only the action's own write shows it, as the preview's shots check
 // [FRESH-04].
 export interface PreviewSource extends SessionSource {
-  showStarted(show: boolean): void;
+  // What the view asks to see: the sessions started on issues, and Wrap up's every case.
+  show(shown: Shown): void;
+}
+interface Shown {
+  started: boolean;
+  fullWrapUp: boolean;
 }
 
 export function previewSource(now = Date.now()): PreviewSource {
   let { agents, workspaces } = fixtureEntries(now);
-  let started = true;
+  let shown: Shown = { started: true, fullWrapUp: false };
+  const hidden = (agent: PaseoAgentEntry, as = shown) => (!as.started && startedOnIssue(agent)) || (!as.fullWrapUp && inFullWrapUpOnly(agent));
   let made = 0;
   const listeners = new Set<(update: StreamUpdate) => void>();
   const emit = (update: StreamUpdate) => listeners.forEach((listener) => listener(update));
   return {
     list: async () => ({
-      snapshot: { agents: started ? agents : agents.filter((agent) => !startedOnIssue(agent)), workspaces },
+      snapshot: { agents: agents.filter((agent) => !hidden(agent)), workspaces },
       subscription: { release: () => {}, onRestored: () => () => {} },
     }),
     subscribe(onUpdate) {
@@ -237,10 +243,13 @@ export function previewSource(now = Date.now()): PreviewSource {
       agents = agents.filter((agent) => !archivedAgents.includes(agent.id));
       workspaces = workspaces.filter((workspace) => !archivedWorkspaces.includes(workspace.id));
     },
-    showStarted(show) {
-      if (show === started) return;
-      started = show;
-      for (const agent of agents.filter(startedOnIssue)) emit(show ? { of: "agent", kind: "upsert", entry: agent } : { of: "agent", kind: "remove", id: agent.id });
+    show(next) {
+      const before = shown;
+      shown = next;
+      for (const agent of agents) {
+        if (hidden(agent, before) === hidden(agent)) continue;
+        emit(hidden(agent) ? { of: "agent", kind: "remove", id: agent.id } : { of: "agent", kind: "upsert", entry: agent });
+      }
     },
   };
 }
@@ -250,15 +259,16 @@ const previews = new WeakMap<QueryClient, PreviewSource>();
 const previewFor = (queryClient: QueryClient) => previews.get(queryClient) ?? previews.set(queryClient, previewSource()).get(queryClient)!;
 
 // The view says which: Paseo's, or the preview's when the server runs on made-up data. None until the view has loaded.
-export function useSessionSource(view: Pick<AttentionView, "fixture" | "fixtureNoStarted"> | undefined): SessionSource | null {
+export function useSessionSource(view: Pick<AttentionView, "fixture" | "fixtureNoStarted" | "fixtureFullWrapUp"> | undefined): SessionSource | null {
   const paseo = usePaseo();
   const queryClient = useQueryClient();
   const loaded = !!view;
   const fixture = !!view?.fixture;
   const source = useMemo(() => (!loaded ? null : fixture ? previewFor(queryClient) : paseoSource(paseo)), [loaded, fixture, paseo, queryClient]);
   const noStarted = !!view?.fixtureNoStarted;
+  const fullWrapUp = !!view?.fixtureFullWrapUp;
   useEffect(() => {
-    if (fixture) previewFor(queryClient).showStarted(!noStarted);
-  }, [fixture, noStarted, queryClient]);
+    if (fixture) previewFor(queryClient).show({ started: !noStarted, fullWrapUp });
+  }, [fixture, noStarted, fullWrapUp, queryClient]);
   return source;
 }

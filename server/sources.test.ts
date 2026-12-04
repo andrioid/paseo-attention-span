@@ -119,6 +119,14 @@ it("SET-01: says what it covers on each host that's on, and how many of my Paseo
   expect([coverageTitle(now), projectsLine(now, repos).title]).toEqual([`Covering acme, ops on ${HOST}`, `2 Paseo projects with a remote on github.com or ${HOST}`]);
 });
 
+it("SET-01: a Jira site isn't offered as where a project's remote can be", async () => {
+  const a = await beside(at("acme.atlassian.net", "jira"), {}, ["acme/shop"]);
+  const repos = (await remoteProjects(a.paseo.api as never)).map(({ repo }) => repo);
+  expect(projectsLine(await status(a), repos).title).toBe("1 Paseo project with a GitHub remote");
+  await a.calls.setHost({ host: "github.com", on: false });
+  expect(projectsLine(await status(a), repos)).toMatchObject({ state: "optional", title: "No host with code is on" });
+});
+
 it("SRC-06: Bitbucket's pull requests of mine and those asking for my review show in Doing and Waiting, and my merged ones in History", async () => {
   const [me, bob] = [personAt("me", "bitbucket.org"), personAt("bob", "bitbucket.org")];
   const key = (number: number) => `bitbucket.org/acme/shop#${number}`;

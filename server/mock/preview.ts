@@ -135,16 +135,16 @@ export function fixtureChanges(now: Date): OthersChange[] {
     at: hoursAgo(hours),
   });
   return [
-    { ...event("reopened", "pr", 181, "Paginate the order export", 1, "bob") },
-    event("merged", "pr", 183, "Retry failed webhooks", 2, "dave"),
-    event("took_over", "pr", 186, "Split the invoice PDF job", 5, "phil", "phil"),
-    { ...event("issue_closed", "issue", 188, "Export fails on empty months", 6, "alice"), reason: "completed" as const },
-    event("closed", "pr", 169, "Cache exchange rates", 26, "alice"),
+    { ...event("reopened", "pr", 181, "Paginate the usage export", 1, "dinesh") },
+    event("merged", "pr", 183, "Retry failed chunk uploads", 2, "monica"),
+    event("took_over", "pr", 186, "Split the thumbnail job", 5, "bighead", "bighead"),
+    { ...event("issue_closed", "issue", 188, "Export fails on empty months", 6, "gilfoyle"), reason: "completed" as const },
+    event("closed", "pr", 169, "Cache compression ratios", 26, "gilfoyle"),
     // Closed as not planned, so History shows both closed-issue marks side by side [HIS-07].
-    { ...event("issue_closed", "issue", 187, "Import contacts from the old CRM", 30, "bob"), reason: "not_planned" as const },
-    event("handed", "pr", 179, "Move invoices to the new queue", 96, "dave", "carol"),
-    event("unassigned", "issue", 160, "Refunds skip the ledger", 192, "bob"),
-    event("closed", "pr", 170, "Drop the legacy CSV import", 216, "bob"),
+    { ...event("issue_closed", "issue", 187, "Import contacts from Hooli Mail", 30, "dinesh"), reason: "not_planned" as const },
+    event("handed", "pr", 179, "Move transcoding to the new queue", 96, "monica", "jared"),
+    event("unassigned", "issue", 160, "Follow-up emails for unfinished signups", 192, "dinesh"),
+    event("closed", "pr", 170, "Drop the legacy CSV import", 216, "dinesh"),
   ];
 }
 
@@ -177,8 +177,8 @@ const keptRow = (number: number, title: string, fields: Pick<KeptRow, "name" | "
   at: new Date().toISOString(),
 });
 const FIXTURE_KEPT: KeptRow[] = [
-  keptRow(176, "Round prices per currency", { name: "Round prices per currency", reason: "session", detail: "Fix flaky price test", agentId: "agent-101" }),
-  keptRow(178, "Cache the tax tables", { name: "cache-tax-tables", reason: "terminal", detail: "dev server" }),
+  keptRow(176, "Round sizes per locale", { name: "Round sizes per locale", reason: "session", detail: "Fix flaky ratio test", agentId: "agent-101" }),
+  keptRow(178, "Cache the codec tables", { name: "cache-codec-tables", reason: "terminal", detail: "dev server" }),
   keptRow(179, "Drop the legacy exporter", { name: "Drop the legacy exporter", reason: "refused", detail: "worktree is locked" }),
 ];
 
@@ -188,12 +188,14 @@ export const fixtureDismissKept = (workspaceId: string) => void dismissedKept.ad
 
 // A view that tells the app to show the made-up sessions, as the preview daemon has no agents (shared/fixture-sessions.ts),
 // and kept worktrees for it to show [ATT-22]. While `fixture-no-started` exists in `dir`, the sessions started on issues
-// are as good as archived, so Doing can clear [SES-11].
+// are as good as archived, so Doing can clear [SES-11]. Only while `fixture-full-wrap-up` exists does Wrap up have its every
+// case: the kept worktrees, and the sessions shared/fixture-sessions.ts keeps for it.
 export const fixtureView =
   (dir: string) =>
   (view: AttentionView): AttentionView => ({
     ...view,
     fixture: true,
     fixtureNoStarted: existsSync(join(dir, "fixture-no-started")),
-    kept: [...(view.kept ?? []), ...FIXTURE_KEPT.filter((row) => !dismissedKept.has(row.workspaceId))],
+    fixtureFullWrapUp: existsSync(join(dir, "fixture-full-wrap-up")),
+    kept: [...(view.kept ?? []), ...(existsSync(join(dir, "fixture-full-wrap-up")) ? FIXTURE_KEPT.filter((row) => !dismissedKept.has(row.workspaceId)) : [])],
   });
