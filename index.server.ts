@@ -28,7 +28,7 @@ export default function contribute(server: PluginServerContext) {
   const ready = <T>(work: () => Promise<T>) => started.then(work);
 
   // A change at the source `target` is on, answered with the list after it; what it does to the card shows right away
-  // [FRESH-02]. A preview's does nothing and succeeds, so its shots can show what follows, as Claim & start's.
+  // [FRESH-02]. A preview's does nothing and succeeds, so its shots can show what follows, as Claim & investigate's.
   const act = <A extends SourceAction>(key: string, target: Pick<Target, "repo"> & Partial<Target>, does: A, work: (source: Able<A>) => Promise<void>, change: Change | ((source: Source) => Change)) =>
     ready(() => attention.act(key, async () => work(attention.source(target.repo, does)), typeof change === "function" ? change(attention.source(target.repo)) : change, target)).then(shown);
   // Merge, Update branch and auto-merge go ahead only on the head I saw, so a target without one is refused [PRS-04].

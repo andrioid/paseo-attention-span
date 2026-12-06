@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Item, itemSessions } from "../shared/attention";
 import { sheetPlan } from "../shared/item-view";
-import { changeModel, endedModel, issueModel, mergedChangeModel, paseoAgent, paseoWorkspace, personAt, startedAgent } from "../shared/test-builders";
+import { changeModel, conversationModel, endedModel, issueModel, mergedChangeModel, messageModel, paseoAgent, paseoWorkspace, personAt, startedAgent } from "../shared/test-builders";
 import type { Change } from "../server/model";
 import type { MockHas } from "../server/mock/source";
 import { type App, type AppOptions, app, card, nextUp } from "./test-app";
@@ -81,6 +81,36 @@ describe("starting a session", () => {
     expect(["src/tax.ts:3\n  @alice: Round half up here", "Commit, but don't push.", "Do not reply on GitHub."].filter((line) => !address.includes(line))).toEqual([]);
     const reviewing = await told(9, "review");
     expect([reviewing.includes("Do not post anything to GitHub."), reviewing.includes("{{")]).toEqual([true, false]);
+  });
+
+  // Starts what the sheet's Start a session… line starts on card #`number`, as its options sheet does.
+  const startFromSheet = async (a: App, number: number) => {
+    const item = card(a.view(), number)!;
+    const start = sheetPlan(item, [], a.view()).find((step) => step.kind === "start");
+    const checkout = { repo: "acme/shop", project: { repo: "acme/shop", projectId: "project-acme/shop", rootPath: "/src/acme/shop" } };
+    if (start?.kind === "start") await a.actions.startWithChoice({ itemKey: item.key, title: "Start session", kind: start.session, target: item.target }, { prompt: "Go", checkout });
+    return started(a);
+  };
+
+  it("SES-01, SES-09: Start a session… fixes my own PR, named as my work; anyone else's, or one only a mention brought, is a review", async () => {
+    const mention = conversationModel(key(7), alice, [messageModel(alice, "@me which one?", new Date().toISOString())], { kind: "pr", title: "PR 7" });
+    const a = await open({ mine: [pr(5)], reviews: [review(9)], mentions: [mention] });
+    const titles = [];
+    for (const number of [5, 9, 7]) titles.push((await startFromSheet(a, number)).title);
+    expect(titles).toEqual(["PR 5: PR 5", "Review PR 9: PR 9", "Review PR 7: PR 7"]);
+  });
+
+  it("SES-01, SES-06: Fix my PR takes the default profile, not Review's", async () => {
+    const a = await open({ mine: [pr(5)] }, { config: { profiles: { review: "Review", default: "Deep" } } });
+    a.paseo.profiles.push({ id: "p1", name: "Review", provider: "claude", modeId: "plan" }, { id: "p2", name: "Deep", provider: "claude", model: "sonnet" });
+    expect((await startFromSheet(a, 5)).config).toMatchObject({ provider: "claude/sonnet" });
+  });
+
+  it("SES-03: a Fix my PR session's line on its card continues it", async () => {
+    const a = await open({ mine: [pr(5)] });
+    const { id } = await startFromSheet(a, 5);
+    await a.listSessions();
+    expect(sheet(a, card(a.view(), 5)!)[0]).toBe(`Continue session (${id})`);
   });
 
   it("SES-05: a PR starts in the project whose remote is its repository, however Paseo spelled it; with none, it says so and starts nothing", async () => {

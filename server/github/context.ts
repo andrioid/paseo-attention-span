@@ -25,6 +25,11 @@ export async function sessionContext(gh: Gh, kind: SessionKind, target: Target):
   if (kind === "rebase" || kind === "refresh") return { ...context, branches: ownStack(target) };
   if (kind === "fix") return { ...context, checks: await failingChecks(gh, ref, target.repo) };
   if (kind === "address") return { ...context, feedback: await reviewFeedback(gh, target) };
+  // Fix my PR: all of it, for the agent to find what needs fixing [SES-01].
+  if (kind === "fixPr") {
+    const [checks, feedback, talk] = await Promise.all([failingChecks(gh, ref, target.repo), reviewFeedback(gh, target), conversation(gh, ref, target)]);
+    return { ...context, checks, feedback, talk };
+  }
 
   // Review of a stack: every branch, with a link to each PR asking for my review; the agent reads what it needs [ATT-04].
   // Asked again, what I said last time and what changed since, on each PR I reviewed [REV-02].
@@ -133,7 +138,11 @@ export async function defaultBranch(gh: Gh, repo: string): Promise<string | null
 }
 
 async function failingChecks(gh: Gh, ref: string[], repo: string): Promise<SessionContext["checks"]> {
-  const checks = await ghJson<{ name: string; bucket: string; link: string }[]>(gh, ["pr", "checks", ...ref, "--json", "name,bucket,link"]);
+  // gh says a PR with no checks fails, without JSON.
+  const checks = await ghJson<{ name: string; bucket: string; link: string }[]>(gh, ["pr", "checks", ...ref, "--json", "name,bucket,link"]).catch((error: Error) => {
+    if (/no checks reported/i.test(error.message)) return [];
+    throw error;
+  });
   const failed = checks.filter((check) => check.bucket === "fail");
   if (failed.length === 0) return "No failing checks were found on the latest commit.";
   const runs = [...new Set(failed.map((check) => /\/actions\/runs\/(\d+)/.exec(check.link)?.[1]).filter(Boolean))].slice(0, 2);

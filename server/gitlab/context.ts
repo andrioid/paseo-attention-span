@@ -142,6 +142,11 @@ export async function gitLabContext(ask: Ask, kind: SessionKind, target: Target)
     const mr = await read<MergeRequestTalk>("mergeRequest", target.number, TALK.mergeRequest);
     return done(mr ? { feedback: feedback(mr, target.url) } : {});
   }
+  // Fix my PR: all of it, for the agent to find what needs fixing [SES-01].
+  if (kind === "fixPr") {
+    const mr = await read<MergeRequestTalk & { headPipeline: Pipeline | null }>("mergeRequest", target.number, `${TALK.mergeRequest} ${JOBS}`);
+    return done(mr ? { checks: await failingJobs(ask, host, mr.headPipeline), feedback: feedback(mr, target.url), talk: conversation(mr) } : {});
+  }
 
   // Each merge request asking for my review again, with what I said and what came since [REV-02].
   const stack = target.stack ?? [];

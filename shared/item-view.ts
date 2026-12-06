@@ -65,7 +65,7 @@ export function actionLabel(action: ActionId, item: Item): string {
     automerge: "Auto-merge",
     merge: "Merge",
     close: "Close draft",
-    start: "Start",
+    start: "Investigate",
     got_it: "Got it",
   }[action];
 }
@@ -84,11 +84,11 @@ export const mergeQuestion = ({ target }: Item, hosts?: Viewer["hosts"]) => `Mer
 // A draft made ready goes on to who should review it, where they can be asked [PRS-11].
 export const asksReviewers = (item: Item, viewer: Viewer | null) => can(viewer, item.target.repo, "requestReviewers");
 
-// What Next up offers of an issue besides opening it and its sessions: Claim, with Start claiming it first, or Unclaim for one
+// What Next up offers of an issue besides opening it and its sessions: Claim, with Investigate claiming it first, or Unclaim for one
 // that's mine, and closing it [NXT-05, NXT-07, NXT-11].
 export function issueOffers({ repo }: Pick<NextUpIssue, "repo">, unclaimed: boolean, viewer: Viewer | null) {
   const claim = can(viewer, repo, "claim");
-  return { claims: unclaimed && claim, start: unclaimed && claim ? "Claim & start" : "Start", unclaims: !unclaimed && claim, closes: can(viewer, repo, "closeIssue") };
+  return { claims: unclaimed && claim, start: unclaimed && claim ? "Claim & investigate" : "Investigate", unclaims: !unclaimed && claim, closes: can(viewer, repo, "closeIssue") };
 }
 
 // What an action will do, in the sheet, so pressing it makes sense [ATT-06]. Rerun's comes from the fetched checks.
@@ -128,11 +128,17 @@ function actionDetail(action: Exclude<ActionId, "rerun">, item: Item, viewer: Vi
 // Where an action opens its item, for one that only does that.
 export const actionUrl = (action: ActionId, { person, url, target }: Item): string | undefined => (action === "reply" ? (person?.url ?? url) : action === "start_job" ? target.pipelineUrl : undefined);
 
-// A session is named for what started it; one of no kind, or a Start's, just continues.
-export const sessionLabel = (kind: SessionKind | undefined, item: Item) => (kind && kind !== "start" ? actionLabel(kind, item) : "Continue session");
+// A session is named for what started it; one of no kind, an Investigate's or a Fix my PR's just continues.
+export const sessionLabel = (kind: SessionKind | undefined, item: Item) => (kind && kind !== "start" && kind !== "fixPr" ? actionLabel(kind, item) : "Continue session");
 
-// A session on an item that has no session action of its own starts with this prompt; it's editable first.
-export const fallbackKind = (item: Item): SessionKind => (item.target.kind === "issue" ? "start" : "review");
+// What a session started without an action is [SES-01]: an issue investigated, my own PR investigated and fixed, and anyone
+// else's reviewed, as their branch is never pushed [ATT-04]. A PR only a reply or mention brought has no stack to say whose
+// it is, so it's reviewed.
+export function startKind(target: Item["target"]): SessionKind {
+  if (target.kind === "issue") return "start";
+  const own = target.stack?.find((pr) => pr.number === target.number);
+  return own && !own.review ? "fixPr" : "review";
+}
 
 // An issue's change, beside it in the sheet: a card's target, or a row under it. It may be at another host.
 export type BesideIssue = { number: number; url: string; repo?: string; key?: string; stack?: { number: number }[] };
@@ -204,7 +210,7 @@ export function sheetPlan(item: Item, sessions: AgentSummary[], viewer: Viewer |
   const pr = targetUrl(item) && item.target.kind === "pr" ? item.target : item.kind === "issue" && item.children[0] ? item.children[0] : undefined;
   steps.push({ kind: "github", ...(pr ? { pr } : {}) });
   // Nothing's left to start on once it's merged or closed, or out of my hands; a note is cleared with Got it, not dismissed [HIS-07].
-  if (!item.closedAt && !item.change) steps.push({ kind: "start", any: sessions.length > 0, session: fallbackKind(item) });
+  if (!item.closedAt && !item.change) steps.push({ kind: "start", any: sessions.length > 0, session: startKind(item.target) });
   // Doing and Waiting can be dismissed, apart at the bottom; History and Next up can't [ATT-08].
   if ((SECTIONS[item.section].tab === "doing" || SECTIONS[item.section].tab === "waiting") && !item.change) steps.push({ kind: "dismiss" });
   return steps;

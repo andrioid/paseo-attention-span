@@ -388,17 +388,14 @@ function bitbucketSource(unlimited: AskBkt, now: () => number): Source {
       const base = `${path(full)}/pullrequests/${target.number}`;
       try {
         const pr = await ask<PullRequest>(base, { timeoutMs: READ_MS });
-        if (kind === "fix") {
+        const builds = async (): Promise<SessionContext["checks"]> => {
           const { values } = await all<Status>(`${base}/statuses`, { fields: "values.key,values.name,values.state,values.url,next" });
           const failed = values.filter(({ state }) => state === "FAILED" || state === "STOPPED");
-          return {
-            ...context,
-            first: [where],
-            checks: failed.length
-              ? { heading: "Failing builds (their logs aren't read here; open the links)", failed: failed.map(({ name, key, url }) => ({ name: name ?? key, url })), logs: [] }
-              : "No failing builds on its last commit.",
-          };
-        }
+          return failed.length
+            ? { heading: "Failing builds (their logs aren't read here; open the links)", failed: failed.map(({ name, key, url }) => ({ name: name ?? key, url })), logs: [] }
+            : "No failing builds on its last commit.";
+        };
+        if (kind === "fix") return { ...context, first: [where], checks: await builds() };
         const details = await readOf(pr);
         const me = await signedIn();
         const whoAmI = { uuid: me.uuid ?? "", account_id: me.account_id ?? "" };
@@ -421,7 +418,9 @@ function bitbucketSource(unlimited: AskBkt, now: () => number): Source {
           talk: { description: clip(pr.description ?? "", 65_536), comments: said.comments.slice(-5).map(remark), more: said.comments.length > 5 || !!details.cut, total: said.comments.length },
           ...((target.stack ?? []).length > 1 ? { stack: (target.stack ?? []).map((one) => ({ ...one, ...(one.review ? { asks: `${target.url.replace(/\/\d+$/, "")}/${one.number}` } : {}) })) } : {}),
           ...(again.length ? { again } : {}),
-          ...(kind === "address"
+          // Fix my PR has all of it, for the agent to find what needs fixing [SES-01].
+          ...(kind === "fixPr" ? { checks: await builds() } : {}),
+          ...(kind === "address" || kind === "fixPr"
             ? {
                 feedback: {
                   reviews: said.reviews.filter(({ state }) => state === "changes_requested").map(({ by }) => ({ by: name(by), state: "changes requested" })),

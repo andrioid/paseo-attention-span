@@ -79,6 +79,12 @@ Rebase it onto the latest {{base}} the same way as any update: \`git rebase --up
 Read the issue and the code it touches, then propose a plan before changing anything.{{naming}}
 
 {{context}}`,
+
+  fixPr: `Investigate my {{change}} {{repo}}{{sigil}}{{number}} "{{title}}" ({{url}}), on branch {{head}}. Fix what needs fixing. Ask until clear.
+
+Don't push or post anything to {{provider}} unless I ask.
+
+{{context}}`,
 };
 
 // Review of a stack, while config.json doesn't replace the review template: one session for every PR asking for my review [ATT-04].

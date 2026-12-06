@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { AttentionView, Item } from "../../shared/attention";
-import { harness, MINUTE, now, settle } from "../test-harness";
+import * as rpc from "../../shared/rpc";
+import { harness, MINUTE, now, plugin, settle } from "../test-harness";
 import { gitHub, pr, SECONDARY, SHOP } from "./fake";
 import { gitHubOnGh } from "./source";
 
@@ -125,6 +126,16 @@ it("PRS-09, SES-04: of failing checks, the sheet says which failed and whether t
   expect(await h.source.sessionContext("fix", target)).toMatchObject({
     checks: { failed: [{ name: "test" }], logs: [{ text: "test.ts:3 expected 2, got 3" }] },
   });
+});
+
+it("SES-01, SES-04: Fix my PR is told its failing checks, unresolved threads and description", async () => {
+  const thread = { isResolved: false, path: "src/tax.ts", line: 3, comments: { totalCount: 1, nodes: [{ author: { login: "alice" }, body: "Round half up" }] } };
+  gh.site.lookup["CHANGES_REQUESTED, COMMENTED]"] = { repository: { pullRequest: { reviews: { totalCount: 0, nodes: [] }, reviewThreads: { totalCount: 1, nodes: [thread] } } } };
+  Object.assign(gh.site.commands, { "pr checks": [{ name: "test", bucket: "fail", link: "" }], "pr view": { body: "Adds tax rounding", comments: [] } });
+  const server = await plugin({ adapters: [gitHubOnGh(Date.now)] });
+  const target = { kind: "pr", repo: SHOP, number: 1, title: "PR 1", url: `https://github.com/${SHOP}/pull/1` };
+  const { context } = await server.ask<{ context: string }>(rpc.sessionContext.name, { kind: "fixPr", target });
+  expect(["- test", "src/tax.ts:3", "@alice: Round half up", "Adds tax rounding"].filter((said) => !context.includes(said))).toEqual([]);
 });
 
 it("REV-02: Review again starts from the commit I last reviewed, my last words, and where the head is now", async () => {

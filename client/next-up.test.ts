@@ -218,7 +218,7 @@ describe("acting on an issue", () => {
     expect(numbers(a.view().unclaimed)).toEqual([11]);
   });
 
-  it("NXT-05: Claim & start assigns it, then starts a session on a branch named for it off its default branch", async () => {
+  it("NXT-05: Claim & investigate assigns it, then starts a session on a branch named for it off its default branch", async () => {
     const a = await open({ unclaimed: [issue(11, {}, { title: "Export fails" })] });
     await a.listSessions();
     await a.tap(() => a.actions.issueActions.onStart(nextUp(a.view())[0], true));
