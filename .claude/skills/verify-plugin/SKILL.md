@@ -57,7 +57,7 @@ Never connect a browser, SDK client or script to the Paseo daemon that runs you 
    | `<layout>-doing-merge-confirm.png` | The Merge confirmation on the first Ready card (Bitbucket's "Show payout fees"), clipped to a band around it |
    | `<layout>-doing-feedback.png` | Feedback from the bottom of the tab: its three lines [FB-01] |
    | `<layout>-history-filter.png` | History's Filter sheet: Finished always ticked and disabled, Reviewed and Changed by others [HIS-07] |
-   | `<layout>-next-up-sheet.png` | The sheet of "Folder import skips hidden files": Start…, Open issue, Unclaim and Close issue apart |
+   | `<layout>-next-up-sheet.png` | The sheet of "Folder import skips hidden files": Investigate…, Open issue, Unclaim and Close issue apart |
    | `<layout>-next-up-close.png` | Close issue: the confirm bar with a comment field, Completed, Not planned, Cancel [NXT-11] |
    | `<layout>-next-up-new-issue.png` | New issue: what it's about, where it goes, profile [ISS-01] |
    | `<layout>-next-up-by-repo.png` | Unclaimed grouped by repository [NXT-14] |

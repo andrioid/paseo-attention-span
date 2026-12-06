@@ -604,10 +604,10 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
         await start();
       }
     },
-    // An issue kept apart from its code: Start asks where the code lives [SES-07]. Cancelled.
+    // An issue kept apart from its code: Investigate asks where the code lives [SES-07]. Cancelled.
     "code-repo": async () => {
       await tab("Next up");
-      await page.getByRole("button", { name: "Start Folder import skips hidden files" }).click();
+      await page.getByRole("button", { name: "Investigate Folder import skips hidden files" }).click();
       await page.getByText("Where does the code for piedpiper/issues live?").waitFor({ timeout: 15000 });
       await settled();
       await modalShot("next-up-code-repo");
