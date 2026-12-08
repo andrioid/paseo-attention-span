@@ -125,6 +125,20 @@ describe("starting a session", () => {
     expect((await again.ask<ConfigStatus>("config.coverage")).profiles).toEqual({ review: "p1", default: "p2" });
   });
 
+  it("SES-01: switching Another for reviews off leaves reviews to the Agent profile, after a restart too", async () => {
+    const a = await open({ reviews: [review(9)] });
+    a.paseo.profiles.push({ id: "p1", name: "Sol", provider: "claude", modeId: "plan" }, { id: "p2", name: "Fable", provider: "claude", model: "sonnet" });
+    const save = settingsSaving(a.queryClient, () => a.calls);
+    await a.queryClient.fetchQuery({ queryKey: COVERAGE_QUERY_KEY, queryFn: () => a.calls.getCoverage({}) });
+    await save.profile("review", "p1");
+    await save.profile("default", "p2");
+    await save.profile("review", null);
+    await a.poll();
+    await act(a, 9, "review");
+    const again = await plugin({ dir: a.server.dir, adapters: [mockAdapter("github", Date.now, { hosts: [a.github] })] });
+    expect([started(a).config?.provider, (await again.ask<ConfigStatus>("config.coverage")).profiles]).toEqual(["claude/sonnet", { default: "p2" }]);
+  });
+
   it("SES-01, SES-06: reviews without a profile of their own use everything else's; Paseo's default is picked back, named with its model", async () => {
     const a = await open({ reviews: [review(9)] });
     a.paseo.profiles.push({ id: "p2", name: "Fable", provider: "claude", model: "sonnet" });
