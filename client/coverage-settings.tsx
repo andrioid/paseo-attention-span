@@ -247,10 +247,9 @@ function SessionProfiles({ chosen, disabled, onChange }: { chosen: ConfigStatus[
       />
     );
   };
-  const everyHint =
-    loaded && !namedProfile(loaded.profiles, chosen.default) ? (loaded.paseoAgent ? `Paseo default is ${loaded.paseoAgent} now` : "No agent provider is ready on this host") : undefined;
-  // Without a profile of their own, reviews use the Agent profile's, named as it is now [SES-06].
-  const reviewsHint = loaded && !namedProfile(loaded.profiles, chosen.review) ? `Uses ${roleUses(loaded, chosen, "review").uses}, like other sessions` : undefined;
+  // What each picker's empty choice is now, whatever is picked, so it's known before it's chosen [SES-06].
+  const everyHint = loaded && (loaded.paseoAgent ? `Paseo default is ${loaded.paseoAgent} now` : "No agent provider is ready on this host, so Paseo default can't start");
+  const reviewsHint = loaded && `Same as Agent profile is ${roleUses(loaded, chosen, "default").uses} now`;
   return (
     <SettingsSection title="Sessions">
       <SettingsCard>
