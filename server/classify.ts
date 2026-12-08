@@ -426,9 +426,10 @@ export function classify({ data, config, now, untold }: ClassifyInput): Attentio
   // One item per issue: my PRs grouped under the issue they work on [ATT-03]. Otherwise one per unit, led by its bottom PR.
   const issues = new Map<string, ItemRef & { work?: Work }>(Object.entries(data.issues));
   for (const pr of mine) for (const issue of pr.linkedIssues) issues.set(issue.key, issue);
-  // An issue assigned to me knows its kind from its type and labels, as Next up tells it; PRs know only their title [ATT-25].
+  // An issue assigned to me knows its kind from its type and labels, as Next up tells it; its title doesn't count, as the PR's
+  // title tells it better. PRs know only their title [ATT-25].
   for (const issue of data.assigned) {
-    const work = workOf(issue);
+    const work = workOf({ type: issue.type, labels: issue.labels, title: "" });
     if (issues.has(issue.key) && work) issues.set(issue.key, { ...issues.get(issue.key)!, work });
   }
   const groups = new Map<string, { lead?: ItemRef; units: Unit[] }>();

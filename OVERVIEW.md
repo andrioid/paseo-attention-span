@@ -18,7 +18,7 @@ Every item has one main button that matches why it's there: Reply, Review, Fix C
 
 ![An item's actions](docs/screenshots/desktop-dark-doing-sheet.png)
 
-When someone asks what you're up to, the copy icon at the top of Doing gives you your own work as a Markdown list, tagged by kind like History's. Reviews and replies stay out of it.
+When someone asks what you're up to, **Copy doing** at the bottom of Doing (or in ⌘K) gives you your own work as a Markdown list, tagged by kind like History's. Reviews and replies stay out of it.
 
 Mentions clear when you reply or react (Bitbucket has no reactions, so there it's a reply). Team mentions don't count, because "@everyone-in-backend" isn't really a question for *me*. If something's just an FYI, dismiss it.
 
@@ -40,7 +40,7 @@ For when your plate is clear. It does happen. Issues assigned to you come first,
 
 ## History
 
-What you finished in recent weeks, grouped by week. There's a copy button per week for a Markdown list, tagged 🐞 bug, 🚀 feature or 🔧 task. That's my standup prep now. It takes about four seconds.
+What you finished in recent weeks, grouped by week. There's a copy button per week for a Markdown list, tagged 🐞 bug, 🚀 feature or 🔧 task. That's my standup prep now. It takes about four seconds, or less with **Copy this week** in ⌘K.
 
 Things other people did to your work, like merging your PR or taking an issue over, wait at the top until you've seen them. None of it is a to-do, but it shouldn't happen behind your back either.
 

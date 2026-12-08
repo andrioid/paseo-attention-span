@@ -5,6 +5,7 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 import { liftActive, type NewHost, type Section, type SectionId, SECTIONS, TAB_FEED, type TabId, type WaitingGroup, waitingKey } from "../shared/attention";
 import { inProgressEntries, type StartedIssue, withInProgress } from "../shared/in-progress";
 import { doingCopy } from "../shared/doing-report";
+import { thisWeekCopy } from "../shared/history-report";
 import { nextUpSources, sourceRepo } from "../shared/config";
 import { ago } from "../shared/format";
 import { historyClear, isClear, nextUpClear, waitingClear } from "../shared/still";
@@ -102,6 +103,27 @@ function AttentionList({
     if (request) setNewIssue(request);
   }, [newIssueAt]);
   const view = attention.data;
+  const links = (n: number) => `${n} link${n === 1 ? "" : "s"}`;
+  const copyDoing = (doing: { text: string; links: number }) => (doing.links > 0 ? copy(doing.text, `Copied ${links(doing.links)} of what you're doing`) : toast.show("Nothing in Doing to copy"));
+  // Copy doing from ⌘K, once Doing and its sessions are known; once per pick [ATT-25].
+  const copyDoingAt = params?.copyDoing;
+  useEffect(() => {
+    if (!view || !agents.isSuccess || !takePick(copyDoingAt)) return;
+    // oxlint-disable-next-line react/set-state-in-effect -- a pick is taken once, across screens: a side effect, not for render
+    setTab("doing");
+    copyDoing(doingCopy(view, agents.data));
+  }, [copyDoingAt, !view, agents.isSuccess]);
+  // Copy this week from ⌘K, once History has been fetched; once per pick [HIS-03].
+  const copyWeekAt = params?.copyWeek;
+  const historyFetched = !!view?.feeds.history.fetchedAt;
+  useEffect(() => {
+    if (!view || !historyFetched || !takePick(copyWeekAt)) return;
+    // oxlint-disable-next-line react/set-state-in-effect -- a pick is taken once, across screens: a side effect, not for render
+    setTab("history");
+    const week = thisWeekCopy(view.history, view.historyFilter ?? []);
+    if (week.links > 0) copy(week.text, `Copied ${links(week.links)} from This week`);
+    else toast.show("Nothing finished this week");
+  }, [copyWeekAt, historyFetched]);
   // Only when something fails: is it setup, and what's missing [SET-01]?
   const failing = !!attention.error || !!view?.feeds.live.error;
   const setup = useSetup(failing);
@@ -160,8 +182,8 @@ function AttentionList({
   const pressed = attention.isRefreshing(TAB_FEED[tab]);
   const refreshing = feed.refreshing || attention.isFetching || pressed;
   const counts = tabCounts(shown, wrap);
-  // What I'm up to, to paste when asked [ATT-25].
-  const upTo = doingCopy(view.doing, shown.started, agentsNow);
+  // What I'm up to, to paste when asked; on the line below Doing, so it adds no row [ATT-25].
+  const upTo = doingCopy(view, agentsNow);
   // Hosts that asked to be asked nothing for a while, beside ⟳ [GH-01].
   const limit = waitHint(feed);
 
@@ -185,18 +207,6 @@ function AttentionList({
           ))}
         </View>
         <View style={[styles.row, { gap: 16 }]}>
-          {tab === "doing" && upTo.links > 0 ? (
-            <Hint text="Copy what I'm up to" inline delayMs={BUTTON_HINT_DELAY_MS}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Copy what I'm up to"
-                onPress={() => copy(upTo.text, `Copied ${upTo.links} link${upTo.links === 1 ? "" : "s"} of what you're up to`)}
-                style={{ padding: 8, margin: -8 }}
-              >
-                <TablerIcon name="copy" size={16} />
-              </Pressable>
-            </Hint>
-          ) : null}
           {limit ? (
             <Hint text={limit} inline below>
               <View accessibilityRole="image" accessibilityLabel={limit} style={{ marginRight: -8 }}>
@@ -322,7 +332,7 @@ function AttentionList({
           {...act.issueActions}
         />
       ) : null}
-      <FeedbackLine onPress={() => setFeedback("sheet")} />
+      <FeedbackLine onPress={() => setFeedback("sheet")} onCopyDoing={tab === "doing" && upTo.links > 0 ? () => copyDoing(upTo) : undefined} />
       {feedback === "sheet" ? <FeedbackSheet agents={actions.agents} onOpenAgent={act.openAgent} onAsk={setFeedback} onClose={() => setFeedback(null)} /> : null}
       {feedback && feedback !== "sheet" ? (
         <FeedbackAsk
@@ -340,6 +350,11 @@ function AttentionList({
     </ScrollView>
   );
 }
+
+// ⌘K's copies open the screen with when they were picked; each pick copies once.
+const picked = new Set<string>();
+const takePick = (at: string | undefined) => !!at && !picked.has(at) && !!picked.add(at);
+export const copyParams = (what: "copyDoing" | "copyWeek") => ({ [what]: String(Date.now()) });
 
 // Work on a host beside GitHub shows without having been asked for, so it's said once, with the way to switch it off [SRC-07].
 function HostNotice({ of, busy, onGotIt, openSettings }: { of?: NewHost; busy: boolean; onGotIt: (host: string) => void; openSettings?: () => void }) {

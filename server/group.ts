@@ -37,7 +37,9 @@ export function groupAcross(all: Attention, sources: { host: string; attention: 
 function knownIssues(sources: { host: string; attention: Attention }[]): Map<string, ItemRef | null> {
   const known = new Map<string, ItemRef | null>();
   for (const { host, attention } of sources) {
-    for (const issue of [...attention.items, ...attention.assigned, ...attention.unclaimed, ...(attention.issues ?? [])]) {
+    // An unclaimed issue may lead my PRs, but its kind isn't mine to report: only an issue assigned to me lends one [ATT-25].
+    const unclaimed = attention.unclaimed.map(({ work: _, ...issue }) => issue);
+    for (const issue of [...attention.items, ...attention.assigned, ...unclaimed, ...(attention.issues ?? [])]) {
       const name = issueName(issue.key);
       if (!name || hostOfKey(issue.key) !== host) continue;
       const before = known.get(name);

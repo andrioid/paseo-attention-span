@@ -1,10 +1,11 @@
-import { type AgentSummary, type Item, itemSessions, type Section, type SectionId } from "./attention";
+import { type AgentSummary, type AttentionView, type Item, itemSessions, type SectionId } from "./attention";
 import { linkList } from "./format";
-import type { StartedIssue } from "./in-progress";
+import { withInProgress } from "./in-progress";
+import { wrapItems } from "./wrap-up";
 import { copyRank, type Work, workEmoji } from "./work";
 
-// What Doing's copy button copies: what I'm up to, as one Markdown list [ATT-25]. Pure, so the report's rules are testable;
-// client/attention-screen.tsx draws the button.
+// What Copy doing copies: what I'm up to, as one Markdown list [ATT-25]. Pure, so the report's rules are testable;
+// client/attention-screen.tsx offers it below Doing, and ⌘K opens the screen to copy it.
 
 // My own work: In progress and my PRs, wherever they need me. Not a review asked of me, a reply, an answer or Wrap up, whatever
 // is under them, since the section is the card's most urgent reason [ATT-02].
@@ -25,8 +26,9 @@ const latest = (...times: (string | null | undefined)[]) => times.reduce<string>
 
 // Each line led by its kind, sorted by it like History's, the latest touched first within a kind; under each, its open PRs as
 // plain links. Started issues count only once assigned to me.
-export function doingCopy(sections: Section[], started: StartedIssue[], agents: AgentSummary[]): { text: string; links: number } {
-  const cards = sections.filter((section) => MINE.has(section.id)).flatMap((section) => section.items);
+export function doingCopy(view: AttentionView, agents: AgentSummary[]): { text: string; links: number } {
+  const { started } = withInProgress(view, agents, wrapItems(view, agents));
+  const cards = view.doing.filter((section) => MINE.has(section.id)).flatMap((section) => section.items);
   const lines: Line[] = [
     ...cards.map((item: Item) => ({
       kind: item.kind,

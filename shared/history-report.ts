@@ -50,6 +50,12 @@ export function historyWeeks(items: Item[], filter: HistoryFilter[]): { weeks: H
   return { weeks, anything: byWeek.size > 0 };
 }
 
+// This week's copy, as its heading's button copies it under the filter, for ⌘K; empty while nothing's finished this week [HIS-03].
+export function thisWeekCopy(items: Item[], filter: HistoryFilter[], now = new Date()): HistoryWeek["copy"] {
+  const monday = weekOf(now.toISOString()).getTime();
+  return historyWeeks(items, filter).weeks.find((week) => week.monday.getTime() === monday)?.copy ?? { text: "", links: 0 };
+}
+
 // By kind, newest first within each [HIS-03].
 const byKind = (items: Item[]) => [...items].sort((a, b) => copyRank(a) - copyRank(b) || newestFirst(a, b));
 

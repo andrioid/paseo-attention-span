@@ -1,7 +1,7 @@
 import { type PluginClientContext, type PluginScreenProps, type PluginSidebarItemProps, useHosts } from "@getpaseo/plugin/client";
 import { SidebarRow } from "@getpaseo/plugin/client/ui";
 import { Text, View } from "react-native";
-import { AttentionScreen } from "./client/attention-screen";
+import { AttentionScreen, copyParams } from "./client/attention-screen";
 import { CoverageSettings } from "./client/coverage-settings";
 import { useAttention } from "./client/data";
 import { returnFromFeedback } from "./client/feedback";
@@ -74,6 +74,24 @@ export default function contribute(client: PluginClientContext) {
     context: "agent",
     keywords: ["issue", "github", "file", "follow-up", "later"],
     onSelect: (context) => context.openScreen({ screenId: "attention", params: newIssueParams({ workspaceId: context.workspace.id, agentId: context.agent.id }) }),
+  });
+  // Copy doing from anywhere: it opens Doing and copies there, where the toast can say so [ATT-25].
+  client.addCommandCenterItem({
+    id: "copy-doing",
+    title: "Copy doing",
+    icon: ICONS.copy,
+    context: "global",
+    keywords: ["copy", "doing", "standup", "status", "markdown", "up to"],
+    onSelect: (context) => context.openScreen({ screenId: "attention", params: copyParams("copyDoing") }),
+  });
+  // This week's finished work, as its heading in History copies it [HIS-03].
+  client.addCommandCenterItem({
+    id: "copy-week",
+    title: "Copy this week",
+    icon: ICONS.copy,
+    context: "global",
+    keywords: ["copy", "history", "week", "standup", "report", "finished", "done", "markdown"],
+    onSelect: (context) => context.openScreen({ screenId: "attention", params: copyParams("copyWeek") }),
   });
   return returnFromFeedback(client);
 }

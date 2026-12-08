@@ -231,8 +231,8 @@ export async function app({ config = {}, projects = ["acme/shop"], adapters = []
         history: historyClear(shownView, notes.length, failed),
         next: nextUpClear(shown, failed),
       };
-      // What Doing's copy button copies [ATT-25].
-      const upTo = doingCopy(shownView.doing, shown.started, agents);
+      // What Copy doing copies [ATT-25].
+      const upTo = doingCopy(shownView, agents);
       return { wrap, started: shown.started, notes, counts: tabCounts(shown, wrap), calm, upTo };
     },
     // Holds the next request for `method` until the returned release: before the server has it, or its answer on the way

@@ -37,13 +37,25 @@ const REPO_URL = `https://github.com/${FEEDBACK_REPO}`;
 
 export type FeedbackScreen = Omit<FeedbackContext, "message" | "dir" | "version">;
 
-export function FeedbackLine({ onPress }: { onPress: () => void }) {
+// On Doing it also offers Copy doing, so that takes no row of its own [ATT-25].
+export function FeedbackLine({ onPress, onCopyDoing }: { onPress: () => void; onCopyDoing?: () => void }) {
   const styles = useStyles();
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={[styles.row, { justifyContent: "center", paddingVertical: 12 }]} hitSlop={8}>
-      <Text style={styles.muted}>Enjoying Attention Span?</Text>
-      <TablerIcon name="chevronRight" size={14} color={styles.c.foregroundMuted} />
-    </Pressable>
+    <View style={[styles.row, { justifyContent: "center", paddingVertical: 12, gap: 8 }]}>
+      {onCopyDoing ? (
+        <>
+          <Pressable accessibilityRole="button" onPress={onCopyDoing} style={styles.row} hitSlop={8}>
+            <TablerIcon name="copy" size={14} color={styles.c.foregroundMuted} />
+            <Text style={styles.muted}>Copy doing</Text>
+          </Pressable>
+          <Text style={styles.muted}>·</Text>
+        </>
+      ) : null}
+      <Pressable accessibilityRole="button" onPress={onPress} style={styles.row} hitSlop={8}>
+        <Text style={styles.muted}>Enjoying Attention Span?</Text>
+        <TablerIcon name="chevronRight" size={14} color={styles.c.foregroundMuted} />
+      </Pressable>
+    </View>
   );
 }
 

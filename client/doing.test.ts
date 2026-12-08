@@ -3,6 +3,7 @@ import { type AttentionView, type Item, itemSessions } from "../shared/attention
 import { openLabels, copiesLink, sessionSignal, sheetPlan, waitChips } from "../shared/item-view";
 import { placeText } from "../shared/places";
 import { archiveAllClean, confirmArchive, pressArchive, wrapItems } from "../shared/wrap-up";
+import { doingCopy } from "../shared/doing-report";
 import { agent, changeModel, conversationModel, endedModel, issueModel, mergedChangeModel, messageModel, paseoAgent, personAt, startedAgent } from "../shared/test-builders";
 import type { Change, Conversation, Message, ReferencedIssue } from "../server/model";
 import { mockAdapter, type MockHas, mockHost } from "../server/mock/source";
@@ -401,13 +402,14 @@ describe("what I'm up to", () => {
     return a.screen().upTo.text.split("\n");
   };
 
-  it("ATT-25: copies my own work led and sorted by kind, the latest I touched first within one; not reviews, replies or answers", async () => {
+  it("ATT-25: copies my own work led and sorted by kind, the latest I touched first within one; not reviews, replies or work waiting on others", async () => {
     const lines = await upTo({
       mine: [
         mine(1, "fix: crash on save", { checks: "failing", pushedAt: daysAgo(3), lastCommitAt: daysAgo(3) }),
         mine(2, "Bump deps", { decision: "approved" }),
         mine(3, "feat: dark mode", { draft: true }),
         mine(4, "fix: rounding", { pushedAt: daysAgo(1.5), lastCommitAt: daysAgo(1.5), decision: "changes_requested", reviews: [{ by: alice, state: "changes_requested", at: daysAgo(1) }] }),
+        mine(6, "fix: waits on bob", { requested: [bob] }),
       ],
       reviews: [pr(9, { author: alice, title: "Their work", url: url(9) })],
       mentions: [thread(80, alice, [said(alice, "@me can you check?", 0.5)])],
@@ -422,6 +424,26 @@ describe("what I'm up to", () => {
       assigned: [issueModel(key(50), { title: "Issue 50", url: issue.url, labels: ["bug"] })],
     });
     expect(lines).toEqual([`- 🐞 [Issue 50](${issue.url})`, `  - [Part one](${url(1)})`, `- 🔀 [Stack base](${url(4)})`, `  - [Stack top](${url(5)})`]);
+  });
+
+  it("ATT-25: a session at work on it counts as touching it", async () => {
+    const live = { mine: [mine(1, "fix: older", { pushedAt: daysAgo(3), lastCommitAt: daysAgo(3) }), mine(2, "fix: newer")] };
+    const lines = await upTo(live, (a) => a.paseo.agents.push(startedAgent("s1", key(1), "fix", { updatedAt: new Date().toISOString() })));
+    expect(lines).toEqual([`- 🐞 [fix: older](${url(1)})`, `- 🐞 [fix: newer](${url(2)})`]);
+  });
+
+  it("ATT-25: an assigned issue with no type or kind of label takes its kind from its PR's title, not its own", async () => {
+    const issue = { ...issue50, title: "fix: export", url: url(50, "issues") };
+    const lines = await upTo({ mine: [mine(1, "feat: export", { linkedIssues: [issue] })], assigned: [issueModel(key(50), { title: issue.title, url: issue.url })] });
+    expect(lines[0]).toBe(`- 🚀 [fix: export](${issue.url})`);
+  });
+
+  it("ATT-25: an unclaimed issue on another host that leads my PR doesn't lend it its kind", async () => {
+    const JIRA = "jira.example.com";
+    const bug = issueModel(`${JIRA}/OPS-87`, { title: "Export breaks", url: "https://jira.example.com/browse/OPS-87", type: "Bug" });
+    const h = await onMock({ mine: [pr(101, { head: "feature/OPS-87", title: "feat: export" })] }, { mocks: (clock) => [issuesHost(JIRA, { unclaimed: [bug] }, clock)] });
+    await settle();
+    expect(doingCopy(await now(h.service), []).text).toBe(`- 🚀 [Export breaks](${bug.url})\n  - [feat: export](${pr(101).url})`);
   });
 
   it("ATT-25: an issue I started is copied once it's assigned to me, not one I'm only investigating", async () => {
