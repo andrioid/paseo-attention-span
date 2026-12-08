@@ -1,7 +1,12 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "entry": ["index.client.tsx", "index.server.ts", "preview/*.mjs"],
-  "project": ["**/*.{ts,tsx,mjs}"],
   "ignoreExportsUsedInFile": true,
-  "ignoreDependencies": ["playwright-core"]
+  "workspaces": {
+    ".": {},
+    "plugins/attention-span": {
+      "entry": ["index.client.tsx", "index.server.ts", "preview/*.mjs"],
+      "project": ["**/*.{ts,tsx,mjs}"],
+      "ignoreDependencies": ["playwright-core"]
+    }
+  }
 }

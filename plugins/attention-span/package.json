@@ -5,7 +5,8 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/andrioid/paseo-attention-span.git"
+    "url": "git+https://github.com/andrioid/paseo-plugins.git",
+    "directory": "plugins/attention-span"
   },
   "publishConfig": {
     "access": "public",
@@ -43,29 +44,16 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "requirements": "node .claude/skills/requirements-yaml/scripts/check.mjs",
-    "lint": "oxlint --type-aware --deny-warnings",
-    "lint:fix": "npm run lint -- --fix",
-    "format": "oxfmt",
-    "format:check": "oxfmt --check",
-    "deadcode": "knip",
-    "check": "npm run requirements && npm run format:check && npm run lint && npm run deadcode && npm run typecheck && npm test",
+    "requirements": "node ../../.claude/skills/requirements-yaml/scripts/check.mjs",
     "preview": "sh preview/run.sh",
     "screenshots": "sh preview/screenshots.sh"
   },
   "devDependencies": {
     "@getpaseo/plugin": "0.20.3",
     "@tanstack/react-query": "^5.90.11",
-    "@types/node": "^24.0.0",
     "@types/react": "~19.2.0",
-    "knip": "6.49.0",
-    "oxfmt": "0.81.0",
-    "oxlint": "1.96.0",
-    "oxlint-tsgolint": "7.0.2009",
     "react": "19.1.0",
     "react-native": "0.81.5",
-    "typescript": "^5.9.3",
-    "vitest": "^3.2.4",
     "zod": "^4.4.3"
   }
 }

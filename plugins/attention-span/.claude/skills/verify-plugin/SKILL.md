@@ -1,6 +1,6 @@
 ---
 name: verify-plugin
-description: Verify this Paseo plugin end to end in an isolated Docker preview. Typecheck and test, run the plugin in a throwaway Paseo daemon on fixture data, and read screenshots. While iterating, run only the shot you're changing, by its name (about 15 seconds), and read only it; run everything, every layout at desktop and phone width in dark and light themes, once, when the work is done (about 3 minutes). Use after changing UI, the classifier, fixture data or anything the screen shows, and before asking the user to look. Never use the user's own Paseo daemon for this.
+description: Verify the Attention Span plugin (plugins/attention-span) end to end in an isolated Docker preview. Typecheck and test, run the plugin in a throwaway Paseo daemon on fixture data, and read screenshots. While iterating, run only the shot you're changing, by its name (about 15 seconds), and read only it; run everything, every layout at desktop and phone width in dark and light themes, once, when the work is done (about 3 minutes). Use after changing UI, the classifier, fixture data or anything the screen shows, and before asking the user to look. Never use the user's own Paseo daemon for this.
 ---
 
 # Verify the plugin
@@ -11,9 +11,11 @@ Never connect a browser, SDK client or script to the Paseo daemon that runs you 
 
 ## Steps
 
+Commands run from the repository root unless they say otherwise; `npm run preview` and `npm run screenshots` run from `plugins/attention-span/`, as do the paths below.
+
 1. **Check:**
    ```bash
-   npm run check   # requirements, format, lint, dead code, typecheck, tests; each runs alone too, see CONTRIBUTING.md
+   npm run check   # from the root: requirements, format, lint, dead code, typecheck, tests; each runs alone too, see the root CONTRIBUTING.md
    ```
    Fix failures first. The preview compiles the same source, and type errors show up there as load failures.
 
@@ -86,11 +88,11 @@ Never connect a browser, SDK client or script to the Paseo daemon that runs you 
 
 | Change | Run |
 |---|---|
-| One system (`server/<system>/`) | `npm test -- server/<system>` and its contract run (`npm test -- server/contract -t GitLab`, by its name there); no screenshots |
-| Core logic (`server/`, `shared/`) | Tests: `npm test -- <path>`. A state or the result of an action is a test asserting the view, on the mock (`onMock()`, `harness()` in `server/test-harness.ts`), not a shot |
+| One system (`server/<system>/`) | `npm test -- plugins/attention-span/server/<system>` and its contract run (`npm test -- plugins/attention-span/server/contract -t GitLab`, by its name there); no screenshots |
+| Core logic (`server/`, `shared/`) | Tests: `npm test -- plugins/attention-span/<path>`. A state or the result of an action is a test asserting the view, on the mock (`onMock()`, `harness()` in `server/test-harness.ts`), not a shot |
 | A screen (`client/`) | That screen's shot or two, by name: `npm run preview -- doing-sheet,desktop-dark-doing` |
-| The interface between systems and the core (`server/source.ts`, `server/mock/`) | The contract suite: `npm test -- server/contract` |
-| Before a PR | `npm run check`, then the full run (`npm run preview`) and `npm run screenshots` if the UI changed |
+| The interface between systems and the core (`server/source.ts`, `server/mock/`) | The contract suite: `npm test -- plugins/attention-span/server/contract` |
+| Before a PR | `npm run check` from the root, then the full run (`npm run preview`) and `npm run screenshots` if the UI changed |
 
 4. **Refresh the docs screenshots** after visible UI changes: `npm run screenshots` copies a curated set from `preview/out/` into `docs/screenshots/`, without running the preview again. It copies only a finished full run of the current source: a full run writes `preview/out/manifest.json` with a hash of what it was shot from (`preview/fingerprint.mjs`), and any change since, or a run with a selection, makes it refuse. Commit the copies with the change.
 5. **Report** what you looked at and what you saw. Say plainly that native iOS/Android wasn't covered.

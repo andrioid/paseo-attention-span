@@ -26,7 +26,7 @@ const FIXTURE_UPDATE: UpdateNotice = {
   source: "registry",
   args: ["--yes"],
   command: "paseo plugin update attention-span",
-  notes: "https://github.com/andrioid/paseo-attention-span/releases",
+  notes: "https://github.com/andrioid/paseo-plugins/releases",
 };
 
 // Asks Paseo itself, so the answer is what `paseo plugin update` would install: a registry install's

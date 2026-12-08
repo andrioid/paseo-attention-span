@@ -12,6 +12,6 @@
     "typescript/no-unnecessary-type-assertion": "error",
     "typescript/switch-exhaustiveness-check": "error"
   },
-  "overrides": [{ "files": ["**/*.test.ts", "server/test-harness.ts"], "rules": { "typescript/unbound-method": "off" } }],
-  "ignorePatterns": [".claude/**"]
+  "overrides": [{ "files": ["**/*.test.ts", "**/server/test-harness.ts"], "rules": { "typescript/unbound-method": "off" } }],
+  "ignorePatterns": ["**/.claude/**"]
 }

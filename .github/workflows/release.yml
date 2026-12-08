@@ -3,6 +3,10 @@ name: Release
 on:
   workflow_dispatch:
     inputs:
+      plugin:
+        description: The plugin to release, by its folder in plugins/
+        type: choice
+        options: [attention-span]
       bump:
         description: Fixes are patch, new features are minor
         type: choice
@@ -10,7 +14,7 @@ on:
         default: patch
 
 concurrency:
-  group: release
+  group: release-${{ inputs.plugin }}
   cancel-in-progress: false
 
 jobs:
@@ -20,6 +24,9 @@ jobs:
     permissions:
       contents: write
       id-token: write
+    defaults:
+      run:
+        working-directory: plugins/${{ inputs.plugin }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -31,29 +38,36 @@ jobs:
       # Trusted publishing needs npm 11.5.1 or later.
       - run: npm install -g npm@^11.5.1
       - run: npm ci
+        working-directory: .
       - run: npm run check
+        working-directory: .
 
+      # Each plugin has its own tags, <plugin>@<version>. Its first version is published by hand and tagged, as npm
+      # only takes a trusted publisher for a package that exists (CONTRIBUTING.md).
       - name: Pick the next version
         id: version
         env:
+          PLUGIN: ${{ inputs.plugin }}
           BUMP: ${{ inputs.bump }}
         run: |
-          last=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
+          last=$(git describe --tags --abbrev=0 --match "$PLUGIN@*" 2>/dev/null || true)
           if [ -z "$last" ]; then
-            next=0.1.0
-          elif [ "$(git rev-list -n 1 "$last")" = "$(git rev-parse HEAD)" ]; then
-            echo "::error::Nothing to release: $last is already the latest commit."
+            echo "::error::No $PLUGIN@<version> tag: publish and tag its first version by hand (CONTRIBUTING.md)."
             exit 1
-          else
-            IFS=. read -r major minor patch <<< "${last#v}"
-            if [ "$BUMP" = minor ]; then
-              next="$major.$((minor + 1)).0"
-            else
-              next="$major.$minor.$((patch + 1))"
-            fi
           fi
-          echo "Releasing $next (last: ${last:-none})"
+          if [ -z "$(git diff --name-only "$last" HEAD -- .)" ]; then
+            echo "::error::Nothing to release: $PLUGIN hasn't changed since $last."
+            exit 1
+          fi
+          IFS=. read -r major minor patch <<< "${last#"$PLUGIN@"}"
+          if [ "$BUMP" = minor ]; then
+            next="$major.$((minor + 1)).0"
+          else
+            next="$major.$minor.$((patch + 1))"
+          fi
+          echo "Releasing $PLUGIN $next (last: $last)"
           echo "next=$next" >> "$GITHUB_OUTPUT"
+          echo "last=$last" >> "$GITHUB_OUTPUT"
 
       - run: npm version "${{ steps.version.outputs.next }}" --no-git-tag-version
 
@@ -63,7 +77,7 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.next }}
         run: |
-          base="https://cdn.jsdelivr.net/npm/@andrioid/paseo-attention-span@$VERSION/"
+          base="https://cdn.jsdelivr.net/npm/$(node -p 'require("./package.json").name')@$VERSION/"
           sed -i -E "s#\]\((docs/screenshots/[^)]+)\)#](${base}\1)#g" OVERVIEW.md
           # Every image must be inline with an https URL; reference-style
           # images and <img> tags aren't checked, so they're refused too.
@@ -77,8 +91,9 @@ jobs:
       - name: Tag and write release notes
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: v${{ steps.version.outputs.next }}
+          TAG: ${{ inputs.plugin }}@${{ steps.version.outputs.next }}
+          LAST: ${{ steps.version.outputs.last }}
         run: |
           git tag "$TAG"
           git push origin "$TAG"
-          gh release create "$TAG" --generate-notes --verify-tag
+          gh release create "$TAG" --title "$TAG" --generate-notes --notes-start-tag "$LAST" --verify-tag

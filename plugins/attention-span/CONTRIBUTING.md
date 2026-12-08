@@ -2,28 +2,13 @@
 
 ## Check
 
-```bash
-npm ci
-npm run check   # everything below, stopping at the first failure: about 26 seconds
-
-npm run requirements   # requirements.yaml
-npm run lint           # oxlint; warnings fail too. One file or folder: npm run lint -- client/sheet.tsx
-npm run lint:fix       # oxlint's safe fixes; takes paths too. Typecheck after, as a fix can be wrong
-npm run format         # oxfmt, at 200 columns, over the TypeScript and preview scripts; format:check only looks. Both take paths
-npm run deadcode       # knip: unused files, exports and dependencies, always over everything
-npm run typecheck      # always over everything
-npm test               # One part: npm test -- server/classify
-```
-
-An exception to a lint rule is a disable comment with its reason.
-
-`git blame` skips the commit that formatted everything once you run `git config blame.ignoreRevsFile .git-blame-ignore-revs`; GitHub does so by itself.
+Lint, format, tests and the rest run from the repository root: see the root [CONTRIBUTING.md](../../CONTRIBUTING.md). Paths there start at the root, like `npm test -- plugins/attention-span/server/classify`.
 
 Tests cite requirement IDs from [requirements.yaml](requirements.yaml) in their names. Cite the ID in code comments and commits too.
 
 ## Preview the screens
 
-Agents: follow the `verify-plugin` skill in `.claude/skills/verify-plugin/`.
+Agents: follow the `verify-plugin` skill in `.claude/skills/verify-plugin/`. Run these from this folder:
 
 ```bash
 npm run preview            # every layout
@@ -45,15 +30,13 @@ The previews are react-native-web. Check the iOS and Android apps by hand now an
 
 Only when the owner asks: `paseo plugin install <path>`, or `paseo plugin reload attention-span` after changes.
 
-To try the unreleased latest from `main` instead of the registry release: `paseo plugin add git:andrioid/paseo-attention-span`.
+To try the unreleased latest from `main` instead of the registry release: `paseo plugin add git:andrioid/paseo-plugins:plugins/attention-span`.
 
 ## Release
 
-Run the Release workflow in GitHub Actions on `main` and pick patch or minor. It runs `npm run check`, publishes `@andrioid/paseo-attention-span` to npm with the next version after the latest `v*` tag, then pushes that tag and a GitHub Release with generated notes. It never commits, so `version` in `package.json` stays a placeholder.
+Run the Release workflow and pick `attention-span`: see the root [CONTRIBUTING.md](../../CONTRIBUTING.md#release). Its tags are `attention-span@<version>`; releases up to 0.9.0 were tagged `v<version>`.
 
 The registry checks npm twice a day and updates the listing through its own review, so a release needs nothing else.
-
-npm trusts the workflow through trusted publishing, so there is no npm token.
 
 ## Listing
 

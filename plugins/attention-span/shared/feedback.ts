@@ -4,7 +4,7 @@
 
 import { APPROVE, askUntilClear, fill, quote, SKIMMABLE } from "./drafting";
 
-export const FEEDBACK_REPO = "andrioid/paseo-attention-span";
+export const FEEDBACK_REPO = "andrioid/paseo-plugins";
 
 export interface FeedbackInfo {
   // An empty directory made for the session, so archiving its workspace closes it and nothing lands in the source.
@@ -82,7 +82,7 @@ export function feedbackPrompt(kind: FeedbackKind, input: FeedbackContext): stri
   ].filter(Boolean);
   const where = input.dir
     ? `The plugin's installed source is at ${input.dir}: read it there, and don't change anything in it.`
-    : `The plugin's source isn't on this host: read it from GitHub with \`gh api repos/${FEEDBACK_REPO}/contents/<path>\`.`;
+    : `The plugin's source isn't on this host: read it from GitHub with \`gh api repos/${FEEDBACK_REPO}/contents/plugins/attention-span/<path>\`.`;
   const shared = fill(SHARED, { message: quote(input.message), context: `${facts.join(", ")}.`, where });
   return `${shared}\n\n${kind === "problem" ? PROBLEM : IDEA}`;
 }
