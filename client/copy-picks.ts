@@ -29,8 +29,9 @@ export function copyDoingPick(view: AttentionView, sessions: AgentSummary[]): Co
 }
 
 const picked = new Set<string>();
-// Every host answered, or one failed and won't for now; until then the view shows some hosts' work only.
-const answered = (feed: FeedStatus) => !!feed.fetchedAt || !!feed.error;
+// Every host answered, or the ones that didn't failed and none is still answering; until then the view shows some hosts'
+// work only.
+const answered = (feed: FeedStatus) => !!feed.fetchedAt || (!!feed.error && !feed.refreshing);
 
 // The pick in the screen's params, once what it copies is known, and only the first time. `sessions` is undefined until
 // Paseo's sessions are listed.

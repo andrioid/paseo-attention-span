@@ -474,6 +474,26 @@ describe("what I'm up to", () => {
     expect(takeCopyPick(picked, await now(h.service), [])?.text).toBe(`- 🐞 [Export breaks](${issue.url})\n  - [feat: export](${pr(101).url})`);
   });
 
+  it("ATT-25: ⌘K's Copy doing doesn't take a failed host as the last to answer while another still is", async () => {
+    const GITLAB = "gitlab.example.com";
+    const mr = changeModel(`${GITLAB}/me/app!3`, personAt("me", GITLAB), { title: "Their side", url: `https://${GITLAB}/me/app/-/merge_requests/3`, decision: "approved" });
+    let gitlab!: { release(): void };
+    const h = await onMock(
+      { mine: [pr(101, { title: "feat: export" })] },
+      {
+        mocks: (clock) => [
+          ((jira) => (jira.fail(), jira))(issuesHost("jira.example.com", {}, clock)),
+          ((slow) => ((gitlab = slow.hold("live")), slow))(issuesHost(GITLAB, { mine: [mr] }, clock, "gitlab")),
+        ],
+      },
+    );
+    const picked = copyParams("copyDoing");
+    expect(takeCopyPick(picked, await now(h.service), [])).toBeNull();
+    gitlab.release();
+    await settle();
+    expect(takeCopyPick(picked, await now(h.service), [])?.text).toContain("[Their side]");
+  });
+
   it("ATT-25: an issue I started is copied once it's assigned to me, not one I'm only investigating", async () => {
     const lines = await upTo(
       { assigned: [issueModel(key(6), { title: "Mine", url: url(6, "issues"), type: "Feature" })], unclaimed: [issueModel(key(7), { title: "Not mine", url: url(7, "issues") })] },
