@@ -6,7 +6,7 @@ import { Text, View } from "react-native";
 import * as rpc from "../shared/rpc";
 import { DEFAULT_FIELD, FIELD_ROLES, type FieldRole } from "../shared/config";
 import type { Chosen, ConfigStatus, CoverageKind, IssueField } from "../shared/setup";
-import { namedProfile, PROFILE_ROLES, type ProfileRole, roleUses } from "../shared/providers";
+import { namedProfile, type ProfileRole, roleUses } from "../shared/providers";
 import { chosenAt, type HostRow, hostRows, uncheckedLines } from "../shared/hosts";
 import { useHostSwitch, useSetup } from "./data";
 import { useCalls } from "./calls";
@@ -215,40 +215,52 @@ function Coverage() {
   );
 }
 
-const PROFILE_LABEL: Record<ProfileRole, string> = { review: "Reviews", default: "Everything else" };
-const PROFILE_HINT: Record<ProfileRole, string> = {
-  review: "Review sessions on other people's pull requests",
-  default: "Fixing your PRs, addressing comments, investigating issues, new issues and feedback",
-};
-
-// Which agent profile sessions use: one for reviews, one for every other session. With none picked, reviews use what other
-// sessions do, and those Paseo's default, named as it is now. A profile that's gone is still shown, so it can be changed
+// Which agent profile sessions use: one picker for every session, named Paseo default when none is picked, with what that
+// is now in its hint; and, switched on, another for reviews. A profile that's gone is still shown, so it can be changed
 // [SES-01, SES-06].
 function SessionProfiles({ chosen, disabled, onChange }: { chosen: ConfigStatus["profiles"]; disabled: boolean; onChange: (role: ProfileRole, profileId: string | null) => void }) {
   const fetchChoices = useRpc(rpc.agentChoices);
   const choices = useQuery({ queryKey: AGENT_CHOICES_KEY, queryFn: () => fetchChoices({}), staleTime: 0 });
+  // On with a reviews profile saved; switched on, it waits for one to be picked.
+  const [reviewsOwn, setReviewsOwn] = useState(!!chosen.review);
   const loaded = choices.data;
+  const picker = (role: ProfileRole, label: string, none: string, hint?: string) => {
+    const named = chosen[role];
+    const profile = loaded && namedProfile(loaded.profiles, named);
+    const { uses, gone } = loaded ? roleUses(loaded, chosen, role) : { uses: "", gone: null };
+    return (
+      <SettingsSelect
+        key={role}
+        label={label}
+        hint={gone ? `${gone} is no longer a Paseo profile, so these use ${uses}` : hint}
+        error={role === "default" && choices.error ? choices.error.message : null}
+        value={profile ? profile.id : (named ?? "")}
+        options={[
+          { label: loaded ? none : "Loading…", value: "" },
+          ...(gone ? [{ label: `${gone} (gone)`, value: gone }] : []),
+          ...(loaded?.profiles ?? []).map(({ id, name }) => ({ label: name, value: id })),
+        ]}
+        disabled={disabled || !loaded}
+        onValueChange={(profileId) => onChange(role, profileId || null)}
+      />
+    );
+  };
+  const everyHint =
+    loaded && !namedProfile(loaded.profiles, chosen.default) ? (loaded.paseoAgent ? `Paseo default is ${loaded.paseoAgent} now` : "No agent provider is ready on this host") : undefined;
   return (
     <SettingsSection title="Sessions">
       <SettingsCard>
-        {PROFILE_ROLES.map((role) => {
-          const named = chosen[role];
-          const profile = loaded && namedProfile(loaded.profiles, named);
-          const { uses, gone } = loaded ? roleUses(loaded, chosen, role) : { uses: "", gone: null };
-          const none = !loaded ? "Loading…" : role === "review" ? `Like everything else (${roleUses(loaded, chosen, "default").uses})` : loaded.paseoDefault;
-          return (
-            <SettingsSelect
-              key={role}
-              label={PROFILE_LABEL[role]}
-              hint={gone ? `${gone} is no longer a Paseo profile, so these use ${uses}` : PROFILE_HINT[role]}
-              error={role === "review" && choices.error ? choices.error.message : null}
-              value={profile ? profile.id : (named ?? "")}
-              options={[{ label: none, value: "" }, ...(gone ? [{ label: `${gone} (gone)`, value: gone }] : []), ...(loaded?.profiles ?? []).map(({ id, name }) => ({ label: name, value: id }))]}
-              disabled={disabled || !loaded}
-              onValueChange={(profileId) => onChange(role, profileId || null)}
-            />
-          );
-        })}
+        {picker("default", "Agent profile", "Paseo default", everyHint)}
+        <SettingsSwitch
+          label="Another for reviews"
+          value={reviewsOwn}
+          disabled={disabled}
+          onValueChange={(on) => {
+            setReviewsOwn(on);
+            if (!on && chosen.review) onChange("review", null);
+          }}
+        />
+        {reviewsOwn ? picker("review", "Reviews", "Choose…") : null}
       </SettingsCard>
     </SettingsSection>
   );

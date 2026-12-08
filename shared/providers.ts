@@ -54,6 +54,8 @@ const NO_PROVIDER = "No agent provider is ready on this host.";
 export interface AgentChoices {
   profiles: Pick<Profile, "id" | "name">[];
   paseoDefault: string;
+  // The provider and model it is, like "Claude, opus"; null with no provider ready.
+  paseoAgent: string | null;
 }
 
 // The roles Settings picks a profile for: reviews, and every other session [SES-01].
@@ -82,8 +84,13 @@ export function roleUses(choices: AgentChoices, chosen: AttentionConfig["profile
 
 // What a session with no profile starts with, named: the first ready provider that has a model, and that model [SES-06].
 export function paseoDefault(providers: ReadyProvider[]): string {
+  return `Paseo default (${paseoAgent(providers) ?? "no provider ready"})`;
+}
+
+// The provider and model a session with no profile starts with, like "Claude, opus"; null with no provider ready.
+export function paseoAgent(providers: ReadyProvider[]): string | null {
   const fallback = providers.find((entry) => entry.defaultModel);
-  return fallback ? `Paseo default (${fallback.label}, ${fallback.defaultModel})` : "Paseo default (no provider ready)";
+  return fallback ? `${fallback.label}, ${fallback.defaultModel}` : null;
 }
 
 // The profile with its provider's default model when it names none; without a profile, the first ready provider that has a model.
