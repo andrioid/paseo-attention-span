@@ -606,6 +606,9 @@ export interface FeedStatus {
   sites?: { name: string; until?: string }[];
   // Nothing that could need me, and no Merge, is in doubt by them.
   settled?: true;
+  // Of several hosts, whether each has answered or failed at least once, whatever is under way since: until then the lists
+  // lack a host that's still on its first answer [ATT-25].
+  answered?: boolean;
   // When the server next refreshes it by itself, on its schedule or an extra refresh: the screen reads the view again
   // shortly after [FRESH-01, FRESH-04].
   nextAt?: string;

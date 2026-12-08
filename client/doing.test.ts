@@ -482,7 +482,7 @@ describe("what I'm up to", () => {
       { mine: [pr(101, { title: "feat: export" })] },
       {
         mocks: (clock) => [
-          ((jira) => (jira.fail(), jira))(issuesHost("jira.example.com", {}, clock)),
+          ((jira) => ((jira.has.down = { live: "Jira didn't answer." }), jira))(issuesHost("jira.example.com", {}, clock)),
           ((slow) => ((gitlab = slow.hold("live")), slow))(issuesHost(GITLAB, { mine: [mr] }, clock, "gitlab")),
         ],
       },
@@ -492,6 +492,20 @@ describe("what I'm up to", () => {
     gitlab.release();
     await settle();
     expect(takeCopyPick(picked, await now(h.service), [])?.text).toContain("[Their side]");
+  });
+
+  it("ATT-25: ⌘K's Copy doing doesn't wait on a later refresh once each host has answered or failed", async () => {
+    const h = await onMock(
+      { mine: [pr(101, { title: "feat: export" })] },
+      { mocks: (clock) => [((jira) => ((jira.has.down = { live: "Jira didn't answer." }), jira))(issuesHost("jira.example.com", {}, clock))] },
+    );
+    const held = h.mock.hold("live");
+    const live = h.service.get("live");
+    await settle();
+    const view = await now(h.service);
+    expect([view.feeds.live.refreshing, takeCopyPick(copyParams("copyDoing"), view, [])?.text]).toEqual([true, `- 🚀 [feat: export](${pr(101).url})`]);
+    held.release();
+    await live;
   });
 
   it("ATT-25: an issue I started is copied once it's assigned to me, not one I'm only investigating", async () => {
