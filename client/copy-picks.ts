@@ -1,11 +1,12 @@
 import type { PluginScreenParams } from "@getpaseo/plugin/client";
-import type { AgentSummary, AttentionView, TabId } from "../shared/attention";
+import type { AgentSummary, AttentionView, FeedStatus, TabId } from "../shared/attention";
 import { doingCopy } from "../shared/doing-report";
 import { thisWeekCopy } from "../shared/history-report";
 
 // ⌘K's Copy doing and Copy this week. ⌘K can't show a toast, so each opens the screen with when it was picked, and the
-// screen copies there once what it copies is known: Doing with its sessions, History once fetched. Each pick copies once,
-// however often the screen opens [ATT-25, HIS-03].
+// screen copies there once what it copies is known: Doing once every host has answered and its sessions are listed, History
+// once every host has answered. A host that failed doesn't hold it up. Each pick copies once, however often the screen
+// opens [ATT-25, HIS-03].
 
 type CopyWhat = "copyDoing" | "copyWeek";
 
@@ -28,6 +29,8 @@ export function copyDoingPick(view: AttentionView, sessions: AgentSummary[]): Co
 }
 
 const picked = new Set<string>();
+// Every host answered, or one failed and won't for now; until then the view shows some hosts' work only.
+const answered = (feed: FeedStatus) => !!feed.fetchedAt || !!feed.error;
 
 // The pick in the screen's params, once what it copies is known, and only the first time. `sessions` is undefined until
 // Paseo's sessions are listed.
@@ -37,8 +40,8 @@ export function takeCopyPick(params: PluginScreenParams | undefined, view: Atten
     const id = `${what}:${params?.[what]}`;
     return !!params?.[what] && !picked.has(id) && !!picked.add(id);
   };
-  if (sessions && take("copyDoing")) return copyDoingPick(view, sessions);
-  if (view.feeds.history.fetchedAt && take("copyWeek")) {
+  if (sessions && answered(view.feeds.live) && take("copyDoing")) return copyDoingPick(view, sessions);
+  if (answered(view.feeds.history) && take("copyWeek")) {
     const week = thisWeekCopy(view.history, view.historyFilter ?? []);
     return { tab: "history", text: week.text, said: week.links ? `Copied ${links(week.links)} from This week` : "Nothing finished this week" };
   }

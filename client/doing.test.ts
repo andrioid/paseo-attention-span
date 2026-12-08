@@ -4,7 +4,7 @@ import { openLabels, copiesLink, sessionSignal, sheetPlan, waitChips } from "../
 import { placeText } from "../shared/places";
 import { archiveAllClean, confirmArchive, pressArchive, wrapItems } from "../shared/wrap-up";
 import { doingCopy } from "../shared/doing-report";
-import { copyParams } from "./copy-picks";
+import { copyParams, takeCopyPick } from "./copy-picks";
 import { agent, changeModel, conversationModel, endedModel, issueModel, mergedChangeModel, messageModel, paseoAgent, personAt, startedAgent } from "../shared/test-builders";
 import type { Change, Conversation, Message, ReferencedIssue } from "../server/model";
 import { mockAdapter, type MockHas, mockHost } from "../server/mock/source";
@@ -457,6 +457,21 @@ describe("what I'm up to", () => {
     await a.listSessions();
     expect(a.pick(picked)).toEqual({ tab: "doing", text: `- 🐞 [fix: crash on save](${url(1)})`, said: "Copied 1 link of what you're doing" });
     expect(a.pick(picked)).toBeNull();
+  });
+
+  it("ATT-25: ⌘K's Copy doing waits for a host still answering, so its work isn't left out", async () => {
+    const JIRA = "jira.example.com";
+    const issue = issueModel(`${JIRA}/OPS-87`, { title: "Export breaks", url: "https://jira.example.com/browse/OPS-87", labels: ["bug"] });
+    let jira!: { release(): void };
+    const h = await onMock(
+      { mine: [pr(101, { head: "feature/OPS-87", title: "feat: export" })] },
+      { mocks: (clock) => [issuesHost(JIRA, { assigned: [issue] }, clock)].map((mock) => ((jira = mock.hold("live")), mock)) },
+    );
+    const picked = copyParams("copyDoing");
+    expect(takeCopyPick(picked, await now(h.service), [])).toBeNull();
+    jira.release();
+    await settle();
+    expect(takeCopyPick(picked, await now(h.service), [])?.text).toBe(`- 🐞 [Export breaks](${issue.url})\n  - [feat: export](${pr(101).url})`);
   });
 
   it("ATT-25: an issue I started is copied once it's assigned to me, not one I'm only investigating", async () => {
