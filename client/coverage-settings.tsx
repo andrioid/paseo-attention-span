@@ -221,8 +221,10 @@ function Coverage() {
 function SessionProfiles({ chosen, disabled, onChange }: { chosen: ConfigStatus["profiles"]; disabled: boolean; onChange: (role: ProfileRole, profileId: string | null) => void }) {
   const fetchChoices = useRpc(rpc.agentChoices);
   const choices = useQuery({ queryKey: AGENT_CHOICES_KEY, queryFn: () => fetchChoices({}), staleTime: 0 });
-  // On with a reviews profile saved; switched on, it waits for one to be picked.
-  const [reviewsOwn, setReviewsOwn] = useState(!!chosen.review);
+  // On while a reviews profile is saved, so a save that failed to remove it still shows it; switched on, it waits for one to
+  // be picked.
+  const [switchedOn, setSwitchedOn] = useState(false);
+  const reviewsOwn = switchedOn || !!chosen.review;
   const loaded = choices.data;
   const picker = (role: ProfileRole, label: string, none: string, hint?: string) => {
     const named = chosen[role];
@@ -245,8 +247,9 @@ function SessionProfiles({ chosen, disabled, onChange }: { chosen: ConfigStatus[
       />
     );
   };
-  const everyHint =
-    loaded && !namedProfile(loaded.profiles, chosen.default) ? (loaded.paseoAgent ? `Paseo default is ${loaded.paseoAgent} now` : "No agent provider is ready on this host") : undefined;
+  // What each picker's empty choice is now, whatever is picked, so it's known before it's chosen [SES-06].
+  const everyHint = loaded && (loaded.paseoAgent ? `Paseo default is ${loaded.paseoAgent} now` : "No agent provider is ready on this host, so Paseo default can't start");
+  const reviewsHint = loaded && `Same as Agent profile is ${roleUses(loaded, chosen, "default").uses} now`;
   return (
     <SettingsSection title="Sessions">
       <SettingsCard>
@@ -256,11 +259,11 @@ function SessionProfiles({ chosen, disabled, onChange }: { chosen: ConfigStatus[
           value={reviewsOwn}
           disabled={disabled}
           onValueChange={(on) => {
-            setReviewsOwn(on);
+            setSwitchedOn(on);
             if (!on && chosen.review) onChange("review", null);
           }}
         />
-        {reviewsOwn ? picker("review", "Reviews", "Choose…") : null}
+        {reviewsOwn ? picker("review", "Reviews", "Same as Agent profile", reviewsHint) : null}
       </SettingsCard>
     </SettingsSection>
   );
