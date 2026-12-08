@@ -5,7 +5,7 @@ import { type ArchiveOutcome, ArchiveTarget } from "./archive";
 import { SessionKind } from "./config";
 import { type ConfigStatus, type CoverageCheck, CoverageKind, type HostSwitched, type IssueField, type SetupStatus } from "./setup";
 import type { FeedbackInfo } from "./feedback";
-import type { ReadyProvider } from "./providers";
+import { type AgentChoices, PROFILE_ROLES, type ReadyProvider } from "./providers";
 import type { UpdateNotice } from "./update";
 
 // Both sides are this plugin, so the types are checked by TypeScript, not repeated as schemas.
@@ -78,6 +78,10 @@ export const setNextUpFields = defineRpc({ name: "config.set-next-up-fields", in
 export const setFollowThreads = defineRpc({ name: "config.set-follow-threads", input: z.object({ on: z.boolean() }), output: done });
 // Only questions wait, from settings [WAI-01].
 export const setOnlyQuestionsWait = defineRpc({ name: "config.set-only-questions-wait", input: z.object({ on: z.boolean() }), output: done });
+// Paseo's agent profiles and what its default is now, for Settings [SES-01, SES-06].
+export const agentChoices = defineRpc({ name: "providers.agent-choices", input: z.object({}), output: z.custom<AgentChoices>() });
+// The agent profile sessions use, by its Paseo id, for reviews or every other session; null for Paseo's default [SES-01].
+export const setProfile = defineRpc({ name: "config.set-profile", input: z.object({ role: z.enum(PROFILE_ROLES), profileId: z.string().nullable() }), output: done });
 export const myOrgs = defineRpc({ name: "config.my-orgs", input: z.object(at), output: z.object({ orgs: z.array(z.string()) }) });
 // Remember the scopes and sources ticked in Next up's filter [NXT-03, NXT-09].
 export const setScopes = defineRpc({ name: "next-up.scopes", input: z.object({ scopes: z.array(z.string()) }), output: view });

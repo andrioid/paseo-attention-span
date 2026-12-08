@@ -6,6 +6,7 @@ import { Pressable, Text, View } from "react-native";
 import type { AttentionView } from "../shared/attention";
 import { codeRepoFor } from "../shared/config";
 import { prefillRepo } from "../shared/new-issue";
+import { configuredProfile, namedProfile, paseoDefault } from "../shared/providers";
 import { repoPlace } from "../shared/identity";
 import * as rpc from "../shared/rpc";
 import { wordsAt } from "../shared/systems";
@@ -62,6 +63,7 @@ export function NewIssueSheet({
   const setCodeRepo = useRpc(rpc.setCodeRepo);
   const projects = useQuery({ queryKey: ["attention-span", "projects"], queryFn: () => remoteProjects(paseo) });
   const profiles = useQuery({ queryKey: ["attention-span", "profiles"], queryFn: () => listProfiles(paseo) });
+  const paseoDefaultName = useQuery({ queryKey: ["attention-span", "paseo-default"], queryFn: async () => paseoDefault((await calls.readyProviders({})).providers) });
   const from = useQuery({
     queryKey: ["attention-span", "new-issue-source", request.workspaceId ?? null],
     queryFn: () => (request.workspaceId ? sourceWorkspace(paseo, request.workspaceId) : null),
@@ -77,8 +79,9 @@ export function NewIssueSheet({
 
   const workspaceRepo = from.data ? projects.data?.find((project) => project.projectId === from.data?.projectId)?.repo : null;
   const repo = picked ?? prefillRepo(repos, { workspace: workspaceRepo, nextUp: request.nextUp, last: view.newIssue.repo });
-  // A remembered profile that's gone falls back to the default.
-  const knownProfile = view.newIssue.profileId && profiles.data?.some((profile) => profile.id === view.newIssue.profileId) ? view.newIssue.profileId : null;
+  // The profile it last started with, else the one Settings picked for sessions; one that's gone is passed over [SES-02].
+  const remembered = profiles.data && namedProfile(profiles.data, view.newIssue.profileId ?? undefined);
+  const knownProfile = (remembered ?? (profiles.data && configuredProfile(profiles.data, view.config.profiles, "start")))?.id ?? null;
   const profile = profileId === undefined ? knownProfile : profileId;
   // Where its code lives, if it's kept apart, and my checkout of that [SES-05, SES-07].
   const codeRepo = repo ? codeRepoFor(view.config, repo) : null;
@@ -111,10 +114,9 @@ export function NewIssueSheet({
     if (started) onClose();
   }
 
-  const profileName = profile ? (profiles.data?.find((choice) => choice.id === profile)?.name ?? profile) : "Default";
-  const summary = [repo ?? "Pick a repository", fromSession ? (withContext ? "with this session's context" : "without this session's context") : null, `${profileName} profile`]
-    .filter(Boolean)
-    .join(" · ");
+  const defaultName = paseoDefaultName.data ?? "Paseo default";
+  const profileName = profile ? `${profiles.data?.find((choice) => choice.id === profile)?.name ?? profile} profile` : defaultName;
+  const summary = [repo ?? "Pick a repository", fromSession ? (withContext ? "with this session's context" : "without this session's context") : null, profileName].filter(Boolean).join(" · ");
 
   return (
     <Dialog title="New issue" onClose={onClose}>
@@ -157,7 +159,7 @@ export function NewIssueSheet({
               <>
                 <Text style={styles.muted}>Agent profile</Text>
                 <View style={styles.wrap}>
-                  <Toggle label="Default" active={!profile} onPress={() => setProfileId(null)} />
+                  <Toggle label={defaultName} active={!profile} onPress={() => setProfileId(null)} />
                   {profiles.data?.map((choice) => (
                     <Toggle key={choice.id} label={choice.name} active={profile === choice.id} onPress={() => setProfileId(choice.id)} />
                   ))}

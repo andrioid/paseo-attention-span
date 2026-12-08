@@ -1,3 +1,6 @@
+import type { AttentionConfig, SessionKind } from "./config";
+import { sameName } from "./names";
+
 // The agent providers a session can start with, and the agent config chosen from them [SES-01, SES-06].
 
 // A provider that is ready and enabled on the host, with the model a session gets when nothing names one.
@@ -31,6 +34,7 @@ export function readyProviders(entries: SnapshotEntry[]): ReadyProvider[] {
 
 // The parts of a Paseo agent profile this needs.
 interface Profile {
+  id: string;
   name: string;
   provider: string;
   model?: string | null;
@@ -45,6 +49,42 @@ export interface ChosenAgent<P extends Profile> {
 }
 
 const NO_PROVIDER = "No agent provider is ready on this host.";
+
+// What Settings offers sessions: Paseo's agent profiles, and what Paseo's default is now [SES-01, SES-06].
+export interface AgentChoices {
+  profiles: Pick<Profile, "id" | "name">[];
+  paseoDefault: string;
+}
+
+// The roles Settings picks a profile for: reviews, and every other session [SES-01].
+export const PROFILE_ROLES = ["review", "default"] as const;
+export type ProfileRole = (typeof PROFILE_ROLES)[number];
+
+// The profile config.json names, by its id or its name; undefined when it names none or that profile is gone.
+export function namedProfile<P extends Pick<Profile, "id" | "name">>(profiles: P[], named: string | undefined): P | undefined {
+  return named ? profiles.find((profile) => profile.id === named || sameName(profile.name, named)) : undefined;
+}
+
+// The profile config.json gives a session type, else the one every other session uses [SES-01, SES-06].
+export function configuredProfile<P extends Pick<Profile, "id" | "name">>(profiles: P[], chosen: AttentionConfig["profiles"], kind: SessionKind): P | undefined {
+  return namedProfile(profiles, chosen[kind]) ?? namedProfile(profiles, chosen.default);
+}
+
+// What a role's sessions use, named, and the profile config.json names for it if that's gone. Reviews without their own
+// use what every other session does [SES-01, SES-06].
+export function roleUses(choices: AgentChoices, chosen: AttentionConfig["profiles"], role: ProfileRole): { uses: string; gone: string | null } {
+  const named = chosen[role];
+  const own = namedProfile(choices.profiles, named);
+  const gone = named && !own ? named : null;
+  if (own) return { uses: `the ${own.name} profile`, gone };
+  return { uses: role === "review" ? roleUses(choices, chosen, "default").uses : choices.paseoDefault, gone };
+}
+
+// What a session with no profile starts with, named: the first ready provider that has a model, and that model [SES-06].
+export function paseoDefault(providers: ReadyProvider[]): string {
+  const fallback = providers.find((entry) => entry.defaultModel);
+  return fallback ? `Paseo default (${fallback.label}, ${fallback.defaultModel})` : "Paseo default (no provider ready)";
+}
 
 // The profile with its provider's default model when it names none; without a profile, the first ready provider that has a model.
 export function chooseAgent<P extends Profile>(profile: P | undefined, providers: ReadyProvider[]): ChosenAgent<P> {
@@ -63,7 +103,7 @@ export function chooseAgent<P extends Profile>(profile: P | undefined, providers
   const fallback = providers.find((entry) => entry.defaultModel);
   if (!fallback) throw new Error(NO_PROVIDER);
   return {
-    label: `Paseo default (${fallback.label})`,
+    label: paseoDefault(providers),
     agent: { provider: `${fallback.provider}/${fallback.defaultModel}`, modeId: fallback.defaultModeId },
   };
 }

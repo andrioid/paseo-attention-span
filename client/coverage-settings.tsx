@@ -5,7 +5,8 @@ import { Children, isValidElement, type ReactNode, useState } from "react";
 import { Text, View } from "react-native";
 import * as rpc from "../shared/rpc";
 import { DEFAULT_FIELD, FIELD_ROLES, type FieldRole } from "../shared/config";
-import type { Chosen, CoverageKind, IssueField } from "../shared/setup";
+import type { Chosen, ConfigStatus, CoverageKind, IssueField } from "../shared/setup";
+import { namedProfile, PROFILE_ROLES, type ProfileRole, roleUses } from "../shared/providers";
 import { chosenAt, type HostRow, hostRows, uncheckedLines } from "../shared/hosts";
 import { useHostSwitch, useSetup } from "./data";
 import { useCalls } from "./calls";
@@ -17,11 +18,13 @@ import { hostName, SYSTEMS } from "../shared/systems";
 // What's asked of one host, so another's answer is never shown for it.
 const myOrgsKey = (host: string) => ["attention-span", "my-orgs", host] as const;
 const projectsKey = (host: string) => ["attention-span", "projects-access", host] as const;
+const AGENT_CHOICES_KEY = ["attention-span", "agent-choices"] as const;
 // A caption belongs to the card above it, so it sits closer to that card than to the next heading.
 const CAPTION = { marginTop: -24, marginBottom: 16 };
 
 // Settings → Plugins → Attention Span: what applies to every host, then a row per host with what's chosen there: what the
-// lists cover there and where Next up looks. All of it is saved to config.json [SRC-02, SRC-07, NXT-04].
+// lists cover there and where Next up looks, and the agent profile sessions use. All of it is saved to config.json
+// [SRC-02, SRC-07, NXT-04, SES-01].
 export function CoverageSettings({ theme, layout }: PluginSurfaceProps) {
   return (
     <StylesProvider theme={theme} compact={layout.compact}>
@@ -180,6 +183,7 @@ function Coverage() {
           <Text style={styles.muted}>Settings are not complete yet. Until then, check out your ~/.config/paseo-attention-span/config.json for more options.</Text>
         </View>
       </View>
+      <SessionProfiles chosen={coverage.data.profiles} disabled={saving} onChange={(role, profileId) => void run(null, () => save.profile(role, profileId))} />
       <SettingsSection title="Hosts">
         {/* Above the hosts, as a lone one is long. */}
         {setup.data
@@ -208,6 +212,45 @@ function Coverage() {
         </SettingsCard>
       </SettingsSection>
     </View>
+  );
+}
+
+const PROFILE_LABEL: Record<ProfileRole, string> = { review: "Reviews", default: "Everything else" };
+const PROFILE_HINT: Record<ProfileRole, string> = {
+  review: "Review sessions on other people's pull requests",
+  default: "Fixing your PRs, addressing comments, investigating issues, new issues and feedback",
+};
+
+// Which agent profile sessions use: one for reviews, one for every other session. With none picked, reviews use what other
+// sessions do, and those Paseo's default, named as it is now. A profile that's gone is still shown, so it can be changed
+// [SES-01, SES-06].
+function SessionProfiles({ chosen, disabled, onChange }: { chosen: ConfigStatus["profiles"]; disabled: boolean; onChange: (role: ProfileRole, profileId: string | null) => void }) {
+  const fetchChoices = useRpc(rpc.agentChoices);
+  const choices = useQuery({ queryKey: AGENT_CHOICES_KEY, queryFn: () => fetchChoices({}), staleTime: 0 });
+  const loaded = choices.data;
+  return (
+    <SettingsSection title="Sessions">
+      <SettingsCard>
+        {PROFILE_ROLES.map((role) => {
+          const named = chosen[role];
+          const profile = loaded && namedProfile(loaded.profiles, named);
+          const { uses, gone } = loaded ? roleUses(loaded, chosen, role) : { uses: "", gone: null };
+          const none = !loaded ? "Loading…" : role === "review" ? `Like everything else (${roleUses(loaded, chosen, "default").uses})` : loaded.paseoDefault;
+          return (
+            <SettingsSelect
+              key={role}
+              label={PROFILE_LABEL[role]}
+              hint={gone ? `${gone} is no longer a Paseo profile, so these use ${uses}` : PROFILE_HINT[role]}
+              error={role === "review" && choices.error ? choices.error.message : null}
+              value={profile ? profile.id : (named ?? "")}
+              options={[{ label: none, value: "" }, ...(gone ? [{ label: `${gone} (gone)`, value: gone }] : []), ...(loaded?.profiles ?? []).map(({ id, name }) => ({ label: name, value: id }))]}
+              disabled={disabled || !loaded}
+              onValueChange={(profileId) => onChange(role, profileId || null)}
+            />
+          );
+        })}
+      </SettingsCard>
+    </SettingsSection>
   );
 }
 

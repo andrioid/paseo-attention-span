@@ -13,7 +13,7 @@ import { asksTeams } from "../shared/words";
 import { wordsAt } from "../shared/systems";
 import * as rpc from "../shared/rpc";
 import type { OptionsChoice, OptionsSpec } from "./item-actions";
-import { branchWorkspaces, findCheckout, listProfiles, noProjectMessage, projectsFor, resolveAgentConfig, useStartRpcs } from "./sessions";
+import { agentDefaults, branchWorkspaces, findCheckout, listProfiles, noProjectMessage, projectsFor, useStartRpcs } from "./sessions";
 import { useAttention } from "./data";
 import { usePlaces } from "./places";
 import { useSessionSource } from "./session-source";
@@ -157,19 +157,21 @@ export function SessionOptions({
         listProfiles(paseo),
         findCheckout(paseo, config, target, defaultBranch),
         // Without a ready provider, still show the options; starting reports the error.
-        resolveAgentConfig(paseo, sessionSource!, fetchProviders, kind, config).catch(() => ({ label: "No agent provider is ready" })),
+        agentDefaults(paseo, sessionSource!, fetchProviders, kind, config),
       ]);
       const workspaces = checkout.project ? await branchWorkspaces(paseo, checkout.project.projectId, checkoutPr(kind, target).head) : [];
-      return { prompt: renderPrompt(kind, target, context, config, view?.hosts), profiles, checkout, workspaces, defaultLabel: defaults.label };
+      return { prompt: renderPrompt(kind, target, context, config, view?.hosts), profiles, checkout, workspaces, ...defaults };
     },
     staleTime: 60_000,
     enabled: !!sessionSource,
   });
   const [workspaceId, setWorkspaceId] = useState<string>();
-  const [profileId, setProfileId] = useState<string>();
+  // Untouched, the profile config.json gives this session type is picked; null is Paseo's default.
+  const [picked, setProfileId] = useState<string | null>();
   const [prompt, setPrompt] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const data = options.data;
+  const profileId = picked === undefined ? (data?.profileId ?? null) : picked;
 
   async function start() {
     if (!data) return;
@@ -195,7 +197,7 @@ export function SessionOptions({
           </View>
           <Text style={styles.muted}>Agent profile</Text>
           <View style={styles.wrap}>
-            <Toggle label={data.defaultLabel} active={!profileId} onPress={() => setProfileId(undefined)} />
+            <Toggle label={data.paseoDefault} active={!profileId} onPress={() => setProfileId(null)} />
             {data.profiles.map((p) => (
               <Toggle key={p.id} label={p.name} active={profileId === p.id} onPress={() => setProfileId(p.id)} />
             ))}

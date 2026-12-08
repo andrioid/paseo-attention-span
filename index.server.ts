@@ -13,7 +13,7 @@ import { createStore, DIR, OLD_DIR } from "./server/store";
 import { fixtureUpdates, paseoUpdates, UpdateCheck } from "./server/update";
 import type { AttentionView, Chip, SourceAction, Target } from "./shared/attention";
 import { GITHUB_HOST, itemKey } from "./shared/identity";
-import { readyProviders } from "./shared/providers";
+import { paseoDefault, readyProviders } from "./shared/providers";
 import * as rpc from "./shared/rpc";
 
 export default function contribute(server: PluginServerContext) {
@@ -94,6 +94,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(rpc.setNextUpFields, ({ host, ...fields }) => ready(() => attention.setNextUpFields(fields, orGitHub(host))).then(() => ({ ok: true as const })));
   server.handle(rpc.setFollowThreads, ({ on }) => ready(() => attention.setFollowThreads(on)).then(() => ({ ok: true as const })));
   server.handle(rpc.setOnlyQuestionsWait, ({ on }) => ready(() => attention.setOnlyQuestionsWait(on)).then(() => ({ ok: true as const })));
+  server.handle(rpc.setProfile, ({ role, profileId }) => ready(() => attention.setProfile(role, profileId)).then(() => ({ ok: true as const })));
   server.handle(rpc.myOrgs, ({ host }) => ready(async () => ({ orgs: (await attention.sourceAt(orGitHub(host)).myOrgs?.()) ?? [] })));
   server.handle(rpc.setScopes, ({ scopes }) => ready(() => attention.setScopes(scopes)).then(shown));
   server.handle(rpc.setSources, ({ sources }) => ready(() => attention.setSources(sources)).then(shown));
@@ -157,6 +158,10 @@ export default function contribute(server: PluginServerContext) {
   server.handle(rpc.skipUpdate, ({ latest }) => ready(() => attention.skipUpdate(latest)).then(() => ({ ok: true as const })));
   // The server's Paseo connection expands the snapshot; the app's may not (getpaseo compact snapshots) [SES-06].
   server.handle(rpc.readyProviders, async (_input, { paseo }) => ({ providers: readyProviders((await paseo.providers.snapshot()).entries) }));
+  server.handle(rpc.agentChoices, async (_input, { paseo }) => {
+    const [{ config }, { entries }] = await Promise.all([paseo.config.get(), paseo.providers.snapshot()]);
+    return { profiles: (config.agentProfiles ?? []).map(({ id, name }) => ({ id, name })), paseoDefault: paseoDefault(readyProviders(entries)) };
+  });
   server.handle(rpc.sessionContext, ({ kind, target }) => ready(async () => ({ context: contextText(await attention.source(target.repo).sessionContext(kind, target)) })));
 
   return () => attention.stop();

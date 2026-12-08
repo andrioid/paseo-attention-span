@@ -414,7 +414,7 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
       await page.getByText("What should the issue be about?").waitFor({ timeout: 10000 });
       await page.getByPlaceholder(/Export fails/).fill("Export fails when a month has no entries");
       await page.getByRole("button", { name: "piedpiper/middle-out", exact: true }).click();
-      await page.getByRole("button", { name: /^piedpiper\/middle-out · Default profile$/ }).click();
+      await page.getByRole("button", { name: /^piedpiper\/middle-out · Paseo default/ }).click();
       await page.getByText("Agent profile").waitFor({ timeout: 10000 });
       await settled();
       await modalShot("next-up-new-issue");

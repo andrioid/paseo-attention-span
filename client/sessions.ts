@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo } from "react";
 import { type AttentionView, checkoutPr, type Hosts, sessionTitle, type Target } from "../shared/attention";
 import { closedBranches } from "../shared/linked-sessions";
 import { ITEM_LABEL, KIND_LABEL, LABEL } from "../shared/item-sessions";
-import { chooseAgent, type ReadyProvider } from "../shared/providers";
+import { chooseAgent, configuredProfile, namedProfile, paseoDefault, type ReadyProvider } from "../shared/providers";
 import { type AttentionConfig, codeRepoFor, SessionKind } from "../shared/config";
 import { issueName, isProject, itemKey, providerOf, repoOfProject, repoPlace } from "../shared/identity";
 import * as rpc from "../shared/rpc";
@@ -265,23 +265,35 @@ export function useStartRpcs() {
   return { fetchContext, fetchProviders, defaultBranch: async (repo: string) => (await fetchDefaultBranch({ repo })).name };
 }
 
-// The profile configured for the session type, then "default", then Paseo's defaults [SES-01, SES-06]. The ready
-// providers are the session source's, in a preview, else the host's.
+// The profile picked before it starts, null for Paseo's default; else the one config.json gives the session type, then
+// every other session's; else Paseo's default [SES-01, SES-02, SES-06]. The ready providers are the session source's, in a
+// preview, else the host's.
 export async function resolveAgentConfig(
   paseo: Paseo,
   source: SessionSource,
   fetchProviders: FetchProviders,
   kind: SessionKind,
   config: AttentionConfig,
-  profileId?: string,
+  profileId?: string | null,
 ): Promise<{ agent: AgentConfig; label: string }> {
   const { config: daemon } = await paseo.config.get();
   const profiles = daemon.agentProfiles ?? [];
-  const byName = (name: string | undefined) => (name ? profiles.find((p) => p.id === name || sameName(p.name, name)) : undefined);
-  const profile = profileId ? byName(profileId) : (byName(config.profiles[kind]) ?? byName(config.profiles.default));
+  const profile = profileId === null ? undefined : profileId ? namedProfile(profiles, profileId) : configuredProfile(profiles, config.profiles, kind);
   // A profile that names its model needs no provider lookup.
   const providers = profile?.model ? [] : await (source.readyProviders?.() ?? fetchProviders());
   return chooseAgent(profile, providers);
+}
+
+// What a session's choices start on: the profile config.json gives it, if it's there, and what Paseo's default is now [SES-02].
+export async function agentDefaults(
+  paseo: Paseo,
+  source: SessionSource,
+  fetchProviders: FetchProviders,
+  kind: SessionKind,
+  config: AttentionConfig,
+): Promise<{ profileId: string | null; paseoDefault: string }> {
+  const [{ config: daemon }, providers] = await Promise.all([paseo.config.get(), (source.readyProviders?.() ?? fetchProviders()).catch(() => [])]);
+  return { profileId: configuredProfile(daemon.agentProfiles ?? [], config.profiles, kind)?.id ?? null, paseoDefault: paseoDefault(providers) };
 }
 
 function slug(text: string): string {
@@ -312,7 +324,8 @@ export interface StartSession {
   hosts?: Hosts;
   fetchProviders: FetchProviders;
   checkout: Checkout;
-  profileId?: string;
+  // Null for Paseo's default; left out, config.json's.
+  profileId?: string | null;
   workspaceId?: string; // an existing workspace; otherwise a new worktree
 }
 

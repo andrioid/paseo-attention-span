@@ -58,7 +58,8 @@ export interface OptionsSpec {
 export interface OptionsChoice {
   prompt: string;
   checkout: Checkout;
-  profileId?: string;
+  // Null for Paseo's default; left out, config.json's.
+  profileId?: string | null;
   workspaceId?: string;
 }
 

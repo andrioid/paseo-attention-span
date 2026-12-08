@@ -23,6 +23,7 @@ export async function configStatus(store: Pick<Store, "loadConfig">): Promise<Co
     ...Object.fromEntries(PROVIDERS.filter((provider) => provider !== "github").map((provider) => [provider, chosen(coverageOf(config, provider))])),
     followThreads: config.followThreads,
     onlyQuestionsWait: config.onlyQuestionsWait,
+    profiles: config.profiles,
   });
   return store.loadConfig().then(status, (error: Error) => status(AttentionConfig.parse({}), error.message));
 }

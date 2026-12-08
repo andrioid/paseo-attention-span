@@ -3,12 +3,13 @@ import { atTop, type FieldRole } from "../shared/config";
 import type { HostRow } from "../shared/hosts";
 import { chosenAt } from "../shared/hosts";
 import { sameName } from "../shared/names";
+import type { ProfileRole } from "../shared/providers";
 import * as rpc from "../shared/rpc";
 import type { Chosen, ConfigStatus, CoverageKind } from "../shared/setup";
 import type { Calls } from "./calls";
 import { VIEW_QUERY_KEY } from "./view-query";
 
-// What Settings saves to config.json, and what it shows once saving's done [SRC-02, NXT-04, FRESH-04].
+// What Settings saves to config.json, and what it shows once saving's done [SRC-02, NXT-04, SES-01, FRESH-04].
 
 export const COVERAGE_QUERY_KEY = ["attention-span", "coverage"] as const;
 // What's asked of one host, so another's answer is never shown for it.
@@ -22,6 +23,7 @@ export const SAVING_RPCS = {
   setNextUpFields: rpc.setNextUpFields,
   setFollowThreads: rpc.setFollowThreads,
   setOnlyQuestionsWait: rpc.setOnlyQuestionsWait,
+  setProfile: rpc.setProfile,
 };
 
 // A host and what it runs.
@@ -74,6 +76,11 @@ export function settingsSaving(queryClient: QueryClient, calls: () => Calls<type
   return {
     followThreads: (on: boolean) => write({ followThreads: on }, () => calls().setFollowThreads({ on })),
     onlyQuestionsWait: (on: boolean) => write({ onlyQuestionsWait: on }, () => calls().setOnlyQuestionsWait({ on })),
+    // The agent profile for reviews or every other session; null for Paseo's default [SES-01].
+    profile: (role: ProfileRole, profileId: string | null) => {
+      const others = Object.fromEntries(Object.entries(held().profiles).filter(([key]) => key !== role));
+      return write({ profiles: profileId ? { ...others, [role]: profileId } : others }, () => calls().setProfile({ role, profileId }));
+    },
     at,
   };
 }
