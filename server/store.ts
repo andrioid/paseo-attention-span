@@ -10,6 +10,7 @@ import type { OthersChange } from "../shared/changes";
 import { type ChangeLedger, EMPTY_LEDGER } from "./changes";
 import type { Pending } from "./view";
 import { sameName } from "../shared/names";
+import type { ProfileRole } from "../shared/providers";
 
 // Local files in ~/.config/paseo-attention-span/ [PRIV-01], or a folder chosen by environment variable.
 const CHOSEN_DIR = process.env.PASEO_ATTENTION_SPAN_DIR ?? process.env.PASEO_GITHUB_ATTENTION_DIR;
@@ -314,6 +315,14 @@ export function createStore(dir: string, oldDir?: string) {
     return updateConfig((file) => ({ ...file, onlyQuestionsWait }));
   }
 
+  // The agent profile for a role, from settings; null leaves it to Paseo's default [SES-01]. Other session types' are kept.
+  function saveProfile(role: ProfileRole, profileId: string | null): Promise<AttentionConfig> {
+    return updateConfig((file) => {
+      const others = Object.fromEntries(Object.entries(partOf(file, "profiles")).filter(([key]) => key !== role));
+      return { ...file, profiles: profileId ? { ...others, [role]: profileId } : others };
+    });
+  }
+
   // A host switched on or off in settings [SRC-07]; the others switched off stay so.
   function saveHost(host: string, on: boolean): Promise<AttentionConfig> {
     return updateConfig((file) => {
@@ -354,6 +363,6 @@ export function createStore(dir: string, oldDir?: string) {
     await writeAtomically(state, JSON.stringify(saved, null, 2));
   }
 
-  return { moveOldFiles, loadConfig, saveCodeRepo, saveCoverage, saveNextUpSources, saveNextUpFields, saveFollowThreads, saveOnlyQuestionsWait, saveHost, loadState, saveState };
+  return { moveOldFiles, loadConfig, saveCodeRepo, saveCoverage, saveNextUpSources, saveNextUpFields, saveFollowThreads, saveOnlyQuestionsWait, saveProfile, saveHost, loadState, saveState };
 }
 export type Store = ReturnType<typeof createStore>;

@@ -3,7 +3,10 @@ import { type Item, itemSessions } from "../shared/attention";
 import { sheetPlan } from "../shared/item-view";
 import { changeModel, conversationModel, endedModel, issueModel, mergedChangeModel, messageModel, paseoAgent, paseoWorkspace, personAt, startedAgent } from "../shared/test-builders";
 import type { Change } from "../server/model";
-import type { MockHas } from "../server/mock/source";
+import { mockAdapter, type MockHas } from "../server/mock/source";
+import { plugin } from "../server/test-harness";
+import type { ConfigStatus } from "../shared/setup";
+import { COVERAGE_QUERY_KEY, settingsSaving } from "./settings-save";
 import { type App, type AppOptions, app, card, nextUp } from "./test-app";
 
 // Starting, finding and naming an item's Paseo sessions [SES-01…SES-11], in the app over a made-up GitHub and Paseo.
@@ -104,6 +107,47 @@ describe("starting a session", () => {
     const a = await open({ mine: [pr(5)] }, { config: { profiles: { review: "Review", default: "Deep" } } });
     a.paseo.profiles.push({ id: "p1", name: "Review", provider: "claude", modeId: "plan" }, { id: "p2", name: "Deep", provider: "claude", model: "sonnet" });
     expect((await startFromSheet(a, 5)).config).toMatchObject({ provider: "claude/sonnet" });
+  });
+
+  it("SES-01: Settings picks the profile for reviews and for everything else, by id, and it's kept after a restart", async () => {
+    const a = await open({ mine: [pr(5)], reviews: [review(9)] });
+    a.paseo.profiles.push({ id: "p1", name: "Sol", provider: "claude", modeId: "plan" }, { id: "p2", name: "Fable", provider: "claude", model: "sonnet" });
+    const save = settingsSaving(a.queryClient, () => a.calls);
+    await a.queryClient.fetchQuery({ queryKey: COVERAGE_QUERY_KEY, queryFn: () => a.calls.getCoverage({}) });
+    await save.profile("review", "p1");
+    await save.profile("default", "p2");
+    await a.poll();
+    a.paseo.profiles[1].name = "Fable 2";
+    await act(a, 9, "review");
+    const reviewing = started(a).config;
+    expect([reviewing, (await startFromSheet(a, 5)).config]).toEqual([expect.objectContaining({ provider: "claude/opus", modeId: "plan" }), expect.objectContaining({ provider: "claude/sonnet" })]);
+    const again = await plugin({ dir: a.server.dir, adapters: [mockAdapter("github", Date.now, { hosts: [a.github] })] });
+    expect((await again.ask<ConfigStatus>("config.coverage")).profiles).toEqual({ review: "p1", default: "p2" });
+  });
+
+  it("SES-01, SES-06: reviews without a profile of their own use everything else's; Paseo's default is picked back, named with its model", async () => {
+    const a = await open({ reviews: [review(9)] });
+    a.paseo.profiles.push({ id: "p2", name: "Fable", provider: "claude", model: "sonnet" });
+    const save = settingsSaving(a.queryClient, () => a.calls);
+    await a.queryClient.fetchQuery({ queryKey: COVERAGE_QUERY_KEY, queryFn: () => a.calls.getCoverage({}) });
+    await save.profile("default", "p2");
+    await a.poll();
+    await act(a, 9, "review");
+    await save.profile("default", null);
+    await a.poll();
+    await a.tap(() => on(a).act(card(a.view(), 9)!, "review"));
+    expect([a.paseo.agents.map(({ config }) => config?.provider), (await a.calls.agentChoices({})).paseoDefault]).toEqual([["claude/sonnet", "claude/opus"], "Paseo default (Claude, opus)"]);
+  });
+
+  it("SES-06: a profile is used only when it's picked, never for its name, and one that's gone leaves Paseo's default", async () => {
+    const agentOf = async (config: object) => {
+      const a = await open({ reviews: [review(9)] }, { config });
+      a.paseo.profiles.push({ id: "p1", name: "review", provider: "claude", modeId: "plan" }, { id: "p2", name: "default", provider: "claude", model: "sonnet" });
+      await act(a, 9, "review");
+      return started(a).config;
+    };
+    expect(await agentOf({})).toEqual({ provider: "claude/opus" });
+    expect(await agentOf({ profiles: { review: "p9", default: "p8" } })).toEqual({ provider: "claude/opus" });
   });
 
   it("SES-03: a Fix my PR session's line on its card continues it", async () => {

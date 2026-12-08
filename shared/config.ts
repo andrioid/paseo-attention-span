@@ -33,12 +33,9 @@ export const AttentionConfig = z.object({
   repos: z.array(z.string()).default([]),
   // Hosts switched off, like "github.com"; every other one I'm signed in to is on.
   hostsOff: z.array(z.string()).optional(),
-  // Agent profile name per session type. A missing profile falls back to "default",
-  // then to Paseo's defaults [SES-06].
-  profiles: z
-    .object({ default: z.string().default("default") })
-    .catchall(z.string())
-    .default({ default: "default", review: "review" }),
+  // Agent profile per session type, by its Paseo id or name; Settings picks `review` and `default`. A session type without
+  // one, or whose profile is gone, uses `default`'s, then Paseo's default [SES-01, SES-06].
+  profiles: z.partialRecord(z.union([SessionKind, z.literal("default")]), z.string()).default({}),
   // Replaces a built-in prompt template [SES-04].
   prompts: z.partialRecord(SessionKind, z.string()).default({}),
   // Where an issue repo's code lives, "owner/name" -> "owner/name", for issues kept apart from the code [SES-07].

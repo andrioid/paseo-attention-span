@@ -32,6 +32,7 @@ import { keySet, uniqueKeys } from "../shared/names";
 import { itemOfSession } from "../shared/item-sessions";
 import { closedBranches } from "../shared/linked-sessions";
 import { newestGroups } from "../shared/wrap-up";
+import type { ProfileRole } from "../shared/providers";
 
 export type { Change } from "./source-feeds";
 
@@ -528,6 +529,11 @@ export class AttentionService {
   async setOnlyQuestionsWait(on: boolean): Promise<void> {
     this.configure(await this.port.store.saveOnlyQuestionsWait(on));
     await this.refresh("live");
+  }
+
+  // The agent profile sessions use [SES-01]. Nothing shown changes, so nothing is fetched.
+  async setProfile(role: ProfileRole, profileId: string | null): Promise<void> {
+    this.configure(await this.port.store.saveProfile(role, profileId));
   }
 
   // Next up's filter, each answered with the view, so a refresh that read the old ticks can't undo them [NXT-03, NXT-09, FRESH-04].

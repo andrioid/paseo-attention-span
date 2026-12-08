@@ -1,4 +1,4 @@
-import { usePaseo } from "@getpaseo/plugin/client";
+import { usePaseo, useRpc } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Text, View } from "react-native";
@@ -6,9 +6,10 @@ import { AttentionConfig } from "../shared/config";
 import { chooseLabel, chosenAt, type ChecklistLine, checklistIntro, coverageTitle, everyHostOff, type Help, hostLines, projectsLine } from "../shared/hosts";
 import type { SetupStatus } from "../shared/setup";
 import { useHostSwitch } from "./data";
-import { listProfiles, remoteProjects } from "./sessions";
+import { remoteProjects } from "./sessions";
+import { type AgentChoices, PROFILE_ROLES, roleUses } from "../shared/providers";
+import * as rpc from "../shared/rpc";
 import { Button, useHelp, useStyles } from "./ui";
-import { sameName } from "../shared/names";
 
 type Line = Omit<ChecklistLine, "help"> & {
   action?: { label: string; busy?: boolean; onPress: () => void };
@@ -34,7 +35,8 @@ export function SetupChecklist({
   const paseo = usePaseo();
   const toast = useToast();
   const projects = useQuery({ queryKey: ["attention-span", "projects"], queryFn: () => remoteProjects(paseo) });
-  const profiles = useQuery({ queryKey: ["attention-span", "profiles"], queryFn: () => listProfiles(paseo) });
+  const fetchChoices = useRpc(rpc.agentChoices);
+  const choices = useQuery({ queryKey: ["attention-span", "agent-choices"], queryFn: () => fetchChoices({}) });
   const { config } = status;
   const getHelp = useHelp();
   const { switchHost, taps } = useHostSwitch();
@@ -65,13 +67,7 @@ export function SetupChecklist({
         projects.data.map(({ repo }) => repo),
       ),
     );
-  if (profiles.data)
-    lines.push(
-      agentLine(
-        profiles.data.map((profile) => profile.name),
-        (loaded ?? AttentionConfig.parse({})).profiles,
-      ),
-    );
+  if (choices.data) lines.push(agentLine(choices.data, (loaded ?? AttentionConfig.parse({})).profiles, openSettings));
 
   return (
     <View style={{ gap: 16 }}>
@@ -108,17 +104,14 @@ function Mark({ state }: { state: Line["state"] }) {
   return <Text style={{ color, fontSize: 15, fontWeight: "700", width: 16, textAlign: "center" }}>{glyph}</Text>;
 }
 
-// Which agent sessions will use: the profile named for the session type, then "default", then Paseo's defaults [SES-06].
-function agentLine(names: string[], profiles: AttentionConfig["profiles"]): Line {
-  const has = (name: string) => names.some((candidate) => sameName(candidate, name));
-  const fallback = has(profiles.default) ? `the ${profiles.default} profile` : "Paseo's default agent";
-  const review = has(profiles.review ?? "") ? `the ${profiles.review} profile` : fallback;
-  if (!has(profiles.default) && !has(profiles.review ?? ""))
-    return {
-      key: "agent",
-      state: "optional",
-      title: "Sessions use Paseo's default agent",
-      detail: `Add an agent profile named ${profiles.review} for reviews, or ${profiles.default} for every session.`,
-    };
-  return { key: "agent", state: "done", title: `Reviews use ${review}; other sessions use ${fallback}` };
+// Which agent sessions will use: the profiles picked in Settings, else Paseo's default as it is now; one that's gone is said
+// [SES-01, SES-06].
+function agentLine(choices: AgentChoices, chosen: AttentionConfig["profiles"], openSettings?: () => void): Line {
+  const [review, rest] = PROFILE_ROLES.map((role) => roleUses(choices, chosen, role));
+  const gone = [...new Set([review.gone, rest.gone].filter((name) => name !== null))];
+  const detail = gone.length ? `${gone.join(" and ")} ${gone.length > 1 ? "are" : "is"} no longer a Paseo profile.` : undefined;
+  const action = openSettings ? { label: "Pick profiles", onPress: openSettings } : undefined;
+  if (!chosen.review && !chosen.default)
+    return { key: "agent", state: "optional", title: `Sessions use ${choices.paseoDefault}`, detail: "Pick an agent profile for reviews and for other sessions in Settings.", action };
+  return { key: "agent", state: gone.length ? "missing" : "done", title: `Reviews use ${review.uses}; other sessions use ${rest.uses}`, detail, action: gone.length ? action : undefined };
 }

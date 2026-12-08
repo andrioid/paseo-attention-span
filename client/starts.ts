@@ -78,7 +78,7 @@ export interface NewIssueStart {
   codeRepo: string;
   checkout: RemoteProject;
   message: string;
-  // The agent profile picked; null for the default.
+  // The agent profile picked; null for Paseo's default.
   profile: string | null;
   // Where the sheet was asked for from, and whether that session's last messages go along.
   request: { workspaceId?: string; agentId?: string };
@@ -96,7 +96,7 @@ export function newIssueStart(paseo: Paseo, calls: Pick<Rpcs, "readyProviders" |
     const source = request.agentId && withContext ? await sourceSession(paseo, request.agentId, from) : null;
     const title = newIssueTitle(repo, newIssueTag());
     const prompt = newIssuePrompt({ message, repo, provider: providerAt(repo, view.hosts) ?? undefined, codeRepo, dir, source, title });
-    const { agent: agentConfig } = await resolveAgentConfig(paseo, sessions, providersOf(calls), "start", view.config, profile ?? undefined);
+    const { agent: agentConfig } = await resolveAgentConfig(paseo, sessions, providersOf(calls), "start", view.config, profile);
     const workspace = here && request.workspaceId ? undefined : await sessions.openWorkspace(checkout.rootPath);
     const agent = await sessions.createAgent(workspace?.id ?? request.workspaceId!, {
       config: agentConfig,

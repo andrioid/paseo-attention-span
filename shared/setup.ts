@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { AttentionView } from "./attention";
-import type { FieldRole } from "./config";
+import type { AttentionConfig, FieldRole } from "./config";
 import type { OtherProvider, ProviderId } from "./identity";
 
 // What getting started needs, for the setup checklist [SET-01] and the settings screen [SRC-02].
@@ -24,6 +24,8 @@ export interface ConfigStatus extends Chosen, Partial<Record<OtherProvider, Chos
   followThreads: boolean;
   // A tag waits only if it asks a question [WAI-01].
   onlyQuestionsWait: boolean;
+  // The agent profile sessions use, by id or name as config.json has it [SES-01].
+  profiles: AttentionConfig["profiles"];
 }
 
 // A host's CLI.
