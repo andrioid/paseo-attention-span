@@ -34,7 +34,7 @@ To try the unreleased latest from `main` instead of the registry release: `paseo
 
 ## Release
 
-Run the Release workflow and pick `attention-span`: see the root [CONTRIBUTING.md](../../CONTRIBUTING.md#release). Its tags are `attention-span@<version>`; releases up to 0.9.0 were tagged `v<version>`.
+Run the Release workflow and pick `attention-span`: see the root [CONTRIBUTING.md](../../CONTRIBUTING.md#release). Its tags are `attention-span@<version>`; releases up to 0.11.0 were tagged `v<version>`.
 
 The registry checks npm twice a day and updates the listing through its own review, so a release needs nothing else.
 
