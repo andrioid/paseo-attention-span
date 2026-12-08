@@ -1,7 +1,8 @@
 import { type PluginClientContext, type PluginScreenProps, type PluginSidebarItemProps, useHosts } from "@getpaseo/plugin/client";
 import { SidebarRow } from "@getpaseo/plugin/client/ui";
 import { Text, View } from "react-native";
-import { AttentionScreen, copyParams } from "./client/attention-screen";
+import { AttentionScreen } from "./client/attention-screen";
+import { copyParams } from "./client/copy-picks";
 import { CoverageSettings } from "./client/coverage-settings";
 import { useAttention } from "./client/data";
 import { returnFromFeedback } from "./client/feedback";

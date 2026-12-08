@@ -426,10 +426,9 @@ export function classify({ data, config, now, untold }: ClassifyInput): Attentio
   // One item per issue: my PRs grouped under the issue they work on [ATT-03]. Otherwise one per unit, led by its bottom PR.
   const issues = new Map<string, ItemRef & { work?: Work }>(Object.entries(data.issues));
   for (const pr of mine) for (const issue of pr.linkedIssues) issues.set(issue.key, issue);
-  // An issue assigned to me knows its kind from its type and labels, as Next up tells it; its title doesn't count, as the PR's
-  // title tells it better. PRs know only their title [ATT-25].
+  // An issue assigned to me knows its kind as Next up tells it; PRs know only their title [ATT-25].
   for (const issue of data.assigned) {
-    const work = workOf({ type: issue.type, labels: issue.labels, title: "" });
+    const work = workOf(issue);
     if (issues.has(issue.key) && work) issues.set(issue.key, { ...issues.get(issue.key)!, work });
   }
   const groups = new Map<string, { lead?: ItemRef; units: Unit[] }>();
@@ -552,8 +551,8 @@ export function underIssue(
   const { card: work } = cards.find(({ card }) => card.section === section) ?? cards[0];
   const names = [...new Set(cards.flatMap(({ card }) => card.named?.names ?? []))];
   const changes = [...cards.flatMap(({ card }) => changesOn(card)), ...(own ? [{ key: lead.key, section: own.section, othersActivityAt: own.othersActivityAt }] : [])];
-  // The issue's kind where it's known, else what the PR its actions apply to says of itself [ATT-25].
-  const kind = lead.work ?? work.work;
+  // The issue's kind from its type or labels, else what the PR its actions apply to says of itself, else the issue's title [ATT-25].
+  const kind = lead.work && !lead.work.byTitle ? lead.work : (work.work ?? lead.work);
   return {
     ...led(lead, "issue", section),
     ...(kind ? { work: kind } : {}),

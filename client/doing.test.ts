@@ -4,6 +4,7 @@ import { openLabels, copiesLink, sessionSignal, sheetPlan, waitChips } from "../
 import { placeText } from "../shared/places";
 import { archiveAllClean, confirmArchive, pressArchive, wrapItems } from "../shared/wrap-up";
 import { doingCopy } from "../shared/doing-report";
+import { copyParams } from "./copy-picks";
 import { agent, changeModel, conversationModel, endedModel, issueModel, mergedChangeModel, messageModel, paseoAgent, personAt, startedAgent } from "../shared/test-builders";
 import type { Change, Conversation, Message, ReferencedIssue } from "../server/model";
 import { mockAdapter, type MockHas, mockHost } from "../server/mock/source";
@@ -438,12 +439,24 @@ describe("what I'm up to", () => {
     expect(lines[0]).toBe(`- 🚀 [fix: export](${issue.url})`);
   });
 
-  it("ATT-25: an unclaimed issue on another host that leads my PR doesn't lend it its kind", async () => {
+  it.each([
+    ["an unclaimed issue, whatever its type", "unclaimed", { title: "Export breaks", type: "Bug" }],
+    ["an issue assigned to me known only by its title", "assigned", { title: "fix: export" }],
+  ] as const)("ATT-25: on another host, %s leading my PR leaves the PR's title to tell its kind", async (_what, list, fields) => {
     const JIRA = "jira.example.com";
-    const bug = issueModel(`${JIRA}/OPS-87`, { title: "Export breaks", url: "https://jira.example.com/browse/OPS-87", type: "Bug" });
-    const h = await onMock({ mine: [pr(101, { head: "feature/OPS-87", title: "feat: export" })] }, { mocks: (clock) => [issuesHost(JIRA, { unclaimed: [bug] }, clock)] });
+    const issue = issueModel(`${JIRA}/OPS-87`, { url: "https://jira.example.com/browse/OPS-87", ...fields });
+    const h = await onMock({ mine: [pr(101, { head: "feature/OPS-87", title: "feat: export" })] }, { mocks: (clock) => [issuesHost(JIRA, { [list]: [issue] }, clock)] });
     await settle();
-    expect(doingCopy(await now(h.service), []).text).toBe(`- 🚀 [Export breaks](${bug.url})\n  - [feat: export](${pr(101).url})`);
+    expect(doingCopy(await now(h.service), []).text).toBe(`- 🚀 [${issue.title}](${issue.url})\n  - [feat: export](${pr(101).url})`);
+  });
+
+  it("ATT-25: ⌘K's Copy doing copies on Doing once its sessions are known, once per pick, and says what it copied", async () => {
+    const a = await app({ has: { live: { mine: [mine(1, "fix: crash on save", { checks: "failing" })] } } });
+    const picked = copyParams("copyDoing");
+    expect(a.pick(picked)).toBeNull();
+    await a.listSessions();
+    expect(a.pick(picked)).toEqual({ tab: "doing", text: `- 🐞 [fix: crash on save](${url(1)})`, said: "Copied 1 link of what you're doing" });
+    expect(a.pick(picked)).toBeNull();
   });
 
   it("ATT-25: an issue I started is copied once it's assigned to me, not one I'm only investigating", async () => {

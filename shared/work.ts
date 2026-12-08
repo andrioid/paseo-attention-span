@@ -5,6 +5,8 @@ export type WorkKind = "bug" | "feature" | "epic" | "debt" | "task";
 export interface Work {
   name: string;
   kind?: WorkKind;
+  // Told only by a title like "fix: …": in Doing an issue's PR says it better [ATT-25].
+  byTitle?: true;
 }
 
 export const WORK_EMOJI: Record<WorkKind, string> = { bug: "🐞", feature: "🚀", epic: "🏔️", debt: "🧾", task: "🔧" };
@@ -83,7 +85,7 @@ export function workOf({ type, labels = [], title }: { type?: string | null; lab
   if (best) return known(best);
   const prefix = /^\s*([a-z]+)(?:\([^)]*\))?!?:\s/i.exec(title)?.[1].toLowerCase();
   const prefixed = prefix ? PREFIXES.get(prefix) : undefined;
-  return prefixed ? known(prefixed) : undefined;
+  return prefixed ? { ...known(prefixed), byTitle: true } : undefined;
 }
 
 // What leads an item's copied line: its kind's emoji, a PR's own mark, or nothing.
