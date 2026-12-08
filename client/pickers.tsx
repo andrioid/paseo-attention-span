@@ -13,7 +13,8 @@ import { asksTeams } from "../shared/words";
 import { wordsAt } from "../shared/systems";
 import * as rpc from "../shared/rpc";
 import type { OptionsChoice, OptionsSpec } from "./item-actions";
-import { agentDefaults, branchWorkspaces, findCheckout, listProfiles, noProjectMessage, projectsFor, useStartRpcs } from "./sessions";
+import { configuredProfile } from "../shared/providers";
+import { paseoDefaultName, branchWorkspaces, findCheckout, listProfiles, noProjectMessage, projectsFor, useStartRpcs } from "./sessions";
 import { useAttention } from "./data";
 import { usePlaces } from "./places";
 import { useSessionSource } from "./session-source";
@@ -152,26 +153,26 @@ export function SessionOptions({
   const options = useQuery({
     queryKey: ["attention-span", "options", itemKey, kind],
     queryFn: async () => {
-      const [{ context }, profiles, checkout, defaults] = await Promise.all([
+      const [{ context }, profiles, checkout, paseoDefault] = await Promise.all([
         fetchContext({ kind, target }),
         listProfiles(paseo),
         findCheckout(paseo, config, target, defaultBranch),
         // Without a ready provider, still show the options; starting reports the error.
-        agentDefaults(paseo, sessionSource!, fetchProviders, kind, config),
+        paseoDefaultName(sessionSource!, fetchProviders),
       ]);
       const workspaces = checkout.project ? await branchWorkspaces(paseo, checkout.project.projectId, checkoutPr(kind, target).head) : [];
-      return { prompt: renderPrompt(kind, target, context, config, view?.hosts), profiles, checkout, workspaces, ...defaults };
+      return { prompt: renderPrompt(kind, target, context, config, view?.hosts), profiles, checkout, workspaces, paseoDefault };
     },
     staleTime: 60_000,
     enabled: !!sessionSource,
   });
   const [workspaceId, setWorkspaceId] = useState<string>();
-  // Untouched, the profile config.json gives this session type is picked; null is Paseo's default.
+  // Untouched, the profile config.json gives this session type now is picked; null is Paseo's default.
   const [picked, setProfileId] = useState<string | null>();
   const [prompt, setPrompt] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const data = options.data;
-  const profileId = picked === undefined ? (data?.profileId ?? null) : picked;
+  const profileId = picked === undefined ? ((data && configuredProfile(data.profiles, config.profiles, kind)?.id) ?? null) : picked;
 
   async function start() {
     if (!data) return;

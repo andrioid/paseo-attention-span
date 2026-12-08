@@ -284,16 +284,9 @@ export async function resolveAgentConfig(
   return chooseAgent(profile, providers);
 }
 
-// What a session's choices start on: the profile config.json gives it, if it's there, and what Paseo's default is now [SES-02].
-export async function agentDefaults(
-  paseo: Paseo,
-  source: SessionSource,
-  fetchProviders: FetchProviders,
-  kind: SessionKind,
-  config: AttentionConfig,
-): Promise<{ profileId: string | null; paseoDefault: string }> {
-  const [{ config: daemon }, providers] = await Promise.all([paseo.config.get(), (source.readyProviders?.() ?? fetchProviders()).catch(() => [])]);
-  return { profileId: configuredProfile(daemon.agentProfiles ?? [], config.profiles, kind)?.id ?? null, paseoDefault: paseoDefault(providers) };
+// What Paseo's default is now, as a session's choices offer it [SES-02, SES-06].
+export async function paseoDefaultName(source: SessionSource, fetchProviders: FetchProviders): Promise<string> {
+  return paseoDefault(await (source.readyProviders?.() ?? fetchProviders()).catch(() => []));
 }
 
 function slug(text: string): string {
