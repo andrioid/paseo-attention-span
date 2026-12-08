@@ -13,7 +13,7 @@ import { createStore, DIR, OLD_DIR } from "./server/store";
 import { fixtureUpdates, paseoUpdates, UpdateCheck } from "./server/update";
 import type { AttentionView, Chip, SourceAction, Target } from "./shared/attention";
 import { GITHUB_HOST, itemKey } from "./shared/identity";
-import { paseoDefault, readyProviders } from "./shared/providers";
+import { paseoAgent, paseoDefault, readyProviders } from "./shared/providers";
 import * as rpc from "./shared/rpc";
 
 export default function contribute(server: PluginServerContext) {
@@ -160,7 +160,8 @@ export default function contribute(server: PluginServerContext) {
   server.handle(rpc.readyProviders, async (_input, { paseo }) => ({ providers: readyProviders((await paseo.providers.snapshot()).entries) }));
   server.handle(rpc.agentChoices, async (_input, { paseo }) => {
     const [{ config }, { entries }] = await Promise.all([paseo.config.get(), paseo.providers.snapshot()]);
-    return { profiles: (config.agentProfiles ?? []).map(({ id, name }) => ({ id, name })), paseoDefault: paseoDefault(readyProviders(entries)) };
+    const ready = readyProviders(entries);
+    return { profiles: (config.agentProfiles ?? []).map(({ id, name }) => ({ id, name })), paseoDefault: paseoDefault(ready), paseoAgent: paseoAgent(ready) };
   });
   server.handle(rpc.sessionContext, ({ kind, target }) => ready(async () => ({ context: contextText(await attention.source(target.repo).sessionContext(kind, target)) })));
 
