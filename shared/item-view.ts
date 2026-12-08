@@ -23,7 +23,7 @@ import {
 } from "./attention";
 import { summarizeRerun } from "./checks";
 import { nextUpSources, type SessionKind } from "./config";
-import { ago } from "./format";
+import { ago, linkList } from "./format";
 import { nextUpFilter } from "./next-up-filter";
 import { ACTION_SESSION } from "./prompts";
 import { isProject } from "./identity";
@@ -260,10 +260,17 @@ export function waitChips(item: Item, inWaiting: boolean, tooLongDays: number, n
 }
 
 // "Review 2h", "Question 3d": why and how long, to lead a line in a nudge [WAI-03].
-export function nudgeLead(item: Item, now = new Date()): string | undefined {
+function nudgeLead(item: Item, now = new Date()): string | undefined {
   if (!item.wait) return undefined;
   const { reason, since } = item.wait;
   return reason ? `${reason[0].toUpperCase()}${reason.slice(1)} ${ago(since, now)}` : ago(since, now);
+}
+
+// A nudge's list: each line led by why and how long, linking what the person is asked to do. A review is of the PR, even
+// on a card its issue leads [WAI-03].
+export function nudgeList(items: Item[], now = new Date()): string {
+  const linked = (item: Item) => (item.wait?.reason?.endsWith("review") && item.target.kind === "pr" ? item.target : item);
+  return linkList(items.map((item) => ({ title: linked(item).title, url: linked(item).url, lead: nudgeLead(item, now) })));
 }
 
 // In a Waiting group, the card names whom else it waits on; the group names one [WAI-02].

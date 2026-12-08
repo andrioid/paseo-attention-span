@@ -5,12 +5,12 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 import { liftActive, type NewHost, type Section, type SectionId, SECTIONS, TAB_FEED, type TabId, type WaitingGroup, waitingKey } from "../shared/attention";
 import { inProgressEntries, type StartedIssue, withInProgress } from "../shared/in-progress";
 import { nextUpSources, sourceRepo } from "../shared/config";
-import { ago, linkList } from "../shared/format";
+import { ago } from "../shared/format";
 import { historyClear, isClear, nextUpClear, waitingClear } from "../shared/still";
 import { type FeedbackKind, themeName } from "../shared/feedback";
 import { blocks, hostNotice, waitHint } from "../shared/hosts";
 import { archiveAllClean, unreadChanges, wrapItems } from "../shared/wrap-up";
-import { nudgeLead, tabCounts } from "../shared/item-view";
+import { nudgeList, tabCounts } from "../shared/item-view";
 import { waitingName } from "../shared/places";
 import { useAttention, useScreenOpened, useSetup } from "./data";
 import type { IconName } from "./icons";
@@ -404,7 +404,7 @@ function Waiting({ groups, actions }: { groups: WaitingGroup[]; actions: Actions
     const { who, items } = group;
     const links = `${items.length} link${items.length === 1 ? "" : "s"}`;
     const name = who && waitingName(who, groups);
-    const nudge = (name: string) => copy(linkList(items.map((item) => ({ ...item, lead: nudgeLead(item) }))), `Copied ${links} for ${name}`);
+    const nudge = (name: string) => copy(nudgeList(items), `Copied ${links} for ${name}`);
     return (
       <View key={who ? waitingKey(who) : "nobody"}>
         <SectionHeader

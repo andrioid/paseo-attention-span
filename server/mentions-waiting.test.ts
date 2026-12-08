@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type AttentionView, type Item, liftActive } from "../shared/attention";
-import { linkList } from "../shared/format";
-import { alsoWaitingOn, nudgeLead } from "../shared/item-view";
+import { alsoWaitingOn, nudgeList } from "../shared/item-view";
 import { waitingClear } from "../shared/still";
 import { agent, changeModel, conversationModel, messageModel, personAt, sheetActions, sheetDetail } from "../shared/test-builders";
 import type { Change, Conversation, Message, Person } from "./model";
@@ -138,7 +137,14 @@ describe("Waiting", () => {
     const view = await shown({ mine: [pr(5, 2 / 24, [bob, alice], { title: "Retire v1", url: "https://x/5" }), pr(7, 5 / 24, [bob], { title: "Round prices", url: "https://x/7" })] });
     const group = view.waiting.find((one) => one.who?.login === "bob")!;
     expect(alsoWaitingOn(card(view, 5)!, group.who ?? undefined)).toEqual(["alice"]);
-    expect(linkList(group.items.map((item) => ({ ...item, lead: nudgeLead(item, new Date(START)) })))).toBe("- Review 5h: [Round prices](https://x/7)\n- Review 2h: [Retire v1](https://x/5)");
+    expect(nudgeList(group.items, new Date(START))).toBe("- Review 5h: [Round prices](https://x/7)\n- Review 2h: [Retire v1](https://x/5)");
+  });
+
+  it("WAI-03: a review on a card its issue leads copies the pull request's link, not the issue's", async () => {
+    const issue = { key: key(90), repo: REPO, number: 90, title: "Issue 90", url: "https://x/issues/90" };
+    const view = await shown({ mine: [pr(5, 2 / 24, [bob], { title: "Retire v1", url: "https://x/5", linkedIssues: [issue], closing: [key(90)] })] });
+    const group = view.waiting.find((one) => one.who?.login === "bob")!;
+    expect([numbers(group.items), nudgeList(group.items, new Date(START))]).toEqual([[90], "- Review 2h: [Retire v1](https://x/5)"]);
   });
 
   it("WAI-04: Waiting is calm only once a refresh confirmed nothing waits, not after one that failed", async () => {
