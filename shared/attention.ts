@@ -296,7 +296,8 @@ export interface Item {
   mineAt?: string;
   // History only: when it merged or closed.
   closedAt?: string;
-  // History only: what kind of work it was, when that can be told [HIS-04].
+  // What kind of work it is, when that can be told: in History from its labels too, in Doing from what the live lists
+  // already have, an issue assigned to me or a PR's title [HIS-04, ATT-25].
   work?: Work;
   // History only: an issue closed as not planned, kept out of the copied week [HIS-03].
   notPlanned?: true;

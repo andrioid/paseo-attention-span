@@ -7,6 +7,7 @@ import * as rpc from "../shared/rpc";
 import { type SessionEntries, sessionsOf } from "../shared/session-cache";
 import { unreadChanges, wrapItems } from "../shared/wrap-up";
 import { withInProgress } from "../shared/in-progress";
+import { doingCopy } from "../shared/doing-report";
 import { tabCounts } from "../shared/item-view";
 import { historyClear, isClear, nextUpClear, waitingClear } from "../shared/still";
 import type { Adapter } from "../server/source";
@@ -230,7 +231,9 @@ export async function app({ config = {}, projects = ["acme/shop"], adapters = []
         history: historyClear(shownView, notes.length, failed),
         next: nextUpClear(shown, failed),
       };
-      return { wrap, started: shown.started, notes, counts: tabCounts(shown, wrap), calm };
+      // What Doing's copy button copies [ATT-25].
+      const upTo = doingCopy(shownView.doing, shown.started, agents);
+      return { wrap, started: shown.started, notes, counts: tabCounts(shown, wrap), calm, upTo };
     },
     // Holds the next request for `method` until the returned release: before the server has it, or its answer on the way
     // back, as a slow connection would.

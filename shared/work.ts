@@ -91,5 +91,14 @@ export function workEmoji(item: { kind: "pr" | "issue"; work?: Work }): string |
   return item.work?.kind ? WORK_EMOJI[item.work.kind] : item.kind === "pr" ? PR_EMOJI : undefined;
 }
 
+// The copy's order, so a long list skims by kind: epics and features first, then the rest of the kinds it knows, then issue
+// types it doesn't, then issues of no kind, and the PRs led by 🔀 last [HIS-03, ATT-25].
+const COPY_ORDER: WorkKind[] = ["epic", "feature", "bug", "debt", "task"];
+export function copyRank(item: { kind: "pr" | "issue"; work?: Work }): number {
+  if (item.work?.kind) return COPY_ORDER.indexOf(item.work.kind);
+  if (item.kind === "pr") return COPY_ORDER.length + 2;
+  return item.work ? COPY_ORDER.length : COPY_ORDER.length + 1;
+}
+
 // Chips are plain words like every other chip; the emoji are for the copied lines.
 export const workChip = (work: Work) => ({ text: work.name, tone: "neutral" as const });

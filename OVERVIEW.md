@@ -18,6 +18,8 @@ Every item has one main button that matches why it's there: Reply, Review, Fix C
 
 ![An item's actions](docs/screenshots/desktop-dark-doing-sheet.png)
 
+When someone asks what you're up to, the copy icon at the top of Doing gives you your own work as a Markdown list, tagged by kind like History's. Reviews and replies stay out of it.
+
 Mentions clear when you reply or react (Bitbucket has no reactions, so there it's a reply). Team mentions don't count, because "@everyone-in-backend" isn't really a question for *me*. If something's just an FYI, dismiss it.
 
 ## Waiting

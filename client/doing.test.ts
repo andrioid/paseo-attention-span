@@ -389,3 +389,46 @@ describe("asking to close an issue", () => {
     expect(asked(await live)).toEqual([[12, [901]]]);
   });
 });
+
+// What I'm up to: my own work in Doing as one Markdown list, in the app as Doing's copy button copies it [ATT-25].
+describe("what I'm up to", () => {
+  const url = (number: number, kind = "pull") => `https://github.com/acme/shop/${kind}/${number}`;
+  const mine = (number: number, title: string, fields: Partial<Change> = {}) => pr(number, { title, url: url(number), ...fields });
+  const upTo = async (live: MockHas["live"], begin: (a: App) => void = () => {}) => {
+    const a = await app({ has: { live } });
+    begin(a);
+    await a.listSessions();
+    return a.screen().upTo.text.split("\n");
+  };
+
+  it("ATT-25: copies my own work led and sorted by kind, the latest I touched first within one; not reviews, replies or answers", async () => {
+    const lines = await upTo({
+      mine: [
+        mine(1, "fix: crash on save", { checks: "failing", pushedAt: daysAgo(3), lastCommitAt: daysAgo(3) }),
+        mine(2, "Bump deps", { decision: "approved" }),
+        mine(3, "feat: dark mode", { draft: true }),
+        mine(4, "fix: rounding", { pushedAt: daysAgo(1.5), lastCommitAt: daysAgo(1.5), decision: "changes_requested", reviews: [{ by: alice, state: "changes_requested", at: daysAgo(1) }] }),
+      ],
+      reviews: [pr(9, { author: alice, title: "Their work", url: url(9) })],
+      mentions: [thread(80, alice, [said(alice, "@me can you check?", 0.5)])],
+    });
+    expect(lines).toEqual([`- 🚀 [feat: dark mode](${url(3)})`, `- 🐞 [fix: rounding](${url(4)})`, `- 🐞 [fix: crash on save](${url(1)})`, `- 🔀 [Bump deps](${url(2)})`]);
+  });
+
+  it("ATT-25: an issue leads with the kind it has as assigned to me, its open PRs under it; a stack's bottom PR leads its others", async () => {
+    const issue = { ...issue50, url: url(50, "issues") };
+    const lines = await upTo({
+      mine: [mine(1, "Part one", { linkedIssues: [issue], checks: "failing" }), mine(4, "Stack base", { head: "a" }), mine(5, "Stack top", { head: "b", base: "a" })],
+      assigned: [issueModel(key(50), { title: "Issue 50", url: issue.url, labels: ["bug"] })],
+    });
+    expect(lines).toEqual([`- 🐞 [Issue 50](${issue.url})`, `  - [Part one](${url(1)})`, `- 🔀 [Stack base](${url(4)})`, `  - [Stack top](${url(5)})`]);
+  });
+
+  it("ATT-25: an issue I started is copied once it's assigned to me, not one I'm only investigating", async () => {
+    const lines = await upTo(
+      { assigned: [issueModel(key(6), { title: "Mine", url: url(6, "issues"), type: "Feature" })], unclaimed: [issueModel(key(7), { title: "Not mine", url: url(7, "issues") })] },
+      (a) => a.paseo.agents.push(startedAgent("s6", key(6), "start"), startedAgent("s7", key(7), "start")),
+    );
+    expect(lines).toEqual([`- 🚀 [Mine](${url(6, "issues")})`]);
+  });
+});

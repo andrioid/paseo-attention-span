@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { liftActive, type NewHost, type Section, type SectionId, SECTIONS, TAB_FEED, type TabId, type WaitingGroup, waitingKey } from "../shared/attention";
 import { inProgressEntries, type StartedIssue, withInProgress } from "../shared/in-progress";
+import { doingCopy } from "../shared/doing-report";
 import { nextUpSources, sourceRepo } from "../shared/config";
 import { ago } from "../shared/format";
 import { historyClear, isClear, nextUpClear, waitingClear } from "../shared/still";
@@ -82,6 +83,7 @@ function AttentionList({
 }: Pick<PluginScreenProps, "navigation" | "params"> & { openSettings?: () => void; device: Omit<FeedbackScreen, "tab" | "refreshError"> }) {
   const styles = useStyles();
   const toast = useToast();
+  const copy = useCopy();
   const attention = useAttention();
   useScreenOpened();
   const agents = useSessions(attention.data);
@@ -158,6 +160,8 @@ function AttentionList({
   const pressed = attention.isRefreshing(TAB_FEED[tab]);
   const refreshing = feed.refreshing || attention.isFetching || pressed;
   const counts = tabCounts(shown, wrap);
+  // What I'm up to, to paste when asked [ATT-25].
+  const upTo = doingCopy(view.doing, shown.started, agentsNow);
   // Hosts that asked to be asked nothing for a while, beside ⟳ [GH-01].
   const limit = waitHint(feed);
 
@@ -181,6 +185,18 @@ function AttentionList({
           ))}
         </View>
         <View style={[styles.row, { gap: 16 }]}>
+          {tab === "doing" && upTo.links > 0 ? (
+            <Hint text="Copy what I'm up to" inline delayMs={BUTTON_HINT_DELAY_MS}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Copy what I'm up to"
+                onPress={() => copy(upTo.text, `Copied ${upTo.links} link${upTo.links === 1 ? "" : "s"} of what you're up to`)}
+                style={{ padding: 8, margin: -8 }}
+              >
+                <TablerIcon name="copy" size={16} />
+              </Pressable>
+            </Hint>
+          ) : null}
           {limit ? (
             <Hint text={limit} inline below>
               <View accessibilityRole="image" accessibilityLabel={limit} style={{ marginRight: -8 }}>
