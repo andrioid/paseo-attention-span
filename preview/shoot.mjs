@@ -191,18 +191,19 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
     await settled();
   };
   // From one section's header to the next's.
-  const band = async (from, to) => {
+  // Ends above `to`, or `below` px past its top to take it in.
+  const band = async (from, to, below = 0) => {
     const header = (title) => page.locator(`text=/^${title}/ >> visible=true`).first();
     await header(from).scrollIntoViewIfNeeded();
     await settled();
     const y = Math.max(0, Math.floor((await header(from).boundingBox()).y) - 24);
-    const end = Math.ceil((await header(to).boundingBox()).y) - 16;
+    const end = Math.ceil((await header(to).boundingBox()).y) - 16 + below;
     // Just the list's column, with even margins: the sidebar on desktops is 320 px wide.
     const sidebar = layout.isMobile ? 0 : 320;
     const x = Math.max(sidebar, Math.floor((await header(from).boundingBox()).x) - 48);
     return { x, y, width: layout.viewport.width - x - (x - sidebar), height: Math.min(end - y, MAX_HEIGHT) };
   };
-  const bandShot = (name, from, to) => capture(name, () => band(from, to));
+  const bandShot = (name, from, to, below) => capture(name, () => band(from, to, below));
   // A phone's bottom sheet has no Escape; its × closes it. Matched exactly, as a sheet's "Close #152" or a card's "Close #152
   // as completed" would otherwise match, and previews' GitHub writes now succeed [FRESH-04].
   const closeModal = async () => {
@@ -270,7 +271,8 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
     // My drafts and the issues I started, one of them on someone else's issue Next up doesn't know [PRS-05, SES-11].
     "in-progress": async () => {
       await tab("Doing");
-      await bandShot("doing-in-progress", "In progress", "Enjoying Attention Span");
+      // Down to the line below Doing, with Copy doing on it [ATT-25].
+      await bandShot("doing-in-progress", "In progress", "Enjoying Attention Span", 56);
     },
     // Every case Wrap up has: taken over, a review's, several sessions, and worktrees that stayed [ATT-22].
     "wrap-all": async () => {

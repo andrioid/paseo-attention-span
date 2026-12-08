@@ -23,7 +23,7 @@ import {
 import { type AttentionConfig, FIELD_ROLES, type MergeMethod, nextUpField } from "../shared/config";
 import { ago, daysSince } from "../shared/format";
 import { GITHUB_HOST, issueName, issueNames } from "../shared/identity";
-import { workChip, workOf } from "../shared/work";
+import { type Work, workChip, workOf } from "../shared/work";
 import { excerpt, plainText } from "./markdown";
 import { type Change, type Conversation, type HistoryData, type Issue, type ItemRef, type LiveData, type Message, type Person, samePerson } from "./model";
 import { issueFor } from "./references";
@@ -424,8 +424,13 @@ export function classify({ data, config, now, untold }: ClassifyInput): Attentio
   });
 
   // One item per issue: my PRs grouped under the issue they work on [ATT-03]. Otherwise one per unit, led by its bottom PR.
-  const issues = new Map(Object.entries(data.issues));
+  const issues = new Map<string, ItemRef & { work?: Work }>(Object.entries(data.issues));
   for (const pr of mine) for (const issue of pr.linkedIssues) issues.set(issue.key, issue);
+  // An issue assigned to me knows its kind as Next up tells it; PRs know only their title [ATT-25].
+  for (const issue of data.assigned) {
+    const work = workOf(issue);
+    if (issues.has(issue.key) && work) issues.set(issue.key, { ...issues.get(issue.key)!, work });
+  }
   const groups = new Map<string, { lead?: ItemRef; units: Unit[] }>();
   for (const unit of units) {
     const prs = unit.stack.map((pr) => ({ linked: pr.linkedIssues.map((issue) => issue.key), closing: pr.closing }));
@@ -440,8 +445,10 @@ export function classify({ data, config, now, untold }: ClassifyInput): Attentio
     const [bottom] = stack;
     // Branches first, then titles, then descriptions.
     const names = [...new Set([...[...own.map((pr) => pr.head), ...own.map((pr) => pr.title)].flatMap(issueNames), ...own.flatMap((pr) => pr.describes ?? [])])];
+    const work = workOf({ title: bottom.title });
     return {
       ...led(bottom, "pr", unit.section, bottom.draft),
+      ...(work ? { work } : {}),
       chips: unit.chips,
       person: unit.person,
       waitingOn: unit.waitingOn,
@@ -535,13 +542,20 @@ const led = ({ key, repo, number, title, url }: ItemRef, kind: Item["kind"], sec
 
 // Cards as one, led by the issue they're for: the most urgent section wins, with its actions and chips, and all their changes
 // are listed beneath [ATT-03]. `own` is what the issue itself has on me, which it leads with. `rows` are each card's changes.
-export function underIssue(lead: ItemRef, cards: { card: Item; rows: SubRow[] }[], own?: Pick<Item, "section" | "person" | "actions" | "othersActivityAt"> & Partial<Pick<Item, "chips">>): Item {
+export function underIssue(
+  lead: ItemRef & { work?: Work },
+  cards: { card: Item; rows: SubRow[] }[],
+  own?: Pick<Item, "section" | "person" | "actions" | "othersActivityAt"> & Partial<Pick<Item, "chips">>,
+): Item {
   const section = [...cards.map(({ card }) => card.section), ...(own ? [own.section] : [])].sort((a, b) => rank(a) - rank(b))[0];
   const { card: work } = cards.find(({ card }) => card.section === section) ?? cards[0];
   const names = [...new Set(cards.flatMap(({ card }) => card.named?.names ?? []))];
   const changes = [...cards.flatMap(({ card }) => changesOn(card)), ...(own ? [{ key: lead.key, section: own.section, othersActivityAt: own.othersActivityAt }] : [])];
+  // The issue's kind from its type or labels, else what the PR its actions apply to says of itself, else the issue's title [ATT-25].
+  const kind = lead.work && !lead.work.byTitle ? lead.work : (work.work ?? lead.work);
   return {
     ...led(lead, "issue", section),
+    ...(kind ? { work: kind } : {}),
     chips: [...(work.kind === "pr" ? [chip(`${wordsOfKey(work.key).pr} ${wordsOfKey(work.key).sigil.pr}${work.number}`)] : []), ...work.chips, ...(own?.chips ?? [])],
     person: own?.person ?? work.person,
     waitingOn: work.waitingOn,

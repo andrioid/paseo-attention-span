@@ -5,12 +5,12 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 import { liftActive, type NewHost, type Section, type SectionId, SECTIONS, TAB_FEED, type TabId, type WaitingGroup, waitingKey } from "../shared/attention";
 import { inProgressEntries, type StartedIssue, withInProgress } from "../shared/in-progress";
 import { nextUpSources, sourceRepo } from "../shared/config";
-import { ago, linkList } from "../shared/format";
+import { ago } from "../shared/format";
 import { historyClear, isClear, nextUpClear, waitingClear } from "../shared/still";
 import { type FeedbackKind, themeName } from "../shared/feedback";
 import { blocks, hostNotice, waitHint } from "../shared/hosts";
 import { archiveAllClean, unreadChanges, wrapItems } from "../shared/wrap-up";
-import { nudgeLead, tabCounts } from "../shared/item-view";
+import { nudgeList, tabCounts } from "../shared/item-view";
 import { waitingName } from "../shared/places";
 import { useAttention, useScreenOpened, useSetup } from "./data";
 import type { IconName } from "./icons";
@@ -25,6 +25,7 @@ import { NewIssueSheet, type NewIssueRequest, takeNewIssueRequest } from "./new-
 import { ViewPlaces } from "./places";
 import { useSessions } from "./sessions";
 import { History } from "./history";
+import { copyDoingPick, type CopyPick, takeCopyPick } from "./copy-picks";
 import { WrapUp } from "./wrap-up";
 import { SetupChecklist } from "./setup";
 import { FeedLine, UpdateNotice } from "./update";
@@ -82,6 +83,7 @@ function AttentionList({
 }: Pick<PluginScreenProps, "navigation" | "params"> & { openSettings?: () => void; device: Omit<FeedbackScreen, "tab" | "refreshError"> }) {
   const styles = useStyles();
   const toast = useToast();
+  const copy = useCopy();
   const attention = useAttention();
   useScreenOpened();
   const agents = useSessions(attention.data);
@@ -100,6 +102,17 @@ function AttentionList({
     if (request) setNewIssue(request);
   }, [newIssueAt]);
   const view = attention.data;
+  // Says what was copied, or that there was nothing.
+  const copyPick = ({ text, said }: CopyPick) => (text ? copy(text, said) : toast.show(said));
+  // ⌘K's Copy doing and Copy this week: each copies once what it copies is known [ATT-25, HIS-03].
+  const sessionsListed = agents.isSuccess ? agents.data : undefined;
+  useEffect(() => {
+    const pick = takeCopyPick(params, view, sessionsListed);
+    if (!pick) return;
+    // oxlint-disable-next-line react/set-state-in-effect -- a pick is taken once, across screens: a side effect, not for render
+    setTab(pick.tab);
+    copyPick(pick);
+  }, [params, view, sessionsListed]);
   // Only when something fails: is it setup, and what's missing [SET-01]?
   const failing = !!attention.error || !!view?.feeds.live.error;
   const setup = useSetup(failing);
@@ -158,6 +171,8 @@ function AttentionList({
   const pressed = attention.isRefreshing(TAB_FEED[tab]);
   const refreshing = feed.refreshing || attention.isFetching || pressed;
   const counts = tabCounts(shown, wrap);
+  // Copy doing on the line below Doing, so it adds no row; once the sessions are known, and only with something to copy [ATT-25].
+  const doingPick = tab === "doing" && sessionsListed ? copyDoingPick(view, sessionsListed) : null;
   // Hosts that asked to be asked nothing for a while, beside ⟳ [GH-01].
   const limit = waitHint(feed);
 
@@ -306,7 +321,7 @@ function AttentionList({
           {...act.issueActions}
         />
       ) : null}
-      <FeedbackLine onPress={() => setFeedback("sheet")} />
+      <FeedbackLine onPress={() => setFeedback("sheet")} onCopyDoing={doingPick?.text ? () => copyPick(doingPick) : undefined} />
       {feedback === "sheet" ? <FeedbackSheet agents={actions.agents} onOpenAgent={act.openAgent} onAsk={setFeedback} onClose={() => setFeedback(null)} /> : null}
       {feedback && feedback !== "sheet" ? (
         <FeedbackAsk
@@ -404,7 +419,7 @@ function Waiting({ groups, actions }: { groups: WaitingGroup[]; actions: Actions
     const { who, items } = group;
     const links = `${items.length} link${items.length === 1 ? "" : "s"}`;
     const name = who && waitingName(who, groups);
-    const nudge = (name: string) => copy(linkList(items.map((item) => ({ ...item, lead: nudgeLead(item) }))), `Copied ${links} for ${name}`);
+    const nudge = (name: string) => copy(nudgeList(items), `Copied ${links} for ${name}`);
     return (
       <View key={who ? waitingKey(who) : "nobody"}>
         <SectionHeader

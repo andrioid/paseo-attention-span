@@ -1,6 +1,6 @@
 import type { HistoryFilter, Item } from "./attention";
 import { linkList } from "./format";
-import { type WorkKind, workEmoji } from "./work";
+import { copyRank, workEmoji } from "./work";
 
 // History's weeks: what each shows under the filter, and what its copy button copies [HIS-01, HIS-02, HIS-03, HIS-06, HIS-07].
 // Pure, so the report's rules are testable; client/history.tsx draws it.
@@ -50,14 +50,13 @@ export function historyWeeks(items: Item[], filter: HistoryFilter[]): { weeks: H
   return { weeks, anything: byWeek.size > 0 };
 }
 
-// The copy's order, so a long week skims by kind: epics and features first, then the rest of the kinds it knows, then issue types it
-// doesn't, then issues of no kind, and the PRs led by 🔀 last. Newest first within each [HIS-03].
-const COPY_ORDER: WorkKind[] = ["epic", "feature", "bug", "debt", "task"];
-function copyRank(item: Item): number {
-  if (item.work?.kind) return COPY_ORDER.indexOf(item.work.kind);
-  if (item.kind === "pr") return COPY_ORDER.length + 2;
-  return item.work ? COPY_ORDER.length : COPY_ORDER.length + 1;
+// This week's copy, as its heading's button copies it under the filter, for ⌘K; empty while nothing's finished this week [HIS-03].
+export function thisWeekCopy(items: Item[], filter: HistoryFilter[], now = new Date()): HistoryWeek["copy"] {
+  const monday = weekOf(now.toISOString()).getTime();
+  return historyWeeks(items, filter).weeks.find((week) => week.monday.getTime() === monday)?.copy ?? { text: "", links: 0 };
 }
+
+// By kind, newest first within each [HIS-03].
 const byKind = (items: Item[]) => [...items].sort((a, b) => copyRank(a) - copyRank(b) || newestFirst(a, b));
 
 // What was done, each led by its kind and sorted by it, then what I reviewed when that's shown, each under its own heading

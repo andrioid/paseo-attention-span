@@ -3,6 +3,8 @@ import { type AttentionView, type Item, itemSessions } from "../shared/attention
 import { openLabels, copiesLink, sessionSignal, sheetPlan, waitChips } from "../shared/item-view";
 import { placeText } from "../shared/places";
 import { archiveAllClean, confirmArchive, pressArchive, wrapItems } from "../shared/wrap-up";
+import { doingCopy } from "../shared/doing-report";
+import { copyParams, takeCopyPick } from "./copy-picks";
 import { agent, changeModel, conversationModel, endedModel, issueModel, mergedChangeModel, messageModel, paseoAgent, personAt, startedAgent } from "../shared/test-builders";
 import type { Change, Conversation, Message, ReferencedIssue } from "../server/model";
 import { mockAdapter, type MockHas, mockHost } from "../server/mock/source";
@@ -387,5 +389,130 @@ describe("asking to close an issue", () => {
     expect(asked(await h.service.get("history"))).toEqual([[12, [901]]]);
     held.release();
     expect(asked(await live)).toEqual([[12, [901]]]);
+  });
+});
+
+// What I'm up to: my own work in Doing as one Markdown list, in the app as Doing's copy button copies it [ATT-25].
+describe("what I'm up to", () => {
+  const url = (number: number, kind = "pull") => `https://github.com/acme/shop/${kind}/${number}`;
+  const mine = (number: number, title: string, fields: Partial<Change> = {}) => pr(number, { title, url: url(number), ...fields });
+  const upTo = async (live: MockHas["live"], begin: (a: App) => void = () => {}) => {
+    const a = await app({ has: { live } });
+    begin(a);
+    await a.listSessions();
+    return a.screen().upTo.text.split("\n");
+  };
+
+  it("ATT-25: copies my own work led and sorted by kind, the latest I touched first within one; not reviews, replies or work waiting on others", async () => {
+    const lines = await upTo({
+      mine: [
+        mine(1, "fix: crash on save", { checks: "failing", pushedAt: daysAgo(3), lastCommitAt: daysAgo(3) }),
+        mine(2, "Bump deps", { decision: "approved" }),
+        mine(3, "feat: dark mode", { draft: true }),
+        mine(4, "fix: rounding", { pushedAt: daysAgo(1.5), lastCommitAt: daysAgo(1.5), decision: "changes_requested", reviews: [{ by: alice, state: "changes_requested", at: daysAgo(1) }] }),
+        mine(6, "fix: waits on bob", { requested: [bob] }),
+      ],
+      reviews: [pr(9, { author: alice, title: "Their work", url: url(9) })],
+      mentions: [thread(80, alice, [said(alice, "@me can you check?", 0.5)])],
+    });
+    expect(lines).toEqual([`- 🚀 [feat: dark mode](${url(3)})`, `- 🐞 [fix: rounding](${url(4)})`, `- 🐞 [fix: crash on save](${url(1)})`, `- 🔀 [Bump deps](${url(2)})`]);
+  });
+
+  it("ATT-25: an issue leads with the kind it has as assigned to me, its open PRs under it; a stack's bottom PR leads its others", async () => {
+    const issue = { ...issue50, url: url(50, "issues") };
+    const lines = await upTo({
+      mine: [mine(1, "Part one", { linkedIssues: [issue], checks: "failing" }), mine(4, "Stack base", { head: "a" }), mine(5, "Stack top", { head: "b", base: "a" })],
+      assigned: [issueModel(key(50), { title: "Issue 50", url: issue.url, labels: ["bug"] })],
+    });
+    expect(lines).toEqual([`- 🐞 [Issue 50](${issue.url})`, `  - [Part one](${url(1)})`, `- 🔀 [Stack base](${url(4)})`, `  - [Stack top](${url(5)})`]);
+  });
+
+  it("ATT-25: a session at work on it counts as touching it", async () => {
+    const live = { mine: [mine(1, "fix: older", { pushedAt: daysAgo(3), lastCommitAt: daysAgo(3) }), mine(2, "fix: newer")] };
+    const lines = await upTo(live, (a) => a.paseo.agents.push(startedAgent("s1", key(1), "fix", { updatedAt: new Date().toISOString() })));
+    expect(lines).toEqual([`- 🐞 [fix: older](${url(1)})`, `- 🐞 [fix: newer](${url(2)})`]);
+  });
+
+  it("ATT-25: an assigned issue with no type or kind of label takes its kind from its PR's title, not its own", async () => {
+    const issue = { ...issue50, title: "fix: export", url: url(50, "issues") };
+    const lines = await upTo({ mine: [mine(1, "feat: export", { linkedIssues: [issue] })], assigned: [issueModel(key(50), { title: issue.title, url: issue.url })] });
+    expect(lines[0]).toBe(`- 🚀 [fix: export](${issue.url})`);
+  });
+
+  it.each([
+    ["an unclaimed issue, whatever its type", "unclaimed", { title: "Export breaks", type: "Bug" }],
+    ["an issue assigned to me known only by its title", "assigned", { title: "fix: export" }],
+  ] as const)("ATT-25: on another host, %s leading my PR leaves the PR's title to tell its kind", async (_what, list, fields) => {
+    const JIRA = "jira.example.com";
+    const issue = issueModel(`${JIRA}/OPS-87`, { url: "https://jira.example.com/browse/OPS-87", ...fields });
+    const h = await onMock({ mine: [pr(101, { head: "feature/OPS-87", title: "feat: export" })] }, { mocks: (clock) => [issuesHost(JIRA, { [list]: [issue] }, clock)] });
+    await settle();
+    expect(doingCopy(await now(h.service), []).text).toBe(`- 🚀 [${issue.title}](${issue.url})\n  - [feat: export](${pr(101).url})`);
+  });
+
+  it("ATT-25: ⌘K's Copy doing copies on Doing once its sessions are known, once per pick, and says what it copied", async () => {
+    const a = await app({ has: { live: { mine: [mine(1, "fix: crash on save", { checks: "failing" })] } } });
+    const picked = copyParams("copyDoing");
+    expect(a.pick(picked)).toBeNull();
+    await a.listSessions();
+    expect(a.pick(picked)).toEqual({ tab: "doing", text: `- 🐞 [fix: crash on save](${url(1)})`, said: "Copied 1 link of what you're doing" });
+    expect(a.pick(picked)).toBeNull();
+  });
+
+  it("ATT-25: ⌘K's Copy doing waits for a host still answering, so its work isn't left out", async () => {
+    const JIRA = "jira.example.com";
+    const issue = issueModel(`${JIRA}/OPS-87`, { title: "Export breaks", url: "https://jira.example.com/browse/OPS-87", labels: ["bug"] });
+    let jira!: { release(): void };
+    const h = await onMock(
+      { mine: [pr(101, { head: "feature/OPS-87", title: "feat: export" })] },
+      { mocks: (clock) => [issuesHost(JIRA, { assigned: [issue] }, clock)].map((mock) => ((jira = mock.hold("live")), mock)) },
+    );
+    const picked = copyParams("copyDoing");
+    expect(takeCopyPick(picked, await now(h.service), [])).toBeNull();
+    jira.release();
+    await settle();
+    expect(takeCopyPick(picked, await now(h.service), [])?.text).toBe(`- 🐞 [Export breaks](${issue.url})\n  - [feat: export](${pr(101).url})`);
+  });
+
+  it("ATT-25: ⌘K's Copy doing doesn't take a failed host as the last to answer while another still is", async () => {
+    const GITLAB = "gitlab.example.com";
+    const mr = changeModel(`${GITLAB}/me/app!3`, personAt("me", GITLAB), { title: "Their side", url: `https://${GITLAB}/me/app/-/merge_requests/3`, decision: "approved" });
+    let gitlab!: { release(): void };
+    const h = await onMock(
+      { mine: [pr(101, { title: "feat: export" })] },
+      {
+        mocks: (clock) => [
+          ((jira) => ((jira.has.down = { live: "Jira didn't answer." }), jira))(issuesHost("jira.example.com", {}, clock)),
+          ((slow) => ((gitlab = slow.hold("live")), slow))(issuesHost(GITLAB, { mine: [mr] }, clock, "gitlab")),
+        ],
+      },
+    );
+    const picked = copyParams("copyDoing");
+    expect(takeCopyPick(picked, await now(h.service), [])).toBeNull();
+    gitlab.release();
+    await settle();
+    expect(takeCopyPick(picked, await now(h.service), [])?.text).toContain("[Their side]");
+  });
+
+  it("ATT-25: ⌘K's Copy doing doesn't wait on a later refresh once each host has answered or failed", async () => {
+    const h = await onMock(
+      { mine: [pr(101, { title: "feat: export" })] },
+      { mocks: (clock) => [((jira) => ((jira.has.down = { live: "Jira didn't answer." }), jira))(issuesHost("jira.example.com", {}, clock))] },
+    );
+    const held = h.mock.hold("live");
+    const live = h.service.get("live");
+    await settle();
+    const view = await now(h.service);
+    expect([view.feeds.live.refreshing, takeCopyPick(copyParams("copyDoing"), view, [])?.text]).toEqual([true, `- 🚀 [feat: export](${pr(101).url})`]);
+    held.release();
+    await live;
+  });
+
+  it("ATT-25: an issue I started is copied once it's assigned to me, not one I'm only investigating", async () => {
+    const lines = await upTo(
+      { assigned: [issueModel(key(6), { title: "Mine", url: url(6, "issues"), type: "Feature" })], unclaimed: [issueModel(key(7), { title: "Not mine", url: url(7, "issues") })] },
+      (a) => a.paseo.agents.push(startedAgent("s6", key(6), "start"), startedAgent("s7", key(7), "start")),
+    );
+    expect(lines).toEqual([`- 🚀 [Mine](${url(6, "issues")})`]);
   });
 });

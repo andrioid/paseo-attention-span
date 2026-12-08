@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AttentionView, HistoryFilter } from "../shared/attention";
 import { historyWeeks } from "../shared/history-report";
+import { copyParams } from "./copy-picks";
 import { cardWhen } from "../shared/item-view";
 import { changeModel, closedIssueModel, endedModel, issueModel, mergedChangeModel, personAt } from "../shared/test-builders";
 import type { MockHas } from "../server/mock/source";
@@ -118,6 +119,22 @@ describe("History's weeks", () => {
     });
     expect(copied(a)).toEqual([`- 🐞 [Fix rounding](${url(1)})`]);
     expect(copied(a, ["reviewed"])).toEqual(["## Finished", "", `- 🐞 [Fix rounding](${url(1)})`, "", "## Reviewed", "", `- 🔀 [Theirs](${url(3)})`]);
+  });
+
+  it("HIS-03: ⌘K's Copy this week copies on History this week's list under the saved filter, once per pick, and nothing from an earlier week", async () => {
+    const older = merged(2, "Older", { mergedAt: ago(20 * 24 * HOUR) });
+    const a = await app({ has: { history: { merged: [merged(1, "Fix rounding", { labels: ["bug"] }), older], reviewed: [reviewed(3, "Theirs")] } } });
+    await a.calls.setHistoryFilter({ filter: ["reviewed"] });
+    await a.poll();
+    const picked = copyParams("copyWeek");
+    expect(a.pick(picked)).toEqual({
+      tab: "history",
+      text: ["## Finished", "", `- 🐞 [Fix rounding](${url(1)})`, "", "## Reviewed", "", `- 🔀 [Theirs](${url(3)})`].join("\n"),
+      said: "Copied 2 links from This week",
+    });
+    expect(a.pick(picked)).toBeNull();
+    const quiet = await app({ has: { history: { merged: [older] } } });
+    expect(quiet.pick(copyParams("copyWeek"))).toEqual({ tab: "history", text: "", said: "Nothing finished this week" });
   });
 
   it("HIS-03, HIS-04: each list goes by kind, epics first and PRs of no kind last, newest first within a kind; issues closed as not planned are left out", async () => {

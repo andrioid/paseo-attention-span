@@ -199,7 +199,7 @@ describe("an issue's card", () => {
     expect(Object.fromEntries(a.view().unclaimed.map((one) => [one.number, one.work]))).toEqual({
       1: { name: "bug", kind: "bug" },
       2: { name: "epic", kind: "epic" },
-      3: { name: "debt", kind: "debt" },
+      3: expect.objectContaining({ name: "debt", kind: "debt" }),
       4: { name: "spike" },
       5: undefined,
     });

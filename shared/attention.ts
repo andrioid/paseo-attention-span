@@ -296,7 +296,8 @@ export interface Item {
   mineAt?: string;
   // History only: when it merged or closed.
   closedAt?: string;
-  // History only: what kind of work it was, when that can be told [HIS-04].
+  // What kind of work it is, when that can be told: in History from its labels too, in Doing from what the live lists
+  // already have, an issue assigned to me or a PR's title [HIS-04, ATT-25].
   work?: Work;
   // History only: an issue closed as not planned, kept out of the copied week [HIS-03].
   notPlanned?: true;
@@ -605,6 +606,9 @@ export interface FeedStatus {
   sites?: { name: string; until?: string }[];
   // Nothing that could need me, and no Merge, is in doubt by them.
   settled?: true;
+  // Of several hosts, whether each has answered or failed at least once, whatever is under way since: until then the lists
+  // lack a host that's still on its first answer [ATT-25].
+  answered?: boolean;
   // When the server next refreshes it by itself, on its schedule or an extra refresh: the screen reads the view again
   // shortly after [FRESH-01, FRESH-04].
   nextAt?: string;

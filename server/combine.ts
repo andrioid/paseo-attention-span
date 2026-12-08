@@ -138,6 +138,7 @@ export function combineStatuses(parts: { host: string; name: string; status: Fee
   return {
     fetchedAt: times.length < statuses.length ? null : (times.sort()[0] ?? null),
     refreshing: statuses.some(({ refreshing }) => refreshing),
+    answered: statuses.every(({ fetchedAt, error }) => !!fetchedAt || !!error),
     error: errors.length ? [...new Set(errors)].join("; ") : null,
     ...(problems.length
       ? {
