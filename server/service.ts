@@ -123,7 +123,10 @@ export class AttentionService {
       // Switched off, too: it's to be known once its CLI is signed out.
       Object.assign(saved, { provider, unlisted: undefined });
     }
-    for (const feeds of added) feeds.state = this.state.hosts[feeds.host];
+    for (const feeds of added) {
+      feeds.state = this.state.hosts[feeds.host];
+      feeds.expireLater(); // what it saved of my changes, a host switched off and on again's too
+    }
     if (gone.length) this.changed(); // one added is, as that's saved and it's fetched
     if (this.timer) for (const feeds of added) feeds.tick();
   }

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { changeModel, endedModel, issueModel, mergedChangeModel, paseoAgent, personAt, startedAgent } from "../shared/test-builders";
 import type { Change } from "./model";
+import type { AttentionView } from "../shared/attention";
 import { type MockHas, mockHost } from "./mock/source";
 import { at, doing, finished, harness, type HarnessOptions, inFiles, MINUTE, notes, now, onMock, settle } from "./test-harness";
 import { SETTLE_MS } from "./view";
@@ -28,6 +29,8 @@ const fetched = async (h: { service: Parameters<typeof now>[0] }) => {
 // One of mine, approved and passing: ready to merge.
 const ready = (number: number, fields: Partial<Change> = {}) => changeModel(key(number), me, { id: `PR_${number}`, ...fields });
 const updating = { kind: "chip", chip: { text: "updating", tone: "neutral" } } as const;
+// The chips on Doing's cards.
+const chipsOf = (view: AttentionView) => view.doing.flatMap(({ items }) => items).flatMap((item) => item.chips.map(({ text }) => text));
 
 describe("staying current", () => {
   it("FRESH-01: the live lists refresh on their schedule, and every 5 minutes while my checks run, until none do", async () => {
@@ -69,9 +72,23 @@ describe("staying current", () => {
     let shown = await now(h.service);
     h.service.watch((view) => (shown = view));
     await h.service.act(key(1), async () => {}, updating);
-    h.github.fail("GitHub is down");
+    h.github.has.down = { live: "GitHub is down" };
     await h.advance(10 * MINUTE);
-    expect(shown.doing.flatMap(({ items }) => items).flatMap((item) => item.chips.map(({ text }) => text))).not.toContain("updating");
+    expect(chipsOf(shown)).not.toContain("updating");
+  });
+
+  it("FRESH-02: the same on a host switched off and on again before then", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const h = await started({ mine: [pr(1)] }, {}, { files: await inFiles() });
+    let shown = await now(h.service);
+    h.service.watch((view) => (shown = view));
+    await h.service.act(key(1), async () => {}, updating);
+    h.github.has.down = { live: "GitHub is down" };
+    await h.advance(7 * MINUTE);
+    await h.service.setHost("github.com", false);
+    await h.service.setHost("github.com", true);
+    await h.advance(3 * MINUTE);
+    expect(chipsOf(shown)).not.toContain("updating");
   });
 
   it("FRESH-03: my PR merged outside Attention Span is in History minutes later, without waiting for History's day", async () => {
