@@ -23,7 +23,7 @@ function reviewTemplate(intro: string, read: string, touched: string, each: stri
 2. Investigate: dig into anything risky or unclear in ${touched}.
 3. ${SWEEP}
 4. Report back${each}:
-${again ? `   - ${again}\n` : ""}   - Findings, most important first.
+${again ? `   - ${again}\n` : ""}   - Findings, most important first, each with its severity (🔴 blocking, 🟠 should fix, 🔵 nit), file:line and a concrete failure scenario. If there are none, say so.
    - Verdict: approve, request changes or comment, with a one-line reason.
    - Draft review comments, ready to paste, each with file:line.
 
