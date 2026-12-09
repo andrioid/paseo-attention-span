@@ -1,6 +1,6 @@
 import { openExternalUrl, type PluginScreenProps, usePaseo } from "@getpaseo/plugin/client";
 import { type ToastApi, useToast } from "@getpaseo/plugin/client/ui";
-import { type QueryClient, useQueryClient } from "@tanstack/react-query";
+import { hashKey, type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   type ActionId,
@@ -28,7 +28,7 @@ import { ACTION_SESSION, renderPrompt } from "../shared/prompts";
 import { asReason, closeReasons, numberOf } from "../shared/words";
 import { wordsAt } from "../shared/systems";
 import * as rpc from "../shared/rpc";
-import { type useAttention, VIEW_QUERY_KEY, writeView } from "./data";
+import { VIEW_QUERY_KEY, writeView } from "./data";
 import { type FetchDetails, fetchTarget, itemDetailsQueries } from "./details";
 import { type Calls, useCalls } from "./calls";
 import { type Checkout, type Created, createdResult, findCheckout, stamp, startSession, writeSessions } from "./sessions";
@@ -162,7 +162,7 @@ export interface ScreenActionsState {
 
 // Everything the screen does on GitHub and in Paseo: each card's change runs on its own, with Undo where it can be taken
 // back; sessions start here, and Wrap up archives here.
-export function useItemActions(attention: ReturnType<typeof useAttention>, navigation: PluginScreenProps["navigation"]) {
+export function useItemActions(attention: { data?: AttentionView }, navigation?: PluginScreenProps["navigation"]) {
   const env: ScreenEnv = {
     calls: useCalls(SCREEN_RPCS),
     queryClient: useQueryClient(),
@@ -178,21 +178,32 @@ export function useItemActions(attention: ReturnType<typeof useAttention>, navig
   return { ...actions, ...state };
 }
 
+const BUSY_QUERY_KEY = ["attention-span", "busy"];
+const BUSY_HASH = hashKey(BUSY_QUERY_KEY);
+
 // The same, outside React: what the screen's taps do, and what it shows of them, kept here until it changes.
 export function screenActions(first: ScreenEnv) {
   let env = first;
   const envNow = () => env;
-  let state: ScreenActionsState = { busy: new Set(), undoable: [], placing: null, options: null };
+  const { queryClient } = envNow();
+  // What's busy is the app's, not one screen's: a chat's footer and the screen wait for each other's changes [SES-12].
+  // Nothing observes it as a query, so it's kept for as long as the app runs, not dropped from the cache mid-change.
+  queryClient.setQueryDefaults(BUSY_QUERY_KEY, { gcTime: Infinity });
+  const busyNow = () => queryClient.getQueryData<ReadonlySet<string>>(BUSY_QUERY_KEY) ?? new Set<string>();
+  let state: ScreenActionsState = { busy: busyNow(), undoable: [], placing: null, options: null };
   const listeners = new Set<() => void>();
   const set = (change: (state: ScreenActionsState) => Partial<ScreenActionsState>) => {
     state = { ...state, ...change(state) };
     for (const listener of listeners) listener();
   };
-  const setBusy = (next: (busy: ReadonlySet<string>) => ReadonlySet<string>) => set(({ busy }) => ({ busy: next(busy) }));
+  const setBusy = (next: (busy: ReadonlySet<string>) => ReadonlySet<string>) => {
+    const busy = next(busyNow());
+    queryClient.setQueryData(BUSY_QUERY_KEY, busy);
+    set(() => ({ busy }));
+  };
   const setUndoable = (next: Undoable[] | ((rows: Undoable[]) => Undoable[])) => set(({ undoable }) => ({ undoable: typeof next === "function" ? next(undoable) : next }));
   const setPlacing = (placing: Placing | null) => set(() => ({ placing }));
   const setOptions = (options: OptionsSpec | null) => set(() => ({ options }));
-  const { queryClient } = envNow();
   const calls = () => envNow().calls;
   const toast: ToastApi = { show: (...args) => envNow().toast.show(...args), error: (message) => envNow().toast.error(message) };
   const fetchDetails: FetchDetails = (input) => calls().itemDetails(input);
@@ -576,7 +587,14 @@ export function screenActions(first: ScreenEnv) {
     rendered: (next: ScreenEnv) => void (env = next),
     // For useSyncExternalStore: what the screen shows of its actions, and when that changes.
     state: () => state,
-    subscribe: (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener)),
+    // Another's busy items show here too, as they change.
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      const stop = queryClient.getQueryCache().subscribe(({ query }) => {
+        if (query.queryHash === BUSY_HASH && busyNow() !== state.busy) set(() => ({ busy: busyNow() }));
+      });
+      return () => (stop(), void listeners.delete(listener));
+    },
     clearUndo: () => ((undoTab.current += 1), setUndoable([])),
     // [ATT-08, ATT-14]
     undo: (row: Undoable) =>

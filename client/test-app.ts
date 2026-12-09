@@ -11,7 +11,8 @@ import { unreadChanges, wrapItems } from "../shared/wrap-up";
 import { withInProgress } from "../shared/in-progress";
 import { doingCopy } from "../shared/doing-report";
 import { takeCopyPick } from "./copy-picks";
-import { tabCounts } from "../shared/item-view";
+import { actionLabel, tabCounts } from "../shared/item-view";
+import { chatFooter } from "../shared/chat-footer";
 import { historyClear, isClear, nextUpClear, waitingClear } from "../shared/still";
 import type { Adapter } from "../server/source";
 import { mockAdapter, type MockHas, mockHost } from "../server/mock/source";
@@ -181,14 +182,15 @@ export async function app({ config = {}, projects = ["acme/shop"], adapters = []
   const calls = callsOver(invoke);
   const toasts: { text: string; error: boolean }[] = [];
   const opened: string[] = [];
-  const actions = screenActions({
+  const env = {
     calls,
     queryClient,
     paseo: paseo.api as never,
     sessionSource: paseoSource(paseo.api as never),
-    toast: { show: (text) => void toasts.push({ text, error: false }), error: (text) => void toasts.push({ text, error: true }) },
+    toast: { show: (text: string) => void toasts.push({ text, error: false }), error: (text: string) => void toasts.push({ text, error: true }) },
     navigation: { openAgent: ({ agentId }: { agentId: string }) => void opened.push(agentId) } as never,
-  });
+  };
+  const actions = screenActions(env);
   // What the screen polls, as data.ts asks for it.
   const poll = () => queryClient.fetchQuery({ ...viewQuery(() => calls.getAttention({})), staleTime: 0 });
   // Once GitHub has answered both feeds.
@@ -242,6 +244,15 @@ export async function app({ config = {}, projects = ["acme/shop"], adapters = []
       // What Copy doing copies [ATT-25].
       const upTo = doingCopy(shownView, agents);
       return { wrap, started: shown.started, notes, counts: tabCounts(shown, wrap), calm, upTo };
+    },
+    // The actions of a session's chat footer, beside the screen's, in the same app [SES-12].
+    footerActions: () => screenActions({ ...env, navigation: undefined }),
+    // What the bottom of a session's chat shows: its item's numbers, why it's there, and the action on its right [SES-12].
+    footer(agentId: string) {
+      const shown = chatFooter(view(), sessions(), agentId);
+      if (!shown) return null;
+      const { item, refs, status, mine, action } = shown;
+      return { refs: refs.map(({ kind, label }) => `${kind} ${label}`), status, muted: !mine, action: action && actionLabel(action, item) };
     },
     // What a ⌘K pick copies as the screen takes it: nothing until what it copies is known, and once per pick.
     pick(params: PluginScreenParams) {

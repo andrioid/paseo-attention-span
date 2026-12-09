@@ -61,7 +61,7 @@ functional:
       PRS-01: see my pull requests whose CI needs me; so that I fix it before it blocks review or merge.
       PRS-02: see my pull requests with requested changes or unresolved review comments; so that I finish ongoing work, since I can only handle so many tasks at once.
       PRS-03: see my pull requests that are ready to merge; so that finished work ships.
-      PRS-04: merge a ready pull request once its checks pass against its current base, or once its provider says it may merge where the provider decides that itself; so that what merges is what its provider or its checks stand behind.
+      PRS-04: merge a ready pull request once its checks pass, bringing it up to date with its base first only where its provider requires that; so that what merges is what its provider stands behind, and a base that moves doesn't keep me rebasing.
       PRS-05: see my work in progress last in Doing, my drafts and the issues I started without a pull request together, whatever waits on me first; so that I finish what I started before picking up new work.
       PRS-06: see other people's drafts only where they ask something of me, like a review or a mention; so that their unfinished work stays out of my list otherwise.
       PRS-07: refresh or close a draft that has gone stale; so that old drafts don't linger.
@@ -95,6 +95,7 @@ functional:
       SES-09: tell sessions reviewing someone else's pull request from work on my own in Paseo's sidebar, by a name like "Review PR 123: title"; so that I know which kind of work a workspace holds.
       SES-10: stay where I am when I start a session on an item, told it started, with the item offering to open it; so that I can start several in a row without finding my place again.
       SES-11: see an issue I started a session on in Doing's In progress instead of Next up, until a card of its own shows it, like a pull request that closes it, or I archive its last session, counted only while its session waits on me; so that started work doesn't hide in Next up.
+      SES-12: see at the bottom of a session's chat the item it works on, while it's in Doing or Waiting: its issue and the pull request its actions apply to, each by icon and number and opening where it lives, why it's there, muted while it's out of my hands, and on the right its main action when that's mine and isn't a session, asking first and offering Undo as the card does; so that I see whether the fix went green and act on it without going back to the list.
   next_up:
     As a developer, I can:
       NXT-01: see open issues nobody is assigned to, apart from the work that needs me; so that I can get an idea of what to do next.

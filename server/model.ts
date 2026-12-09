@@ -112,7 +112,7 @@ export interface Change extends ItemRef {
   behindBy?: number | true;
   // Some of what Merge depends on wasn't read, or is hidden from me: that's unknown, but its card doesn't say so.
   unread?: boolean;
-  // The provider says it may merge while behind. Otherwise it's updated first [PRS-04].
+  // The provider lets it merge while behind. Otherwise it's updated first [PRS-04].
   mergesBehind?: boolean;
   // What its provider says I may not do to it.
   cannot?: SourceAction[];

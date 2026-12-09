@@ -22,15 +22,8 @@ const RESUBSCRIBE_MS = 5_000;
 export function useAttention() {
   const fetchAttention = useRpc(getAttention);
   const queryClient = useQueryClient();
-  const query = useQuery({ ...viewQuery(() => fetchAttention({ timeZone })), refetchInterval: READ_MS });
-  const [attempt, setAttempt] = useState(0);
-  const stream = useSubscription(watchAttention, { attempt }, (view) => writeView(queryClient, view));
-  useEffect(() => {
-    if (stream.status !== "closed" && stream.status !== "error") return;
-    const timer = setTimeout(() => setAttempt((at) => at + 1), RESUBSCRIBE_MS);
-    return () => clearTimeout(timer);
-    // An attempt that fails at once leaves the status "error", so each attempt schedules the next too.
-  }, [stream.status, attempt]);
+  const query = useView();
+  useFollowView();
   const setView = useCallback((view: AttentionView) => writeView(queryClient, view), [queryClient]);
   // ⟳ fetches only the feed behind the tab I'm on.
   const refresh = useMutation({ mutationKey: REFRESH_KEY, mutationFn: (feed: FeedId) => fetchAttention({ refresh: feed, timeZone }), onSuccess: setView });
@@ -40,6 +33,25 @@ export function useAttention() {
   const pendingFeeds = useMutationState({ filters: { mutationKey: REFRESH_KEY, status: "pending" }, select: (mutation) => mutation.state.variables as FeedId });
   const isRefreshing = useCallback((feed: FeedId) => pendingFeeds.includes(feed), [pendingFeeds]);
   return { ...query, refreshNow, isRefreshing };
+}
+
+// The view as the app holds it, read anew now and then, without following the server's changes itself.
+export function useView() {
+  const fetchAttention = useRpc(getAttention);
+  return useQuery({ ...viewQuery(() => fetchAttention({ timeZone })), refetchInterval: READ_MS });
+}
+
+// Follows the server's changes to the view while mounted, subscribing again shortly after the stream closes.
+export function useFollowView() {
+  const queryClient = useQueryClient();
+  const [attempt, setAttempt] = useState(0);
+  const stream = useSubscription(watchAttention, { attempt }, (view) => writeView(queryClient, view));
+  useEffect(() => {
+    if (stream.status !== "closed" && stream.status !== "error") return;
+    const timer = setTimeout(() => setAttempt((at) => at + 1), RESUBSCRIBE_MS);
+    return () => clearTimeout(timer);
+    // An attempt that fails at once leaves the status "error", so each attempt schedules the next too.
+  }, [stream.status, attempt]);
 }
 
 // The screen tells the server it just opened, once each time: answered at once, with a live feed a few minutes old

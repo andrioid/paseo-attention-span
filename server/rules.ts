@@ -62,7 +62,7 @@ export const rulesBlock = (s: PrState) => !s.draft && s.mergeBlocked && s.approv
 // stack out of sync, changes to make, a reply I owe), nor while CI runs, which a reviewer may fairly wait out [ATT-11].
 export const nudgeable = (s: PrState) => !s.draft && !s.waiting && !s.answer && !s.ciFailing && !s.ciPending && !s.manualJob && !s.changes && !s.blocked;
 
-// Merge only once CI passed against the current base, or the provider says it may merge behind it [PRS-04, UPS-07]. Until then, auto-merge if the repo allows it [PRS-10].
+// Merge once CI passed, unless the provider wants it brought up to date first [PRS-04, UPS-07]. Until then, auto-merge if the repo allows it [PRS-10].
 // What isn't known is no reason to offer either.
 function readyActions(s: PrState): ActionId[] {
   if (s.updateFirst) return [s.stacked ? "rebase" : "update"];

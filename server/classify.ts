@@ -195,13 +195,13 @@ const PR_CHIPS: ChipRule[] = [
   PROBLEM,
   // Why it has no Merge, where nothing else says; what isn't known is said above the lists [PRS-04].
   [({ pr, section }) => !pr.rebasing && (section === "ready" || section === "needs_reviewer") && pr.checking && !pr.unread, chip("checking if it can merge")],
-  // One CI chip at most: failing, a job to start by hand, running, optional checks failing, or passed once ready on the current base, where something ran [PRS-14].
+  // One CI chip at most: failing, a job to start by hand, running, optional checks failing, or passed once it may merge, where something ran [PRS-14].
   CI_FAILING,
   MANUAL_JOB,
   [({ s }) => s.ciPending, chip("CI running", "warn")],
   [({ s }) => s.optionalFailing && !s.ciPending, chip("optional checks failing", "warn")],
   [
-    ({ pr, s, section }) => section === "ready" && !s.unknown && s.behindBy === 0 && !s.ciFailing && !s.ciPending && !s.optionalFailing && !pr.nothingRan,
+    ({ pr, s, section }) => section === "ready" && !s.unknown && !s.updateFirst && !s.ciFailing && !s.ciPending && !s.optionalFailing && !pr.nothingRan,
     ({ s }) => chip(s.optionalPending ? "required checks passed" : "CI passed", "good"),
   ],
   CONFLICTS,

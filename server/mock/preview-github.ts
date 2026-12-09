@@ -88,7 +88,7 @@ function live(now: Date): MockHas["live"] {
     mergeBlocked: false,
     checking: false,
     behindBy: 0,
-    mergesBehind: false,
+    mergesBehind: true,
     decision: "undecided",
     requested: [],
     reviews: [],
