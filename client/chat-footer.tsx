@@ -2,7 +2,7 @@ import { openExternalUrl, type PluginChatFooterItemProps } from "@getpaseo/plugi
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
-import type { ActionId, Item } from "../shared/attention";
+import { type ActionId, isWorking, type Item } from "../shared/attention";
 import { chatFooter } from "../shared/chat-footer";
 import { actionLabel, asksReviewers, mergeQuestion } from "../shared/item-view";
 import { wordsAt } from "../shared/systems";
@@ -80,15 +80,19 @@ function Footer({ agentId }: { agentId: string }) {
       <ActionPill label="Undo" onPress={() => act.undo(row)} />
     </View>
   ));
+  // Nothing at all while the session works, Undo included; it's back when the turn ends.
+  const working = !!sessions.data?.some((agent) => agent.id === agentId && isWorking(agent));
   // What the footer changed keeps its Undo after the item leaves the list, as the screen's does [ATT-14].
-  if (!footer || !view.data || !sessions.data)
+  if (working || !footer || !view.data || !sessions.data)
     return (
       <>
         {leads ? <Follow /> : null}
-        {undo.length ? <View style={FRAME}>{undo}</View> : null}
+        {undo.length && !working ? <View style={FRAME}>{undo}</View> : null}
       </>
     );
-  const { item, refs, title, status, mine, action } = footer;
+  const { item, title, status, mine, action } = footer;
+  // On a phone only the item's own number, so the title keeps the room; the PR is a tap away on the card.
+  const refs = styles.compact ? footer.refs.slice(0, 1) : footer.refs;
   const actions = act.itemActions(view.data, sessions.data);
   // Calm while it's out of my hands, as Waiting is [ATT-11].
   const color = mine ? styles.c.foreground : styles.c.foregroundMuted;
