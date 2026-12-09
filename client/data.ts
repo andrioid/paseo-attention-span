@@ -29,7 +29,8 @@ export function useAttention() {
     if (stream.status !== "closed" && stream.status !== "error") return;
     const timer = setTimeout(() => setAttempt((at) => at + 1), RESUBSCRIBE_MS);
     return () => clearTimeout(timer);
-  }, [stream.status]);
+    // An attempt that fails at once leaves the status "error", so each attempt schedules the next too.
+  }, [stream.status, attempt]);
   const setView = useCallback((view: AttentionView) => writeView(queryClient, view), [queryClient]);
   // ⟳ fetches only the feed behind the tab I'm on.
   const refresh = useMutation({ mutationKey: REFRESH_KEY, mutationFn: (feed: FeedId) => fetchAttention({ refresh: feed, timeZone }), onSuccess: setView });

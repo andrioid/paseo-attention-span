@@ -200,7 +200,10 @@ export class AttentionService {
     await this.reloadConfig().catch(() => this.list()); // shown as the screen's error
     this.schedule();
     void this.refreshStale();
-    for (const feeds of this.sources) feeds.followChecks();
+    for (const feeds of this.sources) {
+      feeds.followChecks();
+      feeds.expireLater();
+    }
     void this.look(); // behind the first list
   }
 

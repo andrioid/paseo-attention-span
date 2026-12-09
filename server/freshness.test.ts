@@ -63,6 +63,17 @@ describe("staying current", () => {
     expect([await chips(), (await fetched(h))[0]]).toEqual([expect.not.arrayContaining(["updating"]), at(SETTLE_MS)]);
   });
 
+  it("FRESH-02: what I did that GitHub never confirms stops showing after 10 minutes, on the screen too", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const h = await started({ mine: [pr(1)] });
+    let shown = await now(h.service);
+    h.service.watch((view) => (shown = view));
+    await h.service.act(key(1), async () => {}, updating);
+    h.github.fail("GitHub is down");
+    await h.advance(10 * MINUTE);
+    expect(shown.doing.flatMap(({ items }) => items).flatMap((item) => item.chips.map(({ text }) => text))).not.toContain("updating");
+  });
+
   it("FRESH-03: my PR merged outside Attention Span is in History minutes later, without waiting for History's day", async () => {
     const h = await started({ mine: [pr(7)] }, { refreshMinutes: 10 });
     h.github.has.live = { ended: [endedModel(key(7), me, { mergedAt: at(MINUTE), closedAt: at(MINUTE) })] };
