@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Change } from "../server/model";
 import type { MockHas } from "../server/mock/source";
-import { changeModel, issueModel, personAt } from "../shared/test-builders";
+import { changeModel, endedModel, issueModel, mergedChangeModel, personAt } from "../shared/test-builders";
 import { setReady } from "../shared/rpc";
 import { app, card } from "./test-app";
 
@@ -58,6 +58,19 @@ describe("a session's chat footer", () => {
     session.status = "idle";
     await a.listSessions();
     expect(a.footer(agentId)).toMatchObject({ refs: ["pr 7"] });
+  });
+
+  it("SES-12: once my PR merges, its footer stays, saying it's in Wrap up", async () => {
+    const when = new Date().toISOString();
+    const a = await app({
+      has: {
+        live: { ended: [endedModel(key(7), me, { title: "PR 7", head: "b7", mergedAt: when, closedAt: when })] },
+        history: { merged: [mergedChangeModel(key(7), when, { title: "PR 7", head: "b7", mergedBy: me })] },
+      },
+    });
+    const agentId = a.paseo.finished(key(7));
+    await a.listSessions();
+    expect(a.footer(agentId)).toEqual({ refs: ["pr 7"], title: "PR 7", status: "Wrap up", muted: false });
   });
 
   it("SES-12: a session on nothing in Doing or Waiting has no footer", async () => {
