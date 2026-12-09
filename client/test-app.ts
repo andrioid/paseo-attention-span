@@ -30,10 +30,10 @@ type Workspace = SessionWorkspaceEntry & { source?: WorkspaceCreateOptions["sour
 
 // Paseo, as far as the app and the plugin's server reach it: projects with a remote where each repository is (GitHub's
 // where it names no host), its agents and workspaces, which starts make and archiving takes away, the terminals a test opens, its
-// agent profiles, and Claude ready unless `providers` says otherwise. It has no stream, so the app lists it.
+// agent profiles, and Claude ready unless `providers` says otherwise. Its stream is silent, so the app lists it again.
 export function madeUpPaseo(repos: string[] = []) {
   const providers = [{ provider: "claude", label: "Claude", status: "ready", enabled: true, models: [{ id: "opus", isDefault: true }] as { id: string; isDefault?: boolean }[] }];
-  const profiles: { id: string; name: string; provider: string; model?: string; modeId?: string; systemPrompt?: string }[] = [];
+  const profiles: { id: string; name: string; provider: string; model?: string; modeId?: string; options?: Record<string, unknown>; systemPrompt?: string }[] = [];
   const agents: Agent[] = [];
   const workspaces: Workspace[] = [];
   const terminals: { id: string; name: string; workspaceId: string }[] = [];
@@ -46,9 +46,9 @@ export function madeUpPaseo(repos: string[] = []) {
     current: () => workspace,
     refresh: async () => workspace,
   });
-  const noStream = () => {
-    throw new Error("This Paseo has no stream");
-  };
+  // A stream that never says anything: what changes is listed again, as the tests ask.
+  const silent = () => () => {};
+  const owned = (subscriptionId: string) => ({ subscriptionId, subscribe: silent, release: async () => {} });
   const api = {
     projects: {
       list: async () => ({
@@ -58,8 +58,11 @@ export function madeUpPaseo(repos: string[] = []) {
     config: { get: async () => ({ config: { agentProfiles: profiles } }) },
     providers: { snapshot: async () => ({ entries: providers }) },
     agents: {
-      list: async (options?: { filter?: { includeArchived?: boolean } }) => page(agents.filter((agent) => options?.filter?.includeArchived || !agent.archivedAt).map((agent) => ({ agent }))),
-      subscribe: noStream,
+      list: async (options?: { filter?: { includeArchived?: boolean }; subscribe?: object }) => ({
+        ...page(agents.filter((agent) => options?.filter?.includeArchived || !agent.archivedAt).map((agent) => ({ agent }))),
+        ...(options?.subscribe ? { subscription: owned("agents") } : {}),
+      }),
+      subscribe: silent,
       ref: (id: string) => ({
         current: () => agents.find((agent) => agent.id === id) ?? null,
         refresh: async () => ({ agent: agents.find((agent) => agent.id === id) ?? null }),
@@ -73,8 +76,8 @@ export function madeUpPaseo(repos: string[] = []) {
       }),
     },
     workspaces: {
-      list: async () => page(workspaces.filter((workspace) => !workspace.archivedAt)),
-      subscribe: noStream,
+      list: async (options?: { subscribe?: object }) => ({ ...page(workspaces.filter((workspace) => !workspace.archivedAt)), ...(options?.subscribe ? { subscription: owned("workspaces") } : {}) }),
+      subscribe: silent,
       create: async (options: WorkspaceCreateOptions) => {
         const branch = options.source?.kind === "worktree" ? ("branchName" in options.source ? options.source.branchName : `pr-${String(made)}`) : null;
         const workspace: Workspace = {

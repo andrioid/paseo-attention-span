@@ -109,11 +109,11 @@ describe("starting a session", () => {
     expect((await startFromSheet(a, 5)).config).toMatchObject({ provider: "claude/sonnet" });
   });
 
-  it("SES-01: a session is given its profile's system prompt", async () => {
+  it("SES-01: a session is given its profile's system prompt and provider options", async () => {
     const a = await open({ reviews: [review(9)] }, { config: { profiles: { review: "Reviewer" } } });
-    a.paseo.profiles.push({ id: "p1", name: "Reviewer", provider: "claude", systemPrompt: "Give each finding its severity." });
+    a.paseo.profiles.push({ id: "p1", name: "Reviewer", provider: "claude", options: { fast_mode: true }, systemPrompt: "Give each finding its severity." });
     await act(a, 9, "review");
-    expect(started(a).config?.systemPrompt).toBe("Give each finding its severity.");
+    expect(started(a).config).toMatchObject({ options: { fast_mode: true }, systemPrompt: "Give each finding its severity." });
   });
 
   it("SES-01: Settings picks the profile for reviews and for everything else, by id, and it's kept after a restart", async () => {

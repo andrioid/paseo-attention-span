@@ -64,7 +64,7 @@ It works with whichever of these CLIs is signed in on the machine running the Pa
 | Jira Cloud | `twg` | Your issues and unclaimed ones in Next up and History, and leading the PRs made for them | Claim and Unclaim. That's it |
 
 - Your repos registered as Paseo projects with their GitHub, GitLab or Bitbucket remote, so it can start sessions in them. Items from other repos still show up; you just open them where they live.
-- Paseo 0.13.0 or later. I've only tested it on Linux, so other platforms are either a pleasant surprise or a bug report.
+- Paseo 0.20.0 or later. I've only tested it on Linux, so other platforms are either a pleasant surprise or a bug report.
 
 If nothing's signed in, or `config.json` won't parse, you get a checklist instead of the lists. If one system is signed out and another isn't, it says so above the tabs and gets on with the rest. If GitLab doesn't show: check `glab auth status` on that machine. If that's fine, its token is probably in a keyring the daemon can't reach. You don't need to configure anything to start. The gear on the screen covers orgs or groups, repos, where Next up looks, the agent profile sessions use (and another for reviews), and a switch per host. The rest (prompts, merge methods) lives in `~/.config/paseo-attention-span/config.json`, in JSON. Sorry.
 
