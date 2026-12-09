@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { Change } from "../server/model";
 import type { MockHas } from "../server/mock/source";
 import { changeModel, issueModel, personAt } from "../shared/test-builders";
-import { app } from "./test-app";
+import { setReady } from "../shared/rpc";
+import { app, card } from "./test-app";
 
 // The item a session works on, at the bottom of its chat [SES-12], in the app over a made-up GitHub and Paseo.
 
@@ -35,6 +36,24 @@ describe("a session's chat footer", () => {
   it("SES-12: on an issue's PR, the issue first, then the PR its actions apply to", async () => {
     const live = { mine: [pr(1, { linkedIssues: [issue50], checks: "failing" }), pr(2, { linkedIssues: [issue50], decision: "approved" })], assigned: [issueModel(key(50))] };
     expect(await footerOn(live, key(1))).toEqual({ refs: ["issue 50", "pr 2"], status: "Ready to merge", muted: false, action: "Merge" });
+  });
+
+  it("SES-12: when it needs a reviewer, Request review, which opens the card's picker", async () => {
+    expect(await footerOn({ mine: [pr(8)] }, key(8))).toEqual({ refs: ["pr 8"], status: "Needs a reviewer", muted: false, action: "Request review" });
+  });
+
+  it("SES-12: while the footer's change runs, the screen's card waits for it too, and the other way round", async () => {
+    const a = await app({ has: { live: { mine: [pr(6, { draft: true })] } } });
+    const footer = a.footerActions();
+    const stop = [footer.subscribe(() => {}), a.actions.subscribe(() => {})];
+    const release = a.hold(setReady.name);
+    footer.itemActions(a.view(), a.sessions()).act(card(a.view(), 6)!, "ready");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(a.actions.state().busy.has(key(6))).toBe(true);
+    release();
+    await a.tap(() => {});
+    expect(a.actions.state().busy.size).toBe(0);
+    stop.forEach((unsubscribe) => unsubscribe());
   });
 
   it("SES-12: a session on nothing in Doing or Waiting has no footer", async () => {

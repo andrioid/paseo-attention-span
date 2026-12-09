@@ -23,9 +23,6 @@ export interface ChatFooter {
   action?: ActionId;
 }
 
-// Actions that need a sheet of their own to choose from, which the footer doesn't have.
-const SHEETED: ActionId[] = ["acknowledge", "request_review", "got_it"];
-
 const refOf = ({ kind, repo, number, url }: { kind: "issue" | "pr"; repo: string; number: number; url: string }): FooterRef => ({
   kind,
   label: (kind === "issue" && issueName(itemKey(repo, number, "-"))) || String(number),
@@ -41,7 +38,7 @@ export function chatFooter(view: Pick<AttentionView, "doing" | "waiting">, agent
   const elsewhere = target.number !== item.number || target.kind !== item.kind;
   const mine = SECTIONS[item.section].tab === "doing";
   const main = item.actions[0];
-  const action = mine && main && !ACTION_SESSION[main] && !SHEETED.includes(main) ? main : undefined;
+  const action = mine && main && !ACTION_SESSION[main] ? main : undefined;
   return {
     item,
     refs: [refOf(item), ...(elsewhere ? [refOf(target)] : [])],
