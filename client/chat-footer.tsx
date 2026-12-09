@@ -7,14 +7,16 @@ import { type ChatFooter as Shown, chatFooter } from "../shared/chat-footer";
 import { waitChips } from "../shared/item-view";
 import { wordsAt } from "../shared/systems";
 import { useAnimatedValue } from "./animated-value";
-import { ConfirmBar } from "./card";
+import { type CardProps, ConfirmBar } from "./card";
+import { githubColor } from "./entity";
 import { useFollowView, useView } from "./data";
 import { type Actions, useItemActions } from "./item-actions";
 import { useItemSheets } from "./item-row";
+import { stackMark, stateMark } from "./mark";
 import { CodeRepoPicker, SessionOptions } from "./pickers";
 import { usePlaces, ViewPlaces } from "./places";
 import { useSessions } from "./sessions";
-import { mix, StylesProvider, TablerIcon, useStyles } from "./ui";
+import { mix, StylesProvider, TablerIcon, toneColor, useStyles } from "./ui";
 
 // At the bottom of a session's chat: the item it works on and why it's there, opening its card's sheet [SES-12].
 export function ChatFooter({ theme, layout, agentId }: PluginChatFooterItemProps) {
@@ -81,7 +83,7 @@ function Footer({ agentId }: { agentId: string }) {
 function ItemPill({ footer, actions }: { footer: Shown; actions: Actions }) {
   const styles = useStyles();
   const { item, title, status, mine } = footer;
-  const sheets = useItemSheets(item, actions, waitChips(item, false, actions.config.waitingTooLongDays));
+  const sheets = useItemSheets(item, actions, waitChips(item, false, actions.config.waitingTooLongDays), false);
   const { hosts } = usePlaces();
   const { pr } = wordsAt(item.target.repo, hosts);
   // On a phone only the item's own number, so the title keeps the room; the sheet names the rest.
@@ -96,17 +98,22 @@ function ItemPill({ footer, actions }: { footer: Shown; actions: Actions }) {
           onPress={sheets.open}
           style={({ pressed }) => [PILL, { borderColor: styles.c.border, flexShrink: 1, minWidth: 0, opacity: pressed ? 0.8 : 1 }]}
         >
-          {refs.map((ref) => (
-            <View key={ref.url} style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>
-              <TablerIcon name={ref.kind} size={14} color={color} />
-              <Text style={[PILL_TEXT, { color }]}>{ref.label}</Text>
-            </View>
-          ))}
+          {refs.map((ref, at) => {
+            // In the card's colors: the item as its card marks it, the PR its actions apply to as its stack row does [ATT-05].
+            const row = item.children.find((child) => child.url === ref.url);
+            const mark: CardProps["mark"] = at === 0 ? stateMark(item) : row ? stackMark(row) : { icon: "pr", tone: "good" };
+            return (
+              <View key={ref.url} style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>
+                <TablerIcon name={mark.icon} size={14} color={githubColor(styles, mark.color) ?? toneColor(styles, mark.tone)} />
+                <Text style={[PILL_TEXT, { color }]}>{ref.label}</Text>
+              </View>
+            );
+          })}
           <Text style={[PILL_TEXT, { color, flexShrink: 1 }]} numberOfLines={1}>
             {title}
           </Text>
-          {/* On a phone the title keeps the room; the sheet says why it's there. */}
-          {styles.compact ? null : <Text style={[PILL_TEXT, { color: styles.c.foregroundMuted, flexShrink: 0 }]}>· {status}</Text>}
+          {/* Why it's there stays whole; the title gives way. */}
+          <Text style={[PILL_TEXT, { color: styles.c.foregroundMuted, flexShrink: 0 }]}>· {status}</Text>
           <TablerIcon name="chevronRight" size={14} color={styles.c.foregroundMuted} />
         </Pressable>
       </View>

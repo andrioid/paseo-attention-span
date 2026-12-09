@@ -219,7 +219,9 @@ export function ItemRow({ item, first, actions, group }: { item: Item; first: bo
 // The sheet a card opens, and what its actions open in turn: Merge and Close ask first, Acknowledge and Request review open
 // their pickers, and Ready for review goes on to who should review it [ATT-06, SAFE-01, PRS-11]. The card and a session's
 // chat footer both open it. What was asked goes when the item, or the PR its actions apply to, is no longer what it was.
-export function useItemSheets(item: Item, actions: Actions, waits: Chip[]) {
+// `opensSessions`: where sessions can be switched to; a chat's footer can't, so its sheet leaves them out rather than offer
+// rows that do nothing.
+export function useItemSheets(item: Item, actions: Actions, waits: Chip[], opensSessions = true) {
   const [asked, setAsked] = useState<{ sheet: Sheet; confirm: "merge" | "close" | null; of: string } | null>(null);
   const of = `${item.key} ${item.target.url}`;
   const shown = asked?.of === of ? asked : null;
@@ -258,7 +260,7 @@ export function useItemSheets(item: Item, actions: Actions, waits: Chip[]) {
         : null;
   const overlay = (
     <>
-      {sheet === "item" ? <ItemSheet item={item} waitChips={waits} sessions={sessions} actions={actions} {...handlers} /> : null}
+      {sheet === "item" ? <ItemSheet item={item} waitChips={waits} sessions={sessions} actions={actions} opensSessions={opensSessions} {...handlers} /> : null}
       {sheet === "acknowledge" ? <AcknowledgeSheet item={item} onReact={(ids) => (setSheet(null), actions.acknowledge(item, ids))} onClose={() => setSheet(null)} /> : null}
       {sheet === "reviewers" || sheet === "reviewers-after-ready" ? (
         <ReviewerSheet
@@ -280,7 +282,14 @@ interface SheetHandlers {
 }
 
 // What the card already knows on top, then every action, then what's fetched when it opens, so nothing jumps as it loads [ATT-06, GH-01].
-function ItemSheet({ item, waitChips, sessions, actions, ...handlers }: { item: Item; waitChips: Chip[]; sessions: AgentSummary[]; actions: Actions } & SheetHandlers) {
+function ItemSheet({
+  item,
+  waitChips,
+  sessions,
+  actions,
+  opensSessions,
+  ...handlers
+}: { item: Item; waitChips: Chip[]; sessions: AgentSummary[]; actions: Actions; opensSessions: boolean } & SheetHandlers) {
   const styles = useStyles();
   const details = useDetails(itemDetailsQueries(item, actions.fetchDetails));
   const arrived = useArrived(details.target.isLoading);
@@ -308,17 +317,15 @@ function ItemSheet({ item, waitChips, sessions, actions, ...handlers }: { item: 
           {item.children.length > 0 ? <StackLine rows={[...item.children, ...(item.related ?? [])]} links target={targetRow?.key} /> : null}
         </>
       }
-      entries={sheetEntries(item, sessions, actions, handlers, { ...details.target, arrived })}
+      // Everything an item's sheet offers, each saying what it will do [ATT-06]. Rerun's line says more once the checks are in.
+      entries={sheetPlan(item, sessions, actions.viewer)
+        .filter((step) => opensSessions || step.kind !== "session")
+        .map((step) => sheetEntry(step, item, actions, handlers, { ...details.target, arrived }))}
       // The PR its actions apply to has a size line, named where it isn't the item; an issue's PRs are in its stack line
       // already, so few more come [ATT-06].
       bottom={<DetailLines details={extra} loading={details.isLoading} error={details.error} of={item} expected={item.target.kind === "pr" ? 1 : 0} sizeOf={elsewhere ? item.target : undefined} />}
     />
   );
-}
-
-// Everything an item's sheet offers, each saying what it will do [ATT-06]. Rerun's line says more once the checks are in.
-function sheetEntries(item: Item, sessions: AgentSummary[], actions: Actions, handlers: SheetHandlers, details?: SheetDetails): SheetEntry[] {
-  return sheetPlan(item, sessions, actions.viewer).map((step) => sheetEntry(step, item, actions, handlers, details));
 }
 
 function sheetEntry(step: SheetStep, item: Item, actions: Actions, { onPerform, onClose }: SheetHandlers, details?: SheetDetails): SheetEntry {
