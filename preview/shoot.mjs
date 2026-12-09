@@ -151,6 +151,15 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
     for (const path of hostPaths) await writeFile(path, "");
     // The container's daemon serves the web app and is the only host it knows.
     await page.goto("http://127.0.0.1:6767/", { waitUntil: "domcontentloaded" });
+    // Paseo 0.20 asks once per app before it runs a plugin's client code.
+    const allow = page.getByRole("button", { name: "Allow", exact: true });
+    if (
+      await allow.waitFor({ timeout: 5000 }).then(
+        () => true,
+        () => false,
+      )
+    )
+      await allow.click();
     await openAttention();
     await page.getByRole("button", { name: "Refresh now" }).click(); // reloads config.json
     await settled();
