@@ -187,6 +187,8 @@ export function screenActions(first: ScreenEnv) {
   const envNow = () => env;
   const { queryClient } = envNow();
   // What's busy is the app's, not one screen's: a chat's footer and the screen wait for each other's changes [SES-12].
+  // Nothing observes it as a query, so it's kept for as long as the app runs, not dropped from the cache mid-change.
+  queryClient.setQueryDefaults(BUSY_QUERY_KEY, { gcTime: Infinity });
   const busyNow = () => queryClient.getQueryData<ReadonlySet<string>>(BUSY_QUERY_KEY) ?? new Set<string>();
   let state: ScreenActionsState = { busy: busyNow(), undoable: [], placing: null, options: null };
   const listeners = new Set<() => void>();

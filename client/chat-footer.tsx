@@ -38,7 +38,8 @@ function Footer({ agentId }: { agentId: string }) {
   const { hosts } = usePlaces();
   const [asking, setAsking] = useState<Asking | null>(null);
   const footer = view.data && sessions.data ? chatFooter(view.data, sessions.data, agentId) : null;
-  const leads = useLead(useQueryClient(), useId(), !!footer);
+  // Every footer takes part, showing an item or not, so one whose session gets an item hears of it [FRESH-01].
+  const leads = useLead(useQueryClient(), useId());
   // What was asked of an item goes when the item, or the PR its actions apply to, is no longer what it was [SAFE-01].
   const current = (one: Asking | null) => (one && footer && footer.item.key === one.key && footer.item.target.url === one.target ? one : null);
   const shownAsking = current(asking);
@@ -52,7 +53,13 @@ function Footer({ agentId }: { agentId: string }) {
     </View>
   ));
   // What the footer changed keeps its Undo after the item leaves the list, as the screen's does [ATT-14].
-  if (!footer || !view.data || !sessions.data) return undo.length ? <View style={{ gap: 8 }}>{undo}</View> : null;
+  if (!footer || !view.data || !sessions.data)
+    return (
+      <>
+        {leads ? <Follow /> : null}
+        {undo.length ? <View style={{ gap: 8 }}>{undo}</View> : null}
+      </>
+    );
   const { item, refs, status, mine, action } = footer;
   const actions = act.itemActions(view.data, sessions.data);
   // Calm while it's out of my hands, as Waiting is [ATT-11].
@@ -128,8 +135,8 @@ function Follow() {
   return null;
 }
 
-// The footers showing an item, by the app they're in; the first follows the server for them all, so each chat that's open
-// doesn't add a stream of its own.
+// The footers mounted, by the app they're in; the first follows the server for them all, so each chat that's open doesn't
+// add a stream of its own.
 const showing = new WeakMap<QueryClient, { ids: string[]; listeners: Set<() => void> }>();
 
 function footersOf(queryClient: QueryClient) {
@@ -149,12 +156,11 @@ function listenShowing(queryClient: QueryClient, listener: () => void) {
   return () => void listeners.delete(listener);
 }
 
-function useLead(queryClient: QueryClient, id: string, shown: boolean): boolean {
+function useLead(queryClient: QueryClient, id: string): boolean {
   useEffect(() => {
-    if (!shown) return;
     changeShowing(queryClient, (ids) => [...ids, id]);
     return () => changeShowing(queryClient, (ids) => ids.filter((other) => other !== id));
-  }, [queryClient, id, shown]);
+  }, [queryClient, id]);
   return useSyncExternalStore(
     (listener) => listenShowing(queryClient, listener),
     () => footersOf(queryClient).ids[0] === id,
