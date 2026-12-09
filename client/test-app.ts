@@ -33,7 +33,7 @@ type Workspace = SessionWorkspaceEntry & { source?: WorkspaceCreateOptions["sour
 // agent profiles, and Claude ready unless `providers` says otherwise. It has no stream, so the app lists it.
 export function madeUpPaseo(repos: string[] = []) {
   const providers = [{ provider: "claude", label: "Claude", status: "ready", enabled: true, models: [{ id: "opus", isDefault: true }] as { id: string; isDefault?: boolean }[] }];
-  const profiles: { id: string; name: string; provider: string; model?: string; modeId?: string }[] = [];
+  const profiles: { id: string; name: string; provider: string; model?: string; modeId?: string; systemPrompt?: string }[] = [];
   const agents: Agent[] = [];
   const workspaces: Workspace[] = [];
   const terminals: { id: string; name: string; workspaceId: string }[] = [];

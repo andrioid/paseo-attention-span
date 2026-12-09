@@ -84,7 +84,7 @@ functional:
       UPS-07: see that a pull request is behind its base only when that blocks or risks its merge; so that the list isn't flooded by a base that moves every day.
   sessions:
     As a developer, I can:
-      SES-01: start a Paseo session for an item in one step, with defaults suited to why it needs me, and one started without an action investigating and fixing my own pull request, reviewing someone else's, and investigating an issue, with the agent profile I pick in Settings for reviews and for everything else; so that acting on an item takes no setup.
+      SES-01: start a Paseo session for an item in one step, with defaults suited to why it needs me, and one started without an action investigating and fixing my own pull request, reviewing someone else's, and investigating an issue, with the agent profile I pick in Settings for reviews and for everything else, its system prompt included; so that acting on an item takes no setup.
       SES-02: choose the workspace, agent profile, and prompt before a session starts, starting from the profile Settings picks for it; so that I can adjust when the defaults don't fit.
       SES-03: open an item's existing session from the item whatever state it is in, including one started on any of its pull requests and on finished work until I archive it, and start another only on purpose; so that work on an item stays in one place.
       SES-04: start a session that already has the item's context, such as failing checks or unresolved comments; so that the agent starts informed.
