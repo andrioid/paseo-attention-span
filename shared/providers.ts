@@ -41,11 +41,15 @@ interface Profile {
   modeId?: string | null;
   thinkingOptionId?: string | null;
   featureValues?: Record<string, unknown> | null;
+  // The provider's settings, such as fast mode; Paseo 0.20 keeps them here rather than in `featureValues`.
+  options?: Record<string, unknown>;
+  // Paseo gives it to an agent only as it's created, and leaves that to whoever creates it [SES-01].
+  systemPrompt?: string;
 }
 
 export interface ChosenAgent<P extends Profile> {
   label: string;
-  agent: { provider: string; modeId?: P["modeId"]; thinkingOptionId?: P["thinkingOptionId"]; featureValues?: P["featureValues"] };
+  agent: { provider: string; modeId?: P["modeId"]; thinkingOptionId?: P["thinkingOptionId"]; featureValues?: P["featureValues"]; options?: Record<string, unknown>; systemPrompt?: string };
 }
 
 const NO_PROVIDER = "No agent provider is ready on this host.";
@@ -104,6 +108,8 @@ export function chooseAgent<P extends Profile>(profile: P | undefined, providers
         modeId: profile.modeId,
         thinkingOptionId: profile.thinkingOptionId,
         featureValues: profile.featureValues,
+        options: profile.options,
+        systemPrompt: profile.systemPrompt,
       },
     };
   }

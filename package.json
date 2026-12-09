@@ -54,7 +54,7 @@
     "screenshots": "sh preview/screenshots.sh"
   },
   "devDependencies": {
-    "@getpaseo/plugin": "0.13.0",
+    "@getpaseo/plugin": "0.20.3",
     "@tanstack/react-query": "^5.90.11",
     "@types/node": "^24.0.0",
     "@types/react": "~19.2.0",

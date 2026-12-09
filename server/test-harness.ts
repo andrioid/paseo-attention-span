@@ -187,7 +187,7 @@ export async function plugin({ config = {}, state, adapters = [], dir: again }: 
   const { default: contribute } = await import("../index.server");
   const stop = contribute({
     handle: (rpc: { name: string }, handler: Handler) => void handlers.set(rpc.name, handler),
-    on: () => {},
+    addHook: () => () => {},
   } as never);
   onTestFinished(async () => {
     stop();

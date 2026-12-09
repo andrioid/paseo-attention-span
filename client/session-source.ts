@@ -19,9 +19,9 @@ type AgentHandle = Awaited<ReturnType<WorkspaceHandle["agents"]["create"]>>;
 // whose daemon has no agent provider [FRESH-04, SES-01].
 export interface SessionSource {
   // Every page of Paseo's agents and workspaces [ATT-22]. With `subscribe`, the daemon streams their updates from then on,
-  // until the subscription is released; null when the host doesn't.
+  // until the subscription is released; null without it.
   list(subscribe: boolean): Promise<{ snapshot: SessionSnapshot; subscription: SessionSubscription | null }>;
-  // Paseo's updates to them, as they come; throws on a host without them.
+  // Paseo's updates to them, as they come.
   subscribe(onUpdate: (update: StreamUpdate) => void): () => void;
   // Each answers with Paseo's own entry for what it made, as its lists would have it, for the start to write before its
   // spinner stops [FRESH-04, SES-10].
@@ -41,10 +41,10 @@ export interface SessionSubscription {
   onRestored(run: () => void): () => void;
 }
 
-// The parts of the SDK's owned subscription this uses; older hosts may lack `subscribe`.
+// The parts of the SDK's owned subscription this uses.
 interface Owned {
   readonly subscriptionId: string | null;
-  subscribe?(observer: { snapshot(snapshot: { subscriptionId: string }): void; update(): void }): () => void;
+  subscribe(observer: { snapshot(snapshot: { subscriptionId: string }): void; update(): void }): () => void;
   release(): Promise<void>;
 }
 
@@ -116,12 +116,7 @@ export function paseoSource(paseo: Paseo): SessionSource {
           throw agents.status === "rejected" ? agents.reason : (workspaces as PromiseRejectedResult).reason;
         }
         const snapshot = { agents: agents.value.map((entry) => entry.agent), workspaces: workspaces.value };
-        // A host that streams only one of the two can't keep the sessions current: it's polled instead.
-        if (!subscribe || owned.length < 2) {
-          release();
-          return { snapshot, subscription: null };
-        }
-        return { snapshot, subscription: ownedTogether(owned, (id) => ours.add(id)) };
+        return { snapshot, subscription: subscribe ? ownedTogether(owned, (id) => ours.add(id)) : null };
       } finally {
         if (subscribe) listing--;
         ownershipKnown();
@@ -156,21 +151,15 @@ function ownedTogether(owned: Owned[], restoredAs: (id: string) => void): Sessio
     onRestored(run) {
       const stops = owned.map((subscription) => {
         let last = subscription.subscriptionId;
-        try {
-          return (
-            subscription.subscribe?.({
-              snapshot: ({ subscriptionId }) => {
-                if (subscriptionId === last) return;
-                last = subscriptionId;
-                restoredAs(subscriptionId);
-                run();
-              },
-              update: () => {},
-            }) ?? (() => {})
-          );
-        } catch {
-          return () => {}; // an older host: the five-minute list catches up
-        }
+        return subscription.subscribe({
+          snapshot: ({ subscriptionId }) => {
+            if (subscriptionId === last) return;
+            last = subscriptionId;
+            restoredAs(subscriptionId);
+            run();
+          },
+          update: () => {},
+        });
       });
       return () => stops.forEach((stop) => stop());
     },

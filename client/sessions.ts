@@ -38,8 +38,6 @@ interface Live {
   source: SessionSource;
   fetchAttention: FetchAttention;
   users: number;
-  // Null until the first list says; false on a host without the stream, which is listed every 15 s instead.
-  streaming: boolean | null;
   subscription: SessionSubscription | null;
   subscribing: boolean;
   // Lists running: updates wait for them, so a list's answer never lands on top of what the stream said meanwhile.
@@ -54,24 +52,19 @@ const lives = new WeakMap<QueryClient, Live>();
 
 // Agents send many status updates while they work; they're written a quarter of a second at a time.
 const BATCH_MS = 250;
-// With the stream, a full list now and then only catches what it missed; without it, the list is all there is.
-const STREAMING_LIST_MS = 5 * 60_000;
-const POLL_MS = 15_000;
+// The stream keeps them current; a full list now and then only catches what it missed.
+const LIST_MS = 5 * 60_000;
 
 // Subscribed before anything is listed, so no update falls between a list and the stream.
 function liveFor(queryClient: QueryClient, source: SessionSource, fetchAttention: FetchAttention): Live {
   const known = lives.get(queryClient);
   if (known) return known;
-  const live: Live = { source, fetchAttention, users: 0, streaming: null, subscription: null, subscribing: false, listing: 0, pending: [], timer: null, writing: Promise.resolve(), stop: () => {} };
+  const live: Live = { source, fetchAttention, users: 0, subscription: null, subscribing: false, listing: 0, pending: [], timer: null, writing: Promise.resolve(), stop: () => {} };
   lives.set(queryClient, live);
-  try {
-    live.stop = source.subscribe((update) => {
-      live.pending.push({ ...update, at: stamp() });
-      live.timer ??= setTimeout(() => flush(queryClient, live), BATCH_MS);
-    });
-  } catch {
-    live.streaming = false; // an older host: polled as before
-  }
+  live.stop = source.subscribe((update) => {
+    live.pending.push({ ...update, at: stamp() });
+    live.timer ??= setTimeout(() => flush(queryClient, live), BATCH_MS);
+  });
   return live;
 }
 
@@ -116,7 +109,7 @@ function flush(queryClient: QueryClient, live: Live) {
 // A full list, merged into what's held; the first also starts the stream [FRESH-04].
 async function listInto(queryClient: QueryClient, source: SessionSource, fetchAttention: FetchAttention): Promise<SessionEntries> {
   const live = liveFor(queryClient, source, fetchAttention);
-  const subscribe = live.streaming !== false && !live.subscription && !live.subscribing;
+  const subscribe = !live.subscription && !live.subscribing;
   const at = stamp();
   live.listing++;
   live.subscribing ||= subscribe;
@@ -144,7 +137,6 @@ async function listInto(queryClient: QueryClient, source: SessionSource, fetchAt
 // The stream's subscription, kept until the last user goes; a full list again whenever the host restores it.
 function adopt(queryClient: QueryClient, live: Live, subscription: SessionSubscription | null) {
   if (lives.get(queryClient) !== live) return subscription?.release();
-  live.streaming = !!subscription;
   live.subscription = subscription;
   if (!subscription) return;
   const stopRestored = subscription.onRestored(() => void queryClient.refetchQueries({ queryKey: SESSIONS_QUERY_KEY }, { cancelRefetch: false }));
@@ -171,7 +163,7 @@ export function sessionsQuery(queryClient: QueryClient, source: SessionSource, f
   return {
     queryKey: SESSIONS_QUERY_KEY,
     queryFn: () => listInto(queryClient, source, fetchAttention),
-    refetchInterval: () => (lives.get(queryClient)?.streaming ? STREAMING_LIST_MS : POLL_MS),
+    refetchInterval: LIST_MS,
   };
 }
 

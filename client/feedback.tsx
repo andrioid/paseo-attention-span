@@ -129,15 +129,10 @@ export function returnFromFeedback(client: Pick<PluginClientContext, "paseo" | "
   const remember = (workspace: { id: string; workspaceDirectory?: string; projectRootPath?: string }) => {
     if (isFeedbackDir(workspace.workspaceDirectory ?? workspace.projectRootPath)) feedback.add(workspace.id);
   };
-  let stop = () => {};
-  try {
-    stop = client.paseo.workspaces.subscribe((update) => {
-      if (update.kind === "upsert") remember(update.workspace);
-      else if (update.kind === "remove" && feedback.delete(update.id)) client.openScreen({ screenId: "attention" });
-    });
-  } catch {
-    // An older host without workspace updates: the screen just stays where it is.
-  }
+  const stop = client.paseo.workspaces.subscribe((update) => {
+    if (update.kind === "upsert") remember(update.workspace);
+    else if (update.kind === "remove" && feedback.delete(update.id)) client.openScreen({ screenId: "attention" });
+  });
   // Listing with a subscription is what makes the daemon stream workspace updates.
   const listing = Promise.resolve()
     .then(() => client.paseo.workspaces.list({ subscribe: {} }))

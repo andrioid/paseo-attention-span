@@ -60,12 +60,12 @@ export default function contribute(server: PluginServerContext) {
   server.handle(rpc.setHistoryFilter, ({ filter }) => ready(() => attention.setHistoryFilter(filter)).then(shown));
   // A session Attention Span started, archived in Paseo itself, even with Attention Span closed [HIS-07, ATT-22]. Each
   // event, and each request for the list, also tries again the ones that failed, as both bring a Paseo connection.
-  server.on("agent.archived", ({ agent, archivedAt }, { paseo }) => {
+  server.addHook("agent.archive.after", async ({ agent, archivedAt }, { paseo }) => {
     const event = { agentId: agent.id, parentAgentId: agent.parentAgentId, archivedAt };
     void ready(() => archived.notice(paseo, event));
   });
   // A turn in one of my items' sessions may have changed it on GitHub: the live feed follows [FRESH-04].
-  server.on("agent.turn_ended", ({ agent }, { paseo }) => {
+  server.addHook("agent.turn.after", async ({ agent }, { paseo }) => {
     if (archived.waiting) void ready(() => archived.notice(paseo));
     void ready(() => attention.turnEnded(paseo, agent));
   });
@@ -79,7 +79,7 @@ export default function contribute(server: PluginServerContext) {
     if (FIXTURE) fixtureDismissKept(workspaceId);
     return ready(() => attention.dismissKept(workspaceId)).then(shown);
   });
-  server.on("workspace.archived", ({ workspace }) => void ready(() => attention.forgetKept(workspace.id)));
+  server.addHook("workspace.archive.after", async ({ workspace }) => void ready(() => attention.forgetKept(workspace.id)));
   server.handle(rpc.restoreDismissed, ({ tab }) => ready(() => attention.restoreDismissed(tab)).then(shown));
   server.handle(rpc.setCodeRepo, ({ issueRepo, codeRepo }) => ready(() => attention.setCodeRepo(issueRepo, codeRepo)).then(shown));
   server.handle(rpc.setupStatus, () => ready(() => setupStatus(store, () => attention.setup())));
