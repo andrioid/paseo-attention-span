@@ -65,7 +65,7 @@ export function gitHub() {
     login: "me" as string | null,
     // What each search finds.
     search: {} as Partial<Record<SearchName, unknown[]>>,
-    // What a lookup by alias answers, as "<alias letter>:<owner/name#number | node id>", null for anything else; and what a
+    // What a lookup by alias answers, as "<alias letter>:<owner/name#number | owner/name#head branch, for a compare | node id>", null for anything else; and what a
     // query with a word in it answers besides, by that word.
     lookup: {} as Record<string, unknown>,
     // gh commands' answers, by how they start; done with nothing printed for the rest.
@@ -129,7 +129,8 @@ export function gitHub() {
     // Lookups, each by an alias and its subject: a repository's issue or PR, or a node by id.
     const data: Record<string, unknown> = { viewer };
     for (const [, alias, owner, name, id] of query.matchAll(/^\s*(\w+): (?:repository\(owner: "([^"]+)", name: "([^"]+)"\)|node\(id: "([^"]+)"\))/gm)) {
-      const number = owner && new RegExp(`^\\s*${alias}: [^\\n]*\\n?\\s*(?:\\w+)\\((?:number|pullRequestNumber): (\\d+)`, "m").exec(query.slice(query.indexOf(`${alias}:`)))?.[1];
+      const rest = query.slice(query.indexOf(`${alias}:`));
+      const number = owner && (new RegExp(`^\\s*${alias}: [^\\n]*\\n?\\s*(?:\\w+)\\((?:number|pullRequestNumber): (\\d+)`, "m").exec(rest) ?? /compare\(headRef: "([^"]+)"\)/.exec(rest))?.[1];
       data[alias] = site.lookup[`${alias.replace(/\d+$/, "")}:${id ?? `${owner}/${name}#${number}`}`] ?? null;
     }
     for (const [key, value] of Object.entries(site.lookup)) if (!key.includes(":") && query.includes(key)) Object.assign(data, value);

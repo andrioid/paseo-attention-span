@@ -121,6 +121,7 @@ const closing = (body: string | undefined, repo: string) => closingRefs(body, re
 function change(pr: PullRequestNode, details: Details, me: string): Change {
   const commit = pr.commits?.nodes[0]?.commit;
   const { repository } = pr;
+  const mergeState = details.mergeState[prKey(pr)] ?? pr.mergeStateStatus;
   return {
     ...ref(pr),
     id: pr.id,
@@ -146,10 +147,11 @@ function change(pr: PullRequestNode, details: Details, me: string): Change {
     requiredChecks: details.checks[prKey(pr)] ?? undefined,
     conflicts: pr.mergeable === "CONFLICTING",
     // Asked a few PRs at a time where we could; search's answer is BLOCKED for all once there are more than a few [PRS-13].
-    mergeBlocked: (details.mergeState[prKey(pr)] ?? pr.mergeStateStatus) === "BLOCKED",
+    mergeBlocked: mergeState === "BLOCKED",
     checking: false,
     behindBy: details.behind[prKey(pr)] === null ? undefined : (details.behind[prKey(pr)] ?? 0),
-    mergesBehind: false,
+    // Behind its base, it merges unless a branch rule wants it up to date first [PRS-04].
+    mergesBehind: mergeState !== "BEHIND",
     decision: pr.reviewDecision === "APPROVED" ? "approved" : pr.reviewDecision === "CHANGES_REQUESTED" ? "changes_requested" : pr.unread && !pr.reviewDecision ? undefined : "undecided",
     requested: pr.reviewRequests.nodes.map((request) => requested(request.requestedReviewer)),
     reviews: pr.latestReviews.nodes.map(review),

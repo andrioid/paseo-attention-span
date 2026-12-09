@@ -57,6 +57,21 @@ it("PRS-04: Merge after a push since I saw it is refused, and the card stays; on
   await merge(cards(view)[0]);
 });
 
+it("PRS-04: behind its base, my approved PR shows Merge; Update branch only where GitHub wants it up to date first", async () => {
+  gh.site.search = { mine: [pr(1, { reviewDecision: "APPROVED" }), pr(2, { reviewDecision: "APPROVED" })] };
+  for (const n of [1, 2]) {
+    gh.site.lookup[`c:${SHOP}#branch-${n}`] = { ref: { compare: { behindBy: 3 } } };
+    gh.site.lookup[`r:${SHOP}#${n}`] = { pullRequest: { commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: [] } } } }] } } };
+  }
+  gh.site.lookup[`m:${SHOP}#1`] = { pullRequest: { mergeStateStatus: "CLEAN" } };
+  gh.site.lookup[`m:${SHOP}#2`] = { pullRequest: { mergeStateStatus: "BEHIND" } };
+  const { view } = await shown();
+  expect(cards(view).map(({ number, actions, chips }) => [number, actions, chips.map(({ text }) => text)])).toEqual([
+    [1, ["merge"], expect.arrayContaining(["CI passed", "3 behind main"])],
+    [2, ["update"], expect.not.arrayContaining(["CI passed"])],
+  ]);
+});
+
 it("NXT-12: without read:project Next up still lists, and Settings is told it's missing; once allowed, each issue says where it is on its boards", async () => {
   const board = { nodes: [{ project: { id: "P1", title: "Roadmap", closed: false }, status: { name: "In progress", color: "BLUE" } }] };
   gh.site.search = { unclaimed: [{ ...issue(7), createdAt: "2026-11-01T00:00:00Z", issueType: null, issueFieldValues: { nodes: [] }, projectItems: board }] };

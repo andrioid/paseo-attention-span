@@ -61,7 +61,7 @@ functional:
       PRS-01: see my pull requests whose CI needs me; so that I fix it before it blocks review or merge.
       PRS-02: see my pull requests with requested changes or unresolved review comments; so that I finish ongoing work, since I can only handle so many tasks at once.
       PRS-03: see my pull requests that are ready to merge; so that finished work ships.
-      PRS-04: merge a ready pull request once its checks pass against its current base, or once its provider says it may merge where the provider decides that itself; so that what merges is what its provider or its checks stand behind.
+      PRS-04: merge a ready pull request once its checks pass, bringing it up to date with its base first only where its provider requires that; so that what merges is what its provider stands behind, and a base that moves doesn't keep me rebasing.
       PRS-05: see my work in progress last in Doing, my drafts and the issues I started without a pull request together, whatever waits on me first; so that I finish what I started before picking up new work.
       PRS-06: see other people's drafts only where they ask something of me, like a review or a mention; so that their unfinished work stays out of my list otherwise.
       PRS-07: refresh or close a draft that has gone stale; so that old drafts don't linger.
