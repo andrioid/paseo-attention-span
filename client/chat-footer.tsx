@@ -1,21 +1,24 @@
-import { openExternalUrl, type PluginChatFooterItemProps } from "@getpaseo/plugin/client";
+import type { PluginChatFooterItemProps } from "@getpaseo/plugin/client";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useState, useSyncExternalStore } from "react";
-import { Pressable, Text, View } from "react-native";
-import type { ActionId, Item } from "../shared/attention";
-import { chatFooter } from "../shared/chat-footer";
-import { actionLabel, asksReviewers, mergeQuestion } from "../shared/item-view";
+import { type ReactNode, useEffect, useId, useState, useSyncExternalStore } from "react";
+import { Animated, Easing, Pressable, Text, View } from "react-native";
+import { isWorking } from "../shared/attention";
+import { type ChatFooter as Shown, chatFooter } from "../shared/chat-footer";
+import { waitChips } from "../shared/item-view";
 import { wordsAt } from "../shared/systems";
-import { ConfirmBar } from "./card";
+import { useAnimatedValue } from "./animated-value";
+import { type CardProps, ConfirmBar } from "./card";
+import { githubColor } from "./entity";
 import { useFollowView, useView } from "./data";
-import { useItemActions } from "./item-actions";
-import { ACTION_ICONS } from "./item-row";
-import { AcknowledgeSheet, ReviewerSheet } from "./pickers";
+import { type Actions, useItemActions } from "./item-actions";
+import { useItemSheets } from "./item-row";
+import { stackMark, stateMark } from "./mark";
+import { CodeRepoPicker, SessionOptions } from "./pickers";
 import { usePlaces, ViewPlaces } from "./places";
 import { useSessions } from "./sessions";
-import { Button, StylesProvider, TablerIcon, useStyles } from "./ui";
+import { mix, StylesProvider, TablerIcon, toneColor, useStyles } from "./ui";
 
-// At the bottom of a session's chat: the item it works on, why it's there, and its main action when that's mine [SES-12].
+// At the bottom of a session's chat: the item it works on and why it's there, opening its card's sheet [SES-12].
 export function ChatFooter({ theme, layout, agentId }: PluginChatFooterItemProps) {
   return (
     <StylesProvider theme={theme} compact={layout.compact}>
@@ -26,11 +29,13 @@ export function ChatFooter({ theme, layout, agentId }: PluginChatFooterItemProps
   );
 }
 
-// In line with the agent's messages above it, and apart from the last of them.
-const FRAME = { gap: 8, paddingHorizontal: 8, marginTop: 8 };
+// In line with the agent's messages above it, and apart from the last of them. Padding, not margin, so it closes with the
+// footer as it goes.
+const FRAME = { gap: 8, paddingHorizontal: 8, paddingTop: 20, paddingBottom: 4 };
 
-// What the footer asked about, for the item and the PR it was asked of: a confirmation or a picker.
-type Asking = { kind: "merge" | "close" | "acknowledge" | "reviewers" | "reviewers-after-ready"; key: string; target: string };
+// In the look of the pills over the composer, so it reads as Paseo's and not as the agent's last line.
+const PILL = { flexDirection: "row" as const, alignItems: "center" as const, gap: 6, height: 28, paddingHorizontal: 11, borderRadius: 999, borderWidth: 1 };
+const PILL_TEXT = { fontSize: 12.5 };
 
 function Footer({ agentId }: { agentId: string }) {
   const styles = useStyles();
@@ -38,97 +43,132 @@ function Footer({ agentId }: { agentId: string }) {
   const view = useView();
   const sessions = useSessions(view.data);
   const act = useItemActions(view);
-  const { hosts } = usePlaces();
-  const [asking, setAsking] = useState<Asking | null>(null);
-  const footer = view.data && sessions.data ? chatFooter(view.data, sessions.data, agentId) : null;
   // Every footer takes part, showing an item or not, so one whose session gets an item hears of it [FRESH-01].
   const leads = useLead(useQueryClient(), useId());
-  // What was asked of an item goes when the item, or the PR its actions apply to, is no longer what it was [SAFE-01].
-  const current = (one: Asking | null) => (one && footer && footer.item.key === one.key && footer.item.target.url === one.target ? one : null);
-  const shownAsking = current(asking);
-  if (asking && !shownAsking) setAsking(null);
-  const undo = act.undoable.map((row) => (
-    <View key={row.id} style={[styles.row, { justifyContent: "space-between" }]}>
-      <Text style={[styles.muted, { flexShrink: 1 }]} numberOfLines={1}>
-        {row.text}
-      </Text>
-      <Button label="Undo" variant="calm" onPress={() => act.undo(row)} />
-    </View>
-  ));
-  // What the footer changed keeps its Undo after the item leaves the list, as the screen's does [ATT-14].
-  if (!footer || !view.data || !sessions.data)
-    return (
-      <>
-        {leads ? <Follow /> : null}
-        {undo.length ? <View style={FRAME}>{undo}</View> : null}
-      </>
-    );
-  const { item, refs, status, mine, action } = footer;
-  const actions = act.itemActions(view.data, sessions.data);
-  // Calm while it's out of my hands, as Waiting is [ATT-11].
-  const color = mine ? styles.c.foreground : styles.c.foregroundMuted;
-  const { pr } = wordsAt(item.target.repo, hosts);
-  const ask = (kind: Asking["kind"]) => setAsking({ kind, key: item.key, target: item.target.url });
-  // As the card's main action does: Merge and Close ask first, and what needs choosing opens its picker [SAFE-01, PRS-11].
-  function perform(chosen: ActionId) {
-    if (chosen === "merge" || chosen === "close") ask(chosen);
-    else if (chosen === "acknowledge") ask("acknowledge");
-    else if (chosen === "request_review") ask("reviewers");
-    else if (chosen === "ready" && asksReviewers(item, view.data ?? null)) {
-      actions.act(item, chosen);
-      ask("reviewers-after-ready");
-    } else actions.act(item, chosen);
-  }
-  const done = (then: (item: Item) => void) => (setAsking(null), then(item));
-  return (
-    <View style={FRAME}>
-      {leads ? <Follow /> : null}
-      <View style={[styles.row, { justifyContent: "space-between" }]}>
-        <View style={[styles.row, { flexShrink: 1 }]}>
-          {refs.map((ref) => (
-            <Pressable
-              key={ref.url}
-              accessibilityRole="link"
-              accessibilityLabel={`Open ${ref.kind === "pr" ? pr : "issue"} ${ref.label}`}
-              onPress={() => void openExternalUrl(ref.url)}
-              style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
-            >
-              <TablerIcon name={ref.kind} size={14} color={color} />
-              <Text style={{ color, fontSize: 13 }}>{ref.label}</Text>
-            </Pressable>
-          ))}
-          <Text style={{ color: styles.c.foregroundMuted, fontSize: 13 }}>·</Text>
-          <Text style={{ color, fontSize: 13, flexShrink: 1 }} numberOfLines={1}>
-            {status}
-          </Text>
+  // Nothing while the session works, Undo included; it's back when the turn ends.
+  const working = !!sessions.data?.some((agent) => agent.id === agentId && isWorking(agent));
+  const footer = !working && view.data && sessions.data ? chatFooter(view.data, sessions.data, agentId) : null;
+  const actions = view.data && sessions.data ? act.itemActions(view.data, sessions.data) : null;
+  // What its sheet changed keeps its Undo after the item leaves the list, as the screen's does [ATT-14].
+  const undo = working
+    ? []
+    : act.undoable.map((row) => (
+        <View key={row.id} style={[styles.row, { gap: 6 }]}>
+          <View style={[PILL, { borderColor: styles.c.border, flexShrink: 1 }]}>
+            <Text style={[PILL_TEXT, { color: styles.c.foregroundMuted, flexShrink: 1 }]} numberOfLines={1}>
+              {row.text}
+            </Text>
+          </View>
+          <UndoPill onPress={() => act.undo(row)} />
         </View>
-        {action ? <Button label={actionLabel(action, item)} icon={ACTION_ICONS[action]} variant="calm" busy={actions.busy.has(item.key)} onPress={() => perform(action)} /> : null}
+      ));
+  return (
+    <>
+      {leads ? <Follow /> : null}
+      <Reveal shown={!!(footer && actions) || undo.length > 0}>
+        <View style={FRAME}>
+          {footer && actions ? <ItemPill footer={footer} actions={actions} /> : null}
+          {undo}
+        </View>
+      </Reveal>
+      {/* What the sheet's session starts ask, as on the screen [SES-02, SES-07]. */}
+      {act.options && view.data ? <SessionOptions spec={act.options} config={view.data.config} onStart={act.startWithChoice} onClose={act.closeOptions} /> : null}
+      {act.placing ? <CodeRepoPicker issueRepo={act.placing.target.repo} missing={act.placing.missing} onPick={act.place} onClose={act.cancelPlacing} /> : null}
+    </>
+  );
+}
+
+// The item, by number, title and why it's there; muted while it's out of my hands [ATT-11]. Tapping it opens the card's
+// sheet over the chat, where every action is, with what the card knows beside it.
+function ItemPill({ footer, actions }: { footer: Shown; actions: Actions }) {
+  const styles = useStyles();
+  const { item, title, status, mine } = footer;
+  const sheets = useItemSheets(item, actions, waitChips(item, false, actions.config.waitingTooLongDays), false);
+  const { hosts } = usePlaces();
+  const { pr } = wordsAt(item.target.repo, hosts);
+  // On a phone only the item's own number, so the title keeps the room; the sheet names the rest.
+  const refs = styles.compact ? footer.refs.slice(0, 1) : footer.refs;
+  const color = mine ? styles.c.foreground : styles.c.foregroundMuted;
+  return (
+    <>
+      <View style={styles.row}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Details for ${refs.map((ref) => `${ref.kind === "pr" ? pr : "issue"} ${ref.label}`).join(", ")}: ${title}`}
+          onPress={sheets.open}
+          style={({ pressed }) => [PILL, { borderColor: styles.c.border, flexShrink: 1, minWidth: 0, opacity: pressed ? 0.8 : 1 }]}
+        >
+          {refs.map((ref, at) => {
+            // In the card's colors: the item as its card marks it, the PR its actions apply to as its stack row does [ATT-05].
+            const row = item.children.find((child) => child.url === ref.url);
+            const mark: CardProps["mark"] = at === 0 ? stateMark(item) : row ? stackMark(row) : { icon: "pr", tone: "good" };
+            return (
+              <View key={ref.url} style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>
+                <TablerIcon name={mark.icon} size={14} color={githubColor(styles, mark.color) ?? toneColor(styles, mark.tone)} />
+                <Text style={[PILL_TEXT, { color }]}>{ref.label}</Text>
+              </View>
+            );
+          })}
+          <Text style={[PILL_TEXT, { color, flexShrink: 1 }]} numberOfLines={1}>
+            {title}
+          </Text>
+          {/* Why it's there stays whole; the title gives way. */}
+          <Text style={[PILL_TEXT, { color: styles.c.foregroundMuted, flexShrink: 0 }]}>· {status}</Text>
+          <TablerIcon name="chevronRight" size={14} color={styles.c.foregroundMuted} />
+        </Pressable>
       </View>
-      {shownAsking?.kind === "merge" ? (
-        <ConfirmBar
-          text={mergeQuestion(item, hosts)}
-          choices={[{ label: "Merge", icon: "merge", solid: true, onConfirm: (comment) => done((one) => actions.confirm(one, "merge", comment)) }]}
-          onCancel={() => setAsking(null)}
-        />
-      ) : shownAsking?.kind === "close" ? (
-        <ConfirmBar
-          text={`Close ${pr} ${item.target.number}? A comment is only posted if you write one.`}
-          comment
-          choices={[{ label: `Close ${pr}`, icon: "close", solid: true, onConfirm: (comment) => done((one) => actions.confirm(one, "close", comment)) }]}
-          onCancel={() => setAsking(null)}
-        />
-      ) : null}
-      {shownAsking?.kind === "acknowledge" ? <AcknowledgeSheet item={item} onReact={(ids) => done((one) => actions.acknowledge(one, ids))} onClose={() => setAsking(null)} /> : null}
-      {shownAsking?.kind === "reviewers" || shownAsking?.kind === "reviewers-after-ready" ? (
-        <ReviewerSheet
-          item={item}
-          afterReady={shownAsking.kind === "reviewers-after-ready"}
-          onRequest={(reviewers) => done((one) => actions.requestReviewers(one, reviewers))}
-          onClose={() => setAsking(null)}
-        />
-      ) : null}
-      {undo}
-    </View>
+      {sheets.confirm ? <ConfirmBar {...sheets.confirm} /> : null}
+      {sheets.overlay}
+    </>
+  );
+}
+
+function UndoPill({ onPress }: { onPress: () => void }) {
+  const { c, action } = useStyles();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Undo"
+      onPress={onPress}
+      style={({ pressed }) => [PILL, { flexShrink: 0, borderColor: mix(action, c.border, 0.35), backgroundColor: mix(action, c.surface0, 0.12), opacity: pressed ? 0.8 : 1 }]}
+    >
+      <Text style={[PILL_TEXT, { color: action }]}>Undo</Text>
+    </Pressable>
+  );
+}
+
+const REVEAL_MS = 200;
+
+// Comes and goes by opening and closing its height as it fades, so the chat above slides instead of jumping. What's inside
+// is measured where it can't push anything; while it goes it keeps what it last showed.
+function Reveal({ shown, children }: { shown: boolean; children: ReactNode }) {
+  const progress = useAnimatedValue(shown ? 1 : 0);
+  const [height, setHeight] = useState(0);
+  const [present, setPresent] = useState(shown);
+  const [kept, setKept] = useState(children);
+  if (shown && kept !== children) setKept(children);
+  if (shown && !present) setPresent(true);
+  useEffect(() => {
+    const run = Animated.timing(progress, { toValue: shown ? 1 : 0, duration: REVEAL_MS, easing: Easing.out(Easing.cubic), useNativeDriver: false });
+    run.start(({ finished }) => finished && !shown && setPresent(false));
+    return () => run.stop();
+  }, [shown, progress]);
+  if (!present) return null;
+  return (
+    <Animated.View
+      style={{
+        overflow: "hidden",
+        opacity: progress,
+        height: progress.interpolate({ inputRange: [0, 1], outputRange: [0, height] }),
+      }}
+    >
+      <Animated.View
+        onLayout={(event) => setHeight(event.nativeEvent.layout.height)}
+        style={{ position: "absolute", left: 0, right: 0, top: 0, transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [6, 0] }) }] }}
+      >
+        {shown ? children : kept}
+      </Animated.View>
+    </Animated.View>
   );
 }
 

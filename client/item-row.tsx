@@ -29,7 +29,7 @@ import {
 import { shownName } from "../shared/names";
 import { numberOf } from "../shared/words";
 import { type Words, wordsAt } from "../shared/systems";
-import { CardList, CardRow } from "./card";
+import { CardList, CardRow, type ConfirmSpec } from "./card";
 import { PlaceMeta } from "./entity";
 import type { IconName } from "./icons";
 import { itemDetailsQueries, useDetails } from "./details";
@@ -161,36 +161,18 @@ export function ItemRow({ item, first, actions, group }: { item: Item; first: bo
   const others = alsoWaitingOn(item, group?.who);
   const waitingOn = group ? null : item.waitingOn ? <WaitingOnLine people={item.waitingOn} reason={item.wait?.reason} expanded={false} /> : null;
   const alsoOn = others.length ? <Text style={styles.muted}>also waiting on {others.join(", ")}</Text> : null;
-  const [sheet, setSheet] = useState<Sheet>(null);
-  const [confirm, setConfirm] = useState<"merge" | "close" | null>(null);
   const main = item.actions[0];
   const { hosts } = usePlaces();
   const name = numberOf(item, hosts);
-  const { pr } = wordsAt(item.target.repo, hosts);
   const { rows: children, target: targetRow } = cardStack(item);
   const shown = [...waits, ...stackMetaChips(item, targetRow)];
   const chips = sessions[0] ? [...shown, sessionSignal(sessions[0])] : shown;
-  // The sheet opens at once; what it fetches fills in [ATT-06].
-  const open = () => setSheet("item");
+  const sheets = useItemSheets(item, actions, waits);
   const prefetch = usePrefetchOnRest(itemDetailsQueries(item, actions.fetchDetails));
   const copy = useCopy();
-
-  function perform(action: ActionId) {
-    setSheet(null);
-    if (action === "merge" || action === "close") setConfirm(action);
-    else if (action === "acknowledge") setSheet("acknowledge");
-    else if (action === "request_review") setSheet("reviewers");
-    // A draft made ready goes straight on to who should review it [PRS-11].
-    else if (action === "ready" && asksReviewers(item, actions.viewer)) {
-      actions.act(item, action);
-      setSheet("reviewers-after-ready");
-    } else actions.act(item, action);
-  }
-  const handlers: SheetHandlers = { onPerform: perform, onClose: () => setSheet(null) };
   // One action shows instead of ›; the card still opens the sheet, quiet lines and all [ATT-06].
   const sole = soleStep(sheetPlan(item, sessions, actions.viewer));
-  const only = sole && sheetEntry(sole, item, actions, handlers);
-  const confirmed = (action: "merge" | "close") => (comment: string) => (setConfirm(null), actions.confirm(item, action, comment));
+  const only = sole && sheetEntry(sole, item, actions, sheets.handlers);
 
   return (
     <CardRow
@@ -212,52 +194,86 @@ export function ItemRow({ item, first, actions, group }: { item: Item; first: bo
           </>
         ) : null
       }
-      onOpen={open}
+      onOpen={sheets.open}
       hover={prefetch}
       busy={item.change ? noteBusy(actions.busy, item.key) : actions.busy.has(item.key)}
       primary={
         sessions[0]
           ? { label: "Open session", icon: "agent", onPress: () => actions.openAgent(sessions[0].id) }
           : main
-            ? { label: actionLabel(main, item), icon: ACTION_ICONS[main], iconOnly: main === "got_it", onPress: () => perform(main) }
+            ? { label: actionLabel(main, item), icon: ACTION_ICONS[main], iconOnly: main === "got_it", onPress: () => sheets.perform(main) }
             : undefined
       }
       secondary={[
-        only ? { label: only.label, accessibilityLabel: only.accessibilityLabel, icon: only.icon, onPress: only.onPress } : { label: `Details for ${name}`, icon: "chevronRight", onPress: open },
+        only
+          ? { label: only.label, accessibilityLabel: only.accessibilityLabel, icon: only.icon, onPress: only.onPress }
+          : { label: `Details for ${name}`, icon: "chevronRight", onPress: sheets.open },
         ...(copiesLink(item) ? [{ label: `Copy link to ${name}`, icon: "copy" as const, onPress: () => copy(item.url, `Copied link to ${name}`) }] : []),
       ]}
-      confirm={
-        confirm === "merge"
-          ? {
-              text: mergeQuestion(item, hosts),
-              choices: [{ label: "Merge", icon: "merge", solid: true, onConfirm: confirmed("merge") }],
-              onCancel: () => setConfirm(null),
-            }
-          : confirm === "close"
-            ? {
-                text: `Close ${pr} ${item.target.number}? A comment is only posted if you write one.`,
-                comment: true,
-                choices: [{ label: `Close ${pr}`, icon: "close", solid: true, onConfirm: confirmed("close") }],
-                onCancel: () => setConfirm(null),
-              }
-            : null
-      }
-      overlay={
-        <>
-          {sheet === "item" ? <ItemSheet item={item} waitChips={waits} sessions={sessions} actions={actions} {...handlers} /> : null}
-          {sheet === "acknowledge" ? <AcknowledgeSheet item={item} onReact={(ids) => (setSheet(null), actions.acknowledge(item, ids))} onClose={() => setSheet(null)} /> : null}
-          {sheet === "reviewers" || sheet === "reviewers-after-ready" ? (
-            <ReviewerSheet
-              item={item}
-              afterReady={sheet === "reviewers-after-ready"}
-              onRequest={(reviewers) => (setSheet(null), actions.requestReviewers(item, reviewers))}
-              onClose={() => setSheet(null)}
-            />
-          ) : null}
-        </>
-      }
+      confirm={sheets.confirm}
+      overlay={sheets.overlay}
     />
   );
+}
+
+// The sheet a card opens, and what its actions open in turn: Merge and Close ask first, Acknowledge and Request review open
+// their pickers, and Ready for review goes on to who should review it [ATT-06, SAFE-01, PRS-11]. The card and a session's
+// chat footer both open it. What was asked goes when the item, or the PR its actions apply to, is no longer what it was.
+// `opensSessions`: where sessions can be switched to; a chat's footer can't, so its sheet leaves them out rather than offer
+// rows that do nothing.
+export function useItemSheets(item: Item, actions: Actions, waits: Chip[], opensSessions = true) {
+  const [asked, setAsked] = useState<{ sheet: Sheet; confirm: "merge" | "close" | null; of: string } | null>(null);
+  const of = `${item.key} ${item.target.url}`;
+  const shown = asked?.of === of ? asked : null;
+  // Cleared, not just hidden, so it can't come back if the PR changes back.
+  if (asked && !shown) setAsked(null);
+  const sheet = shown?.sheet ?? null;
+  const confirm = shown?.confirm ?? null;
+  const setSheet = (next: Sheet) => setAsked({ sheet: next, confirm: null, of });
+  const setConfirm = (next: "merge" | "close" | null) => setAsked({ sheet: null, confirm: next, of });
+  const { hosts } = usePlaces();
+  const { pr } = wordsAt(item.target.repo, hosts);
+  const sessions = itemSessions(actions.agents, item);
+  function perform(action: ActionId) {
+    setSheet(null);
+    if (action === "merge" || action === "close") setConfirm(action);
+    else if (action === "acknowledge") setSheet("acknowledge");
+    else if (action === "request_review") setSheet("reviewers");
+    // A draft made ready goes straight on to who should review it [PRS-11].
+    else if (action === "ready" && asksReviewers(item, actions.viewer)) {
+      actions.act(item, action);
+      setSheet("reviewers-after-ready");
+    } else actions.act(item, action);
+  }
+  const handlers: SheetHandlers = { onPerform: perform, onClose: () => setSheet(null) };
+  const confirmed = (action: "merge" | "close") => (comment: string) => (setConfirm(null), actions.confirm(item, action, comment));
+  const confirmSpec: ConfirmSpec | null =
+    confirm === "merge"
+      ? { text: mergeQuestion(item, hosts), choices: [{ label: "Merge", icon: "merge", solid: true, onConfirm: confirmed("merge") }], onCancel: () => setConfirm(null) }
+      : confirm === "close"
+        ? {
+            text: `Close ${pr} ${item.target.number}? A comment is only posted if you write one.`,
+            comment: true,
+            choices: [{ label: `Close ${pr}`, icon: "close", solid: true, onConfirm: confirmed("close") }],
+            onCancel: () => setConfirm(null),
+          }
+        : null;
+  const overlay = (
+    <>
+      {sheet === "item" ? <ItemSheet item={item} waitChips={waits} sessions={sessions} actions={actions} opensSessions={opensSessions} {...handlers} /> : null}
+      {sheet === "acknowledge" ? <AcknowledgeSheet item={item} onReact={(ids) => (setSheet(null), actions.acknowledge(item, ids))} onClose={() => setSheet(null)} /> : null}
+      {sheet === "reviewers" || sheet === "reviewers-after-ready" ? (
+        <ReviewerSheet
+          item={item}
+          afterReady={sheet === "reviewers-after-ready"}
+          onRequest={(reviewers) => (setSheet(null), actions.requestReviewers(item, reviewers))}
+          onClose={() => setSheet(null)}
+        />
+      ) : null}
+    </>
+  );
+  // The sheet opens at once; what it fetches fills in [ATT-06].
+  return { open: () => setSheet("item"), perform, handlers, confirm: confirmSpec, overlay };
 }
 
 interface SheetHandlers {
@@ -266,7 +282,14 @@ interface SheetHandlers {
 }
 
 // What the card already knows on top, then every action, then what's fetched when it opens, so nothing jumps as it loads [ATT-06, GH-01].
-function ItemSheet({ item, waitChips, sessions, actions, ...handlers }: { item: Item; waitChips: Chip[]; sessions: AgentSummary[]; actions: Actions } & SheetHandlers) {
+function ItemSheet({
+  item,
+  waitChips,
+  sessions,
+  actions,
+  opensSessions,
+  ...handlers
+}: { item: Item; waitChips: Chip[]; sessions: AgentSummary[]; actions: Actions; opensSessions: boolean } & SheetHandlers) {
   const styles = useStyles();
   const details = useDetails(itemDetailsQueries(item, actions.fetchDetails));
   const arrived = useArrived(details.target.isLoading);
@@ -294,17 +317,15 @@ function ItemSheet({ item, waitChips, sessions, actions, ...handlers }: { item: 
           {item.children.length > 0 ? <StackLine rows={[...item.children, ...(item.related ?? [])]} links target={targetRow?.key} /> : null}
         </>
       }
-      entries={sheetEntries(item, sessions, actions, handlers, { ...details.target, arrived })}
+      // Everything an item's sheet offers, each saying what it will do [ATT-06]. Rerun's line says more once the checks are in.
+      entries={sheetPlan(item, sessions, actions.viewer)
+        .filter((step) => opensSessions || step.kind !== "session")
+        .map((step) => sheetEntry(step, item, actions, handlers, { ...details.target, arrived }))}
       // The PR its actions apply to has a size line, named where it isn't the item; an issue's PRs are in its stack line
       // already, so few more come [ATT-06].
       bottom={<DetailLines details={extra} loading={details.isLoading} error={details.error} of={item} expected={item.target.kind === "pr" ? 1 : 0} sizeOf={elsewhere ? item.target : undefined} />}
     />
   );
-}
-
-// Everything an item's sheet offers, each saying what it will do [ATT-06]. Rerun's line says more once the checks are in.
-function sheetEntries(item: Item, sessions: AgentSummary[], actions: Actions, handlers: SheetHandlers, details?: SheetDetails): SheetEntry[] {
-  return sheetPlan(item, sessions, actions.viewer).map((step) => sheetEntry(step, item, actions, handlers, details));
 }
 
 function sheetEntry(step: SheetStep, item: Item, actions: Actions, { onPerform, onClose }: SheetHandlers, details?: SheetDetails): SheetEntry {
