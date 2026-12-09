@@ -90,6 +90,8 @@ function live(now: Date): MockHas["live"] {
     behindBy: 0,
     mergesBehind: true,
     decision: "undecided",
+    // A team's repository, where a review is required [PRS-12].
+    reviewRequired: true,
     requested: [],
     reviews: [],
     threads: [],
@@ -160,9 +162,9 @@ function live(now: Date): MockHas["live"] {
     pr(119, "Show the compression ratio on file cards", { draft: true }),
     pr(122, "Compress per chunk, not per file", { ...approved, checks: "pending", autoMergeAllowed: true }),
     pr(123, "Archive uploads older than a year", { ...approved, checks: "pending", autoMerge: true }),
-    // Nobody asked yet: green, so Merge too; and one still in CI [PRS-12].
-    pr(124, "Export usage as CSV", pushed(0.5)),
-    // Made for a Jira issue, which its description names [ATT-03].
+    // Nobody asked yet, in a repository that requires no review: green, so ready to merge [PRS-03].
+    pr(124, "Export usage as CSV", { reviewRequired: false, ...pushed(0.5) }),
+    // Nobody asked yet where a review is required, still in CI [PRS-12]; made for a Jira issue, which its description names [ATT-03].
     pr(125, "Log slow database queries", { checks: "pending", describes: ["OPS-93"] }),
     // A review that only commented, and nobody asked again: GitHub says nobody owes a look, so it's mine to re-request [PRS-12].
     pr(126, "Tidy the admin menu", { reviews: [{ by: gilfoyle, state: "commented", at: ago(0.8) }] }),

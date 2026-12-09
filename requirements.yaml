@@ -60,7 +60,7 @@ functional:
     As a developer, I can:
       PRS-01: see my pull requests whose CI needs me; so that I fix it before it blocks review or merge.
       PRS-02: see my pull requests with requested changes or unresolved review comments; so that I finish ongoing work, since I can only handle so many tasks at once.
-      PRS-03: see my pull requests that are ready to merge; so that finished work ships.
+      PRS-03: see my pull requests that are ready to merge, approved or where nothing requires a review; so that finished work ships.
       PRS-04: merge a ready pull request once its checks pass, bringing it up to date with its base first only where its provider requires that; so that what merges is what its provider stands behind, and a base that moves doesn't keep me rebasing.
       PRS-05: see my work in progress last in Doing, my drafts and the issues I started without a pull request together, whatever waits on me first; so that I finish what I started before picking up new work.
       PRS-06: see other people's drafts only where they ask something of me, like a review or a mention; so that their unfinished work stays out of my list otherwise.
@@ -69,7 +69,7 @@ functional:
       PRS-09: rerun the failed checks of a pull request without an agent, after seeing which failed and whether they were rerun before; so that flaky checks don't cost a session.
       PRS-10: turn on auto-merge for an approved pull request whose checks are still running; so that it ships without me waiting for CI.
       PRS-11: mark a healthy draft ready for review and pick its reviewers in one step; so that finished drafts reach reviewers.
-      PRS-12: see my pull requests that nobody has been asked to review, and ask people or teams from there, or merge where nobody reviews; so that work doesn't sit as "waiting" when nobody has the next move.
+      PRS-12: see my pull requests that need a reviewer only where the repo requires a review, and ask people or teams from there; so that work doesn't sit as "waiting" when nobody has the next move, nor claim a review nobody asked for.
       PRS-13: see an approved pull request that the repo's rules still block as waiting, without Merge; so that Merge is offered only when GitHub would allow it.
       PRS-14: have checks the repo doesn't require not hold up a pull request, where the repo requires others; so that a failing or slow optional check doesn't keep finished work from shipping.
       PRS-15: see on my pull requests in Doing whom I asked to review and who hasn't yet, approved or not, and find those pull requests in Waiting under each of them too; so that I know someone I wanted to read it still hasn't before I merge or move on, and can nudge them.
@@ -163,8 +163,6 @@ deferred:
     "[deferred] SRC-03": cover my Gitea repositories; so that their work is in the same lists.
     "[deferred] SRC-04": cover my Tangled repositories; so that their work is in the same lists.
     "[deferred] SRC-05": cover GitHub Enterprise hosts; so that work there is in the same lists.
-      own_pull_requests:
-    "[deferred] PRS-16": turn on solo mode in settings for every host, so my pull requests don't ask for reviewers; so that working alone isn't a list of reviews nobody will do.
   feedback:
     "[deferred] FB-02": see replies to discussions I started, the way I see replies on my own issues; so that an answer in a discussion doesn't get lost.
 

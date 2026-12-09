@@ -101,6 +101,8 @@ export interface MergeRequest extends MergeRequestThread {
   // Whether merging squashes it, by its project's setting and its own.
   squashOnMerge?: boolean;
   approved: boolean | null;
+  // How many approvals its rules require; a GitLab without a paid plan's code doesn't say.
+  approvalsRequired?: number | null;
   approvedBy: Nodes<User> | null;
   userPermissions: { canMerge: boolean; updateMergeRequest?: boolean; pushToSourceBranch?: boolean } | null;
   workItemRelations?: Nodes<{ workItem: { iid: string; title: string; webUrl: string; state: string; project: { fullPath: string } | null } | null }> | null;
@@ -325,7 +327,16 @@ function cannot(mr: MergeRequest): SourceAction[] {
 // nobody has to approve, that's true on a public project and false on a private one on the free plan, where REST says true.
 function decision(mr: MergeRequest): Change["decision"] {
   if (mr.detailedMergeStatus === "REQUESTED_CHANGES" || listed(mr.reviewers).some(({ mergeRequestInteraction: is }) => is?.reviewState === "REQUESTED_CHANGES")) return "changes_requested";
-  return mr.approved ? "approved" : mr.approved === false ? "undecided" : undefined;
+  // Where its rules require no approval and nobody gave one, approved only says nothing's missing [PRS-12].
+  const vacuous = mr.approvalsRequired === 0 && listed(mr.approvedBy).length === 0;
+  return mr.approved && !vacuous ? "approved" : mr.approved === false || vacuous ? "undecided" : undefined;
+}
+
+// Whether its approval rules require a review: NOT_APPROVED while they want one, else how many they require. Unknown where GitLab
+// doesn't say [PRS-12].
+function reviewRequired(mr: MergeRequest): boolean | undefined {
+  if (mr.detailedMergeStatus === "NOT_APPROVED" || (mr.approvalsRequired ?? 0) > 0) return true;
+  return mr.approvalsRequired === 0 ? false : undefined;
 }
 
 // The issues a description closes, by GitLab's keywords: GitLab links only what merges into the default branch.
@@ -369,6 +380,7 @@ export function change(mr: MergeRequest, at: Context): Change | null {
     ...(mr.rebaseInProgress ? { rebasing: true } : {}),
     ...(mr.mergeError ? { mergeError: mr.mergeError } : {}),
     decision: decision(mr),
+    reviewRequired: reviewRequired(mr),
     requested: listed(mr.reviewers)
       .filter(owes)
       .map((reviewer) => person(reviewer, at)),

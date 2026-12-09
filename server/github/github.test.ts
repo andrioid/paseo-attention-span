@@ -72,6 +72,17 @@ it("PRS-04: behind its base, my approved PR shows Merge; Update branch only wher
   ]);
 });
 
+it("PRS-03, PRS-12: unasked, it needs a reviewer where GitHub says a review is required; where GitHub has no review decision, it's ready to merge", async () => {
+  gh.site.search = { mine: [pr(1, { reviewDecision: "REVIEW_REQUIRED" }), pr(2)] };
+  gh.site.lookup[`m:${SHOP}#1`] = { pullRequest: { mergeStateStatus: "BLOCKED" } };
+  gh.site.lookup[`m:${SHOP}#2`] = { pullRequest: { mergeStateStatus: "CLEAN" } };
+  const { view } = await shown();
+  expect(cards(view).map(({ number, section, actions }) => [number, section, actions[0]])).toEqual([
+    [2, "ready", "merge"],
+    [1, "needs_reviewer", "request_review"],
+  ]);
+});
+
 it("NXT-12: without read:project Next up still lists, and Settings is told it's missing; once allowed, each issue says where it is on its boards", async () => {
   const board = { nodes: [{ project: { id: "P1", title: "Roadmap", closed: false }, status: { name: "In progress", color: "BLUE" } }] };
   gh.site.search = { unclaimed: [{ ...issue(7), createdAt: "2026-11-01T00:00:00Z", issueType: null, issueFieldValues: { nodes: [] }, projectItems: board }] };

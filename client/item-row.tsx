@@ -21,6 +21,7 @@ import {
   type SheetStep,
   sheetPlan,
   soleStep,
+  mainAction,
   stackMetaChips,
   targetUrl,
   waitChips,
@@ -161,7 +162,7 @@ export function ItemRow({ item, first, actions, group }: { item: Item; first: bo
   const others = alsoWaitingOn(item, group?.who);
   const waitingOn = group ? null : item.waitingOn ? <WaitingOnLine people={item.waitingOn} reason={item.wait?.reason} expanded={false} /> : null;
   const alsoOn = others.length ? <Text style={styles.muted}>also waiting on {others.join(", ")}</Text> : null;
-  const main = item.actions[0];
+  const main = mainAction(item);
   const { hosts } = usePlaces();
   const name = numberOf(item, hosts);
   const { rows: children, target: targetRow } = cardStack(item);

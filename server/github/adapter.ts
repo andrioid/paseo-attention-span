@@ -153,6 +153,8 @@ function change(pr: PullRequestNode, details: Details, me: string): Change {
     // Behind its base, it merges unless a branch rule wants it up to date first [PRS-04].
     mergesBehind: mergeState !== "BEHIND",
     decision: pr.reviewDecision === "APPROVED" ? "approved" : pr.reviewDecision === "CHANGES_REQUESTED" ? "changes_requested" : pr.unread && !pr.reviewDecision ? undefined : "undecided",
+    // GitHub has a review decision only where a branch rule requires a review: none where nothing does [PRS-12].
+    reviewRequired: pr.unread && !pr.reviewDecision ? undefined : !!pr.reviewDecision,
     requested: pr.reviewRequests.nodes.map((request) => requested(request.requestedReviewer)),
     reviews: pr.latestReviews.nodes.map(review),
     threads: pr.reviewThreads.nodes.map((node) => thread(node, me, pr.url)),

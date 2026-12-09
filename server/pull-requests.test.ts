@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AttentionView, Item } from "../shared/attention";
+import { mainAction } from "../shared/item-view";
 import { changeModel, personAt, sheetActions, sheetDetail } from "../shared/test-builders";
 import type { Change, Review } from "./model";
 import type { MockHas } from "./mock/source";
@@ -61,6 +62,23 @@ describe("my pull requests in Doing", () => {
   it("PRS-03, PRS-04: approved and passing against its current base, it's ready with Merge, by the method config.json names", async () => {
     expect(seen(await mine(approved))).toEqual(["ready", ["Merge"], ["approved", "CI passed"]]);
     expect(sheetDetail(await mine({ ...approved, mergeMethods: ["merge", "rebase"] }, { mergeMethods: { [REPO]: "rebase" } }), "merge")).toBe("Merges #1 into main (rebase) now");
+  });
+
+  it("PRS-03: nobody asked and no review required, or none it can tell of, passing and free to merge, it's ready with Merge; Request review is only in its sheet", async () => {
+    for (const reviewRequired of [false, undefined]) {
+      const item = await mine({ reviewRequired });
+      expect([...seen(item), mainAction(item)]).toEqual(["ready", ["Merge", "Request review"], ["CI passed"], "merge"]);
+    }
+  });
+
+  it("PRS-03, PRS-10: needing no review with CI running, it waits in CI running, with Auto-merge where the repo allows it", async () => {
+    expect(seen(await mine({ checks: "pending", autoMergeAllowed: true }))).toEqual(["wait_ci", ["Auto-merge", "Request review"], ["CI running"]]);
+    const plain = await mine({ checks: "pending" });
+    expect([plain.section, mainAction(plain)]).toEqual(["wait_ci", undefined]);
+  });
+
+  it("PRS-03, PRS-13: needing no review but blocked by the repo's rules, it waits, without Merge", async () => {
+    expect(seen(await mine({ mergeBlocked: true }))).toEqual(["wait_review", ["Request review"], ["blocked by repo rules"]]);
   });
 
   it("PRS-04: behind its base it's updated first, unless its provider says it may merge as it is", async () => {
@@ -137,7 +155,7 @@ describe("taps on my pull requests", () => {
   });
 
   it("PRS-11: a healthy draft is made ready and asked of reviewers in one go, and waits on them", async () => {
-    const a = await withMine(pr(1, { draft: true }));
+    const a = await withMine(pr(1, { draft: true, reviewRequired: true }));
     expect([sheetActions(at1(a)), sheetDetail(at1(a), "ready", a.view())]).toEqual([["Ready for review"], "Takes #1 out of draft, then asks who should review it"]);
     await a.tap(() => on(a).act(at1(a), "ready"));
     expect([onGitHub(a)?.draft, at1(a).section]).toEqual([false, "needs_reviewer"]);
@@ -157,10 +175,11 @@ describe("taps on my pull requests", () => {
     for (const checks of ["passing", "pending"] as const) expect(sheetActions(await mine({ ...approved, draft: true, checks, autoMergeAllowed: true }))).toEqual(["Ready for review"]);
   });
 
-  it("PRS-12: nobody asked to review, it's mine, with Request review, and Merge once CI passed; asking someone waits on them, Undo takes it back", async () => {
-    expect(seen(await mine({}))).toEqual(["needs_reviewer", ["Request review", "Merge"], []]);
-    expect(sheetActions(await mine({ checks: "pending" }))).toEqual(["Request review"]);
-    const a = await withMine(pr(1));
+  it("PRS-12: where a review is required and nobody's asked, it's mine, with Request review; asking someone waits on them, Undo takes it back", async () => {
+    const required = { reviewRequired: true };
+    expect(seen(await mine(required))).toEqual(["needs_reviewer", ["Request review", "Merge"], []]);
+    expect(sheetActions(await mine({ ...required, checks: "pending" }))).toEqual(["Request review"]);
+    const a = await withMine(pr(1, required));
     await a.tap(() => on(a).requestReviewers(at1(a), ["bob"]));
     expect([onGitHub(a)?.requested.map((who) => who?.login), at1(a).section, a.undoRows()]).toEqual([["bob"], "wait_review", ["Asked bob to review PR 1"]]);
     await a.tap(() => a.actions.undo(a.actions.state().undoable[0]));

@@ -13,6 +13,7 @@ export const OPTIONAL = [
   "MergeRequest.availableAutoMergeStrategies",
   "MergeRequest.workItemRelations",
   "MergeRequest.squashOnMerge",
+  "MergeRequest.approvalsRequired",
   "Project.squashReadOnly",
   "ProjectPermissions.createPipeline",
   "UserMergeRequestInteraction.approvedAt",
@@ -70,7 +71,7 @@ function fragments(missing: ReadonlySet<string>) {
       commits(first: 1) { nodes { committedDate } }
       headPipeline { status path }
       conflicts detailedMergeStatus divergedFromTargetBranch shouldBeRebased rebaseInProgress mergeError autoMergeEnabled
-      ${mine ? `${has("MergeRequest.availableAutoMergeStrategies", "availableAutoMergeStrategies")} ${has("MergeRequest.mergeTrainsCount", "mergeTrainsCount")} ${has("MergeRequest.squashOnMerge", "squashOnMerge")} userPermissions { canMerge updateMergeRequest pushToSourceBranch }` : ""}
+      ${mine ? `${has("MergeRequest.availableAutoMergeStrategies", "availableAutoMergeStrategies")} ${has("MergeRequest.mergeTrainsCount", "mergeTrainsCount")} ${has("MergeRequest.squashOnMerge", "squashOnMerge")} ${has("MergeRequest.approvalsRequired", "approvalsRequired")} userPermissions { canMerge updateMergeRequest pushToSourceBranch }` : ""}
       approved approvedBy(first: 20) { nodes { ${WHO} } }
       ${has("MergeRequest.workItemRelations", "workItemRelations(types: [CLOSES], first: 5) { nodes { workItem { iid title webUrl state project { fullPath } } } }")}`,
     ended: `id iid title webUrl sourceBranch mergedAt closedAt project { fullPath } mergeUser { ${WHO} } assignees(first: 10) { nodes { ${WHO} } }`,
