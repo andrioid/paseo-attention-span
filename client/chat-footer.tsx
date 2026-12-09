@@ -26,6 +26,9 @@ export function ChatFooter({ theme, layout, agentId }: PluginChatFooterItemProps
   );
 }
 
+// In line with the agent's messages above it, and apart from the last of them.
+const FRAME = { gap: 8, paddingHorizontal: 8, marginTop: 8 };
+
 // What the footer asked about, for the item and the PR it was asked of: a confirmation or a picker.
 type Asking = { kind: "merge" | "close" | "acknowledge" | "reviewers" | "reviewers-after-ready"; key: string; target: string };
 
@@ -57,7 +60,7 @@ function Footer({ agentId }: { agentId: string }) {
     return (
       <>
         {leads ? <Follow /> : null}
-        {undo.length ? <View style={{ gap: 8 }}>{undo}</View> : null}
+        {undo.length ? <View style={FRAME}>{undo}</View> : null}
       </>
     );
   const { item, refs, status, mine, action } = footer;
@@ -78,7 +81,7 @@ function Footer({ agentId }: { agentId: string }) {
   }
   const done = (then: (item: Item) => void) => (setAsking(null), then(item));
   return (
-    <View style={{ gap: 8 }}>
+    <View style={FRAME}>
       {leads ? <Follow /> : null}
       <View style={[styles.row, { justifyContent: "space-between" }]}>
         <View style={[styles.row, { flexShrink: 1 }]}>
