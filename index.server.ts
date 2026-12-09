@@ -15,6 +15,7 @@ import type { AttentionView, Chip, SourceAction, Target } from "./shared/attenti
 import { GITHUB_HOST, itemKey } from "./shared/identity";
 import { paseoAgent, paseoDefault, readyProviders } from "./shared/providers";
 import * as rpc from "./shared/rpc";
+import { watchAttention } from "./shared/watch";
 
 export default function contribute(server: PluginServerContext) {
   // Previews run on made-up data and never reach GitHub; which one is picked here, once.
@@ -52,6 +53,16 @@ export default function contribute(server: PluginServerContext) {
       return attention.get(refresh, cached, timeZone, opened);
     }).then(shown),
   );
+  // The screen and the sidebar's count follow the view as it changes [FRESH-01, FRESH-04]. Not returned, as a promise that
+  // settles would end the subscription.
+  server.handle(watchAttention, (_input, watcher) => {
+    void ready(async () => {
+      if (watcher.signal.aborted) return;
+      attention.connect(watcher.paseo);
+      const stop = attention.watch((view) => void watcher.push(shown(view)).catch(() => {}));
+      watcher.signal.addEventListener("abort", stop, { once: true });
+    });
+  });
   server.handle(rpc.dismissItem, ({ key }) => ready(() => attention.dismiss(key)).then(shown));
   server.handle(rpc.keepOpen, ({ key, on }) => ready(() => attention.keepOpen(key, on)).then(shown));
   server.handle(rpc.undismissItem, ({ key }) => ready(() => attention.undismiss(key)).then(shown));

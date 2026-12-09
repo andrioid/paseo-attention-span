@@ -84,7 +84,7 @@ export interface Pending {
 // GitHub's search shows a change within seconds (3s, measured), so a fetch begun this long after it shows it.
 export const SETTLE_MS = 30_000;
 // While fetches keep failing, a change stops being shown after this.
-const GIVE_UP_MS = 10 * 60_000;
+export const GIVE_UP_MS = 10 * 60_000;
 
 // Shown until every feed it touches has been fetched from after its source caught up.
 export function isPending({ at, effect }: Pending, fetchedAt: Record<FeedId, string | null>, now: number, settleMs = SETTLE_MS): boolean {

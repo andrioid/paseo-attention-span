@@ -63,6 +63,9 @@ export class AttentionService {
   // Counts every change to what the view shows, as it's made, so a view answered before a change can't undo the change's
   // own answer on the screen [FRESH-04]. Started from the clock, so a restarted server's views are newer than the last's.
   private revision: number;
+  // Whoever follows the view, told once after each run of changes [FRESH-04].
+  private watchers = new Set<() => void>();
+  private telling = false;
 
   constructor(private readonly port: Port) {
     this.revision = port.now();
@@ -120,7 +123,10 @@ export class AttentionService {
       // Switched off, too: it's to be known once its CLI is signed out.
       Object.assign(saved, { provider, unlisted: undefined });
     }
-    for (const feeds of added) feeds.state = this.state.hosts[feeds.host];
+    for (const feeds of added) {
+      feeds.state = this.state.hosts[feeds.host];
+      feeds.expireLater(); // what it saved of my changes, a host switched off and on again's too
+    }
     if (gone.length) this.changed(); // one added is, as that's saved and it's fetched
     if (this.timer) for (const feeds of added) feeds.tick();
   }
@@ -166,6 +172,21 @@ export class AttentionService {
   // Called as a change is made, before anything can answer with it [FRESH-04].
   private changed(): void {
     this.revision = Math.max(this.revision + 1, this.port.now());
+    if (this.telling || this.watchers.size === 0) return;
+    // After what's being changed now is done, so the changes made together are told as one view.
+    this.telling = true;
+    queueMicrotask(() => {
+      this.telling = false;
+      for (const watcher of this.watchers) watcher();
+    });
+  }
+
+  // The view now, then again after each change, until the returned function stops it [FRESH-01, FRESH-04].
+  watch(send: (view: AttentionView) => void): () => void {
+    const watcher = () => send(this.view());
+    this.watchers.add(watcher);
+    watcher();
+    return () => void this.watchers.delete(watcher);
   }
 
   private configure(config: AttentionConfig): void {
@@ -182,7 +203,10 @@ export class AttentionService {
     await this.reloadConfig().catch(() => this.list()); // shown as the screen's error
     this.schedule();
     void this.refreshStale();
-    for (const feeds of this.sources) feeds.followChecks();
+    for (const feeds of this.sources) {
+      feeds.followChecks();
+      feeds.expireLater();
+    }
     void this.look(); // behind the first list
   }
 

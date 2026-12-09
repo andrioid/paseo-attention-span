@@ -10,7 +10,7 @@ import type { Port } from "./port";
 import { historySince } from "./time-zone";
 import { canDo, OtherAccount, type Partly, type Source, Waiting } from "./source";
 import { SourceState } from "./store";
-import { applyPending, doneItem, type Effect, type Facts, isPending, onEveryChange, type Pending, takenOff } from "./view";
+import { applyPending, doneItem, type Effect, type Facts, GIVE_UP_MS, isPending, onEveryChange, type Pending, takenOff } from "./view";
 
 // History changes only when I finish something, so it's fetched daily, on ⟳ in its tab and after a merge.
 const HISTORY_MAX_AGE_SECONDS = 24 * 60 * 60;
@@ -103,6 +103,8 @@ export class SourceFeeds {
   // Extra live refreshes still wanted, the one waiting for its time, and when the last one began [FRESH-01, FRESH-04].
   private wants: Want[] = [];
   private extra: { at: number; cancel: () => void } | null = null;
+  // The next time a change stops being shown on its own, which nothing else would tell the view [FRESH-02, FRESH-04].
+  private expiry: (() => void) | null = null;
   // The live answer the cards were last sorted from, kept to sort them again after a tap; not saved [FRESH-04].
   private found: { data: LiveData; now: Date } | null = null;
   private lastExtraAt = -Infinity;
@@ -133,6 +135,29 @@ export class SourceFeeds {
     for (const feed of Object.values(this.feeds)) feed.wait?.cancel();
     this.extra?.cancel();
     this.extra = null;
+    this.expiry?.();
+    this.expiry = null;
+  }
+
+  // A change GitHub never confirmed stops being shown 10 minutes after it was made; the view changes then, with no fetch or
+  // tap to say so, so it's told then [FRESH-02, FRESH-04]. One timer, for the next one due.
+  expireLater(): void {
+    this.expiry?.();
+    this.expiry = null;
+    if (this.stopped) return;
+    const now = this.now();
+    const due = Object.values(this.state.pending)
+      .map(({ at }) => new Date(at).getTime() + GIVE_UP_MS)
+      .filter((at) => at > now);
+    if (!due.length) return;
+    this.expiry = this.service.port.setTimer(
+      () => {
+        this.expiry = null;
+        this.service.changed();
+        this.expireLater();
+      },
+      Math.min(...due) - now,
+    );
   }
 
   // ---- Refreshes ----
@@ -521,6 +546,7 @@ export class SourceFeeds {
       if (done && !this.stopped && accounts === this.accounts) {
         this.state.pending[key] = { at: new Date(this.now()).toISOString(), card, effect: { kind: "chip", chip: { text: "done as another account", tone: "warn" } } };
         await this.service.save();
+        this.expireLater();
       }
       return;
     }
@@ -544,6 +570,7 @@ export class SourceFeeds {
     if (effect?.kind === "done" && this.state.history?.asks.some((ask) => ask.key === effect.item.key)) this.state.closedAsks[effect.item.key] = effect.item;
     else if (!change) delete this.state.closedAsks[key];
     await this.service.save();
+    this.expireLater();
     // Undo of a close brings back its ask once History is fetched, even after the close stopped pending [ATT-24].
     const history = change?.kind === "finished" || before?.effect.kind === "done" || (!change && wasClosed);
     if (fetched) await this.fetchNow();
