@@ -247,12 +247,12 @@ export async function app({ config = {}, projects = ["acme/shop"], adapters = []
     },
     // The actions of a session's chat footer, beside the screen's, in the same app [SES-12].
     footerActions: () => screenActions({ ...env, navigation: undefined }),
-    // What the bottom of a session's chat shows: its item's numbers, why it's there, and the action on its right [SES-12].
+    // What the bottom of a session's chat shows: its item's numbers and title, why it's there, and its action [SES-12].
     footer(agentId: string) {
       const shown = chatFooter(view(), sessions(), agentId);
       if (!shown) return null;
-      const { item, refs, status, mine, action } = shown;
-      return { refs: refs.map(({ kind, label }) => `${kind} ${label}`), status, muted: !mine, action: action && actionLabel(action, item) };
+      const { item, refs, title, status, mine, action } = shown;
+      return { refs: refs.map(({ kind, label }) => `${kind} ${label}`), title, status, muted: !mine, action: action && actionLabel(action, item) };
     },
     // What a ⌘K pick copies as the screen takes it: nothing until what it copies is known, and once per pick.
     pick(params: PluginScreenParams) {

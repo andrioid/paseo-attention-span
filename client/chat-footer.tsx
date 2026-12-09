@@ -1,7 +1,7 @@
 import { openExternalUrl, type PluginChatFooterItemProps } from "@getpaseo/plugin/client";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
-import { Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import type { ActionId, Item } from "../shared/attention";
 import { chatFooter } from "../shared/chat-footer";
 import { actionLabel, asksReviewers, mergeQuestion } from "../shared/item-view";
@@ -13,7 +13,8 @@ import { ACTION_ICONS } from "./item-row";
 import { AcknowledgeSheet, ReviewerSheet } from "./pickers";
 import { usePlaces, ViewPlaces } from "./places";
 import { useSessions } from "./sessions";
-import { Button, StylesProvider, TablerIcon, useStyles } from "./ui";
+import type { IconName } from "./icons";
+import { mix, StylesProvider, TablerIcon, useStyles } from "./ui";
 
 // At the bottom of a session's chat: the item it works on, why it's there, and its main action when that's mine [SES-12].
 export function ChatFooter({ theme, layout, agentId }: PluginChatFooterItemProps) {
@@ -27,7 +28,29 @@ export function ChatFooter({ theme, layout, agentId }: PluginChatFooterItemProps
 }
 
 // In line with the agent's messages above it, and apart from the last of them.
-const FRAME = { gap: 8, paddingHorizontal: 8, marginTop: 8 };
+const FRAME = { gap: 8, paddingHorizontal: 8, marginTop: 20, marginBottom: 4 };
+
+// In the look of the pills over the composer, so it reads as Paseo's and not as the agent's last line.
+const PILL = { flexDirection: "row" as const, alignItems: "center" as const, gap: 6, height: 28, paddingHorizontal: 11, borderRadius: 999, borderWidth: 1 };
+const PILL_TEXT = { fontSize: 12.5 };
+
+// A pill that does something: the item's main action, or Undo.
+function ActionPill({ label, icon, busy, onPress }: { label: string; icon?: IconName; busy?: boolean; onPress: () => void }) {
+  const { c, action } = useStyles();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: busy, busy }}
+      disabled={busy}
+      onPress={onPress}
+      style={({ pressed }) => [PILL, { flexShrink: 0, borderColor: mix(action, c.border, 0.35), backgroundColor: mix(action, c.surface0, 0.12), opacity: pressed ? 0.8 : 1 }]}
+    >
+      {busy ? <ActivityIndicator size="small" color={action} style={{ width: 14, height: 14 }} /> : icon ? <TablerIcon name={icon} size={14} color={action} /> : null}
+      <Text style={[PILL_TEXT, { color: action }]}>{label}</Text>
+    </Pressable>
+  );
+}
 
 // What the footer asked about, for the item and the PR it was asked of: a confirmation or a picker.
 type Asking = { kind: "merge" | "close" | "acknowledge" | "reviewers" | "reviewers-after-ready"; key: string; target: string };
@@ -48,11 +71,13 @@ function Footer({ agentId }: { agentId: string }) {
   const shownAsking = current(asking);
   if (asking && !shownAsking) setAsking(null);
   const undo = act.undoable.map((row) => (
-    <View key={row.id} style={[styles.row, { justifyContent: "space-between" }]}>
-      <Text style={[styles.muted, { flexShrink: 1 }]} numberOfLines={1}>
-        {row.text}
-      </Text>
-      <Button label="Undo" variant="calm" onPress={() => act.undo(row)} />
+    <View key={row.id} style={[styles.row, { gap: 6 }]}>
+      <View style={[PILL, { borderColor: styles.c.border, flexShrink: 1 }]}>
+        <Text style={[PILL_TEXT, { color: styles.c.foregroundMuted, flexShrink: 1 }]} numberOfLines={1}>
+          {row.text}
+        </Text>
+      </View>
+      <ActionPill label="Undo" onPress={() => act.undo(row)} />
     </View>
   ));
   // What the footer changed keeps its Undo after the item leaves the list, as the screen's does [ATT-14].
@@ -63,7 +88,7 @@ function Footer({ agentId }: { agentId: string }) {
         {undo.length ? <View style={FRAME}>{undo}</View> : null}
       </>
     );
-  const { item, refs, status, mine, action } = footer;
+  const { item, refs, title, status, mine, action } = footer;
   const actions = act.itemActions(view.data, sessions.data);
   // Calm while it's out of my hands, as Waiting is [ATT-11].
   const color = mine ? styles.c.foreground : styles.c.foregroundMuted;
@@ -83,26 +108,27 @@ function Footer({ agentId }: { agentId: string }) {
   return (
     <View style={FRAME}>
       {leads ? <Follow /> : null}
-      <View style={[styles.row, { justifyContent: "space-between" }]}>
-        <View style={[styles.row, { flexShrink: 1 }]}>
+      <View style={[styles.row, { gap: 6 }]}>
+        <View style={[PILL, { borderColor: styles.c.border, flexShrink: 1, minWidth: 0 }]}>
           {refs.map((ref) => (
             <Pressable
               key={ref.url}
               accessibilityRole="link"
               accessibilityLabel={`Open ${ref.kind === "pr" ? pr : "issue"} ${ref.label}`}
               onPress={() => void openExternalUrl(ref.url)}
-              style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
+              style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}
             >
               <TablerIcon name={ref.kind} size={14} color={color} />
-              <Text style={{ color, fontSize: 13 }}>{ref.label}</Text>
+              <Text style={[PILL_TEXT, { color }]}>{ref.label}</Text>
             </Pressable>
           ))}
-          <Text style={{ color: styles.c.foregroundMuted, fontSize: 13 }}>·</Text>
-          <Text style={{ color, fontSize: 13, flexShrink: 1 }} numberOfLines={1}>
-            {status}
+          <Text style={[PILL_TEXT, { color, flexShrink: 1 }]} numberOfLines={1}>
+            {title}
           </Text>
+          {/* On a phone the title keeps the room; why it's there is in its section's words on the card. */}
+          {styles.compact ? null : <Text style={[PILL_TEXT, { color: styles.c.foregroundMuted, flexShrink: 0 }]}>· {status}</Text>}
         </View>
-        {action ? <Button label={actionLabel(action, item)} icon={ACTION_ICONS[action]} variant="calm" busy={actions.busy.has(item.key)} onPress={() => perform(action)} /> : null}
+        {action ? <ActionPill label={actionLabel(action, item)} icon={ACTION_ICONS[action]} busy={actions.busy.has(item.key)} onPress={() => perform(action)} /> : null}
       </View>
       {shownAsking?.kind === "merge" ? (
         <ConfirmBar

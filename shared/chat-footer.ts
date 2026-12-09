@@ -1,4 +1,4 @@
-import { type ActionId, type AgentSummary, type AttentionView, type Item, itemSessions, SECTIONS } from "./attention";
+import { type ActionId, type AgentSummary, type AttentionView, type Item, isWorking, itemSessions, SECTIONS } from "./attention";
 import { ACTION_SESSION } from "./prompts";
 import { issueName, itemKey } from "./identity";
 
@@ -15,6 +15,8 @@ export interface ChatFooter {
   item: Item;
   // The item, then the pull request its actions apply to where that's another.
   refs: FooterRef[];
+  // The card's title: the issue's where there is one, else the PR's; to tell sessions apart.
+  title: string;
   // Why it's in Doing or Waiting, in its section's words.
   status: string;
   // In Doing: the next move is mine.
@@ -29,8 +31,11 @@ const refOf = ({ kind, repo, number, url }: { kind: "issue" | "pr"; repo: string
   url,
 });
 
-// The card in Doing or Waiting this session works on, as the card finds its sessions [SES-03, SES-08], or null.
+// The card in Doing or Waiting this session works on, as the card finds its sessions [SES-03, SES-08], or null; none while
+// the session is working, so it doesn't distract from the turn under way.
 export function chatFooter(view: Pick<AttentionView, "doing" | "waiting">, agents: AgentSummary[], agentId: string): ChatFooter | null {
+  const session = agents.find((agent) => agent.id === agentId);
+  if (session && isWorking(session)) return null;
   const items = [...view.doing, ...view.waiting].flatMap(({ items }) => items);
   const item = items.find((one) => itemSessions(agents, one).some((agent) => agent.id === agentId));
   if (!item) return null;
@@ -42,6 +47,7 @@ export function chatFooter(view: Pick<AttentionView, "doing" | "waiting">, agent
   return {
     item,
     refs: [refOf(item), ...(elsewhere ? [refOf(target)] : [])],
+    title: item.title,
     status: SECTIONS[item.section].title,
     mine,
     action,
