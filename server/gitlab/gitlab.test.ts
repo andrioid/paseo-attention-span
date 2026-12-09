@@ -61,6 +61,13 @@ describe("GitLab's lists", () => {
     ]);
   });
 
+  it("PRS-03: approved where its rules require no approval and nobody gave one isn't approved: with its pipeline running, it waits on CI", async () => {
+    const { site, run } = gitLab();
+    site.lists.mine = { mine: { nodes: [mr(1, { approved: true, approvalsRequired: 0, headPipeline: { status: "RUNNING" }, detailedMergeStatus: "CI_STILL_RUNNING" })] } };
+    const item = card(await shown(site, run), 1);
+    expect([item.section, item.chips.map(({ text }) => text)]).toEqual(["wait_ci", ["CI running"]]);
+  });
+
   it("PRS-01: an older GitLab, without fields a newer one has, still answers every list, asked again without them", async () => {
     const { site, run } = gitLab();
     site.older = ["MergeRequest.workItemRelations", "MergeRequest.mergeTrainsCount", "UserMergeRequestInteraction.approvedAt"];

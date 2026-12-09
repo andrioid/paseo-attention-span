@@ -74,6 +74,8 @@ export interface Check {
   type: string;
   status: "PASSED" | "FAILED" | "PENDING" | "SKIPPED" | "UNKNOWN";
   blocking: boolean;
+  // False for a check the repository only suggests: it doesn't stop a merge.
+  required?: boolean;
   reason?: string;
   check?: { kind?: string };
 }
@@ -209,8 +211,8 @@ function verdict(checks: Check[] | undefined): Pick<Change, "conflicts" | "merge
     behindBy: 0,
     mergesBehind: true,
     ...(may ? {} : { cannot: ["merge"] }),
-    // A check for approvals, met or not, is its branch's rule that someone approve it [PRS-12].
-    reviewRequired: checks.some(({ check }) => APPROVALS.has(check?.kind ?? "")),
+    // A check for approvals, met or not, is its branch's rule that someone approve it; one it only suggests isn't [PRS-12].
+    reviewRequired: checks.some(({ check, required }) => APPROVALS.has(check?.kind ?? "") && required !== false),
     ...(others.some(({ check }) => check?.kind === "minimum_approvals") ? { approvalsWanted: true as const } : {}),
   };
 }

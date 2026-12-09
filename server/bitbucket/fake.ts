@@ -80,7 +80,7 @@ export function bitbucket() {
     strategy: "squash",
     merged: [] as { id: number; strategy?: string }[],
     moves: false,
-    blocking: [] as { type: string; check?: { kind: string } }[],
+    blocking: [] as { type: string; check?: { kind: string }; blocking?: boolean; required?: boolean }[],
   };
   const error = (status: number, said: string): CliAnswer => ({ code: 1, stdout: "", stderr: `Error: ${status} ${said}` });
   const run: RunBkt = async (args) => {
@@ -172,7 +172,7 @@ export function bitbucket() {
           values: [
             { type: "pullrequest_state_check", status: "PASSED", blocking: false },
             { type: "git_mergeability_check", status: pr.conflict ? "FAILED" : "PASSED", reason: pr.conflict ? "conflicts" : "clean", blocking: !!pr.conflict },
-            ...site.blocking.map((check) => ({ ...check, status: "FAILED", blocking: true })),
+            ...site.blocking.map((check) => ({ status: "FAILED", blocking: true, ...check })),
           ],
         });
     }

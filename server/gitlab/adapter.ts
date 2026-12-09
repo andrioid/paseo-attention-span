@@ -327,7 +327,9 @@ function cannot(mr: MergeRequest): SourceAction[] {
 // nobody has to approve, that's true on a public project and false on a private one on the free plan, where REST says true.
 function decision(mr: MergeRequest): Change["decision"] {
   if (mr.detailedMergeStatus === "REQUESTED_CHANGES" || listed(mr.reviewers).some(({ mergeRequestInteraction: is }) => is?.reviewState === "REQUESTED_CHANGES")) return "changes_requested";
-  return mr.approved ? "approved" : mr.approved === false ? "undecided" : undefined;
+  // Where its rules require no approval and nobody gave one, approved only says nothing's missing [PRS-12].
+  const vacuous = mr.approvalsRequired === 0 && listed(mr.approvedBy).length === 0;
+  return mr.approved && !vacuous ? "approved" : mr.approved === false || vacuous ? "undecided" : undefined;
 }
 
 // Whether its approval rules require a review: NOT_APPROVED while they want one, else how many they require. Unknown where GitLab

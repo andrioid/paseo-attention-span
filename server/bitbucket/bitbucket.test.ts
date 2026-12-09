@@ -34,10 +34,14 @@ describe("Bitbucket's lists", () => {
     ]);
   });
 
-  it("PRS-12: a check for approvals is a review required: unasked, it needs a reviewer, with Request review", async () => {
-    const { view } = await started([made("acme/shop", 1, me)], {}, [{ type: "standard_merge_check", check: { kind: "minimum_approvals" } }]);
-    const shown = card(view, SHOP1);
-    expect([shown?.section, shown?.actions[0]]).toEqual(["needs_reviewer", "request_review"]);
+  it("PRS-03, PRS-12: a check for approvals is a review required: unasked, it needs a reviewer; one only suggested isn't, so it's ready", async () => {
+    const approvals = { type: "standard_merge_check", check: { kind: "minimum_approvals" } };
+    const shown = async (check: typeof approvals & { blocking?: boolean; required?: boolean }) => {
+      const found = card((await started([made("acme/shop", 1, me)], {}, [check])).view, SHOP1);
+      return [found?.section, found?.actions[0]];
+    };
+    expect(await shown(approvals)).toEqual(["needs_reviewer", "request_review"]);
+    expect(await shown({ ...approvals, blocking: false, required: false })).toEqual(["ready", "merge"]);
   });
 
   it("FRESH-01, PRS-04: builds that can't be read are those read before, so it's still failing, and that's said (#112)", async () => {
