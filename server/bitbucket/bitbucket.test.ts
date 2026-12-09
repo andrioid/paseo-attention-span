@@ -8,9 +8,11 @@ import { HOST, HOUR, type Made, bitbucket, key, made, reviewer, me, bob, carol }
 // What only Bitbucket Cloud does, from what bkt answers to what's shown, and what reaches Bitbucket from a tap.
 
 beforeEach(() => void vi.spyOn(console, "error").mockImplementation(() => {}));
-async function started(prs: Made[], config: Record<string, unknown> = {}) {
+// Bitbucket with these pull requests, and the merge checks that block each of them.
+async function started(prs: Made[], config: Record<string, unknown> = {}, blocking: ReturnType<typeof bitbucket>["site"]["blocking"] = []) {
   const { site, run } = bitbucket();
   site.prs = prs;
+  site.blocking = blocking;
   const h = harness({ refreshMinutes: 600, ...config }, { gitHub: false, adapters: [bitbucketCloud(run, () => START)] });
   await h.start();
   const refresh = async (feed: "live" | "history" = "live") => (h.jump(MINUTE), h.service.get(feed));
@@ -20,7 +22,7 @@ const card = (view: AttentionView, of: string) => [...view.doing, ...view.waitin
 const SHOP1 = key("acme/shop", 1);
 
 describe("Bitbucket's lists", () => {
-  it("SRC-06, PRS-01, PRS-12: failing builds, nobody asked with Merge, and asked, each where GitHub's would be", async () => {
+  it("SRC-06, PRS-01, PRS-03: failing builds, nobody asked and no approvals wanted, and asked, each where GitHub's would be", async () => {
     const failing = made("acme/shop", 1, me);
     failing.statuses = [{ key: "build", name: "Build", state: "FAILED" }];
     const { view } = await started([failing, made("acme/shop", 2, me, { reviewers: [bob], participants: [reviewer(bob)] }), made("acme/tools", 3, me)]);
@@ -28,8 +30,14 @@ describe("Bitbucket's lists", () => {
     expect(shown).toEqual([
       ["ci", false],
       ["wait_review", false],
-      ["needs_reviewer", true],
+      ["ready", true],
     ]);
+  });
+
+  it("PRS-12: a check for approvals is a review required: unasked, it needs a reviewer, with Request review", async () => {
+    const { view } = await started([made("acme/shop", 1, me)], {}, [{ type: "standard_merge_check", check: { kind: "minimum_approvals" } }]);
+    const shown = card(view, SHOP1);
+    expect([shown?.section, shown?.actions[0]]).toEqual(["needs_reviewer", "request_review"]);
   });
 
   it("FRESH-01, PRS-04: builds that can't be read are those read before, so it's still failing, and that's said (#112)", async () => {
@@ -47,7 +55,7 @@ describe("Bitbucket's lists", () => {
     const h = await started([made("acme/shop", 1, me), made("third/x", 2, me), asking, merged], { bitbucket: { workspaces: ["acme"], repositories: ["other/shop"] } });
     const shown = [...h.view.doing, ...h.view.waiting].flatMap(({ items }) => items).map((item) => [item.key, item.section]);
     expect(shown.sort((a, b) => String(a[0]).localeCompare(String(b[0])))).toEqual([
-      [SHOP1, "needs_reviewer"],
+      [SHOP1, "ready"],
       [key("other/shop", 7), "review"],
     ]);
     expect((await h.refresh("history")).history.map((item) => item.key)).toContain(key("other/shop", 3));

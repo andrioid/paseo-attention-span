@@ -44,6 +44,8 @@ function on(now: Date) {
     nothingRan: false,
     checking: false,
     decision: "undecided",
+    // A team's repository, where a review is required [PRS-12].
+    reviewRequired: true,
     requested: [],
     reviews: [],
     threads: [],

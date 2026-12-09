@@ -120,6 +120,8 @@ export interface Change extends ItemRef {
   mergeError?: string;
   // What its reviews come to: undecided while one is required, or none is.
   decision?: "approved" | "changes_requested" | "undecided";
+  // Its provider says a review is required before it merges, or that none is; unknown where it can't be told [PRS-12].
+  reviewRequired?: boolean;
   // Pending review requests; null for a reviewer I can't see.
   requested: (Person | null)[];
   // My review is asked for again, and since when where that's known [REV-02].

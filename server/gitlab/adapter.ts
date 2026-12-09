@@ -101,6 +101,8 @@ export interface MergeRequest extends MergeRequestThread {
   // Whether merging squashes it, by its project's setting and its own.
   squashOnMerge?: boolean;
   approved: boolean | null;
+  // How many approvals its rules require; a GitLab without a paid plan's code doesn't say.
+  approvalsRequired?: number | null;
   approvedBy: Nodes<User> | null;
   userPermissions: { canMerge: boolean; updateMergeRequest?: boolean; pushToSourceBranch?: boolean } | null;
   workItemRelations?: Nodes<{ workItem: { iid: string; title: string; webUrl: string; state: string; project: { fullPath: string } | null } | null }> | null;
@@ -328,6 +330,13 @@ function decision(mr: MergeRequest): Change["decision"] {
   return mr.approved ? "approved" : mr.approved === false ? "undecided" : undefined;
 }
 
+// Whether its approval rules require a review: NOT_APPROVED while they want one, else how many they require. Unknown where GitLab
+// doesn't say [PRS-12].
+function reviewRequired(mr: MergeRequest): boolean | undefined {
+  if (mr.detailedMergeStatus === "NOT_APPROVED" || (mr.approvalsRequired ?? 0) > 0) return true;
+  return mr.approvalsRequired === 0 ? false : undefined;
+}
+
 // The issues a description closes, by GitLab's keywords: GitLab links only what merges into the default branch.
 const closing = (description: string | null | undefined, path: string, { host }: Context) => gitLabClosingRefs(description ?? undefined, repoOf({ host, path })).map(refKey);
 
@@ -369,6 +378,7 @@ export function change(mr: MergeRequest, at: Context): Change | null {
     ...(mr.rebaseInProgress ? { rebasing: true } : {}),
     ...(mr.mergeError ? { mergeError: mr.mergeError } : {}),
     decision: decision(mr),
+    reviewRequired: reviewRequired(mr),
     requested: listed(mr.reviewers)
       .filter(owes)
       .map((reviewer) => person(reviewer, at)),

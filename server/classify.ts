@@ -146,6 +146,8 @@ function prState(
     // reviewed doesn't count; a reviewer's request goes once they review, so a comment leaves the next move to
     // me. The repo decides what counts as a review, not us [PRS-12].
     asked: pr.requested.length > 0 || approved || pr.decision === "changes_requested",
+    // Only where its provider says so; nothing is made of not knowing [PRS-12].
+    reviewRequired: pr.reviewRequired === true,
     autoMerge: pr.autoMerge,
     threadsOnMe: onMe.length,
     botThreadsOnly: onMe.length > 0 && onMe.every((thread) => thread.openedBy?.kind === "bot"),
@@ -209,8 +211,8 @@ const PR_CHIPS: ChipRule[] = [
 ];
 const SUB_CHIPS: ChipRule[] = [
   [({ s }) => s.approved, chip("approved", "good")],
-  // Only mine are mine to ask someone on [PRS-12].
-  [({ pr, s, own }) => !!own && !pr.draft && !s.asked, chip("no reviewer", "warn")],
+  // Only mine are mine to ask someone on, where a review is required [PRS-12].
+  [({ pr, s, own }) => !!own && !pr.draft && !s.asked && s.reviewRequired, chip("no reviewer", "warn")],
   REBASING,
   PROBLEM,
   CI_FAILING,
@@ -290,6 +292,7 @@ export function classify({ data, config, now, untold }: ClassifyInput): Attentio
       stacked: stack.length > 1,
       stale: s.stale,
       asked: s.asked,
+      reviewRequired: s.reviewRequired,
       replied,
     };
     // Every PR of mine has a section; the tests check that a rule always holds.

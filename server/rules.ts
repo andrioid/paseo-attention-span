@@ -50,13 +50,18 @@ export interface PrState {
   stale: boolean;
   // Someone has the next move: a person or team is requested, or someone else has reviewed [PRS-12].
   asked: boolean;
+  // Its provider says a review is required. Where none is, or that can't be told, nothing is said about reviews [PRS-12].
+  reviewRequired: boolean;
   // I replied to the reviewer, or pushed after changes were requested.
   replied: boolean;
 }
 
-// Approved and nothing I know of in the way, yet the repo's rules still block it: signed commits, a required check that never
-// reported, a resolved-conversations rule, and the like. Nothing for me to do here, so it waits [PRS-13].
-export const rulesBlock = (s: PrState) => !s.draft && s.mergeBlocked && s.approved && !s.ciPending && !s.ciFailing && !s.manualJob && !s.changes && !s.conflicts;
+// Nobody asked, and nothing says a review is required: what's known of it decides where it goes, not reviews [PRS-03, PRS-12].
+const unreviewed = (s: PrState) => !s.asked && !s.reviewRequired;
+
+// Approved, or needing no review, and nothing I know of in the way, yet the repo's rules still block it: signed commits, a required
+// check that never reported, a resolved-conversations rule, and the like. Nothing for me to do here, so it waits [PRS-13].
+export const rulesBlock = (s: PrState) => !s.draft && s.mergeBlocked && (s.approved || unreviewed(s)) && !s.ciPending && !s.ciFailing && !s.manualJob && !s.changes && !s.conflicts;
 
 // Fair to nudge whoever it waits on once it has waited too long: not while the next step is mine (failing CI, a job to start, conflicts or a
 // stack out of sync, changes to make, a reply I owe), nor while CI runs, which a reviewer may fairly wait out [ATT-11].
@@ -79,31 +84,37 @@ function draftActions(s: PrState): ActionId[] {
   return ["ready"];
 }
 
+// Where no review is in play, asking for one is still offered, after the rest.
+const andAsk = (s: PrState, actions: ActionId[]): ActionId[] => (unreviewed(s) ? [...actions, "request_review"] : actions);
+
 export const PR_RULES: Rules<PrState> = {
   reply: { when: (s) => !!s.waiting, actions: (s) => replyActions(s.waiting) },
   answered: { when: (s) => !!s.answer, actions: (s) => replyActions(s.answer) },
-  // Auto-merge waiting on CI leaves nothing for me to do. A job to start by hand comes first.
-  // Blocked while CI runs counts as waiting on CI, which auto-merge covers [PRS-10, PRS-13].
+  // Approved, or needing no review once CI passed and in step with its stack. Auto-merge waiting on CI leaves nothing for me
+  // to do. A job to start by hand comes first. Blocked while CI runs counts as waiting on CI, which auto-merge covers [PRS-03,
+  // PRS-10, PRS-13].
   ready: {
-    when: (s) => !s.draft && s.approved && !s.conflicts && !s.ciFailing && !s.manualJob && !s.changes && !(s.autoMerge && s.ciPending) && !rulesBlock(s),
-    actions: readyActions,
+    when: (s) =>
+      !s.draft && (s.approved || (unreviewed(s) && !s.ciPending && !s.blocked)) && !s.conflicts && !s.ciFailing && !s.manualJob && !s.changes && !(s.autoMerge && s.ciPending) && !rulesBlock(s),
+    actions: (s) => andAsk(s, readyActions(s)),
   },
   // Rerun is for flaky checks, without an agent [PRS-09]. A job to start by hand has nothing to fix or rerun.
   ci: { when: (s) => !s.draft && (s.ciFailing || s.manualJob), actions: (s) => (s.ciFailing ? ["fix", "rerun"] : ["start_job"]) },
   changes: { when: (s) => !s.draft && s.changes, actions: () => ["address"] },
   upstream: { when: (s) => !s.draft && s.blocked, actions: () => ["rebase"] },
-  // Mine until I ask someone, even while CI runs. Merge, for repos where nobody reviews, once CI passed on the current base
-  // and the repo's rules allow it [PRS-12, PRS-04, PRS-13].
+  // Mine until I ask someone, where the repo requires a review, even while CI runs. Merge, where its provider lets it merge
+  // all the same, once CI passed on the current base and the repo's rules allow it [PRS-12, PRS-04, PRS-13].
   needs_reviewer: {
-    when: (s) => !s.draft && !s.asked,
+    when: (s) => !s.draft && !s.asked && s.reviewRequired,
     actions: (s) => (!s.ciFailing && !s.ciPending && !s.updateFirst && !s.mergeBlocked && !s.unknown ? ["request_review", "merge"] : ["request_review"]),
   },
   drafts: { when: (s) => s.draft, actions: draftActions },
   // Otherwise it waits on others: CI, the reviewer after my reply, or a review, however long; Waiting says when that's too
-  // long [WAI-01, ATT-11]. Blocked by rules waits with reviews [PRS-13].
-  wait_review: { when: (s) => !s.draft && s.asked && !s.ciPending && (!s.replied || rulesBlock(s)) },
+  // long [WAI-01, ATT-11]. Blocked by rules waits with reviews [PRS-13]. One needing no review waits on CI, with Auto-merge
+  // where the repo allows it, as a ready one does [PRS-03, PRS-10].
+  wait_review: { when: (s) => !s.draft && !s.ciPending && ((s.asked && !s.replied) || rulesBlock(s)), actions: (s) => andAsk(s, []) },
   wait_reviewer: { when: (s) => !s.draft && s.asked && !s.ciPending && s.replied && !rulesBlock(s) },
-  wait_ci: { when: (s) => !s.draft && s.asked && s.ciPending },
+  wait_ci: { when: (s) => !s.draft && s.ciPending, actions: (s) => andAsk(s, unreviewed(s) && !s.autoMerge ? readyActions(s) : []) },
 };
 
 // ---- Issues and others' PRs I'm in [WAI-01, ATT-16] ----

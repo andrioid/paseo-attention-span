@@ -216,6 +216,9 @@ export function sheetPlan(item: Item, sessions: AgentSummary[], viewer: Viewer |
   return steps;
 }
 
+// The card's main action: its first, though Request review leads only where a review is required. Elsewhere it's in the sheet [PRS-12].
+export const mainAction = (item: Item): ActionId | undefined => (item.actions[0] === "request_review" && item.section !== "needs_reviewer" ? undefined : item.actions[0]);
+
 // A sheet with one action is a wasted tap: the card shows that action instead of ›. Starting another session is quiet, so
 // it doesn't count [ATT-06].
 export function soleStep(steps: SheetStep[]): SheetStep | undefined {
