@@ -168,7 +168,7 @@ export const notes = (view: AttentionView) => view.history.filter((item) => item
 // runs. Paseo's home and CLI are in `dir`, as a test makes them: until it does, there's none, so Paseo's own is never
 // asked. Started again in an earlier one's `dir`, it's as after a restart. Requests come with `paseo` as the app's
 // connection.
-type Handler = (input: unknown, context: { paseo: unknown }) => unknown;
+type Handler = (input: unknown, context: { paseo: unknown; push?: (event: unknown) => Promise<void>; signal?: AbortSignal }) => unknown;
 type PluginOptions = { config?: unknown; state?: unknown; adapters?: Adapter[]; dir?: string };
 export async function plugin({ config = {}, state, adapters = [], dir: again }: PluginOptions = {}) {
   vi.resetModules();
@@ -199,6 +199,13 @@ export async function plugin({ config = {}, state, adapters = [], dir: again }: 
   return {
     dir,
     ask: async <T = unknown>(name: string, input: object = {}, paseo: unknown = {}) => (await handlers.get(name)!(input, { paseo })) as T,
+    // A subscription, as Paseo serves one: each event to `onEvent`, until the returned function releases it, or the test ends.
+    watch<T = unknown>(name: string, input: object, paseo: unknown, onEvent: (event: T) => void): () => void {
+      const released = new AbortController();
+      onTestFinished(() => released.abort());
+      void handlers.get(name)!(input, { paseo, push: async (event) => onEvent(event as T), signal: released.signal });
+      return () => released.abort();
+    },
   };
 }
 

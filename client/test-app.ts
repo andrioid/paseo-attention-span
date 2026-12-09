@@ -5,6 +5,7 @@ import type { AgentSummary, AttentionView, Item, NextUpIssue } from "../shared/a
 import { closedBranches, type PaseoAgentEntry } from "../shared/linked-sessions";
 import type { SessionWorkspaceEntry } from "../shared/item-sessions";
 import * as rpc from "../shared/rpc";
+import { watchAttention } from "../shared/watch";
 import { type SessionEntries, sessionsOf } from "../shared/session-cache";
 import { unreadChanges, wrapItems } from "../shared/wrap-up";
 import { withInProgress } from "../shared/in-progress";
@@ -16,7 +17,7 @@ import type { Adapter } from "../server/source";
 import { mockAdapter, type MockHas, mockHost } from "../server/mock/source";
 import { deferred, plugin } from "../server/test-harness";
 import type { Calls } from "./calls";
-import { VIEW_QUERY_KEY, viewQuery } from "./view-query";
+import { VIEW_QUERY_KEY, viewQuery, writeView } from "./view-query";
 import { screenActions } from "./item-actions";
 import { sessionsQuery } from "./sessions";
 import { paseoSource, type WorkspaceCreateOptions, type AgentCreateOptions } from "./session-source";
@@ -196,6 +197,8 @@ export async function app({ config = {}, projects = ["acme/shop"], adapters = []
     return poll();
   };
   await refresh();
+  // What the screen follows, as data.ts subscribes to it.
+  server.watch<AttentionView>(watchAttention.name, { attempt: 0 }, paseo.api, (sent) => writeView(queryClient, (viewAs?.(sent) ?? sent) as AttentionView));
   const view = () => queryClient.getQueryData<AttentionView>(VIEW_QUERY_KEY)!;
   // Paseo's sessions as the app lists them, with what actions wrote over them.
   const listSessions = () => queryClient.fetchQuery({ ...sessionsQuery(queryClient, paseoSource(paseo.api as never), () => calls.getAttention({ cached: true })), staleTime: 0 });

@@ -82,6 +82,13 @@ describe("staying current", () => {
     expect(card(a.view(), 3)).toBeUndefined();
   });
 
+  it("FRESH-04: what's done on another device shows here as soon as it's done, without asking", async () => {
+    const a = await app({ has: { live: { mine: [pr(3)] } } });
+    await a.server.ask("attention.dismiss", { key: key(3) });
+    await settle();
+    expect(card(a.view(), 3)).toBeUndefined();
+  });
+
   it("FRESH-04: a turn ending in a session on an item refreshes the lists once GitHub caught up; another session's doesn't", async () => {
     const h = await started({ mine: [pr(1)] });
     vi.mocked(h.paseo.sessions).mockResolvedValue({ agents: [startedAgent("a1", key(1)), paseoAgent("other")], workspaces: [] });
