@@ -43,7 +43,7 @@ import { ActionSheet, DetailLines, FadeIn, githubEntry, type SheetEntry, useArri
 import { Avatar, Hint, LINE_HEIGHT, mix, TablerIcon, useCopy, useStrongText, useStyles } from "./ui";
 
 // The agent icon marks every action that starts an agent session; the rest act on GitHub right away [ATT-13].
-const ACTION_ICONS: Record<ActionId, IconName> = {
+export const ACTION_ICONS: Record<ActionId, IconName> = {
   reply: "replyArrow",
   acknowledge: "thumbUp",
   review: "agent",

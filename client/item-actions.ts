@@ -162,7 +162,7 @@ export interface ScreenActionsState {
 
 // Everything the screen does on GitHub and in Paseo: each card's change runs on its own, with Undo where it can be taken
 // back; sessions start here, and Wrap up archives here.
-export function useItemActions(attention: ReturnType<typeof useAttention>, navigation: PluginScreenProps["navigation"]) {
+export function useItemActions(attention: ReturnType<typeof useAttention>, navigation?: PluginScreenProps["navigation"]) {
   const env: ScreenEnv = {
     calls: useCalls(SCREEN_RPCS),
     queryClient: useQueryClient(),
