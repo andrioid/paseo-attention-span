@@ -223,6 +223,8 @@ export function useItemSheets(item: Item, actions: Actions, waits: Chip[]) {
   const [asked, setAsked] = useState<{ sheet: Sheet; confirm: "merge" | "close" | null; of: string } | null>(null);
   const of = `${item.key} ${item.target.url}`;
   const shown = asked?.of === of ? asked : null;
+  // Cleared, not just hidden, so it can't come back if the PR changes back.
+  if (asked && !shown) setAsked(null);
   const sheet = shown?.sheet ?? null;
   const confirm = shown?.confirm ?? null;
   const setSheet = (next: Sheet) => setAsked({ sheet: next, confirm: null, of });

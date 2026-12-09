@@ -11,6 +11,7 @@ import { ConfirmBar } from "./card";
 import { useFollowView, useView } from "./data";
 import { type Actions, useItemActions } from "./item-actions";
 import { useItemSheets } from "./item-row";
+import { CodeRepoPicker, SessionOptions } from "./pickers";
 import { usePlaces, ViewPlaces } from "./places";
 import { useSessions } from "./sessions";
 import { mix, StylesProvider, TablerIcon, useStyles } from "./ui";
@@ -68,6 +69,9 @@ function Footer({ agentId }: { agentId: string }) {
           {undo}
         </View>
       </Reveal>
+      {/* What the sheet's session starts ask, as on the screen [SES-02, SES-07]. */}
+      {act.options && view.data ? <SessionOptions spec={act.options} config={view.data.config} onStart={act.startWithChoice} onClose={act.closeOptions} /> : null}
+      {act.placing ? <CodeRepoPicker issueRepo={act.placing.target.repo} missing={act.placing.missing} onPick={act.place} onClose={act.cancelPlacing} /> : null}
     </>
   );
 }
