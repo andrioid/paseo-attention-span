@@ -11,7 +11,7 @@ import { unreadChanges, wrapItems } from "../shared/wrap-up";
 import { withInProgress } from "../shared/in-progress";
 import { doingCopy } from "../shared/doing-report";
 import { takeCopyPick } from "./copy-picks";
-import { actionLabel, tabCounts } from "../shared/item-view";
+import { tabCounts } from "../shared/item-view";
 import { chatFooter } from "../shared/chat-footer";
 import { historyClear, isClear, nextUpClear, waitingClear } from "../shared/still";
 import type { Adapter } from "../server/source";
@@ -247,12 +247,12 @@ export async function app({ config = {}, projects = ["acme/shop"], adapters = []
     },
     // The actions of a session's chat footer, beside the screen's, in the same app [SES-12].
     footerActions: () => screenActions({ ...env, navigation: undefined }),
-    // What the bottom of a session's chat shows: its item's numbers and title, why it's there, and its action [SES-12].
+    // What the bottom of a session's chat shows: its item's numbers and title, and why it's there [SES-12].
     footer(agentId: string) {
       const shown = chatFooter(view(), sessions(), agentId);
       if (!shown) return null;
-      const { item, refs, title, status, mine, action } = shown;
-      return { refs: refs.map(({ kind, label }) => `${kind} ${label}`), title, status, muted: !mine, action: action && actionLabel(action, item) };
+      const { refs, title, status, mine } = shown;
+      return { refs: refs.map(({ kind, label }) => `${kind} ${label}`), title, status, muted: !mine };
     },
     // What a ⌘K pick copies as the screen takes it: nothing until what it copies is known, and once per pick.
     pick(params: PluginScreenParams) {

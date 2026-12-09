@@ -1,5 +1,4 @@
-import { type ActionId, type AgentSummary, type AttentionView, type Item, isWorking, itemSessions, SECTIONS } from "./attention";
-import { ACTION_SESSION } from "./prompts";
+import { type AgentSummary, type AttentionView, type Item, isWorking, itemSessions, SECTIONS } from "./attention";
 import { issueName, itemKey } from "./identity";
 
 // One of what the footer names: an issue or a pull request, by its icon and number, opening where it lives [SES-12].
@@ -21,8 +20,6 @@ export interface ChatFooter {
   status: string;
   // In Doing: the next move is mine.
   mine: boolean;
-  // Its main action, where it's mine and isn't a session: I'm in one already.
-  action?: ActionId;
 }
 
 const refOf = ({ kind, repo, number, url }: { kind: "issue" | "pr"; repo: string; number: number; url: string }): FooterRef => ({
@@ -42,14 +39,11 @@ export function chatFooter(view: Pick<AttentionView, "doing" | "waiting">, agent
   const { target } = item;
   const elsewhere = target.number !== item.number || target.kind !== item.kind;
   const mine = SECTIONS[item.section].tab === "doing";
-  const main = item.actions[0];
-  const action = mine && main && !ACTION_SESSION[main] ? main : undefined;
   return {
     item,
     refs: [refOf(item), ...(elsewhere ? [refOf(target)] : [])],
     title: item.title,
     status: SECTIONS[item.section].title,
     mine,
-    action,
   };
 }
