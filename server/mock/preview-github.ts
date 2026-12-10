@@ -253,6 +253,8 @@ function live(now: Date): MockHas["live"] {
     pickable(151, "Folder import skips hidden files", "Bug", 5, fields("🏕P2 Medium", "🐟 Tiny (< 4h)", "🔙 Backend"), { boards: onBoard("todo", "Todo") }, ISSUES_REPO),
     // Its PRs, #194 and #195, merged into a feature branch, so GitHub left it open: Wrap up asks to close it [ATT-24].
     pickable(152, "Usage statements as PDF", "Feature", 12, fields("🏕P2 Medium", "🐇 Small (0.5-2d)", "🖌 Frontend"), { boards: onBoard("todo", "In progress") }),
+    // My question on it waits on dinesh: in Waiting, and here after the ones I can start [NXT-06].
+    pickable(143, "Retire the v1 upload endpoint", "Task", 8, fields("🏕P2 Medium", "🐇 Small (0.5-2d)", "🔙 Backend"), { boards: onBoard("todo", "Todo") }),
   ];
   // Found by the preview config's Next up sources [NXT-09].
   const unclaimed = [

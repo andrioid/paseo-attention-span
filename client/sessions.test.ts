@@ -264,6 +264,46 @@ describe("In progress", () => {
     expect([inProgress(a), a.screen().counts.doing]).toEqual([[[key(5), true]], count + 1]);
   });
 
+  // My follow-up on my issue #5, assigned to me, asking alice; or with her answer after it.
+  const alice = personAt("alice");
+  const followUp = (...answer: string[]) =>
+    conversationModel(key(5), me, [
+      messageModel(me, "@alice which shops?", new Date(Date.now() - 3_600_000).toISOString(), { tags: [alice] }),
+      ...answer.map((body) => messageModel(alice, body, new Date().toISOString())),
+    ]);
+  const waitsOn = (a: App) => a.view().waiting.map((group) => [group.who?.login ?? null, group.items.map((item) => item.number)]);
+  const marked = (a: App) => nextUp(a.view()).map((issue) => [issue.number, issue.waitingOn?.map((who) => who.login) ?? null]);
+
+  it("NXT-06, WAI-01: an assigned issue I asked a follow-up on is in Waiting and in Next up, after the ones I can start, saying whom it waits on", async () => {
+    const a = await open({ assigned: [issueModel(key(5), { createdAt: "2026-10-01T00:00:00Z" }), issueModel(key(6))], involved: [followUp()] });
+    expect([marked(a), waitsOn(a)]).toEqual([
+      [
+        [6, null],
+        [5, ["alice"]],
+      ],
+      [["alice", [5]]],
+    ]);
+  });
+
+  it("NXT-06: once it's answered it stays in Next up, no longer waiting, with the answer in Doing", async () => {
+    const a = await open({ assigned: [issueModel(key(5))], involved: [followUp("Only the Danish one")] });
+    expect([marked(a), card(a.view(), 5)?.section]).toEqual([[[5, null]], "answered"]);
+  });
+
+  it("NXT-06: dismissing its card in Waiting leaves it in Next up, no longer saying it waits", async () => {
+    const a = await open({ assigned: [issueModel(key(5))], involved: [followUp()] });
+    await a.tap(() => on(a).dismiss(card(a.view(), 5)!));
+    expect([marked(a), waitsOn(a)]).toEqual([[[5, null]], []]);
+  });
+
+  it("SES-11, SES-12, ATT-25: started, it's In progress and still in Waiting; its footer says In progress, and it's in what I'm up to", async () => {
+    const a = await open({ assigned: [issueModel(key(5), { title: "Issue 5", url: "u5" })], involved: [followUp()] });
+    begun(a, 5);
+    await a.listSessions();
+    expect([inProgress(a), a.screen().started[0].issue?.waitingOn?.map((who) => who.login), waitsOn(a), a.screen().counts.next]).toEqual([[[key(5), false]], ["alice"], [["alice", [5]]], 0]);
+    expect([a.footer("s5")?.status, a.footer("s5")?.muted, a.screen().upTo.text]).toEqual(["In progress", false, "- [Issue 5](u5)"]);
+  });
+
   it("SES-11: once a card of its own shows the issue, like a PR that closes it, it's there instead; archiving its last session ends it", async () => {
     const a = await open({ assigned: [issueModel(key(50)), issueModel(key(6))] });
     begun(a, 50);

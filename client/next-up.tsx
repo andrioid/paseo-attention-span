@@ -4,7 +4,7 @@ import { Text, View } from "react-native";
 import { ago } from "../shared/format";
 import { type AgentSummary, type Chip, type Hosts, type IssueCloseReason, matchSessions, type NextUpIssue, type ProjectInfo, type UnclaimedSource, type Viewer } from "../shared/attention";
 import type { NextUpSource } from "../shared/config";
-import { issueOffers, sessionSignal } from "../shared/item-view";
+import { issueOffers, issueWaitSignal, sessionSignal } from "../shared/item-view";
 import { closeReasons, numberOf } from "../shared/words";
 import { wordsAt } from "../shared/systems";
 import { CLEAR_FILTER, type FilterChange, nextUpFilter, repoGroups } from "../shared/next-up-filter";
@@ -247,7 +247,7 @@ export function IssueRow({
       meta={{
         place: { ...place, viewer },
         when: issueFacts(issue).join(" · "),
-        signals: sessions[0] ? [...prSignal(issue, viewer?.hosts), sessionSignal(sessions[0])] : prSignal(issue, viewer?.hosts),
+        signals: [...prSignal(issue, viewer?.hosts), ...issueWaitSignal(issue), ...(sessions[0] ? [sessionSignal(sessions[0])] : [])],
       }}
       extra={<IssuePills issue={issue} />}
       onOpen={open}

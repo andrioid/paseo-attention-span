@@ -28,12 +28,16 @@ type ProjectionView = WrapView & Pick<AttentionView, "count" | "assigned" | "unc
 
 // Every key a card already shows, open or finished: a started issue that has one belongs there, not here. That covers an
 // issue whose PRs are listed under it, a reply on it, a close it waits for, and it closing [ATT-03, ATT-22, ATT-24]. A card
-// I dismissed counts too, so dismissing it doesn't bring the issue back here [ATT-08].
+// I dismissed counts too, so dismissing it doesn't bring the issue back here [ATT-08]. An issue assigned to me is in Next up
+// only while no card of its work shows it, so a card that only talks about it, a reply, an answer or my question waiting,
+// leaves it here as well [NXT-06, SES-11].
 function shownKeys(view: ProjectionView, wrap: WrapItem[]): Set<string> {
-  const items: Item[] = [...view.doing.flatMap((section) => section.items), ...view.waiting.flatMap((group) => group.items), ...view.history, ...(view.ownClosed ?? [])];
+  const mine = keySet(view.assigned.map((issue) => issue.key));
+  const open: string[] = [...(view.activeKeys ?? []), ...[...view.doing.flatMap((section) => section.items), ...view.waiting.flatMap((group) => group.items)].flatMap(memberKeys)];
+  const closed: Item[] = [...view.history, ...(view.ownClosed ?? [])];
   return keySet([
-    ...(view.activeKeys ?? []),
-    ...items.flatMap(memberKeys),
+    ...open.filter((key) => !mine.has(key.toLowerCase())),
+    ...closed.flatMap(memberKeys),
     ...(view.closeAsks ?? []).flatMap((ask) => [ask.key, ...ask.prs.map((pr) => pr.key)]),
     ...wrap.flatMap((item) => item.wrap.keys),
   ]);

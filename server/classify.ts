@@ -467,9 +467,12 @@ export function classify({ data, config, now, untold }: ClassifyInput): Attentio
       ...(names.length ? { named: { names, row: subRow(bottom, 0, stack) } } : {}),
     };
   };
+  // What a card of its work shows: an issue there isn't in Next up [ATT-03, NXT-06].
+  const worked = new Set<string>();
   for (const [key, { lead, units: grouped }] of groups) {
     for (const unit of grouped) for (const pr of unit.stack) listed.add(pr.key);
     listed.add(key);
+    worked.add(key);
     // From the issue itself only what's on me counts: a mention, or an answer to my question. Its PRs say how the work goes [ATT-16].
     const waiting = lead ? (mentions.get(key) ?? answerOn(key)) : undefined;
     const own = waiting && { section: mentions.has(key) ? ("reply" as const) : ("answered" as const), person: waiting, actions: replyActions(waiting), othersActivityAt: waiting.since };
@@ -517,8 +520,9 @@ export function classify({ data, config, now, untold }: ClassifyInput): Attentio
   }
 
   items.sort(compareItems);
+  // An issue assigned to me stays in Next up while it's only talked about: a reply, an answer or a question waiting [NXT-06].
   const assigned = rankIssues(
-    data.assigned.filter((issue) => !listed.has(issue.key)),
+    data.assigned.filter((issue) => !worked.has(issue.key)),
     config,
   );
   const unclaimed = rankIssues(data.unclaimed, config);
