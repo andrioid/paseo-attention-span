@@ -1,17 +1,17 @@
 import type { PluginRpcContract } from "@getpaseo/plugin";
 import type { PluginScreenParams } from "@getpaseo/plugin/client";
 import { QueryClient } from "@tanstack/react-query";
-import type { AgentSummary, AttentionView, Item, NextUpIssue } from "../shared/attention";
+import { type AgentSummary, type AttentionView, type Item, itemSessions, type NextUpIssue, type WrapItem } from "../shared/attention";
 import { closedBranches, type PaseoAgentEntry } from "../shared/linked-sessions";
 import type { SessionWorkspaceEntry } from "../shared/item-sessions";
 import * as rpc from "../shared/rpc";
 import { watchAttention } from "../shared/watch";
 import { type SessionEntries, sessionsOf } from "../shared/session-cache";
-import { unreadChanges, wrapItems } from "../shared/wrap-up";
+import { unreadChanges, wrapItems, wrapSheetPlan } from "../shared/wrap-up";
 import { withInProgress } from "../shared/in-progress";
 import { doingCopy } from "../shared/doing-report";
 import { takeCopyPick } from "./copy-picks";
-import { tabCounts } from "../shared/item-view";
+import { sheetPlan, tabCounts } from "../shared/item-view";
 import { chatFooter } from "../shared/chat-footer";
 import { historyClear, isClear, nextUpClear, waitingClear } from "../shared/still";
 import type { Adapter } from "../server/source";
@@ -253,6 +253,15 @@ export async function app({ config = {}, projects = ["acme/shop"], adapters = []
       if (!shown) return null;
       const { refs, title, status, mine } = shown;
       return { refs: refs.map(({ kind, label }) => `${kind} ${label}`), title, status, muted: !mine };
+    },
+    // What the footer's sheet offers, by kind: Wrap up's for finished work, the card's otherwise; no session, as a chat
+    // can't switch to one [SES-12].
+    footerSheet(agentId: string) {
+      const shown = chatFooter(view(), sessions(), agentId);
+      if (!shown) return null;
+      const { item } = shown;
+      const steps = item.wrap ? wrapSheetPlan(item as WrapItem, sessions(), false) : sheetPlan(item, itemSessions(sessions(), item), view()).filter((step) => step.kind !== "session");
+      return steps.map((step) => step.kind);
     },
     // What a ⌘K pick copies as the screen takes it: nothing until what it copies is known, and once per pick.
     pick(params: PluginScreenParams) {

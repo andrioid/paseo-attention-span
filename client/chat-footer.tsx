@@ -2,7 +2,7 @@ import type { PluginChatFooterItemProps } from "@getpaseo/plugin/client";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useId, useState, useSyncExternalStore } from "react";
 import { Animated, Easing, Pressable, Text, View } from "react-native";
-import { isWorking } from "../shared/attention";
+import { isWorking, type Item, type WrapItem } from "../shared/attention";
 import { type ChatFooter as Shown, chatFooter } from "../shared/chat-footer";
 import { waitChips } from "../shared/item-view";
 import { wordsAt } from "../shared/systems";
@@ -16,6 +16,7 @@ import { stackMark, stateMark } from "./mark";
 import { CodeRepoPicker, SessionOptions } from "./pickers";
 import { usePlaces, ViewPlaces } from "./places";
 import { useSessions } from "./sessions";
+import { useWrapSheets, type WrapSheetProps } from "./wrap-up";
 import { mix, StylesProvider, TablerIcon, toneColor, useStyles } from "./ui";
 
 // At the bottom of a session's chat: the item it works on and why it's there, opening its card's sheet [SES-12].
@@ -67,7 +68,22 @@ function Footer({ agentId }: { agentId: string }) {
       {leads ? <Follow /> : null}
       <Reveal shown={!!(footer && actions) || undo.length > 0}>
         <View style={FRAME}>
-          {footer && actions ? <ItemPill footer={footer} actions={actions} /> : null}
+          {footer && actions ? (
+            isWrap(footer.item) ? (
+              <WrapPill
+                footer={footer}
+                item={footer.item}
+                actions={actions}
+                wrap={{
+                  ...act.askActions,
+                  fixture: !!view.data?.fixture,
+                  onArchive: (item, confirm, terminals) => act.archiveRows([item], confirm, item.key, terminals),
+                }}
+              />
+            ) : (
+              <CardPill footer={footer} actions={actions} />
+            )
+          ) : null}
           {undo}
         </View>
       </Reveal>
@@ -78,12 +94,45 @@ function Footer({ agentId }: { agentId: string }) {
   );
 }
 
+const isWrap = (item: Item): item is WrapItem => item.section === "wrap" && !!item.wrap;
+
+// The card's sheet, where every action is, with what the card knows beside it.
+function CardPill({ footer, actions }: { footer: Shown; actions: Actions }) {
+  const sheets = useItemSheets(footer.item, actions, waitChips(footer.item, false, actions.config.waitingTooLongDays), false);
+  return (
+    <ItemPill footer={footer} onOpen={sheets.open}>
+      {sheets.confirm ? <ConfirmBar {...sheets.confirm} /> : null}
+      {sheets.overlay}
+    </ItemPill>
+  );
+}
+
+// Finished work's sheet, as its Wrap up row has it: Archive, or Close and Keep open for an issue to close [ATT-22, ATT-24].
+function WrapPill({
+  footer,
+  item,
+  actions,
+  wrap,
+}: {
+  footer: Shown;
+  item: WrapItem;
+  actions: Actions;
+  wrap: Pick<WrapSheetProps, "fixture" | "onArchive" | "onCloseIssue" | "onKeepOpen" | "onStartSession">;
+}) {
+  const { busy, agents, viewer, openAgent, fetchDetails } = actions;
+  const sheets = useWrapSheets(item, { busy, agents, viewer, openAgent, fetchDetails, ...wrap }, false);
+  return (
+    <ItemPill footer={footer} onOpen={sheets.open}>
+      {sheets.overlay}
+    </ItemPill>
+  );
+}
+
 // The item, by number, title and why it's there; muted while it's out of my hands [ATT-11]. Tapping it opens the card's
-// sheet over the chat, where every action is, with what the card knows beside it.
-function ItemPill({ footer, actions }: { footer: Shown; actions: Actions }) {
+// sheet over the chat, with what the card knows beside it.
+function ItemPill({ footer, onOpen, children }: { footer: Shown; onOpen: () => void; children: ReactNode }) {
   const styles = useStyles();
   const { item, title, status, mine } = footer;
-  const sheets = useItemSheets(item, actions, waitChips(item, false, actions.config.waitingTooLongDays), false);
   const { hosts } = usePlaces();
   const { pr } = wordsAt(item.target.repo, hosts);
   // On a phone only the item's own number, so the title keeps the room; the sheet names the rest.
@@ -95,7 +144,7 @@ function ItemPill({ footer, actions }: { footer: Shown; actions: Actions }) {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Details for ${refs.map((ref) => `${ref.kind === "pr" ? pr : "issue"} ${ref.label}`).join(", ")}: ${title}`}
-          onPress={sheets.open}
+          onPress={onOpen}
           style={({ pressed }) => [PILL, { borderColor: styles.c.border, flexShrink: 1, minWidth: 0, opacity: pressed ? 0.8 : 1 }]}
         >
           {refs.map((ref, at) => {
@@ -117,8 +166,7 @@ function ItemPill({ footer, actions }: { footer: Shown; actions: Actions }) {
           <TablerIcon name="chevronRight" size={14} color={styles.c.foregroundMuted} />
         </Pressable>
       </View>
-      {sheets.confirm ? <ConfirmBar {...sheets.confirm} /> : null}
-      {sheets.overlay}
+      {children}
     </>
   );
 }
