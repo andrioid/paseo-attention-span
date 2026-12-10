@@ -41,12 +41,14 @@ export function chatFooter(view: WrapView, agents: AgentSummary[], agentId: stri
   if (!item) return null;
   const { target } = item;
   const elsewhere = target.number !== item.number || target.kind !== item.kind;
-  const mine = SECTIONS[item.section].tab === "doing";
+  // An issue I started that waits on my question is In progress first, as the screen lists it [SES-11, NXT-06].
+  const started = item.section === "wait_answer" && session?.kind === "start" && session.itemKey.toLowerCase() === item.key.toLowerCase();
+  const mine = started || SECTIONS[item.section].tab === "doing";
   return {
     item,
     refs: [refOf(item), ...(elsewhere ? [refOf(target)] : [])],
     title: item.title,
-    status: SECTIONS[item.section].title,
+    status: started ? "In progress" : SECTIONS[item.section].title,
     mine,
   };
 }

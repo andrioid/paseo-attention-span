@@ -262,6 +262,17 @@ export function waitChips(item: Item, inWaiting: boolean, tooLongDays: number, n
   return [...reason, { text: age, tone: "warn", icon: "hourglass", hint: `Waited too long: ${age} since ${since}, more than ${limit}` }];
 }
 
+// On an issue in Next up or In progress, that a question or tag of mine on it still waits on an answer, from whom and for
+// how long, amber once too long, as its card in Waiting says [NXT-06, WAI-01, ATT-11].
+export function issueWaitSignal(issue: Pick<NextUpIssue, "wait" | "waitingOn">, now = new Date()): Chip[] {
+  const { wait, waitingOn = [] } = issue;
+  if (!wait) return [];
+  const age = ago(wait.since, now);
+  const on = waitingOn.length ? `waiting on ${waitingOn.map(shownName).join(", ")}` : "waiting on an answer";
+  const hint = `${on[0].toUpperCase()}${on.slice(1)}: ${age} since ${waitedSince(wait.reason)}${wait.tooLong ? ", too long" : ""}`;
+  return [{ text: `${on} ${age}`, tone: wait.tooLong ? "warn" : "neutral", icon: "hourglass", hint }];
+}
+
 // "Review 2h", "Question 3d": why and how long, to lead a line in a nudge [WAI-03].
 function nudgeLead(item: Item, now = new Date()): string | undefined {
   if (!item.wait) return undefined;

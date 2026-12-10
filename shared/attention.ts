@@ -447,6 +447,10 @@ export interface NextUpIssue {
   openPrs: { number: number; url: string; author: string | null }[];
   // My PRs under it have all merged and Wrap up asks whether to close it [ATT-24].
   prsMerged?: true;
+  // A question or tag of mine on it waits on an answer, as its card in Waiting says; gone once that's answered or
+  // dismissed [WAI-01, NXT-06].
+  wait?: Wait;
+  waitingOn?: WaitingOn[];
 }
 
 // More about an item, fetched when its sheet opens rather than in every refresh [GH-01].

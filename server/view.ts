@@ -261,7 +261,15 @@ export function buildView(attention: Attention | null, fetched: Item[], dismisse
     .map((ask) => ({ ...ask, prs: ask.prs.filter((pr) => Date.parse(pr.mergedAt ?? ask.mergedAt) >= Date.parse(since)) }));
   // Next up keeps an issue it asks about, saying its PRs merged [ATT-24].
   const asked = keySet(closeAsks.map((ask) => ask.key));
-  const marked = (issues: NextUpIssue[]) => issues.map((issue) => (asked.has(issue.key.toLowerCase()) ? { ...issue, prsMerged: true as const } : issue));
+  // An issue I asked about that waits on an answer says so, as its card in Waiting does; mine come after the ones I can
+  // start on [NXT-06, WAI-01].
+  const waits = new Map(visible.filter((item) => item.section === "wait_answer" && item.wait).map((item) => [item.key.toLowerCase(), item]));
+  const marked = (issues: NextUpIssue[]) =>
+    issues.map((issue) => {
+      const card = waits.get(issue.key.toLowerCase());
+      return { ...issue, ...(asked.has(issue.key.toLowerCase()) ? { prsMerged: true as const } : {}), ...(card ? { wait: card.wait, ...(card.waitingOn ? { waitingOn: card.waitingOn } : {}) } : {}) };
+    });
+  const assigned = marked(attention?.assigned ?? []).sort((a, b) => Number(!!a.wait) - Number(!!b.wait));
   return {
     ...meta,
     // GitHub's, for an app from before `logins` had every host's, as one may still ask for moments around an update. Nothing reads it now.
@@ -275,7 +283,7 @@ export function buildView(attention: Attention | null, fetched: Item[], dismisse
     ownClosed: attention?.ownClosed ?? [],
     activeKeys,
     closeAsks,
-    assigned: marked(attention?.assigned ?? []),
+    assigned,
     unclaimed: marked(attention?.unclaimed ?? []),
     unclaimedFrom: attention?.unclaimedFrom ?? "config",
     projects: attention?.projects ?? [],
