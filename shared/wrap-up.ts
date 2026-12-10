@@ -32,6 +32,18 @@ export function cleanSingle(item: WrapItem): boolean {
   return !item.wrap.ask && item.wrap.sessions.length === 1 && sessionCleanliness(item.wrap.sessions[0]) === "clean";
 }
 
+// What a Wrap up row's sheet offers under its place and stack: its sessions, where it lives, then its own cleanup: Archive,
+// or for an issue to close, another session, Close and Keep open [ATT-22, ATT-24]. A chat's footer leaves out the sessions,
+// as a chat can't switch to them [SES-12].
+export type WrapStep = { kind: "session"; agent: AgentSummary } | { kind: "github" } | { kind: "start"; any: boolean } | { kind: "close" } | { kind: "keep" } | { kind: "archive" };
+
+export function wrapSheetPlan(item: WrapItem, agents: AgentSummary[], opensSessions = true): WrapStep[] {
+  // An issue to close names every session on its work, working or not; archiving is only ever the row's own [ATT-24].
+  const sessions = item.wrap.ask ? matchSessions(agents, item.wrap.keys) : item.wrap.sessions;
+  const own: WrapStep[] = item.wrap.ask ? [{ kind: "start", any: sessions.length > 0 }, { kind: "close" }, { kind: "keep" }] : [{ kind: "archive" }];
+  return [...(opensSessions ? sessions.map((agent) => ({ kind: "session" as const, agent })) : []), { kind: "github" }, ...own];
+}
+
 // What a Wrap up row shows over itself after Archive: its sheet, to pick among several sessions, or the confirm naming what
 // archiving would lose and the terminals it would close [ATT-22]. Undefined leaves what's shown as it is.
 export type WrapSheet = { kind: "item" } | { kind: "dirty"; unsaved: UnsavedSession[]; terminals: string[]; leaving: string[] } | null;

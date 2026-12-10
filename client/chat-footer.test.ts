@@ -10,6 +10,8 @@ import { app, card } from "./test-app";
 const key = (number: number) => `acme/shop#${number}`;
 const [me, bob] = [personAt("me"), personAt("bob")];
 const pr = (number: number, fields: Partial<Change> = {}) => changeModel(key(number), me, { title: `PR ${number}`, head: `b${number}`, decision: "undecided", ...fields });
+const now = new Date().toISOString();
+const merged = (number: number, fields: Parameters<typeof mergedChangeModel>[2] = {}) => mergedChangeModel(key(number), now, { title: `PR ${number}`, head: `b${number}`, mergedBy: me, ...fields });
 const issue50 = { key: key(50), repo: "acme/shop", number: 50, title: "Issue 50", url: "u50" };
 
 // The footer of a session on `itemKey`, with these lists.
@@ -60,17 +62,19 @@ describe("a session's chat footer", () => {
     expect(a.footer(agentId)).toMatchObject({ refs: ["pr 7"] });
   });
 
-  it("SES-12: once my PR merges, its footer stays, saying it's in Wrap up", async () => {
-    const when = new Date().toISOString();
-    const a = await app({
-      has: {
-        live: { ended: [endedModel(key(7), me, { title: "PR 7", head: "b7", mergedAt: when, closedAt: when })] },
-        history: { merged: [mergedChangeModel(key(7), when, { title: "PR 7", head: "b7", mergedBy: me })] },
-      },
-    });
+  it("SES-12: once my PR merges, its footer stays, saying it's in Wrap up, and its sheet archives the session", async () => {
+    const a = await app({ has: { live: { ended: [endedModel(key(7), me, { title: "PR 7", head: "b7", mergedAt: now, closedAt: now })] }, history: { merged: [merged(7)] } } });
     const agentId = a.paseo.finished(key(7));
     await a.listSessions();
-    expect(a.footer(agentId)).toEqual({ refs: ["pr 7"], title: "PR 7", status: "Wrap up", muted: false });
+    expect([a.footer(agentId), a.footerSheet(agentId)]).toEqual([{ refs: ["pr 7"], title: "PR 7", status: "Wrap up", muted: false }, ["github", "archive"]]);
+  });
+
+  it("SES-12: on an issue Wrap up asks to close, its sheet closes it or keeps it open", async () => {
+    const referenced = { [key(50)]: { ...issue50, open: true, openChange: false } };
+    const a = await app({ has: { live: { assigned: [issueModel(key(50), { title: "Issue 50" })] }, history: { merged: [merged(7, { closing: [key(50)] })], referenced } } });
+    const agentId = a.paseo.finished(key(50));
+    await a.listSessions();
+    expect([a.footer(agentId)?.status, a.footerSheet(agentId)]).toEqual(["Wrap up", ["github", "start", "close", "keep"]]);
   });
 
   it("SES-12: a session on nothing in Doing or Waiting has no footer", async () => {

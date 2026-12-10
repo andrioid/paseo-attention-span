@@ -4,7 +4,7 @@ import { Text, View } from "react-native";
 import { type AgentSummary, isIdle, matchSessions, type Viewer, type WrapItem } from "../shared/attention";
 import { type ArchiveOutcome, type KeptRow, keptText, sheetLines, type UnsavedSession, unsavedWords } from "../shared/archive";
 import { allWrapBusy, wrapBusy } from "../shared/got-it";
-import { cleanSingle, confirmArchive, pressArchive, readingOf, sessionCleanliness, sessionUnsaved, type WrapSheet } from "../shared/wrap-up";
+import { cleanSingle, confirmArchive, pressArchive, readingOf, sessionCleanliness, sessionUnsaved, type WrapSheet, wrapSheetPlan, type WrapStep } from "../shared/wrap-up";
 import { asReason, closeReasons, numberOf } from "../shared/words";
 import { wordsAt } from "../shared/systems";
 import { CardList, CardRow } from "./card";
@@ -60,6 +60,7 @@ export function WrapUp({
 }: { items: WrapItem[]; onArchiveAll: () => Promise<void> } & RowProps & KeptProps & AskProps) {
   const styles = useStyles();
   const clean = items.filter(cleanSingle);
+  const ask = { onCloseIssue, onKeepOpen, onStartSession };
   return (
     <View>
       <SectionHeader
@@ -85,23 +86,7 @@ export function WrapUp({
       />
       <CardList>
         {items.map((item, index) =>
-          item.wrap.ask ? (
-            <AskRow
-              key={item.key}
-              item={item}
-              sessions={matchSessions(row.agents, item.wrap.keys)}
-              first={index === 0}
-              busy={row.busy}
-              viewer={row.viewer}
-              openSession={row.openAgent}
-              fetchDetails={row.fetchDetails}
-              onCloseIssue={onCloseIssue}
-              onKeepOpen={onKeepOpen}
-              onStartSession={onStartSession}
-            />
-          ) : (
-            <WrapRow key={item.key} item={item} first={index === 0} {...row} />
-          ),
+          item.wrap.ask ? <AskRow key={item.key} item={item} first={index === 0} {...row} {...ask} /> : <WrapRow key={item.key} item={item} first={index === 0} {...row} {...ask} />,
         )}
         {kept.map((keptRow, index) => (
           <KeptWorktreeRow
@@ -120,82 +105,106 @@ export function WrapUp({
   );
 }
 
+// What a Wrap up row's sheet needs: the row's own, its archive and its ask's answers.
+export type WrapSheetProps = RowProps & AskProps;
+
+// A Wrap up row's sheet, and the archive its card starts, asking first where it should: for its card, and for a chat's
+// footer, which leaves out switching sessions [ATT-22, ATT-24, SES-12].
+export function useWrapSheets(item: WrapItem, props: WrapSheetProps, opensSessions = true) {
+  const { busy, agents, viewer, fixture, openAgent, fetchDetails, onArchive, onCloseIssue, onKeepOpen, onStartSession } = props;
+  const { hosts } = usePlaces();
+  const { sessions } = item.wrap;
+  const name = numberOf(item, viewer?.hosts);
+  const [sheet, setSheet] = useState<WrapSheet>(null);
+  const close = () => setSheet(null);
+  const then = (run: () => void) => () => (close(), run());
+  // What's shown next, unless it's left as it is.
+  const show = (next: WrapSheet | undefined) => {
+    if (next !== undefined) setSheet(next);
+  };
+  const press = async () => show(await pressArchive(item, onArchive, fixture));
+  // The terminals the confirm sheet names are sent back with it: a terminal opened since brings the sheet back [ATT-22].
+  const confirm = async (confirm: boolean) => show(await confirmArchive(item, onArchive, confirm, sheet?.kind === "dirty" ? sheet.terminals : []));
+  const blocked = wrapBusy(busy, item.key);
+  const as = asReason(closeReasons(item.repo, viewer?.hosts)[0]);
+  const pr = item.children.find((child) => child.url === item.target.url) ?? item.children[0];
+  const entry = (step: WrapStep): SheetEntry => {
+    switch (step.kind) {
+      case "session":
+        return {
+          ...sessionEntry(step.agent, "Continue session", (id) => then(() => openAgent(id))()),
+          ...(isIdle(step.agent) ? { detail: sessionDetail(step.agent) } : {}),
+        };
+      case "github":
+        return githubEntry(item, (url) => then(() => void openExternalUrl(url))(), hosts, pr);
+      case "start":
+        return {
+          ...startAnotherEntry(
+            step.any,
+            then(() => onStartSession(item)),
+          ),
+          disabled: blocked,
+        };
+      case "close":
+        return { key: "close", label: `Close ${name}`, icon: "issueClosed", detail: `Closes${as}, with Undo`, disabled: blocked, onPress: then(() => onCloseIssue(item)) };
+      case "keep":
+        return {
+          key: "keep",
+          label: "Keep open",
+          icon: "close",
+          detail: `Waits until another ${wordsAt(item.repo, viewer?.hosts).pr} merges before asking again`,
+          housekeeping: true,
+          disabled: blocked,
+          onPress: then(() => onKeepOpen(item)),
+        };
+      case "archive":
+        return {
+          key: "archive",
+          label: sessions.length === 2 ? "Archive both" : sessions.length > 1 ? `Archive ${sessions.length} sessions` : "Archive session",
+          icon: "archive",
+          detail: "Archives the sessions and their worktrees when no other session lives in them. Asks before losing unsaved work or closing terminals.",
+          housekeeping: true,
+          disabled: blocked,
+          onPress: then(() => void (sessions.length > 1 ? confirm(false) : press())),
+        };
+    }
+  };
+  const overlay =
+    sheet?.kind === "item" ? (
+      <WrapItemSheet item={item} fetchDetails={fetchDetails} onClose={close} entries={wrapSheetPlan(item, agents, opensSessions).map(entry)} />
+    ) : sheet?.kind === "dirty" ? (
+      <ArchiveSheet
+        title={sheet.leaving.length === 1 ? `Archive "${sheet.leaving[0]}"?` : sessions.length > 1 ? `Archive the sessions on ${name}?` : `Archive the session on ${name}?`}
+        unsaved={sheet.unsaved.length ? sheet.unsaved : [readingOf(sessions[0])]}
+        onOpen={opensSessions ? then(() => openAgent(sheet.unsaved[0]?.agentId ?? sessions[0].id)) : undefined}
+        onArchive={() => void confirm(true)}
+        onClose={close}
+      />
+    ) : null;
+  return { open: () => setSheet({ kind: "item" }), archive: () => void press(), blocked, overlay };
+}
+
 // An open issue whose PRs of mine all merged: Close #12, or Keep open in its sheet until another merges.
 // A session open on the work waits for the usual row, which closing leaves behind [ATT-24].
-function AskRow({
-  item,
-  sessions,
-  first,
-  busy,
-  viewer,
-  openSession,
-  fetchDetails,
-  onCloseIssue,
-  onKeepOpen,
-  onStartSession,
-}: { item: WrapItem; sessions: AgentSummary[]; first: boolean; busy: ReadonlySet<string>; viewer: Viewer | null; openSession: (agentId: string) => void; fetchDetails: FetchDetails } & AskProps) {
-  const name = numberOf(item, viewer?.hosts);
-  const as = asReason(closeReasons(item.repo, viewer?.hosts)[0]);
-  const [sheet, setSheet] = useState(false);
-  const open = () => setSheet(true);
-  const prefetch = usePrefetchOnRest(itemDetailsQueries(item, fetchDetails));
-  const close = () => setSheet(false);
-  const blocked = wrapBusy(busy, item.key);
+function AskRow({ item, first, ...props }: { item: WrapItem; first: boolean } & WrapSheetProps) {
+  const name = numberOf(item, props.viewer?.hosts);
+  const as = asReason(closeReasons(item.repo, props.viewer?.hosts)[0]);
+  const sheets = useWrapSheets(item, props);
+  const prefetch = usePrefetchOnRest(itemDetailsQueries(item, props.fetchDetails));
+  const sessions = matchSessions(props.agents, item.wrap.keys);
   const still = sessions.length > 1 ? ` · ${sessions.length} sessions still open` : sessions.length ? " · your session's still open" : "";
   return (
     <CardRow
       first={first}
       mark={stateMark(item)}
       title={item.title}
-      meta={{ place: { ...item, viewer }, when: `Close ${name}? ${item.wrap.finish}${still}`, signals: [] }}
-      onOpen={open}
+      meta={{ place: { ...item, viewer: props.viewer }, when: `Close ${name}? ${item.wrap.finish}${still}`, signals: [] }}
+      onOpen={sheets.open}
       hover={prefetch}
-      busy={blocked}
-      primary={{ label: `Close ${name}`, accessibilityLabel: `Close ${name}${as}`, icon: "issueClosed", onPress: () => onCloseIssue(item) }}
-      secondary={[{ label: `Details for ${name}`, icon: "chevronRight", onPress: open }]}
-      overlay={
-        sheet ? (
-          <WrapItemSheet
-            item={item}
-            sessions={sessions}
-            fetchDetails={fetchDetails}
-            openSession={openSession}
-            onClose={close}
-            entries={[
-              {
-                ...startAnotherEntry(sessions.length > 0, () => {
-                  close();
-                  onStartSession(item);
-                }),
-                disabled: blocked,
-              },
-              {
-                key: "close",
-                label: `Close ${name}`,
-                icon: "issueClosed",
-                detail: `Closes${as}, with Undo`,
-                disabled: blocked,
-                onPress: () => {
-                  close();
-                  onCloseIssue(item);
-                },
-              },
-              {
-                key: "keep",
-                label: "Keep open",
-                icon: "close",
-                detail: `Waits until another ${wordsAt(item.repo, viewer?.hosts).pr} merges before asking again`,
-                housekeeping: true,
-                disabled: blocked,
-                onPress: () => {
-                  close();
-                  onKeepOpen(item);
-                },
-              },
-            ]}
-          />
-        ) : null
-      }
+      busy={sheets.blocked}
+      primary={{ label: `Close ${name}`, accessibilityLabel: `Close ${name}${as}`, icon: "issueClosed", onPress: () => props.onCloseIssue(item) }}
+      secondary={[{ label: `Details for ${name}`, icon: "chevronRight", onPress: sheets.open }]}
+      overlay={sheets.overlay}
     />
   );
 }
@@ -206,99 +215,40 @@ function wrapMeta({ wrap }: WrapItem): string {
   return `${wrap.finish} · ${still}`;
 }
 
-function WrapRow({ item, first, busy, viewer, fixture, openAgent: openSession, fetchDetails, onArchive }: { item: WrapItem; first: boolean } & RowProps) {
+function WrapRow({ item, first, ...props }: { item: WrapItem; first: boolean } & WrapSheetProps) {
   const { sessions } = item.wrap;
-  const name = numberOf(item, viewer?.hosts);
-  const [sheet, setSheet] = useState<WrapSheet>(null);
-  const open = () => setSheet({ kind: "item" });
-  const prefetch = usePrefetchOnRest(itemDetailsQueries(item, fetchDetails));
+  const name = numberOf(item, props.viewer?.hosts);
+  const sheets = useWrapSheets(item, props);
+  const prefetch = usePrefetchOnRest(itemDetailsQueries(item, props.fetchDetails));
   const dirty = sessions.some((session) => sessionCleanliness(session) === "dirty");
-  // What's shown next, unless it's left as it is.
-  const show = (next: WrapSheet | undefined) => {
-    if (next !== undefined) setSheet(next);
-  };
-  const press = async () => show(await pressArchive(item, onArchive, fixture));
-  // The terminals the confirm sheet names are sent back with it: a terminal opened since brings the sheet back [ATT-22].
-  const confirm = async (confirm: boolean) => show(await confirmArchive(item, onArchive, confirm, sheet?.kind === "dirty" ? sheet.terminals : []));
   return (
     <CardRow
       first={first}
       mark={stateMark(item)}
       title={item.title}
       meta={{
-        place: { ...item, viewer },
+        place: { ...item, viewer: props.viewer },
         when: wrapMeta(item),
         signals: dirty ? [{ text: "unsaved changes", tone: "warn" }] : [],
       }}
-      onOpen={open}
+      onOpen={sheets.open}
       hover={prefetch}
-      busy={wrapBusy(busy, item.key)}
+      busy={sheets.blocked}
       primary={{
         label: sessions.length > 1 ? "Archive sessions" : "Archive session",
         accessibilityLabel: `Archive the ${sessions.length > 1 ? "sessions" : "session"} on ${name}`,
         icon: "archive",
-        onPress: () => void press(),
+        onPress: sheets.archive,
       }}
-      secondary={[{ label: `Details for ${name}`, icon: "chevronRight", onPress: open }]}
-      overlay={
-        sheet?.kind === "item" ? (
-          <WrapItemSheet
-            item={item}
-            fetchDetails={fetchDetails}
-            openSession={openSession}
-            onClose={() => setSheet(null)}
-            entries={[
-              {
-                key: "archive",
-                label: sessions.length === 2 ? "Archive both" : sessions.length > 1 ? `Archive ${sessions.length} sessions` : "Archive session",
-                icon: "archive",
-                detail: "Archives the sessions and their worktrees when no other session lives in them. Asks before losing unsaved work or closing terminals.",
-                housekeeping: true,
-                disabled: wrapBusy(busy, item.key),
-                onPress: () => {
-                  setSheet(null);
-                  void (sessions.length > 1 ? confirm(false) : press());
-                },
-              },
-            ]}
-          />
-        ) : sheet?.kind === "dirty" ? (
-          <ArchiveSheet
-            title={sheet.leaving.length === 1 ? `Archive "${sheet.leaving[0]}"?` : sessions.length > 1 ? `Archive the sessions on ${name}?` : `Archive the session on ${name}?`}
-            unsaved={sheet.unsaved.length ? sheet.unsaved : [readingOf(sessions[0])]}
-            onOpen={() => {
-              setSheet(null);
-              openSession(sheet.unsaved[0]?.agentId ?? sessions[0].id);
-            }}
-            onArchive={() => void confirm(true)}
-            onClose={() => setSheet(null)}
-          />
-        ) : null
-      }
+      secondary={[{ label: `Details for ${name}`, icon: "chevronRight", onPress: sheets.open }]}
+      overlay={sheets.overlay}
     />
   );
 }
 
-// Wrap up owns its cleanup actions; the sheet uses the same details and entries as the other tabs [ATT-06, SES-03].
-function WrapItemSheet({
-  item,
-  sessions = item.wrap.sessions,
-  fetchDetails,
-  openSession,
-  entries,
-  onClose,
-}: {
-  item: WrapItem;
-  // Navigation includes working sessions on close prompts; archive eligibility stays in item.wrap.sessions.
-  sessions?: AgentSummary[];
-  fetchDetails: FetchDetails;
-  openSession: (agentId: string) => void;
-  entries: SheetEntry[];
-  onClose: () => void;
-}) {
-  const { hosts } = usePlaces();
+// Wrap up's sheet: the same details as the other tabs, with the entries its plan offers [ATT-06, SES-03].
+function WrapItemSheet({ item, fetchDetails, entries, onClose }: { item: WrapItem; fetchDetails: FetchDetails; entries: SheetEntry[]; onClose: () => void }) {
   const details = useDetails(itemDetailsQueries(item, fetchDetails));
-  const pr = item.children.find((child) => child.url === item.target.url) ?? item.children[0];
   const shown = new Set(item.children.map((child) => child.url));
   const extra = details.data && { ...details.data, linked: details.data.linked.filter((link) => !shown.has(link.url)) };
   return (
@@ -311,31 +261,7 @@ function WrapItemSheet({
           {item.children.length > 0 ? <StackLine rows={item.children} links /> : null}
         </>
       }
-      entries={[
-        ...sessions.map((session) => ({
-          ...sessionEntry(session, "Continue session", (id) => {
-            onClose();
-            openSession(id);
-          }),
-          ...(isIdle(session)
-            ? {
-                detail: [session.title, sessionStateText(session), session.subAgents?.count ? `+${session.subAgents.count} sub-agent${session.subAgents.count === 1 ? "" : "s"}` : null]
-                  .filter(Boolean)
-                  .join(" · "),
-              }
-            : {}),
-        })),
-        githubEntry(
-          item,
-          (url) => {
-            onClose();
-            void openExternalUrl(url);
-          },
-          hosts,
-          pr,
-        ),
-        ...entries,
-      ]}
+      entries={entries}
       bottom={
         <DetailLines
           details={extra}
@@ -348,6 +274,12 @@ function WrapItemSheet({
       }
     />
   );
+}
+
+// An idle session's line in Wrap up's sheet: its title, its worktree, its sub-agents.
+function sessionDetail(session: AgentSummary): string {
+  const subAgents = session.subAgents?.count ? `+${session.subAgents.count} sub-agent${session.subAgents.count === 1 ? "" : "s"}` : null;
+  return [session.title, sessionStateText(session), subAgents].filter(Boolean).join(" · ");
 }
 
 // What a session in Wrap up's item sheet says about its worktree [ATT-22].
