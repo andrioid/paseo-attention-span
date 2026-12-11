@@ -36,11 +36,10 @@ export function InProgress({ entries, actions, issueRow }: { entries: InProgress
 // An issue Next up doesn't know, assigned to someone else or outside where it looks: what its session says, until a PR
 // that closes it gives it a full card. Like every card, › and a tap open its sheet [ATT-06, SES-11].
 function PlainIssueRow({ started, first, viewer, fetchDetails, onOpenAgent }: { started: StartedIssue; first: boolean } & Pick<IssueRowProps, "viewer" | "fetchDetails" | "onOpenAgent">) {
-  const [sheet, setSheet] = useState(false);
   const session = started.sessions[0];
   const place = { kind: "issue" as const, repo: started.repo, number: started.number };
   const title = session.title ?? `Issue ${numberOf(place, viewer?.hosts)}`;
-  const open = () => setSheet(true);
+  const { open, overlay } = usePlainIssueSheet(started, title, { fetchDetails, onOpenAgent });
   const prefetch = usePrefetchOnRest(issueDetailsQueries(started, fetchDetails));
   return (
     <CardRow
@@ -52,20 +51,34 @@ function PlainIssueRow({ started, first, viewer, fetchDetails, onOpenAgent }: { 
       hover={prefetch}
       primary={{ label: "Open session", icon: "agent", onPress: () => onOpenAgent(session.id) }}
       secondary={[{ label: `Details for ${numberOf(place, viewer?.hosts)}`, icon: "chevronRight", onPress: open }]}
-      overlay={sheet ? <PlainIssueSheet started={started} title={title} fetchDetails={fetchDetails} onOpenAgent={onOpenAgent} onClose={() => setSheet(false)} /> : null}
+      overlay={overlay}
     />
   );
 }
 
+// The plain card's sheet; a session's chat footer opens it too, without the sessions, as a chat can't switch to them [SES-12].
+export function usePlainIssueSheet(started: StartedIssue, title: string, props: Pick<IssueRowProps, "fetchDetails" | "onOpenAgent">, opensSessions = true) {
+  const [sheet, setSheet] = useState(false);
+  const overlay = sheet ? <PlainIssueSheet started={started} title={title} opensSessions={opensSessions} {...props} onClose={() => setSheet(false)} /> : null;
+  return { open: () => setSheet(true), overlay };
+}
+
 // Its sessions, then the issue where it is, then what the sheet fetches [ATT-06, SES-03].
-function PlainIssueSheet({ started, title, fetchDetails, onOpenAgent, onClose }: { started: StartedIssue; title: string; onClose: () => void } & Pick<IssueRowProps, "fetchDetails" | "onOpenAgent">) {
+function PlainIssueSheet({
+  started,
+  title,
+  opensSessions,
+  fetchDetails,
+  onOpenAgent,
+  onClose,
+}: { started: StartedIssue; title: string; opensSessions: boolean; onClose: () => void } & Pick<IssueRowProps, "fetchDetails" | "onOpenAgent">) {
   const details = useDetails(issueDetailsQueries(started, fetchDetails));
   const close = (then: () => void) => () => (onClose(), then());
   const { hosts } = usePlaces();
   const place = { kind: "issue" as const, repo: started.repo, number: started.number };
   const url = issueUrl(place, providerAt(place.repo, hosts));
   const entries: SheetEntry[] = [
-    ...started.sessions.map((agent) => sessionEntry(agent, "Continue session", (agentId) => close(() => onOpenAgent(agentId))())),
+    ...(opensSessions ? started.sessions : []).map((agent) => sessionEntry(agent, "Continue session", (agentId) => close(() => onOpenAgent(agentId))())),
     ...(url ? [githubEntry({ ...place, url }, (link) => close(() => void openExternalUrl(link))(), hosts)] : []),
   ];
   return (

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { Change } from "../server/model";
 import type { MockHas } from "../server/mock/source";
-import { changeModel, endedModel, issueModel, mergedChangeModel, personAt } from "../shared/test-builders";
+import { changeModel, endedModel, issueModel, mergedChangeModel, personAt, startedAgent } from "../shared/test-builders";
 import { setReady } from "../shared/rpc";
-import { app, card } from "./test-app";
+import { app, card, nextUp } from "./test-app";
 
 // The item a session works on, at the bottom of its chat [SES-12], in the app over a made-up GitHub and Paseo.
 
@@ -75,6 +75,23 @@ describe("a session's chat footer", () => {
     const agentId = a.paseo.finished(key(50));
     await a.listSessions();
     expect([a.footer(agentId)?.status, a.footerSheet(agentId)]).toEqual(["Wrap up", ["github", "start", "close", "keep"]]);
+  });
+
+  it("SES-12, SES-11: on an issue I started from Next up, before there's a pull request, its number and title, In progress", async () => {
+    const a = await app({ has: { live: { assigned: [issueModel(key(50), { title: "Issue 50" })] } } });
+    await a.listSessions();
+    await a.tap(() => a.actions.issueActions.onStart(nextUp(a.view())[0], false));
+    const session = a.paseo.agents.at(-1)!;
+    session.status = "idle";
+    await a.listSessions();
+    expect(a.footer(session.id)).toEqual({ refs: ["issue 50"], title: "Issue 50", status: "In progress", muted: false });
+  });
+
+  it("SES-12, SES-11: on an issue I started that Next up doesn't know, its number and its session's title", async () => {
+    const a = await app({ has: { live: {} } });
+    a.paseo.agents.push(startedAgent("s", key(60), "start", { title: "Fix the export" }));
+    await a.listSessions();
+    expect(a.footer("s")).toEqual({ refs: ["issue 60"], title: "Fix the export", status: "In progress", muted: false });
   });
 
   it("SES-12: a session on nothing in Doing or Waiting has no footer", async () => {

@@ -2,8 +2,9 @@ import type { PluginChatFooterItemProps } from "@getpaseo/plugin/client";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useId, useState, useSyncExternalStore } from "react";
 import { Animated, Easing, Pressable, Text, View } from "react-native";
-import { isWorking, type Item, type WrapItem } from "../shared/attention";
+import { isWorking, type Item, type NextUpIssue, type WrapItem } from "../shared/attention";
 import { type ChatFooter as Shown, chatFooter } from "../shared/chat-footer";
+import type { StartedIssue } from "../shared/in-progress";
 import { waitChips } from "../shared/item-view";
 import { wordsAt } from "../shared/systems";
 import { useAnimatedValue } from "./animated-value";
@@ -11,8 +12,10 @@ import { type CardProps, ConfirmBar } from "./card";
 import { githubColor } from "./entity";
 import { useFollowView, useView } from "./data";
 import { type Actions, useItemActions } from "./item-actions";
+import { usePlainIssueSheet } from "./in-progress";
 import { useItemSheets } from "./item-row";
 import { stackMark, stateMark } from "./mark";
+import { type IssueRowProps, issueMark, useIssueSheets } from "./next-up";
 import { CodeRepoPicker, SessionOptions } from "./pickers";
 import { usePlaces, ViewPlaces } from "./places";
 import { useSessions } from "./sessions";
@@ -69,7 +72,13 @@ function Footer({ agentId }: { agentId: string }) {
       <Reveal shown={!!(footer && actions) || undo.length > 0}>
         <View style={FRAME}>
           {footer && actions ? (
-            isWrap(footer.item) ? (
+            footer.started ? (
+              <StartedPill
+                footer={footer}
+                started={footer.started}
+                issueRow={{ agents: actions.agents, viewer: actions.viewer, busy: act.busy, fetchDetails: act.fetchDetails, onOpenAgent: act.openAgent, ...act.issueActions }}
+              />
+            ) : isWrap(footer.item) ? (
               <WrapPill
                 footer={footer}
                 item={footer.item}
@@ -96,11 +105,13 @@ function Footer({ agentId }: { agentId: string }) {
 
 const isWrap = (item: Item): item is WrapItem => item.section === "wrap" && !!item.wrap;
 
+type CardShown = Shown & { item: Item };
+
 // The card's sheet, where every action is, with what the card knows beside it.
-function CardPill({ footer, actions }: { footer: Shown; actions: Actions }) {
+function CardPill({ footer, actions }: { footer: CardShown; actions: Actions }) {
   const sheets = useItemSheets(footer.item, actions, waitChips(footer.item, false, actions.config.waitingTooLongDays), false);
   return (
-    <ItemPill footer={footer} onOpen={sheets.open}>
+    <ItemPill footer={footer} marks={cardMarks(footer)} onOpen={sheets.open}>
       {sheets.confirm ? <ConfirmBar {...sheets.confirm} /> : null}
       {sheets.overlay}
     </ItemPill>
@@ -114,7 +125,7 @@ function WrapPill({
   actions,
   wrap,
 }: {
-  footer: Shown;
+  footer: CardShown;
   item: WrapItem;
   actions: Actions;
   wrap: Pick<WrapSheetProps, "fixture" | "onArchive" | "onCloseIssue" | "onKeepOpen" | "onStartSession">;
@@ -122,19 +133,56 @@ function WrapPill({
   const { busy, agents, viewer, openAgent, fetchDetails } = actions;
   const sheets = useWrapSheets(item, { busy, agents, viewer, openAgent, fetchDetails, ...wrap }, false);
   return (
-    <ItemPill footer={footer} onOpen={sheets.open}>
+    <ItemPill footer={footer} marks={cardMarks(footer)} onOpen={sheets.open}>
       {sheets.overlay}
     </ItemPill>
   );
 }
 
+// An issue I started with no card yet: In progress's card's sheet, Next up's where it knows the issue, else the plain one
+// [SES-11].
+function StartedPill({ footer, started, issueRow }: { footer: Shown; started: StartedIssue; issueRow: IssueRowProps }) {
+  return started.issue ? (
+    <NextUpIssuePill footer={footer} issue={started.issue} claim={!started.assigned} issueRow={issueRow} />
+  ) : (
+    <PlainIssuePill footer={footer} started={started} issueRow={issueRow} />
+  );
+}
+
+function NextUpIssuePill({ footer, issue, claim, issueRow }: { footer: Shown; issue: NextUpIssue; claim: boolean; issueRow: IssueRowProps }) {
+  const sheets = useIssueSheets(issue, claim, issueRow, false);
+  return (
+    <ItemPill footer={footer} marks={[issueMark(issue)]} onOpen={sheets.open}>
+      {sheets.confirm ? <ConfirmBar {...sheets.confirm} /> : null}
+      {sheets.overlay}
+    </ItemPill>
+  );
+}
+
+function PlainIssuePill({ footer, started, issueRow }: { footer: Shown; started: StartedIssue; issueRow: IssueRowProps }) {
+  const sheet = usePlainIssueSheet(started, footer.title, issueRow, false);
+  return (
+    <ItemPill footer={footer} marks={[{ icon: "issue", tone: "neutral" }]} onOpen={sheet.open}>
+      {sheet.overlay}
+    </ItemPill>
+  );
+}
+
+// In the card's colors: the item as its card marks it, the PR its actions apply to as its stack row does [ATT-05].
+function cardMarks({ item, refs }: CardShown): CardProps["mark"][] {
+  return refs.map((ref, at) => {
+    const row = item.children.find((child) => child.url === ref.url);
+    return at === 0 ? stateMark(item) : row ? stackMark(row) : { icon: "pr", tone: "good" };
+  });
+}
+
 // The item, by number, title and why it's there; muted while it's out of my hands [ATT-11]. Tapping it opens the card's
 // sheet over the chat, with what the card knows beside it.
-function ItemPill({ footer, onOpen, children }: { footer: Shown; onOpen: () => void; children: ReactNode }) {
+function ItemPill({ footer, marks, onOpen, children }: { footer: Shown; marks: CardProps["mark"][]; onOpen: () => void; children: ReactNode }) {
   const styles = useStyles();
-  const { item, title, status, mine } = footer;
+  const { repo, title, status, mine } = footer;
   const { hosts } = usePlaces();
-  const { pr } = wordsAt(item.target.repo, hosts);
+  const { pr } = wordsAt(repo, hosts);
   // On a phone only the item's own number, so the title keeps the room; the sheet names the rest.
   const refs = styles.compact ? footer.refs.slice(0, 1) : footer.refs;
   const color = mine ? styles.c.foreground : styles.c.foregroundMuted;
@@ -148,9 +196,7 @@ function ItemPill({ footer, onOpen, children }: { footer: Shown; onOpen: () => v
           style={({ pressed }) => [PILL, { borderColor: styles.c.border, flexShrink: 1, minWidth: 0, opacity: pressed ? 0.8 : 1 }]}
         >
           {refs.map((ref, at) => {
-            // In the card's colors: the item as its card marks it, the PR its actions apply to as its stack row does [ATT-05].
-            const row = item.children.find((child) => child.url === ref.url);
-            const mark: CardProps["mark"] = at === 0 ? stateMark(item) : row ? stackMark(row) : { icon: "pr", tone: "good" };
+            const mark = marks[at];
             return (
               <View key={ref.url} style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>
                 <TablerIcon name={mark.icon} size={14} color={githubColor(styles, mark.color) ?? toneColor(styles, mark.tone)} />
