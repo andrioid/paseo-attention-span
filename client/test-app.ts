@@ -254,12 +254,11 @@ export async function app({ config = {}, projects = ["acme/shop"], adapters = []
       const { refs, title, status, mine } = shown;
       return { refs: refs.map(({ kind, label }) => `${kind} ${label}`), title, status, muted: !mine };
     },
-    // What the footer's sheet offers, by kind: Wrap up's for finished work, the card's otherwise; no session, as a chat
+    // What a card's footer sheet offers, by kind: Wrap up's for finished work, the card's otherwise; no session, as a chat
     // can't switch to one [SES-12].
     footerSheet(agentId: string) {
-      const shown = chatFooter(view(), sessions(), agentId);
-      if (!shown) return null;
-      const { item } = shown;
+      const item = chatFooter(view(), sessions(), agentId)?.item;
+      if (!item) return null;
       const steps = item.wrap ? wrapSheetPlan(item as WrapItem, sessions(), false) : sheetPlan(item, itemSessions(sessions(), item), view()).filter((step) => step.kind !== "session");
       return steps.map((step) => step.kind);
     },

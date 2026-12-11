@@ -11,7 +11,7 @@ import { CLEAR_FILTER, type FilterChange, nextUpFilter, repoGroups } from "../sh
 import type { WorkKind } from "../shared/work";
 import type { IconName } from "./icons";
 import { type FetchDetails, issueDetailsQueries, useDetails } from "./details";
-import { CardList, CardRow, type Tone } from "./card";
+import { CardList, CardRow, type ConfirmSpec, type Tone } from "./card";
 import { sessionEntry, startAnotherEntry } from "./session-menu";
 import { ActionSheet, DetailLines, FilterSheet, githubEntry, type SheetEntry, usePrefetchOnRest } from "./sheet";
 import { IssuePills, PlaceMeta, RepoText } from "./entity";
@@ -211,37 +211,16 @@ const KIND_TONES: Partial<Record<WorkKind, Tone>> = { bug: "bad", feature: "good
 const issueFacts = (issue: NextUpIssue) => [`${ago(issue.createdAt)} old`, ...(issue.work ? [issue.work.name] : [])];
 
 // Its main action and ›; tapping it opens the sheet with the description, Claim or Unclaim [ATT-06, NXT-07].
-export function IssueRow({
-  issue,
-  claim,
-  first,
-  agents,
-  viewer,
-  busy,
-  fetchDetails,
-  onStart,
-  onOptions,
-  onClaim,
-  onCloseIssue,
-  onOpenAgent,
-}: RowProps & { issue: NextUpIssue; claim: boolean; first: boolean }) {
-  const [sheet, setSheet] = useState(false);
-  // The sheet opens at once; what it fetches fills in [ATT-06].
-  const open = () => setSheet(true);
+export function IssueRow({ issue, claim, first, ...rowProps }: RowProps & { issue: NextUpIssue; claim: boolean; first: boolean }) {
+  const { viewer, busy, fetchDetails, onStart, onOpenAgent } = rowProps;
+  const sheets = useIssueSheets(issue, claim, rowProps);
+  const { sessions, offers } = sheets;
   const prefetch = usePrefetchOnRest(issueDetailsQueries(issue, fetchDetails));
-  // Closing asks first, with the reason and an optional comment [NXT-11, SAFE-01].
-  const [closing, setClosing] = useState(false);
-  // An open session leads; without one, Start does [SES-03].
-  const sessions = matchSessions(agents, [issue.key]);
-  const offers = issueOffers(issue, claim, viewer);
-  const kind = issue.work?.kind;
   const place = { kind: "issue" as const, repo: issue.repo, number: issue.number };
-  const name = numberOf(place, viewer?.hosts);
-  const close = (reason?: IssueCloseReason) => (comment: string) => (setClosing(false), onCloseIssue(issue, reason, comment));
   return (
     <CardRow
       first={first}
-      mark={{ icon: kind ? KIND_ICONS[kind] : "issue", tone: (kind && KIND_TONES[kind]) ?? "neutral" }}
+      mark={issueMark(issue)}
       title={issue.title}
       accessibilityLabel={`${issue.work ? `${issue.work.name}: ` : ""}${issue.title}, more`}
       meta={{
@@ -250,7 +229,7 @@ export function IssueRow({
         signals: [...prSignal(issue, viewer?.hosts), ...issueWaitSignal(issue), ...(sessions[0] ? [sessionSignal(sessions[0])] : [])],
       }}
       extra={<IssuePills issue={issue} />}
-      onOpen={open}
+      onOpen={sheets.open}
       hover={prefetch}
       busy={busy.has(issue.key)}
       primary={
@@ -259,45 +238,67 @@ export function IssueRow({
           : // Claim first so teammates see it's taken [NXT-05].
             { label: offers.start, accessibilityLabel: `${offers.start} ${issue.title}`, icon: "agent", onPress: () => onStart(issue, offers.claims) }
       }
-      secondary={[{ label: `Details for ${name}`, icon: "chevronRight", onPress: open }]}
-      confirm={
-        closing
-          ? {
-              text: `Close ${name}? A comment is only posted if you write one.`,
-              comment: true,
-              choices: closeReasons(issue.repo, viewer?.hosts).length
-                ? [
-                    { label: "Completed", icon: "issueClosed", solid: true, onConfirm: close("completed") },
-                    { label: "Not planned", icon: "notPlanned", onConfirm: close("not_planned") },
-                  ]
-                : [{ label: "Close issue", icon: "issueClosed", solid: true, onConfirm: close() }],
-              onCancel: () => setClosing(false),
-            }
-          : null
-      }
-      overlay={
-        sheet ? (
-          <IssueSheet
-            issue={issue}
-            offers={offers}
-            sessions={sessions}
-            fetchDetails={fetchDetails}
-            onOptions={onOptions}
-            onClaim={onClaim}
-            onOpenAgent={onOpenAgent}
-            onCloseIssue={() => setClosing(true)}
-            onClose={() => setSheet(false)}
-          />
-        ) : null
-      }
+      secondary={[{ label: `Details for ${numberOf(place, viewer?.hosts)}`, icon: "chevronRight", onPress: sheets.open }]}
+      confirm={sheets.confirm}
+      overlay={sheets.overlay}
     />
   );
+}
+
+// The card's mark: its kind, or a plain issue.
+export const issueMark = (issue: NextUpIssue): { icon: IconName; tone: Tone } => {
+  const kind = issue.work?.kind;
+  return { icon: kind ? KIND_ICONS[kind] : "issue", tone: (kind && KIND_TONES[kind]) ?? "neutral" };
+};
+
+// The sheet an issue's card opens, and Close issue's question: Next up's and In progress's cards and a session's chat footer
+// all open it [ATT-06, SES-12]. Closing asks first, with the reason and an optional comment [NXT-11, SAFE-01].
+// `opensSessions`: where sessions can be switched to; a chat's footer can't, so its sheet leaves them out.
+export function useIssueSheets(issue: NextUpIssue, claim: boolean, rowProps: RowProps, opensSessions = true) {
+  const { agents, viewer, fetchDetails, onOptions, onClaim, onCloseIssue, onOpenAgent } = rowProps;
+  // The sheet opens at once; what it fetches fills in [ATT-06].
+  const [sheet, setSheet] = useState(false);
+  const [closing, setClosing] = useState(false);
+  // An open session leads; without one, Start does [SES-03].
+  const sessions = matchSessions(agents, [issue.key]);
+  const offers = issueOffers(issue, claim, viewer);
+  const name = numberOf({ kind: "issue", repo: issue.repo, number: issue.number }, viewer?.hosts);
+  const close = (reason?: IssueCloseReason) => (comment: string) => (setClosing(false), onCloseIssue(issue, reason, comment));
+  const confirm: ConfirmSpec | null = closing
+    ? {
+        text: `Close ${name}? A comment is only posted if you write one.`,
+        comment: true,
+        choices: closeReasons(issue.repo, viewer?.hosts).length
+          ? [
+              { label: "Completed", icon: "issueClosed", solid: true, onConfirm: close("completed") },
+              { label: "Not planned", icon: "notPlanned", onConfirm: close("not_planned") },
+            ]
+          : [{ label: "Close issue", icon: "issueClosed", solid: true, onConfirm: close() }],
+        onCancel: () => setClosing(false),
+      }
+    : null;
+  const overlay = sheet ? (
+    <IssueSheet
+      issue={issue}
+      offers={offers}
+      sessions={sessions}
+      opensSessions={opensSessions}
+      fetchDetails={fetchDetails}
+      onOptions={onOptions}
+      onClaim={onClaim}
+      onOpenAgent={onOpenAgent}
+      onCloseIssue={() => setClosing(true)}
+      onClose={() => setSheet(false)}
+    />
+  ) : null;
+  return { open: () => setSheet(true), sessions, offers, confirm, overlay };
 }
 
 function IssueSheet({
   issue,
   offers,
   sessions,
+  opensSessions,
   fetchDetails,
   onOptions,
   onClaim,
@@ -308,6 +309,7 @@ function IssueSheet({
   issue: NextUpIssue;
   offers: ReturnType<typeof issueOffers>;
   sessions: AgentSummary[];
+  opensSessions: boolean;
   onCloseIssue: () => void;
   onClose: () => void;
 }) {
@@ -319,7 +321,7 @@ function IssueSheet({
   // Its sessions in Start's place; until there's one, Start asks first, since the card's button is the one-tap start [SES-01, SES-02, SES-03].
   const entries: SheetEntry[] = [
     ...(sessions.length
-      ? sessions.map((agent) => sessionEntry(agent, "Continue session", (agentId) => close(() => onOpenAgent(agentId))()))
+      ? (opensSessions ? sessions : []).map((agent) => sessionEntry(agent, "Continue session", (agentId) => close(() => onOpenAgent(agentId))()))
       : [
           {
             key: "start",
