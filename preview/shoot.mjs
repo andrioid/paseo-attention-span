@@ -383,6 +383,28 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
       await page.getByRole("button", { name: "Cancel" }).click();
       await settled();
     },
+    // Close from an issue's card: my reason, and the tick box closing the issue too, naming what stays open [PRS-16].
+    "close-confirm": async () => {
+      await tab("Doing");
+      await openSheet("The compression index is a week out of date");
+      await page
+        .getByRole("button", { name: /^Close [#!]\d+/ })
+        .last()
+        .click();
+      const cancel = page.getByRole("button", { name: "Cancel" });
+      await cancel.scrollIntoViewIfNeeded();
+      await page.getByRole("checkbox", { name: /^Also close/ }).click();
+      await page.getByPlaceholder("Closing comment (optional)").fill("We're replacing the index instead");
+      await settled();
+      await capture("doing-close-confirm", async () => {
+        const box = await cancel.boundingBox();
+        const sidebar = layout.isMobile ? 0 : 320;
+        const y = Math.max(0, Math.floor(box.y) - 300);
+        return { x: sidebar, y, width: layout.viewport.width - sidebar, height: 400 };
+      });
+      await cancel.click();
+      await settled();
+    },
     // Feedback from the bottom of the tab: the three lines [FB-01].
     feedback: async () => {
       await tab("Doing");

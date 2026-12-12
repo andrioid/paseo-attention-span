@@ -249,7 +249,7 @@ export function gitLabActions(run: RunGlab, ask: Ask, status: () => Promise<CliS
       else if (!after?.merge_when_pipeline_succeeds) throw new Error(after?.merge_error ? `GitLab says: ${after.merge_error}` : "GitLab didn't turn it on.");
     },
 
-    // Close a stale draft; comment only when I wrote one [PRS-07].
+    // Close a PR of mine; comment only when I wrote one [PRS-07, PRS-16].
     async close(target: Target, comment?: string) {
       await closing(target, comment, "pr");
     },

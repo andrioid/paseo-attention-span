@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AttentionView, Item } from "../shared/attention";
-import { mainAction } from "../shared/item-view";
-import { changeModel, personAt, sheetActions, sheetDetail } from "../shared/test-builders";
+import { closeQuestion, mainAction } from "../shared/item-view";
+import { changeModel, conversationModel, issueModel, messageModel, personAt, sheetActions, sheetCloses, sheetDetail } from "../shared/test-builders";
 import type { Change, Review } from "./model";
 import type { MockHas } from "./mock/source";
 import { at, now, onMock } from "./test-harness";
@@ -99,7 +99,12 @@ describe("my pull requests in Doing", () => {
   it("PRS-05, PRS-07: my drafts come last; one untouched for long says so and offers Refresh and Close", async () => {
     expect(cards(await shown({ mine: [pr(1, { draft: true }), pr(2, { checks: "failing" })] })).map((item) => item.section)).toEqual(["ci", "drafts"]);
     const stale = await mine({ draft: true, updatedAt: daysAgo(60), conflicts: true });
-    expect([sheetActions(stale), stale.chips.map(({ text }) => text)]).toEqual([["Refresh draft", "Close draft"], expect.arrayContaining(["untouched 2 months"])]);
+    expect([mainAction(stale), sheetActions(stale), sheetCloses(stale), stale.chips.map(({ text }) => text)]).toEqual([
+      "refresh",
+      ["Refresh draft"],
+      "Close draft",
+      expect.arrayContaining(["untouched 2 months"]),
+    ]);
   });
 
   it("PRS-07: closing a draft closes it on the host, and its card goes", async () => {
@@ -184,6 +189,81 @@ describe("taps on my pull requests", () => {
     expect([onGitHub(a)?.requested.map((who) => who?.login), at1(a).section, a.undoRows()]).toEqual([["bob"], "wait_review", ["Asked bob to review PR 1"]]);
     await a.tap(() => a.actions.undo(a.actions.state().undoable[0]));
     expect([onGitHub(a)?.requested, at1(a).section, (await refreshed(a)).section]).toEqual([[], "needs_reviewer", "needs_reviewer"]);
+  });
+});
+
+describe("closing what I no longer need", () => {
+  const issue50 = { key: key(50), repo: REPO, number: 50, title: "Issue 50", url: "https://github.com/acme/shop/issues/50" };
+
+  it("PRS-16: any PR of mine, in Doing or Waiting, offers Close in its sheet but never on its card; one only asking my review doesn't", async () => {
+    const view = await shown({ mine: [pr(1, { checks: "failing" }), pr(2, { requested: [bob] })], reviews: [pr(9, { author: alice })] });
+    expect([1, 2, 9].map((number) => [card(view, number)!.section, mainAction(card(view, number)!), sheetCloses(card(view, number)!, view)])).toEqual([
+      ["ci", "fix", "Close #1"],
+      ["wait_review", undefined, "Close #2"],
+      ["review", "review", undefined],
+    ]);
+  });
+
+  // That my reason is posted is seen on a host's own fake (bitbucket.test.ts).
+  it("PRS-16, ATT-14: Close closes a PR waiting on others, and its card goes; Undo reopens it", async () => {
+    const a = await withMine(pr(1, { requested: [bob] }));
+    expect(closeQuestion(at1(a), a.view()).text).not.toMatch(/can't be undone/);
+    await a.tap(() => on(a).confirm(at1(a), "close", "We went another way"));
+    expect([card(a.view(), 1), a.github.has.live.mine, a.undoRows()]).toEqual([undefined, [], ["PR 1 closed"]]);
+    await a.tap(() => a.actions.undo(a.actions.state().undoable[0]));
+    expect((await refreshed(a)).section).toBe("wait_review");
+  });
+
+  it("PRS-16: in a stack, Close closes only its top, and the card stays with the rest, offering it no more; where the top isn't mine, there's none", async () => {
+    const a = await withMine(pr(10, { head: "a" }), pr(11, { base: "a", head: "b" }));
+    const stack = card(a.view(), 10)!;
+    expect(sheetCloses(stack, a.view())).toBe("Close #11");
+    await a.tap(() => on(a).confirm(stack, "close"));
+    const after = card(a.view(), 10)!;
+    expect([a.github.has.live.mine?.map(({ number }) => number), after.children.map(({ number }) => number), sheetCloses(after, a.view())]).toEqual([[10], [], undefined]);
+    const [theirs] = cards(await shown({ mine: [pr(3, { head: "c" })], reviews: [pr(4, { author: alice, base: "c" })] }));
+    expect(sheetCloses(theirs)).toBeUndefined();
+  });
+
+  // My PRs #1 and #2 under issue #50, #2 failing so the card acts on it, #50 assigned to me unless `assigned` is false.
+  const underIssue = (assigned = true) =>
+    app({
+      has: {
+        live: {
+          mine: [pr(1, { linkedIssues: [issue50], requested: [bob] }), pr(2, { linkedIssues: [issue50], checks: "failing" })],
+          ...(assigned ? { assigned: [issueModel(key(50))] } : {}),
+        },
+      },
+    });
+  const open = (a: App) => [a.github.has.live.mine?.map(({ number }) => number), a.github.has.live.assigned?.map(({ number }) => number)];
+
+  it("PRS-16: under an issue, unticked, only its PR closes, and the card stays with the issue's other PR", async () => {
+    const a = await underIssue();
+    await a.tap(() => on(a).confirm(card(a.view(), 50)!, "close"));
+    expect([open(a), card(a.view(), 50)?.children.map(({ number }) => number)]).toEqual([[[1], [50]], [1]]);
+  });
+
+  it("PRS-16, ATT-14: under an issue, ticked, the issue closes too as not planned, naming its PR that stays open; Undo reopens both", async () => {
+    const a = await underIssue();
+    const issue = card(a.view(), 50)!;
+    expect(closeQuestion(issue, a.view()).option).toEqual({ label: "Also close #50", note: "#1 stays open" });
+    await a.tap(() => on(a).confirm(issue, "close", "Wrong approach", true));
+    expect([open(a), a.github.has.live.endedIssues?.map(({ number, reason }) => [number, reason]), a.undoRows()]).toEqual([[[1], []], [[50, "not_planned"]], ["PR 2 and #50 closed"]]);
+    await a.tap(() => a.actions.undo(a.actions.state().undoable[0]));
+    expect(open(a)).toEqual([[1, 2], [50]]);
+  });
+
+  it("PRS-16, ATT-14: a PR closed before its issue couldn't be keeps its Undo, and says the issue failed", async () => {
+    const a = await underIssue(false);
+    await a.tap(() => on(a).confirm(card(a.view(), 50)!, "close", "", true));
+    expect([open(a)[0], a.undoRows(), a.errors()]).toEqual([[1], ["PR 2 closed"], [expect.stringMatching(/^Close failed: .*#50/)]]);
+  });
+
+  it("PRS-16: an issue whose thread waits on me still offers closing its PR", async () => {
+    const thread = conversationModel(key(50), alice, [messageModel(alice, "@me is this still needed?", daysAgo(0.5), { id: "c1" })], { title: "Issue 50" });
+    const view = await shown({ mine: [pr(1, { linkedIssues: [issue50] })], mentions: [thread] });
+    const issue = card(view, 50)!;
+    expect([issue.section, sheetCloses(issue, view)]).toEqual(["reply", "Close #1"]);
   });
 });
 

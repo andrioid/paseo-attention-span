@@ -78,7 +78,7 @@ describe("what needs me", () => {
     const view = await shown({
       mine: [pr(5, { checks: "failing" }), pr(6, { draft: true, updatedAt: daysAgo(40), lastCommitAt: daysAgo(40), pushedAt: daysAgo(40) }), pr(7, { decision: "approved" })],
     });
-    expect(sheet(card(view, 5)!)).toEqual(["Fix CI…", "rerun", "github", "start", "dismiss"]);
+    expect(sheet(card(view, 5)!)).toEqual(["Fix CI…", "rerun", "Close #5 [apart]", "github", "start", "dismiss"]);
     expect(sheet(card(view, 6)!)).toEqual(["Refresh draft…", "Close draft [apart]", "github", "start", "dismiss"]);
     expect(sheetPlan(card(view, 7)!, [], view).find((step) => step.kind === "action")).toMatchObject({ label: "Merge", detail: expect.stringContaining("squash") });
   });

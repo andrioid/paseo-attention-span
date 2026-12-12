@@ -103,7 +103,7 @@ export function bitbucketActions(ask: AskBkt, account: () => string | null): Pic
       byMe(after.closed_by);
     },
 
-    // Declines it, with my comment first where I wrote one. Bitbucket can't open a declined one again, so there's no Undo [PRS-07].
+    // Declines it, with my comment first where I wrote one. Bitbucket can't open a declined one again, so there's no Undo [PRS-07, PRS-16].
     async close(target: Target, comment?: string) {
       const path = place(target);
       await asMe();

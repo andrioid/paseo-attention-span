@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { AttentionView, Item } from "../../shared/attention";
+import { closeQuestion, mainAction } from "../../shared/item-view";
 import * as rpc from "../../shared/rpc";
 import { harness, MINUTE, now, plugin, settle } from "../test-harness";
 import { gitHub, pr, SECONDARY, SHOP } from "./fake";
@@ -36,6 +37,16 @@ it("GH-01: a tap's later request isn't sent once GitHub asks to wait while its f
   expect(gh.site.wrote.map(({ name }) => name)).toEqual(["addComment"]);
 });
 
+it("PRS-16, ATT-14: a PR closed on GitHub can be reopened, so Close doesn't warn it can't be undone", async () => {
+  gh.site.search = { mine: [pr(1)] };
+  const h = await shown();
+  const [item] = cards(h.view);
+  expect(closeQuestion(item, h.view).text).not.toMatch(/can't be undone/);
+  await h.source.close!(item.target);
+  await h.source.reopen!(item.target);
+  expect(gh.site.wrote.map(({ name }) => name)).toEqual(["closePullRequest", "reopenPullRequest"]);
+});
+
 it("GH-01, SET-01: who gh said is signed in stays signed in while GitHub asks to wait", async () => {
   const h = await shown();
   const signedIn = async () => (await h.service.hosts()).map(({ status }) => [status?.login, status?.error]);
@@ -66,9 +77,9 @@ it("PRS-04: behind its base, my approved PR shows Merge; Update branch only wher
   gh.site.lookup[`m:${SHOP}#1`] = { pullRequest: { mergeStateStatus: "CLEAN" } };
   gh.site.lookup[`m:${SHOP}#2`] = { pullRequest: { mergeStateStatus: "BEHIND" } };
   const { view } = await shown();
-  expect(cards(view).map(({ number, actions, chips }) => [number, actions, chips.map(({ text }) => text)])).toEqual([
-    [1, ["merge"], expect.arrayContaining(["CI passed", "3 behind main"])],
-    [2, ["update"], expect.not.arrayContaining(["CI passed"])],
+  expect(cards(view).map((item) => [item.number, mainAction(item), item.chips.map(({ text }) => text)])).toEqual([
+    [1, "merge", expect.arrayContaining(["CI passed", "3 behind main"])],
+    [2, "update", expect.not.arrayContaining(["CI passed"])],
   ]);
 });
 

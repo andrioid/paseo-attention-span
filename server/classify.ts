@@ -371,11 +371,16 @@ export function classify({ data, config, now, untold }: ClassifyInput): Attentio
     const asking = stack.filter((pr) => !isOwn(pr));
     const parts = [own.length ? ownPart(own) : undefined, asking.length ? reviewPart(asking) : undefined].filter((part) => !!part);
     const [lead, other] = parts.sort((a, b) => rank(a.section) - rank(b.section));
+    // Any PR of mine can be closed, last and from its sheet; in a stack only its top, so nothing is left building on a closed
+    // PR, and only where that's mine [PRS-16].
+    const top = stack.at(-1)!;
+    const closes = own.length > 0 && isOwn(top) && !top.cannot?.includes("close");
+    const actions = [...new Set([...lead.actions, ...(other?.actions ?? []), ...(closes ? ["close" as const] : [])])];
     return {
       ...lead,
       stack,
       own,
-      actions: [...new Set([...lead.actions, ...(other?.actions ?? [])])],
+      actions: closes ? actions : actions.filter((action) => action !== "close"),
       // Whom my PRs wait on stays, even where reviewing the rest of the stack leads, so they're in Waiting too [PRS-15].
       waitingOn: lead.waitingOn ?? other?.waitingOn,
       wait: lead.wait ?? other?.wait,
@@ -461,6 +466,7 @@ export function classify({ data, config, now, untold }: ClassifyInput): Attentio
       children: stack.slice(1).map((pr, i) => subRow(pr, i + 1, stack)),
       // Actions on GitHub act on my PRs, from my bottom one; Review checks out the top of the stack [ATT-04].
       target: target(own[0] ?? bottom, stack),
+      ...(unit.actions.includes("close") && stack.at(-1) !== (own[0] ?? bottom) ? { closes: target(stack.at(-1)!, stack) } : {}),
       othersActivityAt: unit.othersActivityAt,
       mineAt: unit.mineAt,
       ...(stack.length > 1 ? { changes: unit.changes } : {}),
@@ -570,9 +576,11 @@ export function underIssue(
     // that reply [PRS-15, ATT-11].
     wait: own && work.wait ? { reason: work.wait.reason, since: work.wait.since } : work.wait,
     ...(work.problem ? { problem: work.problem } : {}),
-    actions: own?.actions ?? work.actions,
+    // What the issue asks of me leads, but its PR can still be closed [PRS-16].
+    actions: own ? [...own.actions, ...(work.actions.includes("close") ? ["close" as const] : [])] : work.actions,
     children: cards.flatMap(({ rows }) => rows),
     target: work.target,
+    ...(work.closes ? { closes: work.closes } : {}),
     othersActivityAt: latest(...cards.map(({ card }) => card.othersActivityAt), own?.othersActivityAt),
     mineAt: latest(...cards.map(({ card }) => card.mineAt)),
     ...(names.length ? { named: { names } } : {}),

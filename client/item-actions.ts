@@ -95,7 +95,8 @@ export interface Actions {
   // Without the failing checks, it finds them first: Rerun pressed before the sheet had the failing checks.
   rerun: (item: Item, failing?: FailingChecks[]) => void;
   acknowledge: (item: Item, commentIds: string[]) => void;
-  confirm: (item: Item, action: "merge" | "close", comment?: string) => void;
+  // `issue`: Close's tick box, closing the issue leading the card too [PRS-16].
+  confirm: (item: Item, action: "merge" | "close", comment?: string, issue?: boolean) => void;
   dismiss: (item: Item) => void;
   gotItAll: (items: Item[]) => void;
   openAgent: (agentId: string) => void;
@@ -366,6 +367,54 @@ export function screenActions(first: ScreenEnv) {
   }
 
   function itemActions(view: AttentionView, agents: AgentSummary[]): Actions {
+    // Close a PR of mine, the stack's top where it's in one, and the issue leading its card too where I ticked that, as not
+    // planned, both with my comment. Done by the PR's key, so the card keeps the rest of its PRs. Each that closed is said and
+    // undone on its own, so a PR closed before its issue failed keeps its Undo, and an Undo tried again reopens only what's
+    // still closed [PRS-16, ATT-14].
+    function closing(item: Item, comment?: string, also?: boolean) {
+      const target = item.closes ?? item.target;
+      const key = target.key ?? item.key;
+      const issue: Target | null = also && item.kind === "issue" ? { kind: "issue", repo: item.repo, number: item.number, title: item.title, url: item.url } : null;
+      const reason = issue && closeReasons(issue.repo, hostsNow()).includes("not_planned") ? ("not_planned" as const) : undefined;
+      const reopens = can(view, target.repo, "reopen");
+      const tab = undoTab.current;
+      const closed = { pr: false, issue: false };
+      // Said, with its Undo where there's one, for whatever closed, before the card stops being busy.
+      const said = () => {
+        if (!closed.pr) return;
+        const names = [`${wordsAt(target.repo, hostsNow()).pr} ${target.number}`, ...(closed.issue ? [numberOf(issue!, hostsNow())] : [])];
+        const done = `${names.join(" and ")} closed`;
+        if ((!reopens && !closed.issue) || tab !== undoTab.current) {
+          toast.show(done, { variant: "success" });
+          return;
+        }
+        const undo = async () => {
+          let shown: AttentionView | undefined;
+          if (reopens && closed.pr) {
+            shown = await calls().reopenPullRequest({ key, target });
+            closed.pr = false;
+          }
+          if (closed.issue) {
+            shown = await calls().reopenIssue({ key: item.key, target: issue! });
+            closed.issue = false;
+          }
+          return shown ?? view;
+        };
+        setUndoable((rows) => [...rows, { id: Date.now() + Math.random(), text: done, undo }]);
+      };
+      void settle(item.key, "Close", async (write) => {
+        try {
+          write({ view: await calls().closePullRequest({ key, target, comment }) });
+          closed.pr = true;
+          if (!issue) return;
+          write({ view: await calls().closeIssue({ key: item.key, target: issue, reason, comment }) });
+          closed.issue = true;
+        } finally {
+          said();
+        }
+      });
+    }
+
     return {
       agents,
       startWithOptions: setOptions,
@@ -455,16 +504,10 @@ export function screenActions(first: ScreenEnv) {
           () => set(false),
         );
       },
-      confirm: (item, action, comment) =>
+      confirm: (item, action, comment, issue) =>
         action === "merge"
           ? change(item.key, "Merge", () => calls().mergePullRequest({ key: item.key, target: item.target }), `${prOf(item)} ${item.target.number} merged`)
-          : change(
-              item.key,
-              "Close",
-              () => calls().closePullRequest({ key: item.key, target: item.target, comment }),
-              `${prOf(item)} ${item.target.number} closed`,
-              can(view, item.target.repo, "reopen") ? () => calls().reopenPullRequest({ key: item.key, target: item.target }) : undefined,
-            ),
+          : closing(item, comment, issue),
       // Got it on every Changed by others note at once; one Undo brings them all back [HIS-07].
       gotItAll: (items) => {
         const ids = items.flatMap((item) => (item.change ? [item.change.id] : []));

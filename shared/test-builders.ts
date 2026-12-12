@@ -139,7 +139,12 @@ export function sheetDetail(item: Item, action: ActionId, viewer: Viewer | null 
   return step && "detail" in step ? step.detail : undefined;
 }
 
-// What an item's sheet offers to do, in its words, in its order.
+// What an item's sheet offers to do, in its words, in its order; closing, which the sheet sets apart, is `sheetCloses`.
 export function sheetActions(item: Item, viewer: Viewer | null = null): string[] {
-  return sheetPlan(item, [], viewer).flatMap((step) => (step.kind === "ask" || step.kind === "action" || step.kind === "rerun" ? [step.label] : []));
+  return sheetPlan(item, [], viewer).flatMap((step) => (step.kind === "ask" || (step.kind === "action" && !step.housekeeping) || step.kind === "rerun" ? [step.label] : []));
+}
+
+// What an item's sheet offers to close, set apart from the rest, in its words [PRS-07, PRS-16].
+export function sheetCloses(item: Item, viewer: Viewer | null = null): string | undefined {
+  return sheetPlan(item, [], viewer).flatMap((step) => (step.kind === "action" && step.housekeeping ? [step.label] : []))[0];
 }

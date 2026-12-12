@@ -40,7 +40,7 @@ export function gitHubChanges({ graphql, runGh }: Pick<GhRequests, "graphql" | "
     );
   }
 
-  // Close a stale draft; comment only when I wrote one [PRS-07].
+  // Close a PR of mine; comment only when I wrote one [PRS-07, PRS-16].
   async function close(target: Target, comment?: string): Promise<void> {
     const id = pullRequestId(target);
     if (comment?.trim()) {
@@ -50,6 +50,11 @@ export function gitHubChanges({ graphql, runGh }: Pick<GhRequests, "graphql" | "
       });
     }
     await change(`mutation($id: ID!) { closePullRequest(input: { pullRequestId: $id }) { clientMutationId } }`, { id });
+  }
+
+  // Undo of Close [ATT-14]. A comment already posted stays.
+  async function reopen(target: Target): Promise<void> {
+    await change(`mutation($id: ID!) { reopenPullRequest(input: { pullRequestId: $id }) { clientMutationId } }`, { id: pullRequestId(target) });
   }
 
   // Assign me, so teammates see the issue is taken [NXT-05].
@@ -146,5 +151,5 @@ export function gitHubChanges({ graphql, runGh }: Pick<GhRequests, "graphql" | "
     if (code !== 0) throw new Error(stderr.trim() || (on ? "Requesting reviewers failed" : "Withdrawing the request failed"));
   }
 
-  return { updateBranch, merge, close, claim, closeIssue, reopenIssue, unclaim, setReady, setAutoMerge, react, rerunFailed, reviewerChoices, requestReviewers };
+  return { updateBranch, merge, close, reopen, claim, closeIssue, reopenIssue, unclaim, setReady, setAutoMerge, react, rerunFailed, reviewerChoices, requestReviewers };
 }
