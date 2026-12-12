@@ -28,7 +28,7 @@ import { nextUpFilter } from "./next-up-filter";
 import { ACTION_SESSION } from "./prompts";
 import { isProject } from "./identity";
 import { shownName } from "./names";
-import { asksTeams, numberOf, rowOf } from "./words";
+import { asksTeams, asReason, closeReasons, numberOf, rowOf } from "./words";
 import { SYSTEMS, type Words, wordsAt } from "./systems";
 import { doingCount, finishText } from "./wrap-up";
 
@@ -64,7 +64,8 @@ export function actionLabel(action: ActionId, item: Item): string {
     request_review: "Request review",
     automerge: "Auto-merge",
     merge: "Merge",
-    close: "Close draft",
+    // Named where it isn't the card's own draft, as it may be a stack's top, or under an issue [PRS-16].
+    close: item.draft && !item.closes ? "Close draft" : `Close ${numberOf(item.closes ?? item.target)}`,
     start: "Investigate",
     got_it: "Got it",
   }[action];
@@ -80,6 +81,20 @@ export function byMethod({ mergeMethod, merging }: Item["target"]): string {
 
 // What Merge asks before it does [PRS-04].
 export const mergeQuestion = ({ target }: Item, hosts?: Viewer["hosts"]) => `Merge ${wordsAt(target.repo, hosts).pr} ${target.number} into ${target.baseRefName}${byMethod(target)}?`;
+
+// What Close asks before it does: which PR, whether it can be undone, and, under an issue I may close, a tick box to close it
+// too as not planned, naming its other PRs that stay open [PRS-16, ATT-14].
+export function closeQuestion(item: Item, viewer: Viewer | null): { text: string; option?: { label: string; note?: string } } {
+  const closing = item.closes ?? item.target;
+  const name = `${wordsAt(closing.repo, viewer?.hosts).pr} ${closing.number}`;
+  const text = `Close ${name}? A comment is only posted if you write one.${can(viewer, closing.repo, "reopen") ? "" : " This can't be undone."}`;
+  if (item.kind !== "issue" || !can(viewer, item.repo, "closeIssue")) return { text };
+  const reason = closeReasons(item.repo, viewer?.hosts).includes("not_planned") ? asReason("not_planned") : "";
+  const open = item.children.filter((row) => !row.issue && row.key !== closing.key && (row.state ? row.state === "OPEN" || row.state === "DRAFT" : !row.mergedAt));
+  const names = open.map((row) => numberOf(rowOf(row), viewer?.hosts));
+  const note = names.length ? `${names.join(", ")} ${names.length === 1 ? "stays" : "stay"} open` : undefined;
+  return { text, option: { label: `Also close ${numberOf(item, viewer?.hosts)}${reason}`, ...(note ? { note } : {}) } };
+}
 
 // A draft made ready goes on to who should review it, where they can be asked [PRS-11].
 export const asksReviewers = (item: Item, viewer: Viewer | null) => can(viewer, item.target.repo, "requestReviewers");
@@ -119,7 +134,7 @@ function actionDetail(action: Exclude<ActionId, "rerun">, item: Item, viewer: Vi
     request_review: `Pick people${asksTeams(target.repo, viewer?.hosts) ? " or teams" : ""} to review ${pr}`,
     automerge: `${provider} merges ${pr} into ${base}${byMethod(target)} once checks pass`,
     merge: `Merges ${pr} into ${base}${byMethod(target)} now`,
-    close: `Closes ${pr}. A comment is posted only if you write one`,
+    close: `Closes ${numberOf(item.closes ?? target, viewer?.hosts)}. A comment is posted only if you write one`,
     start: "An agent reads the issue and proposes a plan",
     got_it: `Clears this note. Nothing changes on ${provider}`,
   }[action];
@@ -217,7 +232,9 @@ export function sheetPlan(item: Item, sessions: AgentSummary[], viewer: Viewer |
 }
 
 // The card's main action: its first, though Request review leads only where a review is required. Elsewhere it's in the sheet [PRS-12].
-export const mainAction = (item: Item): ActionId | undefined => (item.actions[0] === "request_review" && item.section !== "needs_reviewer" ? undefined : item.actions[0]);
+// Close is only ever the sheet's, after the rest, but on a stale draft, where it's the likely next step [PRS-07, PRS-16].
+export const mainAction = (item: Item): ActionId | undefined =>
+  (item.actions[0] === "request_review" && item.section !== "needs_reviewer") || (item.actions[0] === "close" && item.section !== "drafts") ? undefined : item.actions[0];
 
 // A sheet with one action is a wasted tap: the card shows that action instead of ›. Starting another session is quiet, so
 // it doesn't count [ATT-06].

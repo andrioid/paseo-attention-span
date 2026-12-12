@@ -24,6 +24,7 @@ export const SCENARIOS = [
   { name: "reviewers", shots: ["doing-reviewers"] },
   { name: "options", shots: ["doing-options"] },
   { name: "merge-confirm", shots: ["doing-merge-confirm"] },
+  { name: "close-confirm", shots: ["doing-close-confirm"] },
   { name: "feedback", shots: ["doing-feedback"] },
   { name: "history-filter", shots: ["history-filter"] },
   { name: "next-up-sheet", shots: ["next-up-sheet"] },

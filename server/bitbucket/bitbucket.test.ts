@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AttentionView } from "../../shared/attention";
 import { feedLine } from "../../shared/hosts";
+import { closeQuestion } from "../../shared/item-view";
 import { bitbucketCloud } from "./source";
 import { at, harness, MINUTE, now, START } from "../test-harness";
 import { HOST, HOUR, type Made, bitbucket, key, made, reviewer, me, bob, carol } from "./fake";
@@ -88,6 +89,15 @@ describe("what a tap sends Bitbucket", () => {
     h.site.blocking = [];
     await source.merge(target);
     expect(h.site.merged).toEqual([{ id: 1, strategy: "squash" }]);
+  });
+
+  it("PRS-16, ATT-14: Close declines it with my reason, warning first that it can't be undone, as Bitbucket can't reopen a declined one", async () => {
+    const pr = made("acme/shop", 1, me, { reviewers: [bob] });
+    const h = await started([pr]);
+    const item = card(h.view, SHOP1)!;
+    expect(closeQuestion(item, h.view).text).toMatch(/can't be undone/);
+    await h.service.source(`${HOST}/acme/shop`, "close").close(item.target, "Not needed");
+    expect([pr.pr.state, pr.comments.at(-1)?.content.raw]).toEqual(["DECLINED", "Not needed"]);
   });
 
   it("PRS-12, ATT-14: reviewers are asked by account, keeping who's asked, and taken off for Undo; a name nobody has is refused", async () => {

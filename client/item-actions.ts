@@ -95,7 +95,8 @@ export interface Actions {
   // Without the failing checks, it finds them first: Rerun pressed before the sheet had the failing checks.
   rerun: (item: Item, failing?: FailingChecks[]) => void;
   acknowledge: (item: Item, commentIds: string[]) => void;
-  confirm: (item: Item, action: "merge" | "close", comment?: string) => void;
+  // `issue`: Close's tick box, closing the issue leading the card too [PRS-16].
+  confirm: (item: Item, action: "merge" | "close", comment?: string, issue?: boolean) => void;
   dismiss: (item: Item) => void;
   gotItAll: (items: Item[]) => void;
   openAgent: (agentId: string) => void;
@@ -366,6 +367,32 @@ export function screenActions(first: ScreenEnv) {
   }
 
   function itemActions(view: AttentionView, agents: AgentSummary[]): Actions {
+    // Close a PR of mine, the stack's top where it's in one, and the issue leading its card too where I ticked that, as not
+    // planned, both with my comment. Undo reopens what its host can; a stack's card stays, less its top [PRS-16, ATT-14].
+    function closing(item: Item, comment?: string, also?: boolean) {
+      const target = item.closes ?? item.target;
+      const key = item.closes?.key ?? item.key;
+      const issue: Target | null = also && item.kind === "issue" ? { kind: "issue", repo: item.repo, number: item.number, title: item.title, url: item.url } : null;
+      const reason = issue && closeReasons(issue.repo, hostsNow()).includes("not_planned") ? ("not_planned" as const) : undefined;
+      const reopens = can(view, target.repo, "reopen");
+      const names = [`${wordsAt(target.repo, hostsNow()).pr} ${target.number}`, ...(issue ? [numberOf(issue, hostsNow())] : [])];
+      change(
+        item.key,
+        "Close",
+        async () => {
+          const closed = await calls().closePullRequest({ key, target, comment });
+          return issue ? calls().closeIssue({ key: item.key, target: issue, reason, comment }) : closed;
+        },
+        `${names.join(" and ")} closed`,
+        reopens || issue
+          ? async () => {
+              const reopened = reopens ? await calls().reopenPullRequest({ key, target }) : null;
+              return issue ? calls().reopenIssue({ key: item.key, target: issue }) : reopened!;
+            }
+          : undefined,
+      );
+    }
+
     return {
       agents,
       startWithOptions: setOptions,
@@ -455,16 +482,10 @@ export function screenActions(first: ScreenEnv) {
           () => set(false),
         );
       },
-      confirm: (item, action, comment) =>
+      confirm: (item, action, comment, issue) =>
         action === "merge"
           ? change(item.key, "Merge", () => calls().mergePullRequest({ key: item.key, target: item.target }), `${prOf(item)} ${item.target.number} merged`)
-          : change(
-              item.key,
-              "Close",
-              () => calls().closePullRequest({ key: item.key, target: item.target, comment }),
-              `${prOf(item)} ${item.target.number} closed`,
-              can(view, item.target.repo, "reopen") ? () => calls().reopenPullRequest({ key: item.key, target: item.target }) : undefined,
-            ),
+          : closing(item, comment, issue),
       // Got it on every Changed by others note at once; one Undo brings them all back [HIS-07].
       gotItAll: (items) => {
         const ids = items.flatMap((item) => (item.change ? [item.change.id] : []));

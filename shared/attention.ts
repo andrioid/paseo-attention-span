@@ -289,6 +289,8 @@ export interface Item {
   // Linked PRs under an issue, or the PRs above the bottom of a stack.
   children: SubRow[];
   target: Target;
+  // What Close closes, where that isn't the target: a stack's top, so nothing is left building on a closed PR [PRS-16].
+  closes?: Target;
   // Latest activity by someone else, for bringing back dismissed items [ATT-08].
   othersActivityAt: string;
   // My latest words or push on it, which bring back a dismissed wait too: my comments on a thread, or a push, review reply or

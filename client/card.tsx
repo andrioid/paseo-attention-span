@@ -4,7 +4,7 @@ import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import type { Chip, GithubColor } from "../shared/attention";
 import type { IconName } from "./icons";
 import { githubColor, type Place, PlaceMeta } from "./entity";
-import { Button, HintArea, TablerIcon, toneColor, useStyles } from "./ui";
+import { Button, CheckRow, HintArea, TablerIcon, toneColor, useStyles } from "./ui";
 
 // Every card in every list has this anatomy; tabs fill it in with data and slots, not layout [ATT-05].
 //
@@ -32,7 +32,10 @@ export interface ConfirmSpec {
   text: string;
   // A comment field whose text each choice receives.
   comment?: boolean;
-  choices: { label: string; icon: IconName; solid?: boolean; onConfirm: (comment: string) => void }[];
+  // A tick box, off at first, whose state each choice receives too, with what it leaves out beside it: Close's "Also close
+  // #12" [PRS-16].
+  option?: { label: string; note?: string };
+  choices: { label: string; icon: IconName; solid?: boolean; onConfirm: (comment: string, option: boolean) => void }[];
   onCancel: () => void;
 }
 
@@ -124,16 +127,23 @@ export function Mark({ icon, tone, color: github }: CardProps["mark"]) {
 }
 
 // A change on GitHub asks first, on the card [SAFE-01].
-export function ConfirmBar({ text, comment, choices, onCancel }: ConfirmSpec) {
+export function ConfirmBar({ text, comment, option, choices, onCancel }: ConfirmSpec) {
   const styles = useStyles();
   const [value, setValue] = useState("");
+  const [ticked, setTicked] = useState(false);
   return (
     <View style={styles.panel}>
       <Text style={styles.text}>{text}</Text>
       {comment ? <TextInput style={styles.input} placeholder="Closing comment (optional)" placeholderTextColor={styles.c.foregroundMuted} value={value} onChangeText={setValue} multiline /> : null}
+      {option ? (
+        <CheckRow checked={ticked} label={option.label} onPress={() => setTicked(!ticked)} style={[styles.row, { gap: 8 }]}>
+          <Text style={styles.text}>{option.label}</Text>
+          {option.note ? <Text style={[styles.text, { color: styles.c.foregroundMuted }]}>{option.note}</Text> : null}
+        </CheckRow>
+      ) : null}
       <View style={styles.wrap}>
         {choices.map((choice) => (
-          <Button key={choice.label} label={choice.label} icon={choice.icon} variant={choice.solid ? "solid" : "plain"} onPress={() => choice.onConfirm(value)} />
+          <Button key={choice.label} label={choice.label} icon={choice.icon} variant={choice.solid ? "solid" : "plain"} onPress={() => choice.onConfirm(value, ticked)} />
         ))}
         <Button label="Cancel" variant="ghost" onPress={onCancel} />
       </View>

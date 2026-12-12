@@ -12,6 +12,7 @@ import {
   actionLabel,
   alsoWaitingOn,
   asksReviewers,
+  closeQuestion,
   cardStack,
   cardWhen,
   copiesLink,
@@ -247,13 +248,13 @@ export function useItemSheets(item: Item, actions: Actions, waits: Chip[], opens
     } else actions.act(item, action);
   }
   const handlers: SheetHandlers = { onPerform: perform, onClose: () => setSheet(null) };
-  const confirmed = (action: "merge" | "close") => (comment: string) => (setConfirm(null), actions.confirm(item, action, comment));
+  const confirmed = (action: "merge" | "close") => (comment: string, issue: boolean) => (setConfirm(null), actions.confirm(item, action, comment, issue));
   const confirmSpec: ConfirmSpec | null =
     confirm === "merge"
       ? { text: mergeQuestion(item, hosts), choices: [{ label: "Merge", icon: "merge", solid: true, onConfirm: confirmed("merge") }], onCancel: () => setConfirm(null) }
       : confirm === "close"
         ? {
-            text: `Close ${pr} ${item.target.number}? A comment is only posted if you write one.`,
+            ...closeQuestion(item, actions.viewer),
             comment: true,
             choices: [{ label: `Close ${pr}`, icon: "close", solid: true, onConfirm: confirmed("close") }],
             onCancel: () => setConfirm(null),

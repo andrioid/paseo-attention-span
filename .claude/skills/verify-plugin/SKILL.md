@@ -55,6 +55,7 @@ Never connect a browser, SDK client or script to the Paseo daemon that runs you 
    | `<layout>-doing-reviewers.png` | The reviewer picker: Suggested by GitHub (jared ticked), Recent, Teams, the login field, Request 1 reviewer [PRS-12] |
    | `<layout>-doing-options.png` | The Options modal from "Address comments…": workspace, profile, prompt [SES-02] |
    | `<layout>-doing-merge-confirm.png` | The Merge confirmation on the first Ready card (Bitbucket's "Show payout fees"), clipped to a band around it |
+   | `<layout>-doing-close-confirm.png` | Close from the issue "The compression index is a week out of date": the stack's top PR, my reason, "Also close #90 as not planned" ticked, naming #103 that stays open [PRS-16] |
    | `<layout>-doing-feedback.png` | Feedback from the bottom of the tab: its three lines [FB-01] |
    | `<layout>-history-filter.png` | History's Filter sheet: Finished always ticked and disabled, Reviewed and Changed by others [HIS-07] |
    | `<layout>-next-up-sheet.png` | The sheet of "Folder import skips hidden files": Investigate…, Open issue, Unclaim and Close issue apart |
