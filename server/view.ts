@@ -133,8 +133,11 @@ function onItsCard(items: Item[], key: string, { effect, card: from = key }: Pen
   const children = card.children.filter((child) => child.key !== key);
   const changes = changesOn(card).filter((change) => change.key !== key);
   if (card.key === from || card.key === key || !changes.length) return put([]);
-  // What can be done next is only known once it's fetched, where the actions were this change's.
-  return put([{ ...card, children, changes, ...(card.target.key === key ? { actions: [] } : {}) }]);
+  // What can be done next is only known once it's fetched, where the actions were this change's; a stack's top closed is
+  // offered no more [PRS-16].
+  const { closes, ...rest } = card;
+  const closing = closes?.key === key ? { actions: card.actions.filter((action) => action !== "close") } : closes ? { closes } : {};
+  return put([{ ...rest, children, changes, ...closing, ...(card.target.key === key ? { actions: [] } : {}) }]);
 }
 
 // The fetched lists with what's pending applied on top.

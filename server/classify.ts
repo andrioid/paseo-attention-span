@@ -576,7 +576,8 @@ export function underIssue(
     // that reply [PRS-15, ATT-11].
     wait: own && work.wait ? { reason: work.wait.reason, since: work.wait.since } : work.wait,
     ...(work.problem ? { problem: work.problem } : {}),
-    actions: own?.actions ?? work.actions,
+    // What the issue asks of me leads, but its PR can still be closed [PRS-16].
+    actions: own ? [...own.actions, ...(work.actions.includes("close") ? ["close" as const] : [])] : work.actions,
     children: cards.flatMap(({ rows }) => rows),
     target: work.target,
     ...(work.closes ? { closes: work.closes } : {}),
