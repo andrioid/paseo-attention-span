@@ -28,7 +28,7 @@ import { nextUpFilter } from "./next-up-filter";
 import { ACTION_SESSION } from "./prompts";
 import { isProject } from "./identity";
 import { shownName } from "./names";
-import { asksTeams, asReason, closeReasons, numberOf, rowOf } from "./words";
+import { asksTeams, numberOf, rowOf } from "./words";
 import { SYSTEMS, type Words, wordsAt } from "./systems";
 import { doingCount, finishText } from "./wrap-up";
 
@@ -83,17 +83,16 @@ export function byMethod({ mergeMethod, merging }: Item["target"]): string {
 export const mergeQuestion = ({ target }: Item, hosts?: Viewer["hosts"]) => `Merge ${wordsAt(target.repo, hosts).pr} ${target.number} into ${target.baseRefName}${byMethod(target)}?`;
 
 // What Close asks before it does: which PR, whether it can be undone, and, under an issue I may close, a tick box to close it
-// too as not planned, naming its other PRs that stay open [PRS-16, ATT-14].
+// too (as not planned, where that's told apart), naming its other PRs that stay open [PRS-16, ATT-14].
 export function closeQuestion(item: Item, viewer: Viewer | null): { text: string; option?: { label: string; note?: string } } {
   const closing = item.closes ?? item.target;
   const name = `${wordsAt(closing.repo, viewer?.hosts).pr} ${closing.number}`;
   const text = `Close ${name}? A comment is only posted if you write one.${can(viewer, closing.repo, "reopen") ? "" : " This can't be undone."}`;
   if (item.kind !== "issue" || !can(viewer, item.repo, "closeIssue")) return { text };
-  const reason = closeReasons(item.repo, viewer?.hosts).includes("not_planned") ? asReason("not_planned") : "";
   const open = item.children.filter((row) => !row.issue && row.key !== closing.key && (row.state ? row.state === "OPEN" || row.state === "DRAFT" : !row.mergedAt));
   const names = open.map((row) => numberOf(rowOf(row), viewer?.hosts));
   const note = names.length ? `${names.join(", ")} ${names.length === 1 ? "stays" : "stay"} open` : undefined;
-  return { text, option: { label: `Also close ${numberOf(item, viewer?.hosts)}${reason}`, ...(note ? { note } : {}) } };
+  return { text, option: { label: `Also close ${numberOf(item, viewer?.hosts)}`, ...(note ? { note } : {}) } };
 }
 
 // A draft made ready goes on to who should review it, where they can be asked [PRS-11].

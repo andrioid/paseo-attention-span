@@ -234,7 +234,7 @@ describe("closing what I no longer need", () => {
     const closeIssue = a.github.source.closeIssue!;
     a.github.source.closeIssue = async (target, reason, comment) => (sent.push([reason, comment]), closeIssue(target, reason, comment));
     const issue = card(a.view(), 50)!;
-    expect(closeQuestion(issue, a.view()).option).toEqual({ label: "Also close #50 as not planned", note: "#1 stays open" });
+    expect(closeQuestion(issue, a.view()).option).toEqual({ label: "Also close #50", note: "#1 stays open" });
     await a.tap(() => on(a).confirm(issue, "close", "Wrong approach", true));
     const open = () => [a.github.has.live.mine?.map(({ number }) => number), a.github.has.live.assigned?.map(({ number }) => number)];
     expect([open(), sent, a.undoRows()]).toEqual([[[1], []], [["not_planned", "Wrong approach"]], ["PR 2 and #50 closed"]]);
