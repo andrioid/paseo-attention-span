@@ -3,6 +3,13 @@ import { itemKey } from "../../shared/identity";
 import type { GhRequests } from "./gh";
 import { sameName } from "../../shared/names";
 
+// Only a completed merge may remove a card. Return other outcomes through the RPC without applying that change.
+class MergeNotice extends Error {
+  constructor(readonly mergeNotice: "confirmStack" | "pending" | "enqueued") {
+    super(mergeNotice);
+  }
+}
+
 // Each action runs only from an explicit tap in Attention Span [SAFE-01].
 
 function pullRequestId(target: Target): string {
@@ -31,13 +38,47 @@ export function gitHubChanges({ graphql, runGh }: Pick<GhRequests, "graphql" | "
   }
 
   // The expected head guards against merging commits Attention Span hasn't seen [PRS-04].
-  async function merge(target: Target): Promise<void> {
-    await change(
-      `mutation($id: ID!, $method: PullRequestMergeMethod!, $oid: GitObjectID) {
+  async function merge(target: Target, includeDownstack = false): Promise<void> {
+    const id = pullRequestId(target);
+    if (includeDownstack) return mergeStack(target);
+    try {
+      await change(
+        `mutation($id: ID!, $method: PullRequestMergeMethod!, $oid: GitObjectID) {
         mergePullRequest(input: { pullRequestId: $id, mergeMethod: $method, expectedHeadOid: $oid }) { clientMutationId }
       }`,
-      { id: pullRequestId(target), method: (target.mergeMethod ?? "squash").toUpperCase(), oid: target.headRefOid },
-    );
+        { id, method: (target.mergeMethod ?? "squash").toUpperCase(), oid: target.headRefOid },
+      );
+    } catch (error) {
+      if (error instanceof Error && /part of a stack and must be merged using the asynchronous merge REST API/i.test(error.message)) throw new MergeNotice("confirmStack");
+      throw error;
+    }
+  }
+
+  // GitHub includes every open PR below this one, so only submit after a separate confirmation [SAFE-01].
+  async function mergeStack(target: Target): Promise<void> {
+    const path = `repos/${target.repo}/pulls/${target.number}/merge-async`;
+    const body = { sha: target.headRefOid, merge_method: target.mergeMethod ?? "squash", merge_action: "direct_merge" };
+    async function request(args: string[], input?: string) {
+      const { code, stdout, stderr } = await runGh(["api", ...args, "-H", "X-GitHub-Api-Version: 2026-03-10"], input);
+      // gh exits nonzero for a 409, but GitHub returns the job already in progress.
+      const existing = input && stderr.includes("(HTTP 409)");
+      if (code !== 0 && !existing) throw new Error(stderr.trim() || "GitHub couldn't process the merge request.");
+      const result = JSON.parse(stdout) as { status: string; details?: { uuid?: string; message?: string } };
+      if (code !== 0 && !(result.status === "pending" && result.details?.uuid)) throw new Error(stderr.trim());
+      return result;
+    }
+    let result = await request(["--method", "PUT", path, "--input", "-"], JSON.stringify(body));
+    const uuid = result.details?.uuid;
+    if (uuid) {
+      for (const delay of [0, 500, 1000, 2000, 4000]) {
+        if (result.status !== "pending") break;
+        if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+        result = await request([`${path}/${encodeURIComponent(uuid)}`]);
+      }
+    }
+    if (result.status === "merged") return;
+    if (result.status === "pending" || result.status === "enqueued") throw new MergeNotice(result.status);
+    throw new Error(result.details?.message || "GitHub couldn't confirm the merge.");
   }
 
   // Close a PR of mine; comment only when I wrote one [PRS-07, PRS-16].

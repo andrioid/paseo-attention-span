@@ -70,6 +70,7 @@ export function gitHub() {
     lookup: {} as Record<string, unknown>,
     // gh commands' answers, by how they start; done with nothing printed for the rest.
     commands: {} as Record<string, string | object>,
+    pendingMerge: null as string | null,
     // The next searches' answer leaves out the first of this one, with an error saying so.
     broken: null as SearchName | null,
     // Whether projects may be read [NXT-12].
@@ -92,6 +93,8 @@ export function gitHub() {
     if (args[1] !== "graphql") {
       site.ran.push(args.join(" "));
       if (args.join(" ") === "api user --jq .login") return site.login ? { code: 0, stdout: `${site.login}\n`, stderr: "" } : { code: 1, stdout: "", stderr: "gh auth login" };
+      if (site.pendingMerge && args.includes("PUT") && args.some((arg) => arg.endsWith("/merge-async")))
+        return { ...json({ status: "pending", details: { uuid: site.pendingMerge } }, 1), stderr: "gh: Merge already pending (HTTP 409)" };
       const said = Object.entries(site.commands).find(([start]) => args.join(" ").startsWith(start))?.[1] ?? "";
       return { code: 0, stdout: typeof said === "string" ? said : JSON.stringify(said), stderr: "" };
     }

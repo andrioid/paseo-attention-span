@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { AttentionView, Item } from "../../shared/attention";
+import { app, card } from "../../client/test-app";
 import { closeQuestion, mainAction } from "../../shared/item-view";
 import * as rpc from "../../shared/rpc";
 import { harness, MINUTE, now, plugin, settle } from "../test-harness";
@@ -66,6 +67,50 @@ it("PRS-04: Merge after a push since I saw it is refused, and the card stays; on
   const view = await (h.jump(MINUTE), h.service.get("live"));
   expect(cards(view).map(({ number }) => number)).toEqual([1]);
   await merge(cards(view)[0]);
+});
+
+it("PRS-04, SAFE-01: GitHub requires a stack merge, so it asks before including lower PRs and only clears the card once merged", async () => {
+  gh.site.search = { mine: [pr(1, { reviewDecision: "APPROVED" })] };
+  gh.site.lookup[`m:${SHOP}#1`] = { pullRequest: { mergeStateStatus: "CLEAN" } };
+  gh.site.refuse = "This pull request is part of a stack and must be merged using the asynchronous merge REST API.";
+  const server = await plugin({ adapters: [gitHubOnGh(Date.now)] });
+  const view = await server.ask<AttentionView>(rpc.getAttention.name, { refresh: "live" });
+  const [{ key, target }] = cards(view);
+  expect(await server.ask(rpc.mergePullRequest.name, { key, target })).toBe("confirmStack");
+  expect(gh.site.ran.some((line) => line.includes("merge-async"))).toBe(false);
+
+  const path = `repos/${SHOP}/pulls/1/merge-async`;
+  gh.site.commands[`api --method PUT ${path}`] = { status: "pending", details: { uuid: "job" } };
+  gh.site.commands[`api ${path}/job`] = { status: "merged" };
+  const after = await server.ask<AttentionView>(rpc.mergePullRequest.name, { key, target, includeDownstack: true });
+  expect(cards(after).map(({ number }) => number)).not.toContain(1);
+});
+
+it("PRS-04: while a stack merge is pending the PR stays, and retrying follows the merge GitHub already started", async () => {
+  gh.site.search = { mine: [pr(1, { reviewDecision: "APPROVED" })] };
+  const path = `repos/${SHOP}/pulls/1/merge-async`;
+  const pending = { status: "pending", details: { uuid: "existing" } };
+  gh.site.commands[`api --method PUT ${path}`] = pending;
+  gh.site.commands[`api ${path}/existing`] = pending;
+  const a = await app({ gitHubAdapter: gitHubOnGh(Date.now) });
+  const merge = () => a.tap(() => a.actions.itemActions(a.view(), a.sessions()).confirm(card(a.view(), 1)!, "mergeStack"));
+  await merge();
+  expect(card(a.view(), 1)).toBeDefined();
+  expect(a.said()).toContainEqual(expect.stringMatching(/still merging PR 1/));
+  gh.site.pendingMerge = "existing";
+  gh.site.commands[`api ${path}/existing`] = { status: "merged" };
+  await merge();
+  expect(card(a.view(), 1)).toBeUndefined();
+  expect(a.said()).toContain("PR 1 merged");
+}, 15000);
+
+it("PRS-04: a queued PR stays on its card and says it is in the queue", async () => {
+  gh.site.search = { mine: [pr(1, { reviewDecision: "APPROVED" })] };
+  gh.site.commands[`api --method PUT repos/${SHOP}/pulls/1/merge-async`] = { status: "enqueued" };
+  const a = await app({ gitHubAdapter: gitHubOnGh(Date.now) });
+  await a.tap(() => a.actions.itemActions(a.view(), a.sessions()).confirm(card(a.view(), 1)!, "mergeStack"));
+  expect(card(a.view(), 1)).toBeDefined();
+  expect(a.said()).toContainEqual(expect.stringMatching(/PR 1 .*merge queue/));
 });
 
 it("PRS-04: behind its base, my approved PR shows Merge; Update branch only where GitHub wants it up to date first", async () => {

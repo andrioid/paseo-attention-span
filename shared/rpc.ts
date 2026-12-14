@@ -96,7 +96,11 @@ export const projectsAccess = defineRpc({ name: "config.projects-access", input:
 // Changes at the source the target's repository is on (server/source.ts), each from an explicit tap [SAFE-01], answered with the list after it.
 // `key` is the card it was done from; the card that has the target then shows it until a fetch does [FRESH-02].
 export const updateBranch = defineRpc({ name: "pr.update-branch", input: z.object({ key: z.string(), target }), output: view });
-export const mergePullRequest = defineRpc({ name: "pr.merge", input: z.object({ key: z.string(), target }), output: view });
+export const mergePullRequest = defineRpc({
+  name: "pr.merge",
+  input: z.object({ key: z.string(), target, includeDownstack: z.boolean().optional() }),
+  output: z.custom<AttentionView | "confirmStack" | "pending" | "enqueued">(),
+});
 export const closePullRequest = defineRpc({ name: "pr.close", input: z.object({ key: z.string(), target, comment: z.string().optional() }), output: view });
 // Its Undo, where the source has it.
 export const reopenPullRequest = defineRpc({ name: "pr.reopen", input: z.object({ key: z.string(), target }), output: view });
