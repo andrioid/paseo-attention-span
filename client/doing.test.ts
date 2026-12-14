@@ -180,7 +180,10 @@ describe("a card on the screen", () => {
     const issue = card(view, 50)!;
     const open = sheetPlan(issue, [], view).find((step) => step.kind === "github");
     expect(openLabels(issue, open?.kind === "github" ? open.pr : undefined)).toMatchObject({ label: "Open issue", detail: "#50", beside: { label: "Open PR", detail: "#1" } });
-    const history = await app({ has: { live: { ended: [endedModel(key(5), bob, { title: "PR 5" })] }, history: { merged: [mergedChangeModel(key(6), new Date().toISOString(), { mergedBy: me })] } } });
+    const when = new Date().toISOString();
+    const history = await app({
+      has: { live: { ended: [endedModel(key(5), bob, { title: "PR 5", mergedAt: when, closedAt: when })] }, history: { merged: [mergedChangeModel(key(6), when, { mergedBy: me })] } },
+    });
     expect(history.view().history.map((item) => [item.section, copiesLink(item)])).toEqual(
       expect.arrayContaining([
         ["changed", false],

@@ -160,7 +160,7 @@ describe("taps on my pull requests", () => {
   });
 
   it("PRS-11: a healthy draft is made ready and asked of reviewers in one go, and waits on them", async () => {
-    const a = await withMine(pr(1, { draft: true, reviewRequired: true }));
+    const a = await withMine(pr(1, { draft: true, reviewRequired: true, updatedAt: new Date().toISOString() }));
     expect([sheetActions(at1(a)), sheetDetail(at1(a), "ready", a.view())]).toEqual([["Ready for review"], "Takes #1 out of draft, then asks who should review it"]);
     await a.tap(() => on(a).act(at1(a), "ready"));
     expect([onGitHub(a)?.draft, at1(a).section]).toEqual([false, "needs_reviewer"]);
