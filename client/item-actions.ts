@@ -96,7 +96,7 @@ export interface Actions {
   rerun: (item: Item, failing?: FailingChecks[]) => void;
   acknowledge: (item: Item, commentIds: string[]) => void;
   // `issue`: Close's tick box, closing the issue leading the card too [PRS-16].
-  confirm: (item: Item, action: "merge" | "close", comment?: string, issue?: boolean) => void;
+  confirm: (item: Item, action: "merge" | "mergeStack" | "close", comment?: string, issue?: boolean, askStack?: () => void) => void;
   dismiss: (item: Item) => void;
   gotItAll: (items: Item[]) => void;
   openAgent: (agentId: string) => void;
@@ -504,10 +504,18 @@ export function screenActions(first: ScreenEnv) {
           () => set(false),
         );
       },
-      confirm: (item, action, comment, issue) =>
-        action === "merge"
-          ? change(item.key, "Merge", () => calls().mergePullRequest({ key: item.key, target: item.target }), `${prOf(item)} ${item.target.number} merged`)
-          : closing(item, comment, issue),
+      confirm: (item, action, comment, issue, askStack) => {
+        if (action === "close") return closing(item, comment, issue);
+        void settle(item.key, "Merge", async (write) => {
+          const result = await calls().mergePullRequest({ key: item.key, target: item.target, includeDownstack: action === "mergeStack" });
+          if (result === "confirmStack") return askStack?.();
+          const pr = `${prOf(item)} ${item.target.number}`;
+          if (result === "pending") return toast.show(`GitHub is still merging ${pr}. Refresh to check its status.`);
+          if (result === "enqueued") return toast.show(`${pr} is in GitHub’s merge queue.`);
+          write({ view: result });
+          toast.show(`${pr} merged`, { variant: "success" });
+        });
+      },
       // Got it on every Changed by others note at once; one Undo brings them all back [HIS-07].
       gotItAll: (items) => {
         const ids = items.flatMap((item) => (item.change ? [item.change.id] : []));

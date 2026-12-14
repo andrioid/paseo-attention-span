@@ -122,7 +122,17 @@ export default function contribute(server: PluginServerContext) {
       (at) => (at.followsUpdates ? { kind: "fetched" } : chip("updating")),
     ),
   );
-  server.handle(rpc.mergePullRequest, ({ key, target }) => act(key, target, "merge", (at) => at.merge(seen(target)), { kind: "finished" }));
+  server.handle(rpc.mergePullRequest, async ({ key, target, includeDownstack }) => {
+    try {
+      return await act(key, target, "merge", (at) => at.merge(seen(target), includeDownstack), { kind: "finished" });
+    } catch (error) {
+      if (error instanceof Error && "mergeNotice" in error) {
+        const { mergeNotice } = error;
+        if (mergeNotice === "confirmStack" || mergeNotice === "pending" || mergeNotice === "enqueued") return mergeNotice;
+      }
+      throw error;
+    }
+  });
   server.handle(rpc.closePullRequest, ({ key, target, comment }) => act(key, target, "close", (at) => at.close(target, comment), { kind: "gone" }));
   server.handle(rpc.reopenPullRequest, ({ key, target }) => act(key, target, "reopen", (at) => at.reopen(target), null));
   server.handle(rpc.claimIssue, ({ key, target }) => act(key, target, "claim", (at) => at.claim(target), { kind: "claimed" }));

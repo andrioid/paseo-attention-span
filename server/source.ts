@@ -94,7 +94,7 @@ export interface LiveFound {
 // (`target.headRefOid`), which the server makes sure is there [PRS-04].
 export interface Changes {
   updateBranch(target: Target): Promise<void>;
-  merge(target: Target): Promise<void>;
+  merge(target: Target, includeDownstack?: boolean): Promise<void>;
   close(target: Target, comment?: string): Promise<void>;
   // Close's Undo, where it has one.
   reopen(target: Target): Promise<void>;

@@ -152,6 +152,8 @@ const callsOver = (invoke: (method: string, input: unknown) => Promise<unknown>)
 
 export interface AppOptions {
   config?: unknown;
+  // Use GitHub through its CLI fake for GitHub-specific actions.
+  gitHubAdapter?: Adapter;
   // Hosts beside the made-up GitHub.
   adapters?: Adapter[];
   // Paseo's projects, by their GitHub repository.
@@ -164,9 +166,9 @@ export interface AppOptions {
 
 // The app, open on the screen, on a plugin with an empty settings folder but `config`. A request can be held before it
 // reaches the server, to look at the screen while it runs.
-export async function app({ config = {}, projects = ["acme/shop"], adapters = [], viewAs, has = {} }: AppOptions = {}) {
+export async function app({ config = {}, projects = ["acme/shop"], gitHubAdapter, adapters = [], viewAs, has = {} }: AppOptions = {}) {
   const github = mockHost("github", "github.com", Date.now, { has });
-  const server = await plugin({ config, adapters: [mockAdapter("github", Date.now, { hosts: [github] }), ...adapters] });
+  const server = await plugin({ config, adapters: [gitHubAdapter ?? mockAdapter("github", Date.now, { hosts: [github] }), ...adapters] });
   const paseo = madeUpPaseo(projects);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const holds = new Map<string, { gate: Promise<void>; when: "sent" | "answered" }>();

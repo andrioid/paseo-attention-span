@@ -224,15 +224,16 @@ export function ItemRow({ item, first, actions, group }: { item: Item; first: bo
 // `opensSessions`: where sessions can be switched to; a chat's footer can't, so its sheet leaves them out rather than offer
 // rows that do nothing.
 export function useItemSheets(item: Item, actions: Actions, waits: Chip[], opensSessions = true) {
-  const [asked, setAsked] = useState<{ sheet: Sheet; confirm: "merge" | "close" | null; of: string } | null>(null);
+  type Confirmation = "merge" | "mergeStack" | "close";
+  const [asked, setAsked] = useState<{ sheet: Sheet; confirm: Confirmation | null; of: string; head?: string } | null>(null);
   const of = `${item.key} ${item.target.url}`;
-  const shown = asked?.of === of ? asked : null;
+  const shown = asked?.of === of && (asked.confirm !== "mergeStack" || asked.head === item.target.headRefOid) ? asked : null;
   // Cleared, not just hidden, so it can't come back if the PR changes back.
   if (asked && !shown) setAsked(null);
   const sheet = shown?.sheet ?? null;
   const confirm = shown?.confirm ?? null;
   const setSheet = (next: Sheet) => setAsked({ sheet: next, confirm: null, of });
-  const setConfirm = (next: "merge" | "close" | null) => setAsked({ sheet: null, confirm: next, of });
+  const setConfirm = (next: Confirmation | null) => setAsked({ sheet: null, confirm: next, of, head: item.target.headRefOid });
   const { hosts } = usePlaces();
   const { pr } = wordsAt(item.target.repo, hosts);
   const sessions = itemSessions(actions.agents, item);
@@ -248,18 +249,27 @@ export function useItemSheets(item: Item, actions: Actions, waits: Chip[], opens
     } else actions.act(item, action);
   }
   const handlers: SheetHandlers = { onPerform: perform, onClose: () => setSheet(null) };
-  const confirmed = (action: "merge" | "close") => (comment: string, issue: boolean) => (setConfirm(null), actions.confirm(item, action, comment, issue));
+  const confirmed = (action: Confirmation) => (comment: string, issue: boolean) => {
+    setConfirm(null);
+    actions.confirm(item, action, comment, issue, () => setConfirm("mergeStack"));
+  };
   const confirmSpec: ConfirmSpec | null =
     confirm === "merge"
       ? { text: mergeQuestion(item, hosts), choices: [{ label: "Merge", icon: "merge", solid: true, onConfirm: confirmed("merge") }], onCancel: () => setConfirm(null) }
-      : confirm === "close"
+      : confirm === "mergeStack"
         ? {
-            ...closeQuestion(item, actions.viewer),
-            comment: true,
-            choices: [{ label: `Close ${pr}`, icon: "close", solid: true, onConfirm: confirmed("close") }],
+            text: `GitHub will merge PR #${item.target.number} and all open PRs below it in the stack. Merge them together?`,
+            choices: [{ label: "Merge together", icon: "merge", solid: true, onConfirm: confirmed("mergeStack") }],
             onCancel: () => setConfirm(null),
           }
-        : null;
+        : confirm === "close"
+          ? {
+              ...closeQuestion(item, actions.viewer),
+              comment: true,
+              choices: [{ label: `Close ${pr}`, icon: "close", solid: true, onConfirm: confirmed("close") }],
+              onCancel: () => setConfirm(null),
+            }
+          : null;
   const overlay = (
     <>
       {sheet === "item" ? <ItemSheet item={item} waitChips={waits} sessions={sessions} actions={actions} opensSessions={opensSessions} {...handlers} /> : null}
