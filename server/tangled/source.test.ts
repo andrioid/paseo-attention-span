@@ -131,3 +131,13 @@ it("PRIV-01: switching the active Tangled account leaves the displayed issue unt
   expect(issue.state).toBe("open");
   expect(issue.comments).toEqual([]);
 });
+
+it("NXT-16: turning suggestions off keeps my assigned Tangled issues and hides unclaimed ones even with a saved list", async () => {
+  const { run } = tangled([ticket(17, "issue", "other"), ticket(18, "issue", "other", [me])]);
+  const repositories = ["team.example/shop"];
+  const h = harness({ tangled: { repositories, nextUp: { mode: "off", repositories } } }, { gitHub: false, adapters: [tangledSite(run)] });
+  await h.start();
+  const view = await now(h.service);
+  expect(view.assigned.map((i) => i.number)).toEqual([18]);
+  expect(view.unclaimed).toEqual([]);
+});

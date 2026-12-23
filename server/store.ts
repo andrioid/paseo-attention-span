@@ -294,7 +294,7 @@ export function createStore(dir: string, oldDir?: string) {
     return updateAt(provider, (part) => {
       const before = partOf(part, "nextUp");
       const listed = (key: string | undefined) => (key && Array.isArray(before[key]) ? before[key].length > 0 : false);
-      const wasListed = keys.orgs && before.mode === undefined && (before.mine === true || listed(keys.orgs) || listed(keys.repos));
+      const wasListed = (keys.orgs || provider === "tangled") && before.mode === undefined && (before.mine === true || listed(keys.orgs) || listed(keys.repos));
       return { nextUp: { ...before, ...(wasListed ? { mode: "listed" } : {}), ...(keys.orgs ? { mine } : {}), ...named(provider, orgs, repos) } };
     });
   }

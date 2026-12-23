@@ -359,9 +359,7 @@ export async function startSession(paseo: Paseo, source: SessionSource, input: S
                 cwd: project.rootPath,
                 projectId: project.projectId,
                 action: "checkout",
-                ...(target.round && (input.kind === "review" || target.headRefName?.includes(":") || !target.headRefName)
-                  ? { refName: await input.checkoutRound({ target, projectId: project.projectId }) }
-                  : byBranch(target, input)),
+                ...(target.round ? { refName: await input.checkoutRound({ target, projectId: project.projectId }) } : byBranch(target, input)),
               }
             : {
                 kind: "worktree",

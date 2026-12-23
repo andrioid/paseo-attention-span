@@ -73,7 +73,9 @@ export function SourceList({ hosts, config, onOpen }: { hosts: HostStatus[]; con
           <SettingsSection
             key={of.host}
             title={of.host}
-            trailing={defaults ? <Button label="Defaults & ranking" variant="ghost" onPress={() => onOpen({ kind: "host", host: of.host })} /> : undefined}
+            trailing={
+              defaults ? <Button label={system.shows === "repositories" ? "Defaults" : "Defaults & ranking"} variant="ghost" onPress={() => onOpen({ kind: "host", host: of.host })} /> : undefined
+            }
           >
             <SettingsCard>
               {sources.length === 0 ? (
@@ -296,7 +298,7 @@ export function HostPage({
   const run = (work: () => Promise<unknown>) => void does(of.host, work);
   return (
     <View style={{ gap: 24 }}>
-      <PageHead title={of.host} detail="Defaults & ranking" back="Sources" onBack={onBack} />
+      <PageHead title={of.host} detail={system.shows === "repositories" ? "Defaults" : "Defaults & ranking"} back="Sources" onBack={onBack} />
       <SettingsSection title="Unclaimed issues in Next up">
         <SettingsCard>
           <SettingsSelect
@@ -307,7 +309,7 @@ export function HostPage({
             disabled={saving}
             onValueChange={(next) => run(() => at.mode(next))}
           />
-          {mode === "listed" ? (
+          {mode === "listed" && system.shows !== "repositories" ? (
             <SettingsSwitch
               label={`Include ${system.covers.mine.toLowerCase()}`}
               value={chosen.nextUp.mine}
@@ -317,7 +319,9 @@ export function HostPage({
           ) : null}
         </SettingsCard>
       </SettingsSection>
-      <NextUpFields at={{ host: of.host, provider: of.provider }} value={chosen.fields} disabled={saving} onChange={(role, field) => does(of.host, () => at.field(role, field))} />
+      {system.shows !== "repositories" ? (
+        <NextUpFields at={{ host: of.host, provider: of.provider }} value={chosen.fields} disabled={saving} onChange={(role, field) => does(of.host, () => at.field(role, field))} />
+      ) : null}
       {error ? <Text style={styles.danger}>{error}</Text> : null}
     </View>
   );
@@ -362,7 +366,7 @@ export function AddPage({
   const [failed, setFailed] = useState<string | null>(null);
   const typed = query.trim();
   const searched = useSettled(typed);
-  const orgs = useQuery({ queryKey: myOrgsKey(host), queryFn: () => fetchOrgs({ host }), enabled: canAdd && !assignedOnly, staleTime: 5 * 60_000 });
+  const orgs = useQuery({ queryKey: myOrgsKey(host), queryFn: () => fetchOrgs({ host }), enabled: canAdd && system.shows === "involved", staleTime: 5 * 60_000 });
   const projects = useQuery({ queryKey: ["attention-span", "remote-projects"], queryFn: () => remoteProjects(paseo), enabled: !assignedOnly });
   const found = useQuery({
     queryKey: ["attention-span", "find-projects", host, searched],
@@ -390,7 +394,7 @@ export function AddPage({
   );
   const shown = offered.slice(0, typed ? OFFERED * 2 : OFFERED);
   // A name typed in full: a project key on Jira, a path on the others, where on GitLab it may be a group's.
-  const kinds: CoverageKind[] = assignedOnly ? ["repo"] : !typed.includes("/") ? ["org"] : system.nested ? ["repo", "org"] : ["repo"];
+  const kinds: CoverageKind[] = system.shows !== "involved" ? ["repo"] : !typed.includes("/") ? ["org"] : system.nested ? ["repo", "org"] : ["repo"];
   // Enter adds what's typed, as offered where it's one of those, never another that only contains it.
   const exact = typed ? offered.find(({ name }) => sameName(name, typed)) : undefined;
   const asTyped = typed && !exact;

@@ -26,7 +26,7 @@ export interface Source {
 }
 
 // What a host's Sources are made of, as config.json and the server's answers have them.
-export type SourcesConfig = Pick<ConfigStatus, "orgs" | "repos" | "gitlab" | "bitbucket" | "jira" | "codeRepos">;
+export type SourcesConfig = Pick<ConfigStatus, "orgs" | "repos" | "gitlab" | "bitbucket" | "tangled" | "jira" | "codeRepos">;
 
 // The org a source is in, of those listed.
 const inside = (name: string, orgs: string[]) => orgs.find((org) => name.toLowerCase().startsWith(`${org.toLowerCase()}/`)) ?? null;

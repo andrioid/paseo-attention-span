@@ -10,7 +10,7 @@ export const tangled: SystemInfo = {
   prs: "PRs",
   sigil: { pr: "#", issue: "#" },
   ci: { name: "Tangled pipelines", none: "none that can be rerun", not: "not one to rerun" },
-  covers: { org: "organization", anOrg: "an organization", orgs: "organizations", repo: "repository", aRepo: "a repository", repos: "repositories", both: "repositories", mine: "My repositories" },
+  covers: { org: "organization", anOrg: "a repository", orgs: "organizations", repo: "repository", aRepo: "a repository", repos: "repositories", both: "repositories", mine: "My repositories" },
   shows: "repositories",
   issues: true,
   code: true,

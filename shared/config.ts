@@ -83,7 +83,7 @@ export const AttentionConfig = z.object({
         .default({ mine: false, groups: [], projects: [] }),
     })
     .optional(),
-  tangled: z.object({ repositories: z.array(z.string()).default([]) }).optional(),
+  tangled: z.object({ repositories: z.array(z.string()).default([]), nextUp: z.object({ repositories: z.array(z.string()).default([]), mode: nextUpFields.mode }).optional() }).optional(),
   // Bitbucket's: the workspaces and "workspace/name" repositories covered; none is every one I'm in.
   bitbucket: z.object({ workspaces: z.array(z.string()).default([]), repositories: z.array(z.string()).default([]) }).optional(),
   // Jira's: the projects, by key, whose unclaimed issues Next up has. What's assigned to me is there from all of them.
@@ -100,7 +100,7 @@ const COVERAGE: Record<ProviderId, (config: Covering) => Coverage> = {
     const { groups = [], projects = [], nextUp: { groups: from = [], projects: single = [], mine = false, ...fields } = {} } = gitlab ?? {};
     return { orgs: groups, repos: projects, nextUp: { mine, orgs: from, repos: single, ...fields } };
   },
-  tangled: ({ tangled }) => ({ orgs: [], repos: tangled?.repositories ?? [], nextUp: { mine: false, orgs: [], repos: tangled?.repositories ?? [] } }),
+  tangled: ({ tangled }) => ({ orgs: [], repos: tangled?.repositories ?? [], nextUp: { mine: false, orgs: [], repos: tangled?.nextUp?.repositories ?? [], mode: tangled?.nextUp?.mode } }),
   bitbucket: ({ bitbucket }) => ({ orgs: bitbucket?.workspaces ?? [], repos: bitbucket?.repositories ?? [], nextUp: { mine: false, orgs: [], repos: [] } }),
   jira: ({ jira }) => ({ orgs: [], repos: [], nextUp: { mine: false, orgs: [], repos: jira?.nextUp.projects ?? [] } }),
 };

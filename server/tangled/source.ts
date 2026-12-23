@@ -1,3 +1,4 @@
+import { nextUpMode } from "../../shared/config";
 import { revisions } from "./revisions";
 import { historySince } from "../time-zone";
 import { completions } from "./history";
@@ -162,7 +163,7 @@ export function tangledSite(
         return { name: null, error: `Couldn't read ${path} on Tangled` };
       }
     },
-    async live({ config, partly, now }) {
+    async live({ config, partly, now, projectRepos }) {
       const me = await signedIn();
       const viewer: Person = { host, login: me.did, name: me.handle, kind: "person" };
       const mine: Change[] = [];
@@ -218,8 +219,21 @@ export function tangledSite(
         talks.set(ticket.uri, conversation);
         return conversation;
       }
+      const mode = nextUpMode(config);
+      const selectedRepos = new Map<string, Repo>();
+      const issue = (ticket: Ticket, path: string, repo: Repo): Issue => ({
+        ...reference(path, ticket, "issue"),
+        id: ticket.uri,
+        createdAt: ticket.value.createdAt,
+        defaultBranch: repo.defaultBranch,
+        labels: ticket.value.tangledLabels?.map((l) => l.key) ?? [],
+        fields: [],
+        sources: mode === "listed" ? ["repo:" + path] : [],
+        openChanges: [],
+      });
       for (const chosen of config.repos.length ? config.repos : [undefined]) {
         const selected = chosen !== undefined ? await repository(chosen, me.did) : undefined;
+        if (chosen && selected) selectedRepos.set(chosen, selected);
         for (const mode of ["mine", "assigned"] as const) {
           for (const ticket of await tickets("pr", me.did, partly, selected, mode)) {
             if (mode === "assigned" && ticket.author === me.did) continue;
@@ -275,29 +289,10 @@ export function tangledSite(
             (mode === "mine" ? mine : reviews).push(change);
           }
         }
-        const issue = (ticket: Ticket, path: string, repo: Repo): Issue => ({
-          ...reference(path, ticket, "issue"),
-          id: ticket.uri,
-          createdAt: ticket.value.createdAt,
-          defaultBranch: repo.defaultBranch,
-          labels: ticket.value.tangledLabels?.map((l) => l.key) ?? [],
-          fields: [],
-          sources: selected ? ["repo:" + chosen] : [],
-          openChanges: [],
-        });
         for (const ticket of await tickets("issue", me.did, partly, selected)) {
           const { repo, path } = await place(ticket.uri, selected);
           await talk(path, ticket, "issue");
           assigned.push(issue(ticket, path, repo));
-        }
-        // Only a collaborator can assign an issue, including to themselves.
-        if (selected && chosen && (await mayWrite(selected, chosen))) {
-          const found = await optional(
-            () => ask<{ items: Ticket[]; cursor?: string }>(["util", "api", "org.tangled.repo.listIssues", "-f", "subject=" + selected.did, "-f", "state=open", "-f", "limit=100"], me.did),
-            "Couldn't read unclaimed issues in " + chosen + ".",
-          );
-          if (found?.cursor) partly("Only the newest 100 open issues in " + chosen + " were checked for unclaimed work.", true);
-          for (const ticket of found?.items ?? []) if (ticket.state === "open" && !ticket.value.assignees?.length) unclaimed.push(issue(ticket, chosen, selected));
         }
         const extra = await optional(() => mentioned(ask, me.did, me.handle, since, partly, selected?.did), "Couldn't check for other mentions on Tangled.");
         for (const uri of extra ?? []) {
@@ -316,6 +311,20 @@ export function tangledSite(
           }, "Couldn't check a Tangled mention.");
         }
       }
+      const projects = mode === "coverage" && !config.repos.length;
+      const places = mode === "off" ? [] : mode === "listed" ? config.nextUp.repos : projects ? projectRepos.map((repo) => repoPlace(repo).path) : config.repos;
+      for (const chosen of places) {
+        const selected = selectedRepos.get(chosen) ?? (await optional(() => repository(chosen, me.did), "Couldn't read " + chosen + " for Next up."));
+        // Only a collaborator can assign an issue, including to themselves.
+        if (selected && (await mayWrite(selected, chosen))) {
+          const found = await optional(
+            () => ask<{ items: Ticket[]; cursor?: string }>(["util", "api", "org.tangled.repo.listIssues", "-f", "subject=" + selected.did, "-f", "state=open", "-f", "limit=100"], me.did),
+            "Couldn't read unclaimed issues in " + chosen + ".",
+          );
+          if (found?.cursor) partly("Only the newest 100 open issues in " + chosen + " were checked for unclaimed work.", true);
+          for (const ticket of found?.items ?? []) if (ticket.state === "open" && !ticket.value.assignees?.length) unclaimed.push(issue(ticket, chosen, selected));
+        }
+      }
       const involved = [...talks.values()];
       if (involved.some((t) => t.comments.length || t.opening.mention)) {
         await optional(async () => {
@@ -330,7 +339,7 @@ export function tangledSite(
       }
       return {
         data: { viewer, mine, assigned, reviews, mentions: involved, involved, unclaimed, ended: [], endedIssues: [], issues: {}, boardStatuses: {} },
-        unclaimedFrom: config.repos.length ? "config" : "none",
+        unclaimedFrom: !places.length ? "none" : projects ? "projects" : "config",
       };
     },
     async history(config, now, zone, partly) {

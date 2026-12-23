@@ -84,9 +84,9 @@ Merge checks the submitted round, branch, conflicts and pipeline again. The CLI 
 - **GitHub:** it reads through `gh`, limited to what you've configured. It stays well inside the hourly API allowance, extra refreshes after your sessions' turns, while your CI runs and when you open it included, and it backs off when GitHub asks it to. I didn't want to be the reason the org hits its rate limit.
 - **GitLab:** it reads through `glab`, on the one host it uses. A refresh sends at most 15 requests, and waits when GitLab asks it to.
 - **Bitbucket:** it reads through `bkt`, a few dozen requests a refresh. Merge, Close, Ready and reviewers are all it changes there.
-- Tangled uses the active account in `tangled auth status`. It searches across repositories by default. To narrow that search, add repositories such as `tangled.org/core` in Settings. It reads conversations for mentions and replies. Reviews and work on forks use a local branch at the submitted commit. A push to the source branch only changes the PR when you resubmit.
+- Tangled uses the active account in `tangled auth status`. It searches across repositories by default. To narrow that search, add repositories such as `tangled.org/core` in Settings. It reads conversations for mentions and replies. New PR worktrees use a local branch at the submitted commit. A push to the source branch only changes the PR when you resubmit.
 - **Local:** a cache and your dismissals live in `~/.config/paseo-attention-span/state.json`. That's it.
 - **Updates:** about twice a day it asks Paseo whether there's a newer version. Nothing installs until you tap Update.
 - **Agent providers:** a session's prompt carries the item's context (comments, review threads, CI logs) to whichever provider your agent profile uses.
 
-It's one host per system: github.com, the GitLab your `glab` uses, Bitbucket Cloud, and the Jira Cloud site your `twg` is on. I've only checked gitlab.com; a self-managed one may work, and I'd like to hear either way. If your setup breaks it, I'd honestly like to hear about it.
+It's one host per system: github.com, the GitLab your `glab` uses, Bitbucket Cloud, Tangled.org and the Jira Cloud site your `twg` is on. I've only checked gitlab.com; a self-managed one may work, and I'd like to hear either way. If your setup breaks it, I'd honestly like to hear about it.
