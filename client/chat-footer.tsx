@@ -47,22 +47,42 @@ const PILL = { flexDirection: "row" as const, alignItems: "center" as const, gap
 const PILL_TEXT = { fontSize: 12.5 };
 
 function Footer({ agentId }: { agentId: string }) {
-  const styles = useStyles();
   // The view as the app holds it; one footer follows the server's changes for them all.
   const view = useView();
   const sessions = useSessions(view.data);
+  const act = useSessionActions(view, agentId);
+  const footer = view.data && sessions.data ? chatFooter(view.data, sessions.data, agentId) : null;
+  const actions = view.data && sessions.data ? act.itemActions(view.data, sessions.data) : null;
+  return (
+    <>
+      <SessionFeed />
+      <Reveal shown={!!(footer && actions) || act.undoable.length > 0}>
+        <View style={FRAME}>
+          {footer && actions && view.data ? <SessionPill footer={footer} view={view.data} actions={actions} act={act} /> : null}
+          <SessionUndo act={act} />
+        </View>
+      </Reveal>
+      {act.options && view.data ? <SessionOptions spec={act.options} config={view.data.config} onStart={act.startWithChoice} onClose={act.closeOptions} /> : null}
+      {act.placing ? <CodeRepoPicker placing={act.placing} onPick={act.place} onClose={act.cancelPlacing} /> : null}
+    </>
+  );
+}
+
+// A successful action belongs to the session that opened the sheet, even when another chat is selected.
+export function useSessionActions(view: { data?: AttentionView }, agentId?: string) {
   const paseo = usePaseo();
-  const act = useItemActions(view, undefined, () => {
-    if (!view.data?.fixture)
+  return useItemActions(view, undefined, () => {
+    if (agentId && !view.data?.fixture)
       void paseo.agents
         .ref(agentId)
         .setMetadata({ [ACTION_AT]: new Date().toISOString() })
         .catch(() => {});
   });
-  const footer = view.data && sessions.data ? chatFooter(view.data, sessions.data, agentId) : null;
-  const actions = view.data && sessions.data ? act.itemActions(view.data, sessions.data) : null;
-  // What its sheet changed keeps its Undo after the item leaves the list, as the screen's does [ATT-14].
-  const undo = act.undoable.map((row) => (
+}
+
+export function SessionUndo({ act }: { act: ReturnType<typeof useItemActions> }) {
+  const styles = useStyles();
+  return act.undoable.map((row) => (
     <View key={row.id} style={[styles.row, { gap: 6 }]}>
       <View style={[PILL, { borderColor: styles.c.border, flexShrink: 1 }]}>
         <Text style={[PILL_TEXT, { color: styles.c.foregroundMuted, flexShrink: 1 }]} numberOfLines={1}>
@@ -72,27 +92,13 @@ function Footer({ agentId }: { agentId: string }) {
       <UndoPill label={row.label} onPress={() => act.undo(row)} />
     </View>
   ));
-  return (
-    <>
-      <SessionFeed />
-      <Reveal shown={!!(footer && actions) || undo.length > 0}>
-        <View style={FRAME}>
-          {footer && actions && view.data ? <SessionPill footer={footer} view={view.data} actions={actions} act={act} /> : null}
-          {undo}
-        </View>
-      </Reveal>
-      {/* What the sheet's session starts ask, as on the screen [SES-02, SES-07]. */}
-      {act.options && view.data ? <SessionOptions spec={act.options} config={view.data.config} onStart={act.startWithChoice} onClose={act.closeOptions} /> : null}
-      {act.placing ? <CodeRepoPicker placing={act.placing} onPick={act.place} onClose={act.cancelPlacing} /> : null}
-    </>
-  );
 }
 
-const PillContext = createContext<{ view: AttentionView; sidebar: boolean } | null>(null);
+const PillContext = createContext<{ view: AttentionView; sidebar: boolean; onInspect?: () => void } | null>(null);
 // Chat and sidebar share a single reference control and card, independent of the selected session [NAV-10].
-export function SessionPill({ footer, actions, view, act, sidebar = false }: { footer: Shown; actions: Actions; view: AttentionView; act: ReturnType<typeof useItemActions>; sidebar?: boolean }) {
+export function SessionPill({ footer, actions, view, act, onInspect }: { footer: Shown; actions: Actions; view: AttentionView; act: ReturnType<typeof useItemActions>; onInspect?: () => void }) {
   return (
-    <PillContext.Provider value={{ view, sidebar }}>
+    <PillContext.Provider value={{ view, sidebar: !!onInspect, onInspect }}>
       {footer.started ? (
         <StartedPill
           footer={footer}
@@ -197,7 +203,11 @@ function ItemPill({ footer, marks, onOpen, children }: { footer: Shown; marks: C
   const { repo, title, status, mine } = footer;
   const { hosts } = usePlaces();
   const { pr } = wordsAt(repo, hosts);
-  const { view, sidebar } = useContext(PillContext)!;
+  const { view, sidebar, onInspect } = useContext(PillContext)!;
+  const inspect = () => {
+    onInspect?.();
+    onOpen();
+  };
   const refs = footer.refs;
   const [width, setWidth] = useState(0);
   const person = !!footer.item?.wait && footer.item.waitingOn?.some((w) => !w.bot);
@@ -207,7 +217,7 @@ function ItemPill({ footer, marks, onOpen, children }: { footer: Shown; marks: C
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`Details for ${refs.map((ref) => `${ref.kind === "pr" ? pr : "issue"} ${ref.label}`).join(", ")}: ${title}`}
-      onPress={onOpen}
+      onPress={inspect}
       style={({ pressed }) => [sidebar ? { ...styles.row, gap: 6, paddingVertical: 3 } : PILL, { borderColor: styles.c.border, flexShrink: 1, minWidth: 0, opacity: pressed ? 0.8 : 1 }]}
     >
       {refs.map((ref, at) => {
@@ -232,7 +242,7 @@ function ItemPill({ footer, marks, onOpen, children }: { footer: Shown; marks: C
       {!sidebar ? <TablerIcon name="chevronRight" size={14} color={styles.c.foregroundMuted} /> : null}
     </Pressable>
   );
-  const wait = person && footer.item ? <PersonWait item={footer.item} view={view} open={onOpen} compact={sidebar} /> : null;
+  const wait = person && footer.item ? <PersonWait item={footer.item} view={view} open={inspect} compact={sidebar} /> : null;
   return (
     <>
       {sidebar ? (

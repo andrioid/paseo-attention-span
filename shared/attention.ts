@@ -293,8 +293,8 @@ export interface Item {
   url: string;
   chips: Chip[];
   person?: Person;
-  // Distinct requests survive issue grouping [WAI-06].
-  requests?: FollowUp[];
+  // When separate PRs share an issue, retain the card for each independent action target [NAV-10, WAI-06].
+  prCards?: Item[];
   ciFailing?: boolean;
   // Whom it waits on: in Waiting, and on my PRs in Doing whom I asked that hasn't reviewed yet [WAI-02, PRS-15].
   waitingOn?: WaitingOn[];

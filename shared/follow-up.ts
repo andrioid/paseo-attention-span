@@ -2,7 +2,9 @@ import { type AttentionView, type FollowUp, type Item, type WaitingOn, waitingKe
 import { ago, linkList } from "./format";
 
 // Capture each PR before a common issue replaces it with one target [WAI-06].
-export function requestsFor(item: Item): FollowUp[] {
+export function requestsFor(item: Item, dismissed = false): FollowUp[] {
+  if (item.prCards) return item.prCards.flatMap((card) => requestsFor(card, dismissed));
+  if (!dismissed && (item.section === "reply" || item.section === "answered")) return [];
   if (!item.wait || item.wait.blocked) return [];
   const reason = item.wait.reason ?? "reply";
   const { title, url, repo, number } = reason.endsWith("review") ? item.target : item;
@@ -16,8 +18,7 @@ export function outstanding(view: AttentionView, who: WaitingOn) {
   for (const request of view.dismissedRequests ?? []) if (waitingKey(request.who) === waitingKey(who)) requests.set(request.url, request);
   for (const group of [...view.doing, ...view.waiting])
     for (const item of group.items) {
-      if (item.section === "reply" || item.section === "answered") continue;
-      for (const request of item.requests ?? requestsFor(item)) {
+      for (const request of requestsFor(item)) {
         if (waitingKey(request.who) === waitingKey(who)) requests.set(request.url, request);
       }
     }

@@ -1,4 +1,4 @@
-import { recentSessions, sidebarRows, matchesSession } from "../shared/sidebar";
+import { mergedForCleanup, recentSessions, sidebarRows, matchesSession } from "../shared/sidebar";
 import { copyRequests, outstanding } from "../shared/follow-up";
 import type { PluginRpcContract } from "@getpaseo/plugin";
 import type { PluginScreenParams } from "@getpaseo/plugin/client";
@@ -9,7 +9,7 @@ import type { SessionWorkspaceEntry } from "../shared/item-sessions";
 import * as rpc from "../shared/rpc";
 import { watchAttention } from "../shared/watch";
 import { type SessionEntries, sessionsOf } from "../shared/session-cache";
-import { unreadChanges, wrapItems, wrapSheetPlan } from "../shared/wrap-up";
+import { archiveAllClean, unreadChanges, wrapItems, wrapSheetPlan } from "../shared/wrap-up";
 import { withInProgress } from "../shared/in-progress";
 import { doingCopy } from "../shared/doing-report";
 import { takeCopyPick } from "./copy-picks";
@@ -30,7 +30,7 @@ import { paseoSource, type WorkspaceCreateOptions, type AgentCreateOptions } fro
 // reads is what the screen shows from them.
 
 type Agent = PaseoAgentEntry & { prompt?: string; config?: AgentCreateOptions["config"] };
-type Workspace = SessionWorkspaceEntry & { source?: WorkspaceCreateOptions["source"]; archivedAt?: string };
+type Workspace = SessionWorkspaceEntry & { project?: string; source?: WorkspaceCreateOptions["source"]; archivedAt?: string };
 
 // Paseo, as far as the app and the plugin's server reach it: projects with a remote where each repository is (GitHub's
 // where it names no host), its agents and workspaces, which starts make and archiving takes away, the terminals a test opens, its
@@ -150,8 +150,8 @@ export function madeUpPaseo(repos: string[] = []) {
     providers,
     profiles,
     // A session on `itemKey` that has finished its turn, in a worktree of its own, with unsaved work there when `dirty`.
-    finished(itemKey: string, { dirty = false } = {}) {
-      const workspace: Workspace = { id: `w${++made}`, workspaceKind: "worktree", name: `wt-${made}`, gitRuntime: { currentBranch: `b${made}`, isDirty: dirty, aheadOfOrigin: 0 } };
+    finished(itemKey: string, { dirty = false, project = "shop" } = {}) {
+      const workspace: Workspace = { project, id: `w${++made}`, workspaceKind: "worktree", name: `wt-${made}`, gitRuntime: { currentBranch: `b${made}`, isDirty: dirty, aheadOfOrigin: 0 } };
       const agent: Agent = { id: `a${++made}`, labels: { "attention-span": "1", "attention-span-item": itemKey }, status: "idle", title: `On ${itemKey}`, workspaceId: workspace.id };
       workspaces.push(workspace);
       agents.push(agent);
@@ -268,6 +268,17 @@ export async function app({ config = {}, projects = ["acme/shop"], gitHubAdapter
     },
     // The actions of a session's chat footer, beside the screen's, in the same app [SES-12].
     footerActions: () => screenActions({ ...env, navigation: undefined }),
+    closeFromSession(id: string) {
+      const item = chatFooter(view(), sessions(), id)?.item;
+      if (item?.actions.includes("close")) actions.itemActions(view(), sessions()).confirm(item, "close");
+    },
+    archiveMerged(project?: string) {
+      const rows = sidebarRows(view(), sessions(), queryClient.getQueryData<SessionEntries>(["attention-span", "sessions"])).map((row) => {
+        const workspaceId = paseo.agents.find((agent) => agent.id === row.id)?.workspaceId;
+        return { ...row, project: paseo.workspaces.find((w) => w.id === workspaceId)?.project ?? "" };
+      });
+      return archiveAllClean(mergedForCleanup(rows, project), (items) => actions.archiveRows(items, false));
+    },
     sidebar(search = "", recent = false) {
       const rows = sidebarRows(view(), sessions(), queryClient.getQueryData<SessionEntries>(["attention-span", "sessions"]));
       return (recent ? recentSessions(rows) : rows.filter((row) => matchesSession(row, search.toLowerCase()))).map(({ title, bucket, ci, unread, input, footer }) => ({

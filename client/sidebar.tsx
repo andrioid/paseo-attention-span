@@ -1,16 +1,17 @@
 import { type ProjectRef, type WorkspaceRef, type PluginSidebarViewProps, useAgents, useHosts, usePaseo, useProjects, useSettings, useWorkspace, useWorkspaces } from "@getpaseo/plugin/client";
 import { TextInput, useToast } from "@getpaseo/plugin/client/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import type { z } from "zod";
 import type { SessionEntries } from "../shared/session-cache";
-import { type SessionRow, type Bucket, recentSessions, sidebarRows, matchesSession, mergedItem } from "../shared/sidebar";
+import { type SessionRow, type Bucket, actionTime, mergedForCleanup, recentSessions, sidebarRows, matchesSession, mergedItem } from "../shared/sidebar";
 import { archiveAllClean, cleanSingle, sessionCleanliness } from "../shared/wrap-up";
 import { useView } from "./data";
 import { SESSIONS_QUERY_KEY, useSessions } from "./sessions";
-import { useItemActions } from "./item-actions";
-import { SessionPill, SessionFeed } from "./chat-footer";
+import { everyPage } from "../shared/paging";
+import { isWorking } from "../shared/attention";
+import { SessionPill, SessionFeed, SessionUndo, useSessionActions } from "./chat-footer";
 import { CodeRepoPicker, SessionOptions } from "./pickers";
 import { StylesProvider, Button, TablerIcon, tint, useStyles } from "./ui";
 import { layoutSettings } from "./preferences";
@@ -65,7 +66,8 @@ function Navigation({ active, navigation, initial, save }: PluginSidebarViewProp
   const [archive, setArchive] = useState<ProjectRef | "all" | null>(null);
   const view = useView();
   const sessions = useSessions(view.data);
-  const act = useItemActions(view);
+  const [inspected, inspect] = useState<string>();
+  const act = useSessionActions(view, inspected);
   const actions = view.data && sessions.data ? act.itemActions(view.data, sessions.data) : null;
   const entries = useQuery<SessionEntries>({ queryKey: SESSIONS_QUERY_KEY, enabled: false }).data;
   const hosts = useHosts();
@@ -87,13 +89,44 @@ function Navigation({ active, navigation, initial, save }: PluginSidebarViewProp
   const names = new Map(projects.map((g) => [g.key, g.title ?? g.items[0].id]));
   const rows = useMemo(() => new Map(sidebarRows(view.data, sessions.data ?? [], entries).map((row) => [row.id, row])), [entries, sessions.data, view.data]);
   const recent = layout.recent && !term;
+  // Snapshot signals work across connected hosts. Message timestamps require the full agent list,
+  // fetched per remote host only while Recent is visible [NAV-07, NAV-09].
+  const statusGroups = useAgents({
+    where: (a) => a.hostId !== local && !a.background && !a.parentAgent,
+    groupBy: (a) => (a.requiresAttention ? (a.attentionReason === "finished" ? "unread" : "input") : isWorking(a) ? "running" : "idle"),
+  });
+  const signals = new Map(statusGroups.flatMap((group) => group.items.map((ref) => [ref.key, group.key] as const)));
+  const remoteHosts = hosts.filter((h) => local && h.serverId !== local);
+  const remoteLists = useQueries({
+    queries: remoteHosts.map(({ serverId }) => ({
+      queryKey: ["attention-span", "remote-messages", serverId],
+      enabled: recent,
+      refetchInterval: recent ? 30000 : (false as const),
+      queryFn: async () => {
+        const host = await paseo.hosts.client(serverId);
+        const agents = await everyPage((page) => host.agents.list({ page }));
+        return new Map(agents.map(({ agent }) => [agent.id, actionTime(agent)]));
+      },
+    })),
+  });
+  const remoteTimes = new Map(remoteHosts.map((host, i) => [host.serverId, remoteLists[i].data]));
   const [previewId, setPreviewId] = useState<string>();
   const all: Row[] = titles.map((group) => {
     const ref = group.items[0];
     const project = position.get(ref.key) ?? "";
     const row = ref.hostId === local ? rows.get(ref.id) : undefined;
+    const signal = signals.get(ref.key);
     return {
-      ...(row ?? { id: ref.id, title: group.title ?? "Session", bucket: "active" as const, actionAt: null, ci: false, input: false, unread: false, running: false }),
+      ...(row ?? {
+        id: ref.id,
+        title: group.title ?? "Session",
+        bucket: "active" as const,
+        actionAt: remoteTimes.get(ref.hostId)?.get(ref.id) ?? null,
+        ci: false,
+        input: signal === "input",
+        unread: signal === "unread",
+        running: signal === "running",
+      }),
       key: ref.key,
       open: () => navigation.openAgent(ref),
       project,
@@ -175,7 +208,7 @@ function Navigation({ active, navigation, initial, save }: PluginSidebarViewProp
             </View>
           </Pressable>
           {row.ci ? <TablerIcon name="ci" size={14} color={c.statusDanger} /> : null}
-          {row.footer && actions && view.data ? <SessionPill footer={row.footer} view={view.data} act={act} actions={actions} sidebar /> : null}
+          {row.footer && actions && view.data ? <SessionPill footer={row.footer} view={view.data} act={act} actions={actions} onInspect={() => inspect(row.id)} /> : null}
         </View>
       </View>
     );
@@ -241,7 +274,7 @@ function Navigation({ active, navigation, initial, save }: PluginSidebarViewProp
   const pinned = layout.pins.flatMap((key) => refs.find((p) => p.key === key) ?? []);
   const rest = refs.filter((p) => !layout.pins.includes(p.key)).sort((a, b) => (startup[b.key] ?? 0) - (startup[a.key] ?? 0));
   const merged = all.filter((r) => r.bucket === "merged" && mergedItem(r.footer));
-  const mergeRows = [...new Set(merged.filter((r) => archive === "all" || archive?.key === r.project).flatMap((r) => mergedItem(r.footer) ?? []))];
+  const mergeRows = archive ? mergedForCleanup(merged, archive === "all" ? undefined : archive.key) : [];
   const clean = mergeRows.filter(cleanSingle);
   // An open chat with no action appears separately, without joining the history [NAV-02].
   const recentRows = recentSessions(all);
@@ -296,6 +329,7 @@ function Navigation({ active, navigation, initial, save }: PluginSidebarViewProp
           <Button label="Archive all merged" icon="archive" variant="ghost" onPress={() => setArchive("all")} />
         ) : null}
       </ScrollView>
+      <SessionUndo act={act} />
       {menu ? (
         <ProjectMenu
           title={names.get(menu.key) ?? "Project"}

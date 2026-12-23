@@ -2,7 +2,7 @@ import { type AgentSummary, type AttentionView, type Item, memberKeys, SECTIONS 
 import { issueName, issueUrl, itemKey } from "./identity";
 import { type StartedIssue, startedIssues } from "./in-progress";
 import { providerAt } from "./systems";
-import { type WrapView, wrapItems } from "./wrap-up";
+import { type WrapView, wrapItems, finishedItems } from "./wrap-up";
 
 // One of what the footer names: an issue or a pull request, by its icon and number, opening where it lives [SES-12].
 export interface FooterRef {
@@ -44,14 +44,27 @@ export function sessionItems(view: FooterView, agents: AgentSummary[]) {
   for (const group of [...view.doing, ...view.waiting])
     for (const item of group.items) {
       if (item.closedAt) continue;
-      for (const key of memberKeys(item)) if (!open.has(key.toLowerCase())) open.set(key.toLowerCase(), item);
+      for (const key of memberKeys(item)) {
+        const id = key.toLowerCase();
+        if (open.has(id)) continue;
+        // An issue session follows the leading action. A PR session follows its own stack.
+        const card = item.prCards?.find((pr) => pr.children.some((child) => child.key.toLowerCase() === id));
+        open.set(id, card ?? item);
+      }
     }
+  // Finished work still identifies a busy conversation. Only wrapItems grants archive actions.
+  const finished = new Map<string, Item>();
+  for (const item of finishedItems(view)) for (const key of memberKeys(item)) if (!finished.has(key.toLowerCase())) finished.set(key.toLowerCase(), item);
   const found = new Map<string, ChatFooter>();
   for (const started of startedIssues(view, agents, wrap)) for (const agent of started.sessions) found.set(agent.id, startedFooter(started, view));
   for (const item of wrap) for (const agent of item.wrap.sessions) found.set(agent.id, itemFooter(item, agent));
   for (const agent of agents) {
     const item = open.get(agent.itemKey.toLowerCase());
     if (item) found.set(agent.id, itemFooter(item, agent));
+    else if (!found.has(agent.id)) {
+      const closed = finished.get(agent.itemKey.toLowerCase());
+      if (closed) found.set(agent.id, itemFooter({ ...closed, actions: [] }, agent));
+    }
   }
   return found;
 }

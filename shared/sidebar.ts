@@ -1,10 +1,14 @@
-import { type AttentionView, type AgentSummary, isWorking, type WrapItem } from "./attention";
+import { type AttentionView, type AgentSummary, isWorking, SECTIONS, type WrapItem } from "./attention";
 import { type ChatFooter, sessionItems } from "./chat-footer";
-import { PARENT_AGENT_LABEL } from "./linked-sessions";
+import { PARENT_AGENT_LABEL, type PaseoAgentEntry } from "./linked-sessions";
 import type { SessionEntries } from "./session-cache";
 
 // Paseo tracks messages separately from decisions in chat [NAV-07].
 export const ACTION_AT = "attention-span.lastActionAt";
+export function actionTime(agent: PaseoAgentEntry) {
+  const action = agent.metadata?.[ACTION_AT];
+  return typeof action === "string" && action > (agent.lastUserMessageAt ?? "") ? action : (agent.lastUserMessageAt ?? null);
+}
 export function recentSessions<T extends SessionRow>(rows: T[]) {
   return rows.filter((r) => r.actionAt).sort((a, b) => b.actionAt!.localeCompare(a.actionAt!));
 }
@@ -29,6 +33,11 @@ export function mergedItem(footer?: ChatFooter): WrapItem | undefined {
   return item as WrapItem;
 }
 
+// A shared Wrap up item appears once in cleanup. A project can only submit rows in its own group [NAV-13].
+export function mergedForCleanup(rows: (SessionRow & { project: string })[], project?: string) {
+  return [...new Set(rows.filter((row) => row.bucket === "merged" && (project === undefined || project === row.project)).flatMap((row) => mergedItem(row.footer) ?? []))];
+}
+
 // The project and recent lists include sessions that have never had an Attention item [NAV-03].
 export function sidebarRows(view: AttentionView | undefined, sessions: AgentSummary[], entries?: SessionEntries): SessionRow[] {
   const items = view ? sessionItems(view, sessions) : new Map<string, ChatFooter>();
@@ -41,10 +50,9 @@ export function sidebarRows(view: AttentionView | undefined, sessions: AgentSumm
     const running = isWorking(agent);
     const ci = item?.section === "ci" || !!item?.ciFailing;
     const busy = running || input || unread || ci || agent.status === "error";
-    const bucket = busy ? "active" : mergedItem(footer) ? "merged" : footer && !footer.mine ? "waiting" : "active";
+    const bucket = busy ? "active" : mergedItem(footer) ? "merged" : item && !footer?.mine && SECTIONS[item.section].tab === "waiting" ? "waiting" : "active";
     const title = agent.title?.trim() || footer?.title || "Untitled session";
-    const action = agent.metadata?.[ACTION_AT];
-    const actionAt = typeof action === "string" && action > (agent.lastUserMessageAt ?? "") ? action : (agent.lastUserMessageAt ?? null);
+    const actionAt = actionTime(agent);
     return { id: agent.id, title, actionAt, input, unread, running, ci, footer, bucket };
   });
 }

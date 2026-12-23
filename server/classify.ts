@@ -27,7 +27,6 @@ import { type Work, workChip, workOf } from "../shared/work";
 import { excerpt, plainText } from "./markdown";
 import { type Change, type Conversation, type HistoryData, type Issue, type ItemRef, type LiveData, type Message, type Person, samePerson } from "./model";
 import { issueFor } from "./references";
-import { requestsFor } from "../shared/follow-up";
 import { ISSUE_RULES, type IssueState, nudgeable, pick, PR_RULES, type PrState, replyActions, rulesBlock } from "./rules";
 import { sameName, shownName } from "../shared/names";
 import { wordsOfKey } from "../shared/systems";
@@ -586,7 +585,7 @@ export function underIssue(
     person: own?.person ?? work.person,
     waitingOn: work.waitingOn,
     ciFailing: cards.some(({ card }) => card.ciFailing),
-    requests: cards.flatMap(({ card }) => card.requests ?? requestsFor(card)),
+    ...(cards.length > 1 ? { prCards: cards.flatMap(({ card, rows }) => card.prCards ?? [underIssue(lead, [{ card, rows }], own)]) } : {}),
     // A reply on the issue is mine first, but its PRs still wait on whom I asked, in Waiting too; not too long while I owe
     // that reply [PRS-15, ATT-11].
     wait: own && work.wait ? { reason: work.wait.reason, since: work.wait.since } : work.wait,

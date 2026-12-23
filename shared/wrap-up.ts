@@ -124,7 +124,7 @@ export function newestGroups(all: RememberedGroups[]): Record<string, string[]> 
 // left my hands, and a change on finished work that History hasn't fetched yet [ATT-22, HIS-01, HIS-07]. A done item beats
 // the note about it. A merged PR from the live feed only stands in until History lists it, alone or under its issue, so
 // it never makes a row of its own beside its issue's [FRESH-03].
-function candidates(view: WrapView): Item[] {
+export function finishedItems(view: WrapView): Item[] {
   const listed = new Set(view.history.flatMap((item) => [item.key, ...item.children.map((child) => child.key)]).map((key) => key.toLowerCase()));
   const seen = new Set<string>();
   const ordered = [...view.history, ...(view.ownClosed ?? []).filter((item) => !listed.has(item.key.toLowerCase()))].sort((a, b) => Number(a.section === "changed") - Number(b.section === "changed"));
@@ -176,7 +176,7 @@ export function wrapItems(view: WrapView, agents: AgentSummary[], now = new Date
     const base = baseItem({ key: `wrap:${ask.key}`, section: "wrap", kind: "issue", repo: ask.repo, number: ask.number, title: ask.title, url: ask.url }, ask.mergedAt);
     rows.push({ item: { ...base, section: "wrap", children: ask.prs, wrap: { sessions, itemKey: ask.key, keys, finish: askText(ask, now, view.hosts), ask: true } }, at: ask.mergedAt });
   }
-  for (const item of candidates(view)) {
+  for (const item of finishedItems(view)) {
     const keys = memberKeys(item);
     if (keys.some((key) => asked.has(key.toLowerCase()))) continue;
     const sessions = matchSessions(agents, keys);

@@ -78,6 +78,7 @@ export interface Undoable {
 
 // What an action's work learned, written as it arrives: the view after it, and what Paseo confirmed it did [FRESH-04].
 export interface Answer {
+  cleanup?: boolean;
   view?: AttentionView;
   sessions?: SessionResult;
 }
@@ -237,10 +238,13 @@ export function screenActions(first: ScreenEnv) {
     try {
       await queryClient.cancelQueries({ queryKey: VIEW_QUERY_KEY });
       const changed = envNow().onChange;
-      return await work((update) => {
+      let advanced = false;
+      const result = await work((update) => {
         write(update);
-        if (key) changed?.();
+        if (!update.cleanup) advanced = true;
       });
+      if (key && advanced) changed?.();
+      return result;
     } catch (error) {
       toast.error(`${label} failed: ${(error as Error).message}`);
       return undefined;
@@ -371,6 +375,7 @@ export function screenActions(first: ScreenEnv) {
   // What an archive archived, written as gone with the view after it, so its Wrap up row is gone when the spinner stops
   // [ATT-22, FRESH-04].
   const archived = (outcome: ArchiveOutcome): Answer => ({
+    cleanup: true,
     view: outcome.view,
     ...(outcome.ok ? { sessions: { archivedAgents: outcome.archivedAgents, archivedWorkspaces: outcome.archivedWorkspaces } } : {}),
   });

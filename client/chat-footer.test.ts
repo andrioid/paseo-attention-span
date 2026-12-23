@@ -33,7 +33,8 @@ describe("a session's chat footer", () => {
 
   it("SES-12: on an issue's PR, the issue first, then the PR its actions apply to, under the issue's title", async () => {
     const live = { mine: [pr(1, { linkedIssues: [issue50], checks: "failing" }), pr(2, { linkedIssues: [issue50], decision: "approved" })], assigned: [issueModel(key(50))] };
-    expect(await footerOn(live, key(1))).toEqual({ refs: ["issue 50", "pr 2"], title: "Issue 50", status: "Ready to merge", muted: false });
+    expect(await footerOn(live, key(1))).toEqual({ refs: ["issue 50", "pr 1"], title: "Issue 50", status: "CI failing", muted: false });
+    expect(await footerOn(live, key(2))).toEqual({ refs: ["issue 50", "pr 2"], title: "Issue 50", status: "Ready to merge", muted: false });
   });
 
   it("SES-12: while a change from the footer's sheet runs, the screen's card waits for it too, and the other way round", async () => {
@@ -62,6 +63,15 @@ describe("a session's chat footer", () => {
     expect(a.footer(agentId)).toMatchObject({ refs: ["pr 7"] });
   });
 
+  it("SES-12: a merged PR remains identifiable without cleanup while an agent still works", async () => {
+    const a = await app({ has: { live: { ended: [endedModel(key(7), me, { title: "PR 7", head: "b7", mergedAt: now, closedAt: now })] }, history: { merged: [merged(7)] } } });
+    const id = a.paseo.finished(key(7));
+    a.paseo.agents[0].status = "running";
+    await a.listSessions();
+    expect(a.footer(id)?.refs).toEqual(["pr 7"]);
+    expect(a.footerSheet(id)).not.toContain("archive");
+    expect(a.sidebar()[0].bucket).toBe("active");
+  });
   it("SES-12: once my PR merges, its footer stays, saying it's in Wrap up, and its sheet archives the session", async () => {
     const a = await app({ has: { live: { ended: [endedModel(key(7), me, { title: "PR 7", head: "b7", mergedAt: now, closedAt: now })] }, history: { merged: [merged(7)] } } });
     const agentId = a.paseo.finished(key(7));
@@ -100,13 +110,46 @@ describe("a session's chat footer", () => {
 });
 
 describe("session navigation", () => {
-  it("WAI-07: a review stays off the list while I owe a reply and returns after dismissal", async () => {
-    const request = conversationModel(key(2), me, [messageModel(bob, "@me which one?", new Date(Date.now() - 60000).toISOString())], { kind: "pr" });
-    const a = await app({ has: { live: { mine: [pr(1, { requested: [bob] }), pr(2, { requested: [bob] })], mentions: [request] } } });
+  it("NAV-10, ATT-14: closing a session’s own PR leaves the leading PR open and offers Undo", async () => {
+    const a = await app({
+      has: { live: { mine: [pr(1, { linkedIssues: [issue50], checks: "failing" }), pr(2, { linkedIssues: [issue50], decision: "approved" })], assigned: [issueModel(key(50))] } },
+    });
     const id = a.paseo.finished(key(1));
     await a.listSessions();
+    await a.tap(() => a.closeFromSession(id));
+    expect(a.github.has.live.mine?.map((p) => p.number)).toEqual([2]);
+    expect(a.undoRows()).toContain("PR 1 closed");
+    await a.tap(() => a.actions.undo(a.actions.state().undoable[0]));
+    expect(a.github.has.live.mine?.some((p) => p.number === 1)).toBe(true);
+  });
+  it("NAV-13: project cleanup leaves another project alone, and global cleanup still skips dirty sessions", async () => {
+    const numbers = [7, 8, 9];
+    const a = await app({
+      has: { live: { ended: numbers.map((n) => endedModel(key(n), me, { title: "PR " + n, head: "b" + n, mergedAt: now, closedAt: now })) }, history: { merged: numbers.map((n) => merged(n)) } },
+    });
+    for (const n of numbers) a.paseo.finished(key(n), { project: n === 8 ? "other" : "shop", dirty: n === 9 });
+    await a.listSessions();
+    await a.archiveMerged("shop");
+    expect(a.sidebar().map((row) => row.title)).toEqual(["On " + key(8), "On " + key(9)]);
+    await a.archiveMerged();
+    expect(a.sidebar().map((row) => row.title)).toEqual(["On " + key(9)]);
+  });
+  it("WAI-07: a review stays off the list while I owe a reply and returns after dismissal", async () => {
+    const request = conversationModel(key(2), me, [messageModel(bob, "@me which one?", new Date(Date.now() - 60000).toISOString())], { kind: "pr" });
+    const a = await app({
+      has: {
+        live: {
+          mine: [pr(1, { requested: [bob], linkedIssues: [issue50] }), pr(2, { requested: [bob], linkedIssues: [issue50] }), pr(3, { requested: [bob] })],
+          mentions: [request],
+          assigned: [issueModel(key(50))],
+        },
+      },
+    });
+    const id = a.paseo.finished(key(3));
+    await a.listSessions();
+    expect(a.copyWaiting(id, "bob")).toContain("[PR 1]");
     expect(a.copyWaiting(id, "bob")).not.toContain("[PR 2]");
-    await a.tap(() => a.actions.itemActions(a.view(), a.sessions()).dismiss(card(a.view(), 2)!));
+    await a.tap(() => a.actions.itemActions(a.view(), a.sessions()).dismiss(card(a.view(), 50)!));
     expect(a.copyWaiting(id, "bob")).toContain("[PR 2]");
   });
   it("NAV-03, NAV-08: a shared PR has two searchable conversations alongside my unlinked chat", async () => {
