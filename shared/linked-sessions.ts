@@ -14,8 +14,6 @@ export interface PaseoAgentEntry {
   title?: string | null;
   workspaceId?: string | null;
   updatedAt?: string | null;
-  metadata?: Record<string, unknown>;
-  lastUserMessageAt?: string | null;
 }
 
 // The parts of a Paseo workspace entry this needs.
@@ -84,7 +82,7 @@ export function linkedSessions(labelled: AgentSummary[], agents: PaseoAgentEntry
     keys.add(agent.itemKey.toLowerCase());
     items.set(agent.workspaceId, keys);
   }
-  const itemOf = new Map<string, { itemKey: string; inheritedItem: boolean }>();
+  const itemOf = new Map<string, string>();
   for (const workspace of workspaces) {
     if (workspace.archivingAt) continue;
     const pr = workspace.githubRuntime?.pullRequest;
@@ -95,15 +93,15 @@ export function linkedSessions(labelled: AgentSummary[], agents: PaseoAgentEntry
     const branch = workspace.gitRuntime?.currentBranch;
     const closed = worktree && !shared && repo && branch ? branches.get(branchKey(repo, branch)) : undefined;
     const key = linked ?? (shared?.size === 1 ? [...shared][0] : null) ?? closed ?? null;
-    if (key) itemOf.set(workspace.id, { itemKey: key, inheritedItem: !linked && !closed });
+    if (key) itemOf.set(workspace.id, key);
   }
   return agents.flatMap((agent) => {
-    const link = agent.workspaceId ? itemOf.get(agent.workspaceId) : undefined;
-    if (!link || known.has(agent.id) || agent.archivedAt || agent.labels?.[PARENT_AGENT_LABEL]) return [];
+    const itemKey = agent.workspaceId ? itemOf.get(agent.workspaceId) : undefined;
+    if (!itemKey || known.has(agent.id) || agent.archivedAt || agent.labels?.[PARENT_AGENT_LABEL]) return [];
     return [
       {
         id: agent.id,
-        ...link,
+        itemKey,
         status: agent.status,
         requiresAttention: !!agent.requiresAttention,
         attentionReason: agent.attentionReason,
