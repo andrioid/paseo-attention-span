@@ -1,4 +1,5 @@
-import { mergedForCleanup, recentSessions, sidebarRows, matchesSession } from "../shared/sidebar";
+import { checkWorkspaces, finishArchive } from "./workspace-archive";
+import { workspaceRow, recentWorkspaces, sidebarRows, matchesFilters, projectGroups, emptyFilters, type Filters } from "../shared/sidebar";
 import { copyRequests, outstanding } from "../shared/follow-up";
 import type { PluginRpcContract } from "@getpaseo/plugin";
 import type { PluginScreenParams } from "@getpaseo/plugin/client";
@@ -9,7 +10,7 @@ import type { SessionWorkspaceEntry } from "../shared/item-sessions";
 import * as rpc from "../shared/rpc";
 import { watchAttention } from "../shared/watch";
 import { type SessionEntries, sessionsOf } from "../shared/session-cache";
-import { archiveAllClean, unreadChanges, wrapItems, wrapSheetPlan } from "../shared/wrap-up";
+import { unreadChanges, wrapItems, wrapSheetPlan } from "../shared/wrap-up";
 import { withInProgress } from "../shared/in-progress";
 import { doingCopy } from "../shared/doing-report";
 import { takeCopyPick } from "./copy-picks";
@@ -30,7 +31,7 @@ import { paseoSource, type WorkspaceCreateOptions, type AgentCreateOptions } fro
 // reads is what the screen shows from them.
 
 type Agent = PaseoAgentEntry & { prompt?: string; config?: AgentCreateOptions["config"] };
-type Workspace = SessionWorkspaceEntry & { project?: string; source?: WorkspaceCreateOptions["source"]; archivedAt?: string };
+type Workspace = SessionWorkspaceEntry & { labels?: string[]; project?: string; source?: WorkspaceCreateOptions["source"]; archivedAt?: string };
 
 // Paseo, as far as the app and the plugin's server reach it: projects with a remote where each repository is (GitHub's
 // where it names no host), its agents and workspaces, which starts make and archiving takes away, the terminals a test opens, its
@@ -59,7 +60,9 @@ export function madeUpPaseo(repos: string[] = []) {
   // A stream that never says anything: what changes is listed again, as the tests ask.
   const silent = () => () => {};
   const owned = (subscriptionId: string) => ({ subscriptionId, subscribe: silent, release: async () => {} });
+  const events: { afterArchive?: (id: string) => void } = {};
   const api = {
+    hosts: { list: async () => ({ self: { serverId: "local" } }) },
     projects: {
       list: async () => ({
         projects: repos.map((repo) => ({ projectId: `project-${repo}`, projectKey: `remote:${repo.split("/")[0].includes(".") ? "" : "github.com/"}${repo}`, projectRootPath: `/src/${repo}` })),
@@ -93,7 +96,7 @@ export function madeUpPaseo(repos: string[] = []) {
         const to = from + WORKSPACES_PAGE;
         const more = to < open.length;
         return {
-          entries: open.slice(from, to),
+          entries: open.slice(from, to).map((w) => ({ ...w, projectId: w.project })),
           pageInfo: { hasMore: more, nextCursor: more ? String(to) : null },
           ...(options?.subscribe ? { subscription: owned("workspaces") } : {}),
         };
@@ -137,6 +140,8 @@ export function madeUpPaseo(repos: string[] = []) {
       }),
       archive: async (id: string) => {
         workspaces.find((workspace) => workspace.id === id)!.archivedAt = new Date().toISOString();
+        for (const agent of agents) if (agent.workspaceId === id) agent.archivedAt = new Date().toISOString();
+        events.afterArchive?.(id);
         return { archivedAt: "now", error: null, workspaceId: id, requestId: "r" };
       },
     },
@@ -144,6 +149,7 @@ export function madeUpPaseo(repos: string[] = []) {
   };
   return {
     api,
+    events,
     agents,
     workspaces,
     terminals,
@@ -230,6 +236,19 @@ export async function app({ config = {}, projects = ["acme/shop"], gitHubAdapter
     const entries = queryClient.getQueryData<SessionEntries>(["attention-span", "sessions"]);
     return entries ? sessionsOf(entries, closedBranches(view())) : [];
   };
+  function navigation() {
+    const entries = queryClient.getQueryData<SessionEntries>(["attention-span", "sessions"]);
+    const tabs = sidebarRows(view(), sessions(), entries);
+    return paseo.workspaces
+      .filter((w) => !w.archivedAt && !w.archivingAt)
+      .map((w) => ({
+        ...workspaceRow(
+          { ...w, branch: w.gitRuntime?.currentBranch, pr: w.githubRuntime?.pullRequest?.url },
+          tabs.filter((t) => entries?.agents.get(t.id)?.entry?.workspaceId === w.id),
+        ),
+        project: w.project ?? "",
+      }));
+  }
   return {
     server,
     // The made-up GitHub, with what `has` said it has.
@@ -285,21 +304,37 @@ export async function app({ config = {}, projects = ["acme/shop"], gitHubAdapter
       const item = chatFooter(view(), sessions(), id)?.item;
       if (item?.actions.includes("close")) actions.itemActions(view(), sessions()).confirm(item, "close");
     },
-    archiveMerged(project?: string) {
-      const rows = sidebarRows(view(), sessions(), queryClient.getQueryData<SessionEntries>(["attention-span", "sessions"])).map((row) => {
-        const workspaceId = paseo.agents.find((agent) => agent.id === row.id)?.workspaceId;
-        return { ...row, project: paseo.workspaces.find((w) => w.id === workspaceId)?.project ?? "" };
-      });
-      return archiveAllClean(mergedForCleanup(rows, project), (items) => actions.archiveRows(items, false));
+    async archiveMerged(project?: string) {
+      const rows = navigation().filter((r) => r.bucket === "merged" && (!project || r.project === project));
+      const review = await checkWorkspaces(
+        calls.archiveWorkspaces,
+        rows.map((r) => ({ ...r, projectRef: { key: r.project, hostId: "local", id: r.project } })),
+        true,
+      );
+      return finishArchive(calls.archiveWorkspaces, review, true);
     },
-    sidebar(search = "", recent = false) {
-      const rows = sidebarRows(view(), sessions(), queryClient.getQueryData<SessionEntries>(["attention-span", "sessions"]));
-      return (recent ? recentSessions(rows) : rows.filter((row) => matchesSession(row, search.toLowerCase()))).map(({ title, bucket, ci, unread, input, footer }) => ({
+    projectList(hidden: string[] = [], options: Partial<Filters> = {}) {
+      const rows = navigation();
+      const names = new Map(
+        Array.from(new Set(rows.map((r) => r.project)))
+          .sort()
+          .map((key) => [key, key]),
+      );
+      const refs = [...names.keys()].map((key) => ({ key, hostId: "local" }));
+      const filters = { ...emptyFilters, ...options };
+      const filtered = rows.filter((row) => matchesFilters(row, filters, row.project, row.project, "local"));
+      const { rest } = projectGroups(refs, names, rows, filtered, filters, { pins: [], hidden: Object.fromEntries(hidden.map((key) => [key, 1])) });
+      return rest.map((ref) => ref.key);
+    },
+    sidebar(search = "", recent = false, options: Partial<Filters> = {}) {
+      const rows = navigation().filter((row) => matchesFilters(row, { ...emptyFilters, text: search, ...options }, row.project, row.project, "local"));
+      return (recent ? recentWorkspaces(rows) : rows).map(({ title, bucket, check, state, footer, labels, tabs }) => ({
         title,
         bucket,
-        ci,
-        unread,
-        input,
+        check,
+        state,
+        labels,
+        tabs: tabs.map((t) => ({ title: t.title, state: t.state, refs: t.footer?.refs.map((r) => r.label) })),
         refs: footer?.refs.map((r) => r.label),
       }));
     },

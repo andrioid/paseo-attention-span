@@ -130,9 +130,9 @@ describe("session navigation", () => {
     for (const n of numbers) a.paseo.finished(key(n), { project: n === 8 ? "other" : "shop", dirty: n === 9 });
     await a.listSessions();
     await a.archiveMerged("shop");
-    expect(a.sidebar().map((row) => row.title)).toEqual(["On " + key(8), "On " + key(9)]);
+    expect(a.sidebar().map((row) => row.title)).toEqual(["b3", "b5"]);
     await a.archiveMerged();
-    expect(a.sidebar().map((row) => row.title)).toEqual(["On " + key(9)]);
+    expect(a.sidebar().map((row) => row.title)).toEqual(["b5"]);
   });
   it("WAI-07: a review stays off the list while I owe a reply and returns after dismissal", async () => {
     const request = conversationModel(key(2), me, [messageModel(bob, "@me which one?", new Date(Date.now() - 60000).toISOString())], { kind: "pr" });
@@ -152,19 +152,18 @@ describe("session navigation", () => {
     await a.tap(() => a.actions.itemActions(a.view(), a.sessions()).dismiss(card(a.view(), 50)!));
     expect(a.copyWaiting(id, "bob")).toContain("[PR 2]");
   });
-  it("NAV-03, NAV-08: a shared PR has two searchable conversations alongside my unlinked chat", async () => {
+  it("NAV-03, NAV-08: a shared PR appears once under the workspace title and a workspace without tabs remains reachable", async () => {
     const a = await app({ has: { live: { mine: [pr(1, { linkedIssues: [issue50] })], assigned: [issueModel(key(50))] } } });
     a.paseo.finished(key(1));
+    a.paseo.workspaces[0].title = "Build export";
+    a.paseo.workspaces.push({ id: "empty", name: "Notes", workspaceKind: "directory" });
     const agent = a.paseo.agents[0];
     agent.title = "Implement";
-    a.paseo.agents.push({ ...agent, id: "review", title: "Review" }, { id: "notes", title: "Notes", status: "idle" });
+    a.paseo.agents.push({ ...agent, id: "review", title: "Review" });
     await a.listSessions();
-    expect(a.sidebar("Issue 50").map((s) => s.title)).toEqual(["Implement", "Review"]);
-    expect(a.sidebar("#1").map((s) => s.refs)).toEqual([
-      ["50", "1"],
-      ["50", "1"],
-    ]);
-    expect(a.sidebar().map((s) => s.title)).toContain("Notes");
+    expect(a.sidebar("Issue 50").map((s) => s.title)).toEqual(["Build export"]);
+    expect(a.sidebar("#1").map((s) => s.refs)).toEqual([["50", "1"]]);
+    expect(a.sidebar().map((s) => s.title)).toEqual(["Build export", "Notes"]);
   });
   it("NAV-09, NAV-11: a finished result stays active until read while failing checks stay visible", async () => {
     const a = await app({ has: { live: { mine: [pr(1, { requested: [bob] }), pr(2, { checks: "failing" })] } } });
@@ -175,8 +174,8 @@ describe("session navigation", () => {
     agent.attentionReason = "finished";
     await a.listSessions();
     expect(a.sidebar()).toMatchObject([
-      { bucket: "active", unread: true },
-      { bucket: "active", ci: true },
+      { bucket: "active", state: "unread" },
+      { bucket: "active", check: "checks" },
     ]);
     agent.requiresAttention = false;
     await a.listSessions();
@@ -186,9 +185,10 @@ describe("session navigation", () => {
     const a = await app({ has: { live: { ended: [endedModel(key(7), me, { title: "PR 7", head: "b7", mergedAt: now, closedAt: now })] }, history: { merged: [merged(7)] } } });
     a.paseo.finished(key(7), { dirty: true });
     a.paseo.agents[0].lastUserMessageAt = now;
+    a.paseo.workspaces.push({ id: "oldspace", name: "Older", workspaceKind: "directory" }, { id: "readspace", name: "Just read", workspaceKind: "directory" });
     a.paseo.agents.push(
-      { id: "old", title: "Older", status: "running", updatedAt: now, lastUserMessageAt: "2025-01-01T00:00:00Z" },
-      { id: "read", title: "Just read", status: "idle", updatedAt: now },
+      { id: "old", workspaceId: "oldspace", title: "Older", status: "running", updatedAt: now, lastUserMessageAt: "2025-01-01T00:00:00Z" },
+      { id: "read", workspaceId: "readspace", title: "Just read", status: "idle", updatedAt: now },
     );
     await a.listSessions();
     expect(a.sidebar("", true)).toMatchObject([{ bucket: "merged" }, { title: "Older" }]);
@@ -202,4 +202,102 @@ describe("session navigation", () => {
     expect(a.copyWaiting(id, "bob")?.split("\n")).toEqual(expect.arrayContaining([expect.stringContaining("[PR 1]"), expect.stringContaining("[PR 2]")]));
     expect(a.copyWaiting(id, "bob", "PR 2")?.split("\n")).toEqual([expect.stringContaining("[PR 1]")]);
   });
+});
+
+describe("sidebar workspace management", () => {
+  it("NAV-16: project cleanup keeps dirty, newly busy, terminal and unrelated workspaces", async () => {
+    const a = await app({});
+    for (const n of [10, 11, 12, 13, 14]) a.paseo.finished(key(n), { dirty: n === 12, project: n === 13 ? "elsewhere" : "shop" });
+    const ids = a.paseo.workspaces.map((w) => w.id);
+    a.paseo.terminals.push({ id: "shell", workspaceId: ids[4], name: "dev" });
+    const args = { project: "shop", host: "local", ids };
+    const review = await a.calls.archiveWorkspaces({ ...args, archive: false });
+    expect(review.find((r) => r.id === ids[2])?.reason).toMatch(/uncommitted/);
+    expect(review.find((r) => r.id === ids[4])?.reason).toContain("dev");
+    a.paseo.agents[1].status = "running";
+    await a.calls.archiveWorkspaces({ ...args, archive: true });
+    await a.listSessions();
+    expect(a.sidebar().map((r) => r.title)).toEqual(["b3", "b5", "b7", "b9"]);
+  });
+  it("NAV-09, NAV-11: a read failure returns to Waiting and background work remains visible after a turn", async () => {
+    const a = await app({ has: { live: { mine: [pr(1, { requested: [bob] })] } } });
+    a.paseo.finished(key(1));
+    const agent = a.paseo.agents[0];
+    Object.assign(agent, { status: "error", requiresAttention: true, attentionReason: "error" });
+    await a.listSessions();
+    expect(a.sidebar()[0]).toMatchObject({ state: "failed", bucket: "active" });
+    agent.requiresAttention = false;
+    await a.listSessions();
+    expect(a.sidebar()[0]).toMatchObject({ state: "idle", bucket: "waiting" });
+    Object.assign(agent, { status: "idle", backgroundWork: { count: 1 }, requiresAttention: true, attentionReason: "finished" });
+    await a.listSessions();
+    expect(a.sidebar()[0]).toMatchObject({ state: "running", bucket: "active" });
+  });
+  it("NAV-09: a manual job asks for a start, not a failed check rerun", async () => {
+    const a = await app({ has: { live: { mine: [pr(1, { manualJob: { url: "https://ci.example/job" } })] } } });
+    const id = a.paseo.finished(key(1));
+    await a.listSessions();
+    expect(a.sidebar()[0].check).toBe("manual");
+    expect(a.footer(id)?.status).toBe("Start pipeline");
+  });
+});
+
+it("NAV-06, NAV-14: a message moves the project, a background update does not, and a hidden project remains available through its filter and Recent", async () => {
+  const a = await app({});
+  a.paseo.finished(key(1), { project: "api" });
+  a.paseo.finished(key(2), { project: "web" });
+  const [api, web] = a.paseo.agents;
+  web.lastUserMessageAt = "2026-02-02T10:00:00Z";
+  api.updatedAt = "2026-02-02T11:00:00Z";
+  await a.listSessions();
+  expect(a.projectList()).toEqual(["web", "api"]);
+  api.lastUserMessageAt = "2026-02-02T12:00:00Z";
+  await a.listSessions();
+  expect(a.projectList()).toEqual(["api", "web"]);
+  expect(a.projectList(["api"])).toEqual(["web"]);
+  expect(a.projectList(["api"], { projects: ["api"] })).toEqual(["api"]);
+  expect(a.sidebar("", true)[0].title).toBe("b1");
+});
+
+it("NAV-08, NAV-15: labels and status filter the same workspace across tabs and Recent", async () => {
+  const a = await app({});
+  a.paseo.finished(key(1));
+  a.paseo.workspaces[0].labels = ["Backend"];
+  const first = a.paseo.agents[0];
+  first.lastUserMessageAt = now;
+  first.status = "running";
+  a.paseo.agents.push({ ...first, id: "review", title: "Review", status: "idle", requiresAttention: true, attentionReason: "permission", lastUserMessageAt: null });
+  a.paseo.finished(key(2));
+  await a.listSessions();
+  const labels = ["frontend", "backend"];
+  expect(a.sidebar("", false, { labels })).toMatchObject([{ title: "b1", labels: ["Backend"], state: "input", tabs: [{ state: "running" }, { title: "Review", state: "input" }] }]);
+  expect(a.sidebar("", true, { labels, attention: true }).map((r) => r.title)).toEqual(["b1"]);
+  expect(a.sidebar("", false, { labels, agents: ["running"] }).map((r) => r.title)).toEqual(["b1"]);
+  expect(a.sidebar("", false, { labels: [""] }).map((r) => r.title)).toEqual(["b3"]);
+});
+
+it("NAV-16: a single archive asks before stopping a busy tab and retires the whole workspace", async () => {
+  const a = await app({});
+  a.paseo.finished(key(1));
+  const agent = a.paseo.agents[0];
+  a.paseo.agents.push({ ...agent, id: "sibling", title: "Code review" });
+  agent.status = "running";
+  const args = { project: "shop", host: "local", ids: [a.paseo.workspaces[0].id] };
+  const [review] = await a.calls.archiveWorkspaces({ ...args, archive: false });
+  expect(review.reason).toMatch(/Working/);
+  await a.calls.archiveWorkspaces({ ...args, archive: true, stop: review.busy });
+  await a.listSessions();
+  expect(a.sidebar()).toEqual([]);
+  expect((await a.paseo.api.agents.list()).entries).toEqual([]);
+});
+
+it("NAV-07, NAV-10, NAV-11: a workspace keeps its linked PR while another tab needs action and drives Recent", async () => {
+  const linked = "https://github.com/acme/shop/pull/1";
+  const a = await app({ has: { live: { mine: [pr(1, { url: linked, requested: [bob] }), pr(2, { checks: "failing" })] } } });
+  a.paseo.finished(key(1));
+  const space = a.paseo.workspaces[0];
+  space.githubRuntime = { pullRequest: { url: linked, number: 1 } };
+  a.paseo.agents.push({ ...startedAgent("review", key(2), "review", { title: "Review follow-up" }), workspaceId: space.id, lastUserMessageAt: now });
+  await a.listSessions();
+  expect(a.sidebar("", true)).toMatchObject([{ title: "b1", refs: ["1"], check: "checks", bucket: "active", tabs: [{ refs: ["1"] }, { title: "Review follow-up", refs: ["2"] }] }]);
 });

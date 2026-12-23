@@ -1,3 +1,4 @@
+import { archiveWorkspaces } from "./server/archive";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { checkoutRound } from "./server/tangled/checkout";
 import { ArchivedInPaseo } from "./server/archived";
@@ -95,6 +96,7 @@ export default function contribute(server: PluginServerContext) {
         .setMetadata({ [ACTION_AT]: new Date().toISOString() })
         .catch(() => {});
   });
+  server.handle(rpc.archiveWorkspaces, (request, { paseo }) => archiveWorkspaces(paseo, request, (keys, at) => ready(() => attention.acknowledge(keys, at))));
   server.handle(rpc.archiveSessions, ({ targets, confirm, terminals }, { paseo }) =>
     ready(() => attention.archive(paseo, targets, confirm, terminals)).then((outcome) => ({ ...outcome, view: shown(outcome.view) })),
   );

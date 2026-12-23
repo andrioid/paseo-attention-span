@@ -25,6 +25,7 @@ interface FooterText {
   title: string;
   // Why it's in Doing or Waiting, in its section's words.
   status: string;
+  check?: "checks" | "manual";
   // In Doing: the next move is mine.
   mine: boolean;
 }
@@ -84,7 +85,8 @@ function itemFooter(item: Item, session: AgentSummary): ChatFooter {
     repo: target.repo,
     refs: [refOf(item), ...(elsewhere ? [refOf(target)] : [])],
     title: item.title,
-    status: started ? "In progress" : SECTIONS[item.section].title,
+    check: item.ciFailing ? "checks" : item.section === "ci" || item.actions.includes("start_job") ? "manual" : undefined,
+    status: started ? "In progress" : item.section === "ci" && !item.ciFailing ? "Start pipeline" : SECTIONS[item.section].title,
     mine,
   };
 }

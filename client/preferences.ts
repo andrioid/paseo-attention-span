@@ -9,6 +9,7 @@ export const layoutSettings = defineSettings({
   version: 1,
   schema: z.object({
     recent: z.boolean().default(false),
+    hidden: z.record(z.string(), z.number()).default({}),
     pins: z.array(z.string()).default([]),
     expanded: z.record(z.string(), z.boolean()).default({}),
     visits: z.record(z.string(), z.number()).default({}),

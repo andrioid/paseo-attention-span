@@ -4,18 +4,26 @@ import { type AttentionView, type Item, type WaitingOn, waitingKey } from "../sh
 import { ago } from "../shared/format";
 import { copyRequests, outstanding, requestLabel } from "../shared/follow-up";
 import { waitingName } from "../shared/places";
-import { Button, CheckRow, TablerIcon, useCopy, useStyles } from "./ui";
+import { Avatar, Button, CheckRow, TablerIcon, useCopy, useStyles, useHover, tint } from "./ui";
 import { Dialog } from "./sheet";
 
-// Same destination from chat and from a session row [WAI-05, WAI-06].
+// Same destination from chat and from a workspace row [WAI-05, WAI-06].
 export function PersonWait({ item, view, open, compact }: { item: Item; view: AttentionView; open: () => void; compact: boolean }) {
   const styles = useStyles();
+  const { hover, hovered } = useHover();
+  const [focused, focus] = useState(false);
   const [selected, select] = useState<WaitingOn | "choose" | null>(null);
   const people = (item.waitingOn ?? []).filter((w) => !w.bot).sort((a, b) => a.since.localeCompare(b.since));
   if (!item.wait || !people.length) return null;
   const first = people[0];
   const reason = item.wait.reason ?? "reply";
-  const label = people.length > 1 ? people.length + (reason.endsWith("review") ? " reviewers" : " people") : waitingName(first, view.waiting) + " · " + reason;
+  const who = people.length > 1 ? people.length + (reason.endsWith("review") ? " reviewers" : " people") : waitingName(first, view.waiting);
+  const label = people.length > 1 ? who : who + " · " + reason;
+  const description = people.length > 1 ? label + " · " + people.map((w) => waitingName(w, view.waiting)).join(", ") + " · " + reason : label;
+  const duration = ago(first.since);
+  const { c } = styles;
+  const emphasis = focused || hovered;
+  const color = item.wait.tooLong ? c.statusWarning : emphasis ? c.foreground : c.foregroundMuted;
   const pick = (who: WaitingOn) => {
     if (who.team) {
       select(null);
@@ -25,20 +33,43 @@ export function PersonWait({ item, view, open, compact }: { item: Item; view: At
   return (
     <>
       <Pressable
+        {...hover}
         accessibilityRole="button"
-        accessibilityLabel={label + " · " + ago(first.since)}
+        accessibilityLabel={"Waiting on " + description + " · " + duration}
+        onFocus={() => focus(true)}
+        onBlur={() => focus(false)}
         onPress={() => (people.length === 1 ? pick(first) : select("choose"))}
-        style={[
+        style={({ pressed }) => [
           styles.row,
-          { alignSelf: "flex-start", gap: 4, maxWidth: "100%" },
-          !compact && { paddingHorizontal: 10, minHeight: 28, borderRadius: 16, borderWidth: 1, borderColor: styles.c.border },
+          {
+            cursor: "pointer",
+            alignSelf: compact ? "center" : "flex-start",
+            gap: 4,
+            maxWidth: "100%",
+            borderWidth: 1,
+            borderColor: focused ? c.foregroundMuted : hovered ? tint(c.foreground, 0.38) : compact ? tint(c.foreground, 0.19) : c.border,
+            backgroundColor: pressed ? tint(c.foreground, 0.15) : emphasis ? tint(c.foreground, 0.08) : "transparent",
+          },
+          compact ? { paddingHorizontal: 6, minHeight: styles.compact ? 30 : 23, borderRadius: 6 } : { paddingHorizontal: 10, minHeight: 28, borderRadius: 16 },
         ]}
       >
-        <Text style={[styles.muted, { flexShrink: 1 }]} numberOfLines={1}>
-          {label} ·
-        </Text>
-        {item.wait.tooLong ? <TablerIcon name="hourglass" size={12} color={styles.c.statusWarning} /> : null}
-        <Text style={[styles.muted, item.wait.tooLong && { color: styles.c.statusWarning }]}>{ago(first.since)}</Text>
+        {compact ? (
+          <>
+            <TablerIcon name="hourglass" size={14} color={color} />
+            {people.slice(0, 3).map((w) => (
+              <Avatar key={waitingKey(w)} url={w.avatarUrl} team={w.team} size={16} fallback={waitingName(w, view.waiting)} />
+            ))}
+            {people.length > 3 ? <Text style={styles.muted}>+{people.length - 3}</Text> : null}
+          </>
+        ) : (
+          <>
+            <Text style={[styles.muted, { flexShrink: 1 }]} numberOfLines={1}>
+              {label} ·
+            </Text>
+            {item.wait.tooLong ? <TablerIcon name="hourglass" size={12} color={color} /> : null}
+          </>
+        )}
+        <Text style={[styles.muted, compact && { lineHeight: 15 }, { color }]}>{duration}</Text>
       </Pressable>
       {selected === "choose" ? (
         <Dialog title="Waiting on" onClose={() => select(null)}>

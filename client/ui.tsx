@@ -3,7 +3,7 @@ import { copyText, Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { createContext, type ReactElement, type ReactNode, type RefObject, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Animated, Dimensions, Easing, Image, Platform, Pressable, type PressableProps, type StyleProp, Text, View, type ViewStyle } from "react-native";
 import { useAnimatedValue } from "./animated-value";
-import type { Chip } from "../shared/attention";
+import { type Chip, type Indicator, indicatorLabels } from "../shared/attention";
 import { HINT_GAP, type HintPlacement, hintPlacement } from "../shared/hint";
 import type { Help } from "../shared/hosts";
 import { ICONS, type IconName } from "./icons";
@@ -181,12 +181,42 @@ export function toneColor(styles: Styles, tone: Chip["tone"]): string {
 }
 
 // A state that matters, as a colored dot (or its icon) and text, explained on hover where it has a hint.
-export function Signal({ text, tone, icon, hint }: Chip) {
+// Paseo exposes the readable status colours but not the more saturated dot palette.
+const indicators = {
+  input: ["#b37824", "#db932e"],
+  failed: ["#f12e2f", "#f7796d"],
+  checks: ["#f12e2f", "#f7796d"],
+  running: ["#268ae0", "#5caaf6"],
+  unread: ["#299f51", "#35c264"],
+  manual: ["#b37824", "#db932e"],
+};
+export function StateIcon({ state, hint = indicatorLabels[state] }: { state: Indicator; hint?: string }) {
   const styles = useStyles();
-  const color = toneColor(styles, tone);
+  const color = indicators[state][styles.dark ? 1 : 0];
+  return (
+    <Hint text={hint} inline>
+      <View accessible accessibilityLabel={hint} style={{ width: 16, height: 18, alignItems: "center", justifyContent: "center" }}>
+        {state === "unread" ? (
+          <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: color }} />
+        ) : state === "running" ? (
+          <SpinningIcon name="running" size={14} color={color} spinning />
+        ) : state === "input" ? (
+          <View style={{ backgroundColor: color, width: 12, height: 12, borderRadius: 6, alignItems: "center", justifyContent: "center" }}>
+            <Text style={{ color: styles.c.surface0, fontSize: 10, lineHeight: 12, fontWeight: "800" }}>!</Text>
+          </View>
+        ) : (
+          <TablerIcon name={state} size={15} color={color} />
+        )}
+      </View>
+    </Hint>
+  );
+}
+export function Signal({ text, tone, icon, hint, indicator }: Chip) {
+  const styles = useStyles();
+  const color = indicator ? styles.c.foreground : toneColor(styles, tone);
   const signal = (
     <View style={[styles.row, { gap: 5 }]}>
-      {icon ? <TablerIcon name={icon} size={13} color={color} /> : <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: color }} />}
+      {indicator ? <StateIcon state={indicator} /> : icon ? <TablerIcon name={icon} size={13} color={color} /> : <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: color }} />}
       <Text style={{ color, fontSize: 12, fontWeight: "500" }}>{text}</Text>
     </View>
   );
@@ -300,10 +330,17 @@ export function Meta({ mark, lead, facts, chips }: { mark?: ReactNode; lead?: Re
   );
 }
 
-export function Avatar({ url, bot, team, size = 18 }: { url?: string; bot?: boolean; team?: boolean; size?: number }) {
+export function Avatar({ url, bot, team, size = 18, fallback }: { fallback?: string; url?: string; bot?: boolean; team?: boolean; size?: number }) {
   const styles = useStyles();
-  if (bot || !url) return <TablerIcon name={bot ? "bot" : team ? "team" : "issue"} size={size} />;
-  return <Image source={{ uri: url }} style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: styles.c.surface2 }} />;
+  const [failed, setFailed] = useState<string>();
+  if (!bot && !team && fallback && (!url || url === failed))
+    return (
+      <Text style={{ width: size, height: size, lineHeight: size, textAlign: "center", fontSize: size * 0.68, borderRadius: size / 2, backgroundColor: styles.c.surface2, color: styles.c.foreground }}>
+        {fallback[0]?.toUpperCase()}
+      </Text>
+    );
+  if (bot || !url || failed === url) return <TablerIcon name={bot ? "bot" : team ? "team" : "issue"} size={size} />;
+  return <Image onError={() => setFailed(url)} source={{ uri: url }} style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: styles.c.surface2 }} />;
 }
 
 // ghost: no background until hovered or pressed, for secondary icons on every row.

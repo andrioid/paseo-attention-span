@@ -9,6 +9,7 @@ export interface PaseoAgentEntry {
   archivedAt?: string | null;
   status: string;
   requiresAttention?: boolean;
+  backgroundWork?: { count: number; runningCount?: number } | null;
   attentionReason?: string | null;
   title?: string | null;
   workspaceId?: string | null;
@@ -83,7 +84,7 @@ export function linkedSessions(labelled: AgentSummary[], agents: PaseoAgentEntry
     keys.add(agent.itemKey.toLowerCase());
     items.set(agent.workspaceId, keys);
   }
-  const itemOf = new Map<string, string>();
+  const itemOf = new Map<string, { itemKey: string; inheritedItem: boolean }>();
   for (const workspace of workspaces) {
     if (workspace.archivingAt) continue;
     const pr = workspace.githubRuntime?.pullRequest;
@@ -94,17 +95,19 @@ export function linkedSessions(labelled: AgentSummary[], agents: PaseoAgentEntry
     const branch = workspace.gitRuntime?.currentBranch;
     const closed = worktree && !shared && repo && branch ? branches.get(branchKey(repo, branch)) : undefined;
     const key = linked ?? (shared?.size === 1 ? [...shared][0] : null) ?? closed ?? null;
-    if (key) itemOf.set(workspace.id, key);
+    if (key) itemOf.set(workspace.id, { itemKey: key, inheritedItem: !linked && !closed });
   }
   return agents.flatMap((agent) => {
-    const itemKey = agent.workspaceId ? itemOf.get(agent.workspaceId) : undefined;
-    if (!itemKey || known.has(agent.id) || agent.archivedAt || agent.labels?.[PARENT_AGENT_LABEL]) return [];
+    const link = agent.workspaceId ? itemOf.get(agent.workspaceId) : undefined;
+    if (!link || known.has(agent.id) || agent.archivedAt || agent.labels?.[PARENT_AGENT_LABEL]) return [];
     return [
       {
         id: agent.id,
-        itemKey,
+        ...link,
         status: agent.status,
         requiresAttention: !!agent.requiresAttention,
+        attentionReason: agent.attentionReason,
+        backgroundWork: agent.backgroundWork ?? undefined,
         title: agent.title ?? null,
         workspaceId: agent.workspaceId ?? null,
         lastActivityAt: agent.updatedAt ?? null,

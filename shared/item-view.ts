@@ -7,7 +7,7 @@ import {
   can,
   type Chip,
   type FailingChecks,
-  isWorking,
+  agentState,
   type Item,
   looseSessions,
   type NextUpIssue,
@@ -34,9 +34,11 @@ import { doingCount, finishText } from "./wrap-up";
 
 // A session's state, as a chip on its card: needing me beats working [ATT-07].
 export function sessionSignal(agent: AgentSummary): Chip {
-  if (agent.requiresAttention) return { text: "agent needs you", tone: "warn" };
-  if (isWorking(agent)) return { text: "agent working", tone: "good" };
-  if (agent.status === "error") return { text: "agent failed", tone: "bad" };
+  const indicator = agentState(agent);
+  if (indicator === "input") return { text: "agent needs you", tone: "warn", indicator };
+  if (indicator === "failed") return { text: "agent failed", tone: "bad", indicator };
+  if (indicator === "running") return { text: "agent working", tone: "neutral", indicator };
+  if (indicator === "unread") return { text: "unread result", tone: "neutral", indicator };
   return { text: "agent idle", tone: "neutral" };
 }
 

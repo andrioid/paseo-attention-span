@@ -23,7 +23,7 @@ import { CodeRepoPicker, SessionOptions } from "./pickers";
 import { usePlaces, ViewPlaces } from "./places";
 import { useSessions } from "./sessions";
 import { useWrapSheets, type WrapSheetProps } from "./wrap-up";
-import { mix, StylesProvider, TablerIcon, toneColor, useStyles } from "./ui";
+import { StateIcon, mix, tint, useHover, StylesProvider, TablerIcon, toneColor, useStyles } from "./ui";
 
 // At the bottom of a session's chat: the item it works on and why it's there, opening its card's sheet [SES-12].
 export function ChatFooter({ theme, layout, agentId }: PluginChatFooterItemProps) {
@@ -94,11 +94,26 @@ export function SessionUndo({ act }: { act: ReturnType<typeof useItemActions> })
   ));
 }
 
-const PillContext = createContext<{ view: AttentionView; sidebar: boolean; onInspect?: () => void } | null>(null);
+type SidebarLayout = (button: ReactNode, wait: ReactNode) => ReactNode;
+const PillContext = createContext<{ view: AttentionView; sidebar?: SidebarLayout; onInspect?: () => void } | null>(null);
 // Chat and sidebar share a single reference control and card, independent of the selected session [NAV-10].
-export function SessionPill({ footer, actions, view, act, onInspect }: { footer: Shown; actions: Actions; view: AttentionView; act: ReturnType<typeof useItemActions>; onInspect?: () => void }) {
+export function SessionPill({
+  footer,
+  actions,
+  view,
+  act,
+  onInspect,
+  children,
+}: {
+  children?: SidebarLayout;
+  footer: Shown;
+  actions: Actions;
+  view: AttentionView;
+  act: ReturnType<typeof useItemActions>;
+  onInspect?: () => void;
+}) {
   return (
-    <PillContext.Provider value={{ view, sidebar: !!onInspect, onInspect }}>
+    <PillContext.Provider value={{ view, sidebar: children, onInspect }}>
       {footer.started ? (
         <StartedPill
           footer={footer}
@@ -211,15 +226,36 @@ function ItemPill({ footer, marks, onOpen, children }: { footer: Shown; marks: C
   const refs = footer.refs;
   const [width, setWidth] = useState(0);
   const person = !!footer.item?.wait && footer.item.waitingOn?.some((w) => !w.bot);
-  const short = sidebar || (width > 0 && width < (person ? 490 : 320));
-  const color = mine ? styles.c.foreground : styles.c.foregroundMuted;
+  const short = !!sidebar || (width > 0 && width < (person ? 490 : 320));
+  const { hover, hovered } = useHover();
+  const [focused, focus] = useState(false);
+  const color = sidebar || mine ? styles.c.foreground : styles.c.foregroundMuted;
   const pill = (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`Details for ${refs.map((ref) => `${ref.kind === "pr" ? pr : "issue"} ${ref.label}`).join(", ")}: ${title}`}
       onPress={inspect}
-      style={({ pressed }) => [sidebar ? { ...styles.row, gap: 6, paddingVertical: 3 } : PILL, { borderColor: styles.c.border, flexShrink: 1, minWidth: 0, opacity: pressed ? 0.8 : 1 }]}
+      {...hover}
+      onFocus={() => focus(true)}
+      onBlur={() => focus(false)}
+      style={({ pressed }) => [
+        sidebar
+          ? {
+              ...styles.row,
+              cursor: "pointer",
+              gap: 6,
+              paddingVertical: 3,
+              paddingHorizontal: 6,
+              borderRadius: 6,
+              borderWidth: 1,
+              borderColor: focused ? styles.c.foregroundMuted : hovered ? tint(styles.c.foreground, 0.3) : "transparent",
+              backgroundColor: tint(styles.c.foreground, pressed ? 0.25 : hovered || focused ? 0.16 : 0.08),
+            }
+          : { ...PILL, borderColor: styles.c.border },
+        { flexShrink: sidebar ? 0 : 1, minWidth: 0, opacity: pressed ? 0.8 : 1 },
+      ]}
     >
+      {footer.check ? <StateIcon state={footer.check} /> : null}
       {refs.map((ref, at) => {
         const mark = marks[at];
         return (
@@ -242,14 +278,12 @@ function ItemPill({ footer, marks, onOpen, children }: { footer: Shown; marks: C
       {!sidebar ? <TablerIcon name="chevronRight" size={14} color={styles.c.foregroundMuted} /> : null}
     </Pressable>
   );
-  const wait = person && footer.item ? <PersonWait item={footer.item} view={view} open={inspect} compact={sidebar} /> : null;
+
+  const wait = person && footer.item ? <PersonWait item={footer.item} view={view} open={inspect} compact={!!sidebar} /> : null;
   return (
     <>
       {sidebar ? (
-        <>
-          {pill}
-          {wait ? <View style={{ width: "100%", paddingLeft: 19 }}>{wait}</View> : null}
-        </>
+        sidebar(pill, wait)
       ) : (
         <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={styles.wrap}>
           {pill}

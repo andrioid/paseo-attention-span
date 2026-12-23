@@ -26,40 +26,20 @@ const TABS: { tab: Tab; label: string }[] = [
 
 // Settings → Plugins → Attention Span, in three tabs: Sources, each place my work comes from once, with what it shows, Next
 // up and its code; General, my own preferences; Accounts, the tools it reads each host through. A broken connection is
-// above them all, and nothing is while everything works. All of it is saved to config.json [SET-02, SET-03, SRC-02, SRC-07,
+// above them all, and nothing is while everything works. The footer preference is device-local [SET-02, SET-03, SRC-02, SRC-07,
 // NXT-04, NXT-16, SES-01, SES-07].
 export function CoverageSettings({ theme, layout }: PluginSurfaceProps) {
   return (
     <StylesProvider theme={theme} compact={layout.compact}>
       <ViewPlaces>
-        <NavigationSettings />
         <Coverage />
       </ViewPlaces>
     </StylesProvider>
   );
 }
 
-function NavigationSettings() {
-  const prefs = useSettings(display);
-  return (
-    <SettingsSection title="Navigation">
-      <SettingsCard>
-        <SettingsRow label="Attention sidebar" hint="Choose Attention Span or Default in Settings → Sidebar → Sidebar view." />
-        {prefs.status === "ready" ? (
-          <SettingsSwitch
-            label="Show Attention chat footer"
-            value={prefs.values.footer}
-            disabled={prefs.saving}
-            onValueChange={(footer) => void prefs.save({ ...prefs.values, footer }, prefs.revision)}
-          />
-        ) : null}
-        {prefs.saveError || prefs.status === "error" || prefs.status === "invalid" ? <SettingsRow label="Couldn’t load or save display settings" /> : null}
-      </SettingsCard>
-    </SettingsSection>
-  );
-}
-
 function Coverage() {
+  const prefs = useSettings(display);
   const styles = useStyles();
   const queryClient = useQueryClient();
   const fetchCoverage = useRpc(rpc.getCoverage);
@@ -74,11 +54,26 @@ function Coverage() {
   const [tab, setTab] = useState<Tab>("sources");
   const [page, setPage] = useState<SourcesPage>(null);
 
+  const footerSetting = (
+    <>
+      {prefs.status === "ready" ? (
+        <SettingsSwitch
+          label="Show Attention chat footer"
+          value={prefs.values.footer}
+          disabled={prefs.saving}
+          onValueChange={(footer) => void prefs.save({ ...prefs.values, footer }, prefs.revision)}
+        />
+      ) : null}
+      {prefs.saveError || prefs.status === "error" || prefs.status === "invalid" ? <SettingsRow label="Couldn’t load or save the chat footer preference" /> : null}
+    </>
+  );
+
   if (!coverage.data)
     return (
       <SettingsSection title="General">
         <SettingsCard>
           <SettingsRow label={coverage.error ? "Couldn't read the settings" : "Loading…"} error={coverage.error ? coverage.error.message : null} />
+          {coverage.error ? footerSetting : null}
         </SettingsCard>
       </SettingsSection>
     );
@@ -90,6 +85,7 @@ function Coverage() {
       <SettingsSection title="General">
         <SettingsCard>
           <SettingsRow label="config.json can't be read" hint="Fix the file by hand. Nothing here overwrites it." error={config.error} />
+          {footerSetting}
         </SettingsCard>
       </SettingsSection>
     );
@@ -147,6 +143,7 @@ function Coverage() {
                 disabled={saving}
                 onValueChange={(on) => void does(null, () => save.onlyQuestionsWait(on))}
               />
+              {footerSetting}
             </SettingsCard>
           </SettingsSection>
           <SessionProfiles chosen={config.profiles} disabled={saving} onChange={(role, profileId) => void does(null, () => save.profile(role, profileId))} />

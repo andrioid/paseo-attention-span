@@ -179,8 +179,11 @@ type PrFacts = ReturnType<typeof prState>;
 // A PR's chips in order, as [when, chip]: the item's from my stack's bottom PR, and each sub-row's [ATT-04, UPS-07].
 type ChipFacts = { pr: Change; s: PrFacts; base: string; now: Date; section?: SectionId; rulesBlocked?: boolean; own?: boolean };
 type ChipRule = [when: (c: ChipFacts) => boolean, chip: Chip | ((c: ChipFacts) => Chip)];
-const CI_FAILING: ChipRule = [({ s }) => s.ciFailing, chip("CI failing", "bad")];
-const MANUAL_JOB: ChipRule = [({ s }) => s.manualJob && !s.ciFailing, ({ s }) => (s.missing ? chip("required pipeline hasn't run", "warn") : chip("manual job to start", "warn"))];
+const CI_FAILING: ChipRule = [({ s }) => s.ciFailing, { ...chip("CI failing", "bad"), indicator: "checks" as const }];
+const MANUAL_JOB: ChipRule = [
+  ({ s }) => s.manualJob && !s.ciFailing,
+  ({ s }) => ({ ...chip(s.missing ? "required pipeline hasn't run" : "manual job to start", "warn"), indicator: "manual" as const }),
+];
 const CONFLICTS: ChipRule = [({ s }) => s.conflicts, chip("conflicts", "bad")];
 const BEHIND: ChipRule = [({ s }) => !!s.behindBy, ({ s, base }) => behindChip(s.behindBy, base)];
 const REBASING: ChipRule = [({ pr }) => !!pr.rebasing, chip("rebasing")];
@@ -201,7 +204,7 @@ const PR_CHIPS: ChipRule[] = [
   // One CI chip at most: failing, a job to start by hand, running, optional checks failing, or passed once it may merge, where something ran [PRS-14].
   CI_FAILING,
   MANUAL_JOB,
-  [({ s }) => s.ciPending, chip("CI running", "warn")],
+  [({ s }) => s.ciPending, chip("CI running")],
   [({ s }) => s.optionalFailing && !s.ciPending, chip("optional checks failing", "warn")],
   [
     ({ pr, s, section }) => section === "ready" && !s.unknown && !s.updateFirst && !s.ciFailing && !s.ciPending && !s.optionalFailing && !pr.nothingRan,
@@ -360,7 +363,10 @@ export function classify({ data, config, now, untold }: ClassifyInput): Attentio
     return {
       section: waiting ? "reply" : stack[0].assignedForReview ? "assigned_pr" : "review",
       actions: waiting ? [...replyActions(waiting), "review"] : ["review"],
-      chips: [...(stack.some((pr) => pr.askedAgain) ? [chip("review again")] : []), ...(stack.some((pr) => state(pr).ciFailing) ? [chip("CI failing", "bad")] : [])],
+      chips: [
+        ...(stack.some((pr) => pr.askedAgain) ? [chip("review again")] : []),
+        ...(stack.some((pr) => state(pr).ciFailing) ? [{ ...chip("CI failing", "bad"), indicator: "checks" as const }] : []),
+      ],
       person: waiting ?? author(stack[0].author, pushedAt),
       othersActivityAt: latest(...stack.map((pr) => state(pr).othersActivityAt), ...stack.map((pr) => pr.askedAgain?.since), pushedAt, waiting?.since),
     };
