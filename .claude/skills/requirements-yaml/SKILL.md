@@ -1,27 +1,53 @@
 ---
 name: requirements-yaml
-description: Author, edit, and review a project's requirements.yaml in the compact requirements-yaml format — one line per requirement, grouped into functional / non_functional / deferred plus optional goals / non_goals lists, domain sections, and a docs map of supporting references. Use when creating or maintaining a requirements.yaml, adding or revising requirements, or checking that a requirements file follows the format.
-version: 0.9.1
+description: Author, edit, and review scoped requirements.yaml files with inherited constraints and cross-project references — one line per requirement, grouped into functional / non_functional / deferred plus optional goals / non_goals lists, domain sections, and a docs map of supporting references. Use when creating or maintaining a requirements.yaml, adding or revising requirements, or checking that a requirements file follows the format.
+version: 0.11.0
 ---
 
 # requirements-yaml
 
-A compact requirements format: one file, one line per requirement. A convention,
-not a gate — nothing enforces it; you do.
+Write one line per requirement. The checker verifies structure. Review intent yourself.
 
-## Changing the file
+## Scope and authority
 
-- **Mechanical edits** — formatting, quoting, `roles`/`docs` sync, removing a
-  legacy `; verified when ` clause: apply freely.
-- **Requested changes** — the user asked for it: write it and show the diff.
-- **Unrequested changes to meaning** — e.g. a requirement bug found while
-  building: apply it and call it out by ID in your reply or PR; review happens
-  at commit.
-- **Never** weaken or remove a requirement to make code pass.
-- **Never** write, infer, or reword `goals` / `non_goals` — see **Goals and
-  non-goals**.
+Start at the selected directory or current working directory. Find the Git root,
+or outside Git the highest ancestor with requirements.yaml. Read every file on
+the path down to the selected directory. Manage that subtree, including
+descendants. Files add goals, boundaries, roles, docs and requirements. Never
+override or weaken inherited rules. Flag contradictions. Package dependencies
+do not imply inheritance. Shared capabilities may require different work in
+each app. Apply relevant constraints wherever code changes.
 
-A project's AGENTS.md may tighten this.
+Explicit instructions authorize the stated work. Judge specification edits by
+which scopes they affect, including every subtree that inherits a shared rule.
+Mechanical changes such as typo fixes may touch any relevant file if they
+preserve meaning and applicability.
+
+Authoring and discovery may change meaning within the requested task and scope.
+During implementation, make only requested semantic edits and report them.
+Before changing meaning beyond the authorized task or scope, explain the intent
+and affected scopes and wait for approval. Approval covers that decision without
+requiring a second review of the wording. Show the resulting diff. Never weaken
+or remove requirements to make code pass.
+
+## Includes
+
+Use an optional non-empty `includes` list to split a specification or reuse
+standards. For example, `includes: [accounts.yaml, standards/tech.yaml]` can
+be the entire file. Resolve explicit paths relative to the declaring file.
+Use forward slashes and stay inside the project, even through symlinks.
+Reject globs, absolute paths, URLs, missing files and include cycles.
+
+Follow includes recursively for every applicable `requirements.yaml`. All
+sections apply in the consuming scope and its descendants. Count a source
+once per scope even when reached by several paths. Only `requirements.yaml`
+also starts a directory scope of its own. Preserve IDs and move reference
+sources with their declarations. Adjust doc paths to preserve their targets.
+
+Before editing shared content, check every consuming entry point and its
+descendants. Use `resolve ID` for the source and `consumers` list. For files
+without IDs follow incoming includes back to all entry points. Seek approval
+for semantic impact beyond the authorized scope.
 
 ## Line grammar
 
@@ -33,18 +59,20 @@ A project's AGENTS.md may tighten this.
   start with the verb; the heading already says "I can".
 - **so that** — why it matters.
 - One line, ending in a period; `; ` tight, no space before the `;`.
-- Quote the value only if it contains `: ` or starts with a YAML indicator
+- Quote the value if it contains `: ` or ` #` or starts with a YAML indicator
   (`- ? : , [ ] { } # & * ! | > ' " % @` or backtick).
 
-## Ability, not implementation
+## Capability and value
 
-The line states only **what** must be possible and **why**. No technologies,
-protocols, components, endpoints, data models, algorithms, UI controls, internal
-sequences, test methods, or deployment choices; no limits, thresholds, edge cases,
-or acceptance criteria — those live in design docs, specs, tests, and code.
+Functional lines answer what a role can accomplish and what value that brings.
+Roles include people, developers, software and automated processes. Keep both
+clauses independent of implementation. Could materially different solutions
+satisfy this unchanged? Move mechanisms, UI controls and test procedures out.
 
-Test: could materially different implementations satisfy this line unchanged? If
-not, raise the wording one level.
+Non-functional lines state qualities or constraints and why they matter.
+Explicitly mandated languages, protocols, frameworks and standards belong here.
+Never invent a mandate or infer one merely from existing code. Keep detailed
+design, acceptance procedures and edge cases in docs, specs or tests.
 
 ## Structure
 
@@ -54,6 +82,7 @@ goals:                          # optional — the distilled vision
   - <one-line goal…>
 non_goals:                      # optional — boundaries, not roadmap
   - <one-line boundary…>
+includes: [requirements.tech.yaml]  # optional, relative to this file
 roles:                          # optional — actors named in role headings
   <role>: <who they are and their authority>
 functional:
@@ -66,11 +95,15 @@ non_functional:
 deferred:
   <area>:
     "[deferred] <ID>": <future…>; so that <value>.
+references:
+  <local ID>: [<related ID>, <another ID>]
 docs:                           # optional; last — filename -> when to read it
   <filename>: <what it is, and when to read it>
 ```
 
-- `functional` + `non_functional` are core; the rest are optional.
+- Include only needed sections, at least one per file. A child may contain
+  only non-functional requirements or docs. Prefer explicit YAML over anchors
+  and aliases. The checker limits alias expansion.
 - A project may add top-level **domain sections** with the `non_functional` shape
   (`group → {ID: line}`).
 - Order is presentational; by convention `goals`/`non_goals` first, `docs` last.
@@ -83,10 +116,10 @@ Plain one-line YAML list items — no IDs, roles, `so that`, or `[?]`. `goals` a
 the vision the requirements serve; `non_goals` are boundaries the project will
 never cross. `non_goals` is *not ever*; `deferred` is *not yet*.
 
-Both belong to the human — they are how the human steers the project. An agent
-never writes, infers, or rewords an entry. It records one only when the human
-dictates it, word for word, and suggests candidates only when the human asks — in
-conversation, never in the file. With none dictated, the section stays absent.
+The human owns both lists. Record entries the human supplies for adoption.
+When asked, draft or refine wording in conversation and wait for human approval
+before putting it in the specification. Never infer goals or non-goals from
+code. Leave the sections absent until the human supplies or approves entries.
 
 ## Roles
 
@@ -96,21 +129,29 @@ roles are non-obvious or differ in authority; keep it in sync with the headings.
 
 ## Docs
 
-Keys are repo-relative paths or URLs; values say what the document is and when to
+Resolve paths relative to their declaring file, even when inherited. A leading
+slash selects the repository root. URLs remain unchanged. The values say what the document is and when to
 read it (`docs/glossary.md: the ubiquitous language — read before naming
 anything.`). Read listed docs before adding to an area they cover.
 
 ## IDs
 
-`PREFIX-NN`, uppercase, zero-padded (`ACC-01`), unique across the file. Stable
-forever — never renumber or reuse. Infer prefixes from existing IDs. Deferred IDs
+`PREFIX-NN`, uppercase, zero-padded (`ACC-01`), unique across the repository. Stable
+forever — never renumber or reuse. Check the global index and known historical IDs before allocation. Deferred IDs
 are quoted and prefixed: `"[deferred] PAY-01"`.
+
+## References
+
+Use an optional references map. Keys must be IDs declared in this file. Values
+are non-empty lists of related global IDs. Use bare IDs even for deferred items.
+Read direct links and relevant reverse links. Follow deeper links as needed,
+tracking visited IDs. Cycles are allowed. A link neither imports a whole file
+nor grants implementation or editing permission.
 
 ## Traceability
 
-The file is status-free — no `done:`/`status:` keys. Cite the ID in the test that
-proves it and in the implementing commit or PR; `git grep <ID>` then shows
-coverage.
+Keep status outside YAML. Cite the ID in the relevant test or check and in
+any implementing commit or PR. Verify satisfaction separately.
 
 ## `[?]` — unconfirmed
 
@@ -122,27 +163,26 @@ BIL-01: charge a saved card on renewal; so that [?] subscriptions continue witho
 
 Expected in discovered drafts; a settled file has none left.
 
-## Checking (the sensor)
+## Checking
 
-`scripts/check.mjs` (bundled with this skill) is read-only: it reports where the
-file and the codebase disagree, never edits either.
+Run the bundled script from the project using its installed skill path outside
+`node_modules`. Use Node 22.18+ on the 22.x line or Node 24+.
 
 ```
-node .claude/skills/requirements-yaml/scripts/check.mjs [requirements.yaml] [--json] [--no-coverage]
+node <skill>/scripts/check.mts check [dir] [--strict] [--include-inherited] [--no-coverage]
+node <skill>/scripts/check.mts effective [dir]
+node <skill>/scripts/check.mts resolve ID
+node <skill>/scripts/check.mts references ID
+node <skill>/scripts/check.mts migrate-docs [dir]
 ```
 
-| Finding | Kind | Meaning / action |
-|---|---|---|
-| `DUPLICATE-ID` | integrity — exits non-zero | Two lines share an ID; YAML keeps one. Fix first. |
-| grammar codes | advisory | Missing `; so that `, no final period, "I can" under a role heading, `LEGACY-VERIFIED-WHEN`. |
-| `ROLE-UNDEFINED` / `ROLE-UNUSED` | advisory | `roles` map and headings disagree. |
-| `UNCOVERED` | coverage | Non-deferred ID no code cites: build it or cite it. |
-| `DANGLING` | coverage | ID cited in code but absent from the file. |
-| `DEFERRED-CITED` | coverage | A deferred ID is cited — it should not be built. |
-
-Coverage scans tracked and untracked files (honoring `.gitignore`), excluding
-`*.md` — a prose mention proves nothing. The sensor also counts unresolved `[?]`.
-It checks shape, not quality; without node or git, use `git grep <ID>`.
+All support --json. Only migrate-docs with explicit --apply writes files.
+Preview and review first. Check reports global integrity errors and scoped
+warnings. Strict mode also fails on warnings. UNCITED and unconfirmed rationale
+are informational. UNKNOWN-ID and DEFERRED-CITED warrant investigation.
+Citation scans use Git and include nonignored untracked code. References never
+count. Without tooling, walk ancestors, inspect repository files for IDs and
+search code manually. Review semantics independently.
 
 ## Companion skills
 
@@ -153,9 +193,9 @@ It checks shape, not quality; without node or git, use `git grep <ID>`.
 
 Vendor these into the repo root from the tag matching this skill's version:
 
-- `https://raw.githubusercontent.com/andrioid/requirements-yaml/v0.9.1/requirements.template.yaml`
+- `https://raw.githubusercontent.com/andrioid/requirements-yaml/v0.11.0/requirements.template.yaml`
   — save as `requirements.yaml`, keep its header.
-- `https://raw.githubusercontent.com/andrioid/requirements-yaml/v0.9.1/requirements.schema.json`
+- `https://raw.githubusercontent.com/andrioid/requirements-yaml/v0.11.0/requirements.schema.json`
   — optional editor aid for structure only; this skill stays authoritative.
 
 Offline, the Structure skeleton above is enough to hand-build a starter.
@@ -167,17 +207,16 @@ Offline, the Structure skeleton above is enough to hand-build a starter.
    `goals` and `non_goals`.
 2. Draft from what the user gave (pitch, README, conversation); ask only for gaps.
    Fill in this order:
-   - `goals` / `non_goals` — ask the human; record only what they dictate.
+   - `goals` / `non_goals` — ask the human; record only supplied or approved entries.
    - `roles` — only if actors differ in authority.
-   - `functional` areas — `snake_case`, one prefix each (`accounts` → `ACC`), from `01`.
+   - `functional` areas — `snake_case`, one prefix each (`accounts` → `ACC`), starting with an unused ID.
    - Requirements per area. Rationale the user stated is settled; rationale you
      supplied gets `[?]`.
    - `non_functional` — ask about security, performance, and privacy; they are
      the easiest to miss.
    - `deferred` — whatever the user called "later".
    - `docs` — only documents that exist.
-3. Run the sensor. Every ID will be `UNCOVERED`; that is the build worklist for
-   **requirements-implement**.
+3. Run the checker. Review findings before handing off to **requirements-implement**.
 
 ## Versioning
 
