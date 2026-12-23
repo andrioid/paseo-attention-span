@@ -1,5 +1,4 @@
-import { display } from "./preferences";
-import { useSettings, type PluginScreenProps } from "@getpaseo/plugin/client";
+import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
@@ -231,7 +230,6 @@ function AttentionList({
       </View>
       <FeedLine feed={feed} setup={failing ? setup.data : undefined} />
       <UpdateNotice />
-      {!view.fixture && !view.newHost ? <NavigationNotice openSettings={openSettings} /> : null}
       <HostNotice of={view.newHost} busy={act.busy.has("host")} onGotIt={act.gotItHost} openSettings={openSettings} />
 
       {act.undoable.map((row) => (
@@ -344,31 +342,6 @@ function AttentionList({
       {act.options ? <SessionOptions spec={act.options} config={view.config} onStart={act.startWithChoice} onClose={act.closeOptions} /> : null}
       {act.placing ? <CodeRepoPicker placing={act.placing} onPick={act.place} onClose={act.cancelPlacing} /> : null}
     </ScrollView>
-  );
-}
-
-function NavigationNotice({ openSettings }: { openSettings?: () => void }) {
-  const prefs = useSettings(display);
-  const styles = useStyles();
-  if (prefs.status !== "ready" || prefs.values.introduced) return null;
-  const done = () => {
-    void prefs.save({ ...prefs.values, introduced: true }, prefs.revision);
-  };
-  return (
-    <View style={[styles.card, styles.wrap, { padding: 12 }]}>
-      <Text style={[styles.text, { flex: 1, flexBasis: 220 }]}>Choose Attention Span in Settings → Sidebar → Sidebar view. You can turn off the chat footer separately.</Text>
-      <Button label="Got it" variant="calm" disabled={prefs.saving} onPress={done} />
-      {openSettings ? (
-        <Button
-          label="Settings"
-          variant="ghost"
-          onPress={() => {
-            done();
-            openSettings();
-          }}
-        />
-      ) : null}
-    </View>
   );
 }
 

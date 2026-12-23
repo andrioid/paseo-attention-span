@@ -1,12 +1,12 @@
 import { display } from "./preferences";
 import { PersonWait } from "./person-wait";
-import { ACTION_AT, mergedItem } from "../shared/sidebar";
-import { usePaseo, useSettings, type PluginChatFooterItemProps } from "@getpaseo/plugin/client";
+
+import { useSettings, type PluginChatFooterItemProps } from "@getpaseo/plugin/client";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, type ReactNode, useEffect, useId, useState, useSyncExternalStore } from "react";
 import { Animated, Easing, Pressable, Text, View } from "react-native";
 import { type AttentionView, type Item, type NextUpIssue, type WrapItem } from "../shared/attention";
-import { type ChatFooter as Shown, chatFooter } from "../shared/chat-footer";
+import { mergedItem, type ChatFooter as Shown, chatFooter } from "../shared/chat-footer";
 import type { StartedIssue } from "../shared/in-progress";
 import { waitChips } from "../shared/item-view";
 import { wordsAt } from "../shared/systems";
@@ -23,7 +23,7 @@ import { CodeRepoPicker, SessionOptions } from "./pickers";
 import { usePlaces, ViewPlaces } from "./places";
 import { useSessions } from "./sessions";
 import { useWrapSheets, type WrapSheetProps } from "./wrap-up";
-import { StateIcon, mix, tint, useHover, StylesProvider, TablerIcon, toneColor, useStyles } from "./ui";
+import { StateIcon, mix, StylesProvider, TablerIcon, toneColor, useStyles } from "./ui";
 
 // At the bottom of a session's chat: the item it works on and why it's there, opening its card's sheet [SES-12].
 export function ChatFooter({ theme, layout, agentId }: PluginChatFooterItemProps) {
@@ -50,7 +50,7 @@ function Footer({ agentId }: { agentId: string }) {
   // The view as the app holds it; one footer follows the server's changes for them all.
   const view = useView();
   const sessions = useSessions(view.data);
-  const act = useSessionActions(view, agentId);
+  const act = useItemActions(view);
   const footer = view.data && sessions.data ? chatFooter(view.data, sessions.data, agentId) : null;
   const actions = view.data && sessions.data ? act.itemActions(view.data, sessions.data) : null;
   return (
@@ -68,19 +68,7 @@ function Footer({ agentId }: { agentId: string }) {
   );
 }
 
-// A successful action belongs to the session that opened the sheet, even when another chat is selected.
-export function useSessionActions(view: { data?: AttentionView }, agentId?: string) {
-  const paseo = usePaseo();
-  return useItemActions(view, undefined, () => {
-    if (agentId && !view.data?.fixture)
-      void paseo.agents
-        .ref(agentId)
-        .setMetadata({ [ACTION_AT]: new Date().toISOString() })
-        .catch(() => {});
-  });
-}
-
-export function SessionUndo({ act }: { act: ReturnType<typeof useItemActions> }) {
+function SessionUndo({ act }: { act: ReturnType<typeof useItemActions> }) {
   const styles = useStyles();
   return act.undoable.map((row) => (
     <View key={row.id} style={[styles.row, { gap: 6 }]}>
@@ -94,26 +82,10 @@ export function SessionUndo({ act }: { act: ReturnType<typeof useItemActions> })
   ));
 }
 
-type SidebarLayout = (button: ReactNode, wait: ReactNode) => ReactNode;
-const PillContext = createContext<{ view: AttentionView; sidebar?: SidebarLayout; onInspect?: () => void } | null>(null);
-// Chat and sidebar share a single reference control and card, independent of the selected session [NAV-10].
-export function SessionPill({
-  footer,
-  actions,
-  view,
-  act,
-  onInspect,
-  children,
-}: {
-  children?: SidebarLayout;
-  footer: Shown;
-  actions: Actions;
-  view: AttentionView;
-  act: ReturnType<typeof useItemActions>;
-  onInspect?: () => void;
-}) {
+const PillContext = createContext<AttentionView | null>(null);
+function SessionPill({ footer, actions, view, act }: { footer: Shown; actions: Actions; view: AttentionView; act: ReturnType<typeof useItemActions> }) {
   return (
-    <PillContext.Provider value={{ view, sidebar: children, onInspect }}>
+    <PillContext.Provider value={view}>
       {footer.started ? (
         <StartedPill
           footer={footer}
@@ -218,42 +190,18 @@ function ItemPill({ footer, marks, onOpen, children }: { footer: Shown; marks: C
   const { repo, title, status, mine } = footer;
   const { hosts } = usePlaces();
   const { pr } = wordsAt(repo, hosts);
-  const { view, sidebar, onInspect } = useContext(PillContext)!;
-  const inspect = () => {
-    onInspect?.();
-    onOpen();
-  };
+  const view = useContext(PillContext)!;
   const refs = footer.refs;
   const [width, setWidth] = useState(0);
   const person = !!footer.item?.wait && footer.item.waitingOn?.some((w) => !w.bot);
-  const short = !!sidebar || (width > 0 && width < (person ? 490 : 320));
-  const { hover, hovered } = useHover();
-  const [focused, focus] = useState(false);
-  const color = sidebar || mine ? styles.c.foreground : styles.c.foregroundMuted;
+  const short = width > 0 && width < (person ? 490 : 320);
+  const color = mine ? styles.c.foreground : styles.c.foregroundMuted;
   const pill = (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`Details for ${refs.map((ref) => `${ref.kind === "pr" ? pr : "issue"} ${ref.label}`).join(", ")}: ${title}`}
-      onPress={inspect}
-      {...hover}
-      onFocus={() => focus(true)}
-      onBlur={() => focus(false)}
-      style={({ pressed }) => [
-        sidebar
-          ? {
-              ...styles.row,
-              cursor: "pointer",
-              gap: 6,
-              paddingVertical: 3,
-              paddingHorizontal: 6,
-              borderRadius: 6,
-              borderWidth: 1,
-              borderColor: focused ? styles.c.foregroundMuted : hovered ? tint(styles.c.foreground, 0.3) : "transparent",
-              backgroundColor: tint(styles.c.foreground, pressed ? 0.25 : hovered || focused ? 0.16 : 0.08),
-            }
-          : { ...PILL, borderColor: styles.c.border },
-        { flexShrink: sidebar ? 0 : 1, minWidth: 0, opacity: pressed ? 0.8 : 1 },
-      ]}
+      onPress={onOpen}
+      style={({ pressed }) => [PILL, { borderColor: styles.c.border }, { flexShrink: 1, minWidth: 0, opacity: pressed ? 0.8 : 1 }]}
     >
       {footer.check ? <StateIcon state={footer.check} /> : null}
       {refs.map((ref, at) => {
@@ -270,26 +218,22 @@ function ItemPill({ footer, marks, onOpen, children }: { footer: Shown; marks: C
           {title}
         </Text>
       ) : null}
-      {!sidebar && !person ? (
+      {!person ? (
         <Text style={[PILL_TEXT, { color: styles.c.foregroundMuted }]} numberOfLines={1}>
           · {mergedItem(footer) ? "Merged" : status}
         </Text>
       ) : null}
-      {!sidebar ? <TablerIcon name="chevronRight" size={14} color={styles.c.foregroundMuted} /> : null}
+      <TablerIcon name="chevronRight" size={14} color={styles.c.foregroundMuted} />
     </Pressable>
   );
 
-  const wait = person && footer.item ? <PersonWait item={footer.item} view={view} open={inspect} compact={!!sidebar} /> : null;
+  const wait = person && footer.item ? <PersonWait item={footer.item} view={view} open={onOpen} /> : null;
   return (
     <>
-      {sidebar ? (
-        sidebar(pill, wait)
-      ) : (
-        <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={styles.wrap}>
-          {pill}
-          {wait}
-        </View>
-      )}
+      <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={styles.wrap}>
+        {pill}
+        {wait}
+      </View>
       {children}
     </>
   );
@@ -344,8 +288,8 @@ function Reveal({ shown, children }: { shown: boolean; children: ReactNode }) {
   );
 }
 
-// One stream follows server changes for every footer and the sidebar [FRESH-01].
-export function SessionFeed() {
+// One stream follows server changes for every footer [FRESH-01].
+function SessionFeed() {
   const leads = useLead(useQueryClient(), useId());
   return leads ? <Follow /> : null;
 }

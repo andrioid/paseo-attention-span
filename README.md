@@ -27,7 +27,7 @@ Then open Attention in the sidebar. If something's missing, like `gh` not being 
 
 For Tangled, install the [official CLI](https://cli.tangled.org/install.html) on the Paseo host and run `tangled auth login <handle>`. Attention Span searches across repositories for your PRs, assignments and mentions. You can narrow the search in Settings. Choosing repositories also adds unclaimed issues to Next up where you can assign them.
 
-Choose **Attention Span** in **Settings → Sidebar → Sidebar view** for Projects and Recent. Each row opens a workspace with its existing tabs. Open the workspace menu for tab status or click a label to filter. The right-hand button opens the linked issue or pull request. Select the reviewer below to copy their list. Choose **Default** there to switch back. The chat footer works with either sidebar and can be turned off in **Settings → Plugins → Attention Span → General**.
+The chat footer opens the linked issue or pull request. Select a reviewer to copy their list. You can turn the footer off in **Settings → Plugins → Attention Span → General**.
 
 ## Develop
 

@@ -81,7 +81,6 @@ export interface Undoable {
 
 // What an action's work learned, written as it arrives: the view after it, and what Paseo confirmed it did [FRESH-04].
 export interface Answer {
-  cleanup?: boolean;
   view?: AttentionView;
   sessions?: SessionResult;
 }
@@ -156,7 +155,6 @@ const SCREEN_RPCS = {
 // What the screen's actions reach: the plugin's server, the app's query client the screen and the sidebar read, Paseo and
 // its sessions, the toasts and the navigation. Read anew for each action, as the screen renders with the latest.
 export interface ScreenEnv {
-  onChange?: () => void;
   calls: Calls<typeof SCREEN_RPCS>;
   queryClient: QueryClient;
   paseo: ReturnType<typeof usePaseo>;
@@ -175,8 +173,8 @@ export interface ScreenActionsState {
 
 // Everything the screen does on GitHub and in Paseo: each card's change runs on its own, with Undo where it can be taken
 // back; sessions start here, and Wrap up archives here.
-export function useItemActions(attention: { data?: AttentionView }, navigation?: PluginScreenProps["navigation"], onChange?: () => void) {
-  const env: ScreenEnv = { onChange, calls: useCalls(SCREEN_RPCS), queryClient: useQueryClient(), paseo: usePaseo(), sessionSource: useSessionSource(attention.data), toast: useToast(), navigation };
+export function useItemActions(attention: { data?: AttentionView }, navigation?: PluginScreenProps["navigation"]) {
+  const env: ScreenEnv = { calls: useCalls(SCREEN_RPCS), queryClient: useQueryClient(), paseo: usePaseo(), sessionSource: useSessionSource(attention.data), toast: useToast(), navigation };
   // One per screen, reading what the screen rendered last.
   const [actions] = useState(() => screenActions(env));
   useEffect(() => actions.rendered(env));
@@ -240,14 +238,7 @@ export function screenActions(first: ScreenEnv) {
     if (key) setBusy((keys) => new Set(keys).add(key));
     try {
       await queryClient.cancelQueries({ queryKey: VIEW_QUERY_KEY });
-      const changed = envNow().onChange;
-      let advanced = false;
-      const result = await work((update) => {
-        write(update);
-        if (!update.cleanup) advanced = true;
-      });
-      if (key && advanced) changed?.();
-      return result;
+      return await work(write);
     } catch (error) {
       toast.error(`${label} failed: ${(error as Error).message}`);
       return undefined;
@@ -397,7 +388,6 @@ export function screenActions(first: ScreenEnv) {
   // What an archive archived, written as gone with the view after it, so its Wrap up row is gone when the spinner stops
   // [ATT-22, FRESH-04].
   const archived = (outcome: ArchiveOutcome): Answer => ({
-    cleanup: true,
     view: outcome.view,
     ...(outcome.ok ? { sessions: { archivedAgents: outcome.archivedAgents, archivedWorkspaces: outcome.archivedWorkspaces } } : {}),
   });
