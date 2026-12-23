@@ -136,8 +136,22 @@ function gitLab(repo: string): ReturnType<typeof gitHub> {
   };
 }
 
+function tangled(repo: string): ReturnType<typeof gitHub> {
+  const cli = "tangled -R " + repoPlace(repo).path;
+  return {
+    on: "Tangled",
+    search: cli + " issue list -L 1000 -T json",
+    form: "",
+    labels: "`" + cli + " label list`",
+    plan: "set a milestone",
+    create: "`" + cli + " issue create --title … --body - < body.md`",
+    comment: "`" + cli + " comment create <number> --body - < body.md`",
+    inCheckout: ".tangled/",
+    fromApi: "https://" + repo,
+  };
+}
 // None on Jira, and Bitbucket has no issues.
-const FILING: Record<ProviderId, typeof gitHub | null> = { github: gitHub, gitlab: gitLab, jira: null, bitbucket: null };
+const FILING: Record<ProviderId, typeof gitHub | null> = { github: gitHub, gitlab: gitLab, jira: null, bitbucket: null, tangled };
 export const files = (provider: ProviderId): boolean => !!FILING[provider];
 
 function sourceText(source: SourceSession | null): string {

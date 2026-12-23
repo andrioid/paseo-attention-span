@@ -14,6 +14,7 @@ import { runGlab } from "./gitlab/glab";
 import { jiraSite } from "./jira/source";
 import type { Adapter } from "./source";
 import type { Store } from "./store";
+import { tangledSite } from "./tangled/source";
 import { runTwg } from "./jira/twg";
 
 type Paseo = PluginHandlerContext["paseo"];
@@ -50,7 +51,7 @@ export function setTimer(run: () => void, ms: number): () => void {
 
 export function realPort(store: Store): Port {
   return {
-    adapters: [gitHubOnGh(Date.now), gitLabHost(runGlab), jiraSite(runTwg), bitbucketCloud(runBkt)],
+    adapters: [gitHubOnGh(Date.now), gitLabHost(runGlab), jiraSite(runTwg), bitbucketCloud(runBkt), tangledSite()],
     paseo: {
       projectRepos: async (paseo) => {
         const { projects } = await paseo.projects.list();

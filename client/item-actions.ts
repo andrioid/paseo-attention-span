@@ -143,6 +143,7 @@ const SCREEN_RPCS = {
   itemDetails: rpc.itemDetails,
   setCodeRepo: rpc.setCodeRepo,
   takeBackStart: rpc.takeBackStart,
+  checkoutRound: rpc.checkoutRound,
   sessionContext: rpc.sessionContext,
   defaultBranch: rpc.defaultBranch,
   readyProviders: rpc.readyProviders,
@@ -273,7 +274,16 @@ export function screenActions(first: ScreenEnv) {
   // [SES-10]. Paseo's own entries for the agent and its worktree are written before the spinner stops, so the card offers
   // it at once and Next up's issue is in In progress, without waiting for Paseo's stream [FRESH-04, SES-11].
   async function startOn(write: Write, itemKey: string, kind: SessionKind, target: Target, config: AttentionConfig, choice: OptionsChoice): Promise<Created> {
-    const created = await startSession(envNow().paseo, envNow().sessionSource!, { itemKey, kind, target, config, hosts: hostsNow(), fetchProviders, ...choice });
+    const created = await startSession(envNow().paseo, envNow().sessionSource!, {
+      itemKey,
+      kind,
+      target,
+      config,
+      hosts: hostsNow(),
+      fetchProviders,
+      checkoutRound: (input) => calls().checkoutRound(input),
+      ...choice,
+    });
     write({ sessions: createdResult(created) });
     toast.show(`Session started on ${numberOf(target, hostsNow())}`, { variant: "success" });
     return created;

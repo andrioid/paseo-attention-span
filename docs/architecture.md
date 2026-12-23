@@ -18,12 +18,14 @@ flowchart LR
   GitHub[(GitHub GraphQL)]
   GitLab[(GitLab API)]
   Bitbucket[(Bitbucket Cloud API)]
+  Tangled[(Tangled XRPC)]
   Jira[(Jira Cloud API)]
   Screen -- RPC --> Server
   Badge -- RPC --> Server
   Server -- gh --> GitHub
   Server -- glab --> GitLab
   Server -- bkt --> Bitbucket
+  Server -- tangled --> Tangled
   Server -- twg --> Jira
   Server --> Files
   Screen -- workspaces, agents --> Paseo
@@ -55,6 +57,8 @@ flowchart LR
     - optional prompt templates that replace the built-in ones [SES-04]
     - optional merge method per repo [PRS-04]
     - `hostsOff`: hosts switched off, like `["github.com"]`, set by Settings' switches [SRC-07]; every other one I'm signed in to is on, with the provider's CLI. An older version ignores it
+    - `tangled.repositories` restricts the active Tangled account’s search to these repositories
+    - `tangled.nextUp.mode` follows coverage (falling back to Paseo projects), uses only `tangled.nextUp.repositories`, or disables suggestions
     - `bitbucket.workspaces` and `bitbucket.repositories`: what Bitbucket covers, set in Settings; none is every workspace I'm in [SRC-06]
     - `jira.nextUp.projects`: the Jira projects, by key, whose unclaimed issues Next up has, set in Settings [SRC-08]
     - `codeRepos`: the repositories an issue source's code lives in, by the source (`"piedpiper.atlassian.net/NET": ["piedpiper/web", "gitlab.com/piedpiper/storage"]`), in the order added; a lone string from an older version reads as one, and is written back as a list. An older version can't read a list [SES-07]
@@ -158,6 +162,16 @@ With `gitlab.nextUp` of `config.json` (`mine`, `groups`, `projects`), else the g
 - **Kind** [NXT-15]: the issue's type unless it's a plain issue ("incident", "task"), else labels and title as on GitHub, also in History [HIS-04].
 - **What closes it** [NXT-10]: the open merge requests of `closingMergeRequests`, looked up for up to 100 of my and the unclaimed issues with those descriptions close, at most 5 requests and what the refresh has left. Past that, or where it fails, nothing is said.
 - **Settings** (`server/gitlab/coverage.ts`): groups I belong to (`GET /groups?min_access_level=10`), one request; a group or project checked as it's added (`GET /groups/:path`, `/projects/:path`), one request, which answers with its exact path and follows one that moved; and the label scopes where Next up looks, 10 places to a request, at most 3.
+
+### Tangled
+
+`server/tangled/source.ts` uses the official CLI [SRC-04]. The active account’s DID identifies the viewer and selects the account on subsequent reads and writes. Issues and PRs share a ticket sequence and use `#`. The plugin stores no credentials.
+
+- **Coverage.** `tangled util api org.tangled.search.query` searches by author or assignee. Without a repository filter, the source resolves repository DIDs in matching AT URIs once per refresh. With one, it searches each chosen repository. Next up checks the newest 100 open issues for unclaimed work where the viewer owns or collaborates on the repository. Open searches read up to ten pages of 100 results.
+- **Conversations.** Check up to 40 discussions and the viewer’s 1,000 most recent reactions. Search for the active handle in up to 100 recent comments and 100 tickets per scope, then verify structured mentions by DID. Assignment gets its own section. Comments never grant approval.
+- **Revisions and CI.** For up to 30 PRs, read the newest immutable patch through `org.tangled.temp.review.listPatches`, the target tip through `getRef` and conflicts through `mergeCheck`. Match pipelines on both PR URI and submitted SHA. Each new PR worktree verifies the displayed round, fetches its commit over HTTPS from the registered base repository and prepares a local branch for Paseo. An existing branch at another commit is never reset.
+- **History.** Each search takes up to 50 items, ordered by when they opened. Read completion times and actors through `org.tangled.temp.track.listTicketEvents`, keeping verified events in memory by account, URI and record CID. A truncated search or unverifiable date is reported. The temporary XRPC methods may change.
+- **Changes.** Close optionally posts a comment first. Reopen leaves it there. Claim and Unclaim change only the viewer. Undo for a thumbs-up uses the URI returned by that write. Retry checks the failed pipeline is still the one shown. Merge checks the account, author, branch, round CID, head SHA, conflicts and a passing pipeline, then rechecks the round immediately before invoking `tangled pull merge --merge`. The CLI chooses the latest round in a separate step, so a resubmission can still race it [PRS-04]. A merge that might have landed is never retried automatically.
 
 ### Bitbucket
 

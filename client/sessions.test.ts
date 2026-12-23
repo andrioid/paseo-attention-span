@@ -1,3 +1,5 @@
+import { me as tangledMe, repo as tangledRepo, tangled, ticket } from "../server/tangled/fake";
+import { tangledSite } from "../server/tangled/source";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Item, itemSessions } from "../shared/attention";
 import { sheetPlan } from "../shared/item-view";
@@ -424,4 +426,15 @@ describe("In progress", () => {
     await a.listSessions();
     expect(inProgress(a)).toEqual([]);
   });
+});
+
+it("SES-01, SRC-04: Fix CI stops when a new round replaces a same-repository Tangled pull before checkout", async () => {
+  const change = ticket(51, "pull", tangledMe);
+  change.status = "failed";
+  const { run } = tangled([change]);
+  const a = await open({}, { projects: [tangledRepo], adapters: [tangledSite(run)] });
+  change.round = "replacement";
+  await act(a, 51, "fix");
+  expect(a.errors()[0]).toMatch(/different round/);
+  expect(a.paseo.agents).toEqual([]);
 });

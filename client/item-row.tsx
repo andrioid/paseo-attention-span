@@ -227,13 +227,14 @@ export function useItemSheets(item: Item, actions: Actions, waits: Chip[], opens
   type Confirmation = "merge" | "mergeStack" | "close";
   const [asked, setAsked] = useState<{ sheet: Sheet; confirm: Confirmation | null; of: string; head?: string } | null>(null);
   const of = `${item.key} ${item.target.url}`;
-  const shown = asked?.of === of && (asked.confirm !== "mergeStack" || asked.head === item.target.headRefOid) ? asked : null;
+  const revision = JSON.stringify([item.target.headRefOid, item.target.round, item.target.baseRefName]);
+  const shown = asked?.of === of && (!asked.confirm || asked.confirm === "close" || asked.head === revision) ? asked : null;
   // Cleared, not just hidden, so it can't come back if the PR changes back.
   if (asked && !shown) setAsked(null);
   const sheet = shown?.sheet ?? null;
   const confirm = shown?.confirm ?? null;
   const setSheet = (next: Sheet) => setAsked({ sheet: next, confirm: null, of });
-  const setConfirm = (next: Confirmation | null) => setAsked({ sheet: null, confirm: next, of, head: item.target.headRefOid });
+  const setConfirm = (next: Confirmation | null) => setAsked({ sheet: null, confirm: next, of, head: revision });
   const { hosts } = usePlaces();
   const { pr } = wordsAt(item.target.repo, hosts);
   const sessions = itemSessions(actions.agents, item);

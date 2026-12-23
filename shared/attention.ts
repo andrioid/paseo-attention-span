@@ -24,6 +24,7 @@ export const SECTIONS = {
   reply: { tab: "doing", title: "Waiting for your reply" },
   // Someone answered my question without mentioning me [ATT-16].
   answered: { tab: "doing", title: "Answered" },
+  assigned_pr: { tab: "doing", title: "Pull requests assigned to you" },
   review: { tab: "doing", title: "Review requested" },
   // What I can finish comes before what needs fixing.
   ready: { tab: "doing", title: "Ready to merge" },
@@ -190,6 +191,7 @@ export interface Target {
   headRefName?: string;
   baseRefName?: string;
   headRefOid?: string;
+  round?: string;
   defaultBranch?: string;
   pipelineUrl?: string;
   // It has none yet, and that's the page of all.
@@ -468,6 +470,7 @@ export interface ItemDetails {
 }
 
 export interface FailingChecks {
+  pipelineId?: string;
   pr: number;
   // On GitHub, checks from GitHub Actions can be rerun; other status checks can't.
   checks: { name: string; rerunnable: boolean }[];

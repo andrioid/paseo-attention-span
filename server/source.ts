@@ -133,6 +133,7 @@ export interface Subject {
 
 // What's fetched on demand [GH-01].
 export interface Asks {
+  revision?(target: Target): Promise<string>;
   itemDetails(subject: Subject, target: Target | undefined, checks: boolean): Promise<ItemDetails>;
   defaultBranch(repo: string): Promise<string | null>;
   sessionContext(kind: SessionKind, target: Target): Promise<SessionContext>;

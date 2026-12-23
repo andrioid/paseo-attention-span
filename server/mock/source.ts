@@ -1,3 +1,4 @@
+import { tangledSite } from "../tangled/source";
 import type { IssueCloseReason, Target } from "../../shared/attention";
 import type { ProviderId } from "../../shared/identity";
 import { sameName } from "../../shared/names";
@@ -73,7 +74,9 @@ function real(provider: ProviderId, host: string): { adapter: Adapter; source: S
   const silent = (async () => {
     throw new Error("A mock runs no CLI.");
   }) as never;
-  const adapter = { github: () => gitHubOnGh(Date.now), gitlab: () => gitLabHost(silent), jira: () => jiraSite(silent), bitbucket: () => bitbucketCloud(silent) }[provider]();
+  const adapter = { github: () => gitHubOnGh(Date.now), gitlab: () => gitLabHost(silent), jira: () => jiraSite(silent), bitbucket: () => bitbucketCloud(silent), tangled: () => tangledSite(silent) }[
+    provider
+  ]();
   return { adapter, source: adapter.source(host) };
 }
 

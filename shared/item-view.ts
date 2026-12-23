@@ -80,7 +80,8 @@ export function byMethod({ mergeMethod, merging }: Item["target"]): string {
 }
 
 // What Merge asks before it does [PRS-04].
-export const mergeQuestion = ({ target }: Item, hosts?: Viewer["hosts"]) => `Merge ${wordsAt(target.repo, hosts).pr} ${target.number} into ${target.baseRefName}${byMethod(target)}?`;
+export const mergeQuestion = ({ target }: Item, hosts?: Viewer["hosts"]) =>
+  `Merge ${wordsAt(target.repo, hosts).pr} ${target.number} into ${target.baseRefName}${byMethod(target)}?${wordsAt(target.repo, hosts).mergeWarning ? " " + wordsAt(target.repo, hosts).mergeWarning : ""}`;
 
 // What Close asks before it does: which PR, whether it can be undone, and, under an issue I may close, a tick box to close it
 // too (as not planned, where that's told apart), naming its other PRs that stay open [PRS-16, ATT-14].
