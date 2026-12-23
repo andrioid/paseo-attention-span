@@ -96,7 +96,8 @@ export function NewIssueSheet({
   const loading = projects.isLoading || from.isLoading;
   // Start waits for where I came from and my profiles, so a quick tap doesn't fall back to the project's checkout or the
   // default profile.
-  const ready = !loading && !profiles.isLoading;
+  // Nor while another repository for its code is being found or saved, which the one shown as picked isn't [SES-07].
+  const ready = !loading && !profiles.isLoading && !searching && !placing;
   const noCheckout = !!repo && !loading && !checkout;
   const asksCode = !!repo && !loading && (saved.length > 1 || !checkout);
   const fromSession = !!request.agentId;
@@ -116,7 +117,7 @@ export function NewIssueSheet({
   // Through the session source like every start; next time's starting point is remembered before the sheet closes, so it
   // opens with it at once [FRESH-04].
   async function start() {
-    if (!repo || !codeRepo || !checkout) return;
+    if (!repo || !codeRepo || !checkout || !ready) return;
     setStarting(true);
     const make = newIssueStart(paseo, calls, { view, repo, codeRepo, checkout, message, profile, request, from: from.data ?? null, withContext });
     const started = await startElsewhere(make);
@@ -184,9 +185,14 @@ export function NewIssueSheet({
             <Text style={styles.muted}>{`Code for ${repoPlace(repo).path}`}</Text>
             <View style={styles.wrap}>
               {saved.map((one) => (
-                <Toggle key={one} label={repoText(one, saved)} active={!searching && sameName(one, codeRepo ?? "")} onPress={() => (setCodePicked({ repo, code: one }), setSearching(false))} />
+                <Toggle
+                  key={one}
+                  label={repoText(one, saved)}
+                  active={!searching && sameName(one, codeRepo ?? "")}
+                  onPress={() => (placing ? undefined : (setCodePicked({ repo, code: one }), setSearching(false)))}
+                />
               ))}
-              <Toggle label="Other…" active={searching || !codeRepo} onPress={() => setSearching(true)} />
+              <Toggle label="Other…" active={searching || !codeRepo} onPress={() => (placing ? undefined : setSearching(true))} />
             </View>
             {noCheckout && codeRepo && !searching ? <Text style={styles.danger}>{`No Paseo project has ${codeRepo} as its ${wordsAt(codeRepo, view.hosts).provider} remote.`}</Text> : null}
             {searching || !codeRepo ? <CodeRepoSearch source={repo} saved={saved} disabled={placing} onPick={(code) => void place(code)} /> : null}

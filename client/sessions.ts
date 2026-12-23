@@ -195,6 +195,13 @@ export async function projectsFor(paseo: Paseo, issueRepo: string, hosts: Hosts 
   return (await remoteProjects(paseo)).filter(({ repo }) => repoPlace(repo).host === host || Object.hasOwn(hosts, repoPlace(repo).host));
 }
 
+// Saved code repositories on a host that's on: one on a host switched off is kept for later, but not gone to [SES-07, SRC-07].
+// A view that lists no hosts, from an older server, has them all.
+export function usableCodeRepos(saved: string[], hosts: Hosts | undefined): string[] {
+  const on = Object.keys(hosts ?? {});
+  return on.length ? saved.filter((repo) => on.some((host) => sameName(host, repoPlace(repo).host))) : saved;
+}
+
 // The local checkout is the registered Paseo project whose remote is the repo, host and path [SES-05].
 export async function findProject(paseo: Paseo, repo: string): Promise<ProjectMatch | null> {
   return (await remoteProjects(paseo)).find((project) => sameName(project.repo, repo)) ?? null;

@@ -16,7 +16,7 @@ import * as rpc from "../shared/rpc";
 import type { OptionsChoice, OptionsSpec, Placing } from "./item-actions";
 import { CodeRepoSearch } from "./code-picker";
 import { configuredProfile } from "../shared/providers";
-import { paseoDefaultName, branchWorkspaces, codeRepoOf, findCheckout, listProfiles, noProjectMessage, useSessions, useStartRpcs } from "./sessions";
+import { paseoDefaultName, branchWorkspaces, codeRepoOf, findCheckout, listProfiles, noProjectMessage, usableCodeRepos, useSessions, useStartRpcs } from "./sessions";
 import { useAttention, writeView } from "./data";
 import { COVERAGE_QUERY_KEY } from "./settings-save";
 import { usePlaces } from "./places";
@@ -157,7 +157,7 @@ export function SessionOptions({
   const setCodeRepo = useRpc(rpc.setCodeRepo);
   const { fetchContext, defaultBranch, fetchProviders } = useStartRpcs();
   const { itemKey, kind, target } = spec;
-  const saved = target.kind === "issue" ? savedCodeRepos(view?.config ?? config, target.repo) : [];
+  const saved = usableCodeRepos(target.kind === "issue" ? savedCodeRepos(view?.config ?? config, target.repo) : [], view?.hosts);
   const sessions = (everySession ?? []).filter((agent) => agent.itemKey === itemKey);
   const hasSession = (repo: string) => sessions.some((agent) => agent.workspace?.repo && sameName(agent.workspace.repo, repo));
   // Another session on it starts where it has none yet; else where it went last [SES-02, SES-07].
@@ -269,6 +269,7 @@ export function SessionOptions({
           ) : null}
           {checkout && !checkout.project && !searching ? <Text style={styles.danger}>{noProjectMessage(checkout, target, view?.hosts)}</Text> : null}
           {place.isLoading ? <Loading text="Finding your checkout…" /> : null}
+          {place.error ? <Text style={styles.danger}>{`Couldn't find your checkout of ${repo ?? "it"}: ${place.error.message}`}</Text> : null}
           {checkout?.project ? (
             <>
               <Text style={styles.muted}>Workspace</Text>

@@ -22,7 +22,6 @@ import { summarizeRerun } from "../shared/checks";
 import { ALL_NOTES, ALL_WRAP } from "../shared/got-it";
 import { type ArchiveOutcome, archiveTarget, type KeptRow, keptText } from "../shared/archive";
 import { parseKey, repoPlace } from "../shared/identity";
-import { sameName } from "../shared/names";
 import { actionUrl } from "../shared/item-view";
 import type { FilterChange } from "../shared/next-up-filter";
 import { ACTION_SESSION, renderPrompt } from "../shared/prompts";
@@ -32,7 +31,7 @@ import * as rpc from "../shared/rpc";
 import { VIEW_QUERY_KEY, writeView } from "./data";
 import { type FetchDetails, fetchTarget, itemDetailsQueries } from "./details";
 import { type Calls, useCalls } from "./calls";
-import { type Checkout, codeRepoOf, type Created, createdResult, findCheckout, SESSIONS_QUERY_KEY, stamp, startSession, writeSessions } from "./sessions";
+import { type Checkout, codeRepoOf, type Created, createdResult, findCheckout, SESSIONS_QUERY_KEY, stamp, startSession, usableCodeRepos, writeSessions } from "./sessions";
 import { type SessionSource, useSessionSource } from "./session-source";
 import { type SessionEntries, type SessionResult, sessionsOf } from "../shared/session-cache";
 import { closedBranches } from "../shared/linked-sessions";
@@ -297,9 +296,8 @@ export function screenActions(first: ScreenEnv) {
   // there on its own, the start can be moved to another one right after [SES-14].
   async function startNow(write: Write, itemKey: string, kind: SessionKind, target: Target, config: AttentionConfig, before?: () => Promise<AttentionView>, repo?: string) {
     const saved = target.kind === "issue" ? savedCodeRepos(config, target.repo) : [];
-    // One on a host that's switched off is kept for later, but not gone to; with none left, it asks [SES-07, SRC-07].
-    const hosts = Object.keys(hostsNow() ?? {});
-    const usable = hosts.length ? saved.filter((one) => hosts.some((host) => sameName(host, repoPlace(one).host))) : saved;
+    // With saved ones but none on a host that's on, it asks.
+    const usable = usableCodeRepos(saved, hostsNow());
     const goes = repo ?? (saved.length && !usable.length ? null : codeRepoOf(target, usable));
     // Ask where an issue's code lives before claiming it, so a failed start doesn't leave it taken [SES-07].
     if (!goes) return setPlacing({ itemKey, kind, target, saved, before });
