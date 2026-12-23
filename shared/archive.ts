@@ -103,7 +103,7 @@ export const archiveTarget = (item: WrapItem): ArchiveTarget => ({
 
 // Why a worktree stayed after its sessions were archived [ATT-22]: another item's session still lives in it, a terminal
 // opened while archiving, or Paseo wouldn't remove it.
-export type KeptReason = "session" | "terminal" | "refused";
+export type KeptReason = "session" | "terminal" | "refused" | "unsaved";
 
 export interface KeptWorktree {
   workspaceId: string;
@@ -125,6 +125,7 @@ export type KeptRow = Omit<KeptWorktree, "sessionIds"> & Pick<Item, "repo" | "nu
 export function keptText(kept: Pick<KeptWorktree, "reason" | "detail">): string {
   if (kept.reason === "session") return `${kept.detail} still in it`;
   if (kept.reason === "terminal") return `${kept.detail} opened meanwhile`;
+  if (kept.reason === "unsaved") return `${kept.detail[0].toUpperCase()}${kept.detail.slice(1)} in it`;
   return `Paseo: ${kept.detail}`;
 }
 

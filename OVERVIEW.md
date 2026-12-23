@@ -52,6 +52,8 @@ Review reviews and reports back. It doesn't post anything, so you're still the o
 
 Sessions start in a worktree with the item's context already in the prompt. Once an item has a session, its button opens that session instead of starting another.
 
+Issues don't always live with their code. A Jira project, or a GitHub repo that only holds issues, can have its code in one repo or several, on any host. The first time you start on one, it asks where, with a search over your Paseo projects and the likely ones first (say, the repo a PR for one of its issues was merged in). It remembers every pick. With one known, it goes straight there, and **Change repo** right after takes it back if that was the wrong one. With several, it asks each time. When one issue has sessions in two repos, each knows about the other.
+
 ## Setup
 
 It works with whichever of these CLIs is signed in on the machine running the Paseo daemon. One is enough. It borrows their sign-ins and keeps no token of its own.
@@ -66,7 +68,7 @@ It works with whichever of these CLIs is signed in on the machine running the Pa
 - Your repos registered as Paseo projects with their GitHub, GitLab or Bitbucket remote, so it can start sessions in them. Items from other repos still show up; you just open them where they live.
 - Paseo 0.20.0 or later. I've only tested it on Linux, so other platforms are either a pleasant surprise or a bug report.
 
-If nothing's signed in, or `config.json` won't parse, you get a checklist instead of the lists. If one system is signed out and another isn't, it says so above the tabs and gets on with the rest. If GitLab doesn't show: check `glab auth status` on that machine. If that's fine, its token is probably in a keyring the daemon can't reach. You don't need to configure anything to start. The gear on the screen covers orgs or groups, repos, where Next up looks, the agent profile sessions use (and another for reviews), and a switch per host. The rest (prompts, merge methods) lives in `~/.config/paseo-attention-span/config.json`, in JSON. Sorry.
+If nothing's signed in, or `config.json` won't parse, you get a checklist instead of the lists. If one system is signed out and another isn't, it says so above the tabs and gets on with the rest. If GitLab doesn't show: check `glab auth status` on that machine. If that's fine, its token is probably in a keyring the daemon can't reach. You don't need to configure anything to start. The gear on the screen opens Settings: **Sources** lists each place your work comes from once, with what shows, whether Next up suggests from it and where its code lives; **General** has your own preferences and the agent profiles; **Accounts** has a switch per host. A broken connection shows at the top until it works again, and nothing does while everything works. The rest (prompts, merge methods) lives in `~/.config/paseo-attention-span/config.json`, in JSON. Sorry.
 
 It doesn't read your GitHub notifications or mark GitLab to-dos done. It looks for what needs you, so you can [turn GitHub's off](https://github.com/settings/notifications) without missing anything it would have shown you. I did, and it's been nice.
 

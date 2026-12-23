@@ -27,7 +27,7 @@ export interface Port {
     // My Paseo projects' repositories, on any host [NXT-08].
     projectRepos(paseo: Paseo): Promise<string[]>;
     // Archives sessions, and `worktrees` kept before, tried again on their own [ATT-22].
-    archive(paseo: Paseo, agentIds: string[], confirm: boolean, terminals: string[], worktrees: string[]): Promise<ArchiveResult>;
+    archive(paseo: Paseo, agentIds: string[], confirm: boolean, terminals: string[], worktrees: string[], started?: boolean): Promise<ArchiveResult>;
     // Every page of Paseo's agents and workspaces, as the client lists them, to tell whose turn just ended [FRESH-04].
     sessions(paseo: Paseo): Promise<{ agents: PaseoAgentEntry[]; workspaces: SessionWorkspaceEntry[] }>;
   };

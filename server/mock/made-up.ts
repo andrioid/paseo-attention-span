@@ -20,7 +20,7 @@ export interface Dressing {
   fields?: IssueField[];
   // What its CLI says of who's signed in, or that nobody is.
   status(login: string | null): CliStatus;
-  answers: Partial<Pick<Source, "itemDetails" | "reviewerChoices" | "myOrgs" | "checkCoverage" | "sessionContext" | "defaultBranch">>;
+  answers: Partial<Pick<Source, "itemDetails" | "reviewerChoices" | "myOrgs" | "findProjects" | "checkCoverage" | "sessionContext" | "defaultBranch">>;
 }
 
 const DAY = 86_400_000;

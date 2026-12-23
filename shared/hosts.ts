@@ -109,7 +109,7 @@ export function waitHint({ sites = [] }: Pick<FeedStatus, "sites">, time = clock
 
 // What's chosen of a host, where config.json has its provider's; nothing of one whose provider can't be chosen from.
 type Config = Pick<ConfigStatus, "orgs" | "repos" | OtherProvider>;
-const NOTHING: Chosen = { orgs: [], repos: [], nextUp: { mine: false, orgs: [], repos: [] }, fields: {} };
+const NOTHING: Chosen = { orgs: [], repos: [], nextUp: { mine: false, orgs: [], repos: [], mode: "coverage" }, fields: {} };
 export function chosenAt({ provider, covers }: Pick<HostStatus, "provider" | "covers">, config: Config): Pick<Chosen, "orgs" | "repos"> & Partial<Chosen> {
   if (!covers) return NOTHING;
   return atTop(provider) ? config : (config[provider as OtherProvider] ?? NOTHING);
@@ -167,8 +167,11 @@ export interface HostRow {
   host: string;
   provider: ProviderId;
   text: string;
-  // Something's missing, with what gets past it.
+  // Its account alone, for Accounts: who it's signed in as, or what's missing [SET-02].
+  account: string;
+  // Something's missing, with what gets past it, and how.
   help: Help | null;
+  fix: string | null;
   // Signed out or with no CLI too, so one I don't use can always be switched off. Where the server last said, also while
   // a tap is saved [SRC-07].
   on: boolean;
@@ -204,11 +207,20 @@ export function hostRows(hosts: HostStatus[], config: Config, opened: ReadonlySe
         : status
           ? (unanswered(of) ?? `Signed in as ${status.name ?? status.login} with ${cli.name} · ${coverage(of, config)}${status.warning ? `. ${status.warning}` : ""}`)
           : "Checking…";
+    const account = off
+      ? "Off. Nothing from here is shown or fetched"
+      : missing
+        ? missing.title
+        : status
+          ? (unanswered(of) ?? `${status.name ?? status.login} · ${cli.name}${status.warning ? `. ${status.warning}` : ""}`)
+          : "Checking…";
     return {
       host,
       provider: of.provider,
       text,
+      account,
       help: missing?.help ?? null,
+      fix: missing?.detail ?? null,
       on: !off,
       busy: taps.some((tap) => tap.host === host),
       open: inside && (hosts.length === 1 || opened.has(host)),

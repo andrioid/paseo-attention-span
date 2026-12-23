@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type AttentionView, type Item, itemSessions } from "../shared/attention";
 import { openLabels, copiesLink, sessionSignal, sheetPlan, waitChips } from "../shared/item-view";
-import { placeText } from "../shared/places";
+import { placeOf, placesOf, placeText } from "../shared/places";
 import { archiveAllClean, confirmArchive, pressArchive, wrapItems } from "../shared/wrap-up";
 import { doingCopy } from "../shared/doing-report";
 import { copyParams, takeCopyPick } from "./copy-picks";
@@ -9,7 +9,7 @@ import { agent, changeModel, conversationModel, endedModel, issueModel, mergedCh
 import type { Change, Conversation, Message, ReferencedIssue } from "../server/model";
 import { mockAdapter, type MockHas, mockHost } from "../server/mock/source";
 import { at, issuesHost, MINUTE, now, onMock, settle, START } from "../server/test-harness";
-import { type App, app, card, cards } from "./test-app";
+import { type App, app, card, cards, nextUp } from "./test-app";
 
 // Doing: what needs me, why, and the finished work whose sessions Wrap up puts away [ATT-01…ATT-24]. What the server makes of
 // what a host has runs on the mock (`onMock`); what a tap does runs in the app over a made-up GitHub (`app`).
@@ -199,6 +199,26 @@ describe("a card on the screen", () => {
     const a = await app({ has: { live: { mine: [changeModel("me/shop#1", me), changeModel(key(2), me)] } }, adapters: [mockAdapter("gitlab", Date.now, { hosts: [gitlab] })] });
     const place = (number: number) => Object.values(placeText(card(a.view(), number)!.repo, a.view())).join("");
     expect([1, 2, 3, 4, 5].map(place)).toEqual(["shop", "acme/shop", "app", "me/sub/app", "acme/app"]);
+  });
+
+  it("ATT-20: a Jira project is named by its own name, and a repository says its host only where another host shown has one of the same name", async () => {
+    const JIRA = "piedpiper.atlassian.net";
+    const board = { id: "NET", title: "PiperNet" };
+    const jira = mockHost("jira", JIRA, Date.now, { has: { login: "me", live: { assigned: [issueModel(`${JIRA}/NET-311`, { boards: [board] })] } } });
+    const LAB = "git.example.com";
+    const lab = mockHost("gitlab", LAB, Date.now, {
+      has: { login: "me", live: { mine: [changeModel(`${LAB}/acme/shop!3`, personAt("me", LAB), { url: `https://${LAB}/acme/shop/-/merge_requests/3` })] } },
+    });
+    const adapters = [mockAdapter("jira", Date.now, { hosts: [jira] }), mockAdapter("gitlab", Date.now, { hosts: [lab] })];
+    const a = await app({ has: { live: { mine: [changeModel(key(1), me), changeModel("acme/web#2", me)] } }, adapters, config: { jira: { nextUp: { projects: ["NET"] } } } });
+    const places = placesOf(a.view());
+    const shown = [`${JIRA}/NET-311`, `${LAB}/acme/shop!3`, key(1), "acme/web#2"].map((itemKey) =>
+      placeOf(
+        [...cards(a.view()), ...nextUp(a.view()).map((issue) => ({ ...issue, kind: "issue" as const }))].find((item) => item.key === itemKey)!,
+        places,
+      ),
+    );
+    expect(shown).toEqual([{ name: "PiperNet" }, { repo: `${LAB}/acme/shop`, host: LAB }, { repo: "acme/shop", host: "github.com" }, { repo: "acme/web", host: null }]);
   });
 
   it("ATT-20: from an older server, which sends my GitHub login alone, my repository is still named without its owner, and by logins where both differ (#103)", async () => {

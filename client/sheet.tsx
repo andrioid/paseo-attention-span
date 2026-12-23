@@ -11,7 +11,7 @@ import { numberOf } from "../shared/words";
 import { wordsAt } from "../shared/systems";
 import { type ItemQueries, prefetchDetails } from "./details";
 import { githubColor } from "./entity";
-import { type IconName, providerIcon } from "./icons";
+import type { IconName } from "./icons";
 import { PlacesProvider, usePlaces } from "./places";
 import { Button, CheckRow, Hint, HintArea, KeepStyles, LINE_HEIGHT, REST_MS, Signal, Skeleton, TablerIcon, toneColor, useCopy, useHover, useStyles } from "./ui";
 
@@ -247,11 +247,11 @@ function Half({ entry, corners }: { entry: SheetEntry; corners: { topLeft?: bool
 // in a stack it's the PR the actions apply to, and says where it sits.
 export function githubEntry(item: { kind: "pr" | "issue"; repo: string; number: number; url: string }, onOpen: (url: string) => void, hosts: Hosts | undefined, pr?: BesideIssue): SheetEntry {
   const { copy, beside, ...line } = openLabels(item, pr, hosts);
-  const icon = providerIcon(item.repo, hosts);
+  const icon: IconName = item.kind === "issue" ? "issue" : "pr";
   const entry = { key: "github", icon, ...line, onPress: () => onOpen(item.url), copy: { text: item.url, ...copy } };
   if (!beside) return entry;
-  const { repo, copy: copyPr, ...half } = beside;
-  return { ...entry, beside: { icon: providerIcon(repo, hosts), ...half, onPress: () => onOpen(pr!.url), copy: { text: pr!.url, ...copyPr } } };
+  const { repo: _, copy: copyPr, ...half } = beside;
+  return { ...entry, beside: { icon: "pr" as const, ...half, onPress: () => onOpen(pr!.url), copy: { text: pr!.url, ...copyPr } } };
 }
 
 // A state as a pill on a soft tint of its tone.

@@ -1,6 +1,6 @@
-import { type ActionId, type Hosts, ownStack, reviewAgain, type Target } from "./attention";
+import { type ActionId, type AgentSummary, type Hosts, ownStack, reviewAgain, type Target } from "./attention";
 import type { AttentionConfig, SessionKind } from "./config";
-import { issueName, itemKey, providerOf } from "./identity";
+import { issueName, itemKey, providerOf, repoText } from "./identity";
 import { SYSTEMS } from "./systems";
 
 // Built-in prompt templates, one set for every provider [SES-04]. A template in config.json replaces one.
@@ -122,7 +122,8 @@ function naming(target: Target, sigil: string): string {
   return name ? ` Name the branch after ${name} (as in ${name}-short-description), and begin the title of the pull or merge request with it, so the work is linked to the issue.` : "";
 }
 
-export function renderPrompt(kind: SessionKind, target: Target, context: string, config: Pick<AttentionConfig, "prompts">, hosts?: Hosts): string {
+// `others`: the item's other open sessions, named so they keep in step [SES-15].
+export function renderPrompt(kind: SessionKind, target: Target, context: string, config: Pick<AttentionConfig, "prompts">, hosts?: Hosts, others: AgentSummary[] = [], here?: string): string {
   const stack = target.stack ?? [];
   const reviewStack = kind === "review" && stack.length > 1;
   const again = kind === "review" && reviewAgain(target).length > 0;
@@ -153,5 +154,14 @@ export function renderPrompt(kind: SessionKind, target: Target, context: string,
     context: context.trim(),
     naming: naming(target, sigil.issue),
   };
-  return template.replace(/\{\{(\w+)\}\}/g, (match, name: string) => values[name] ?? match).trim();
+  const prompt = template.replace(/\{\{(\w+)\}\}/g, (match, name: string) => values[name] ?? match).trim();
+  return others.length ? `${prompt}\n\n${othersLine(others, target.kind === "issue" ? "issue" : pr, here)}` : prompt;
+}
+
+// The item's other sessions, each by its title and the repository it works in, with its host where one on another host,
+// this session's `here` too, has the same path [SES-15].
+function othersLine(others: AgentSummary[], of: string, here?: string): string {
+  const repos = [...(here ? [here] : []), ...others.flatMap(({ workspace }) => (workspace?.repo ? [workspace.repo] : []))];
+  const named = others.map((agent) => [agent.title ? `"${agent.title}"` : "a session", agent.workspace?.repo ? `in ${repoText(agent.workspace.repo, repos)}` : null].filter(Boolean).join(" "));
+  return `Other sessions work on this ${of} too: ${named.join("; ")}. Keep your changes in step with theirs.`;
 }

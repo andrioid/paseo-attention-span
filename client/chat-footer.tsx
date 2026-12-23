@@ -63,7 +63,7 @@ function Footer({ agentId }: { agentId: string }) {
               {row.text}
             </Text>
           </View>
-          <UndoPill onPress={() => act.undo(row)} />
+          <UndoPill label={row.label} onPress={() => act.undo(row)} />
         </View>
       ));
   return (
@@ -98,7 +98,7 @@ function Footer({ agentId }: { agentId: string }) {
       </Reveal>
       {/* What the sheet's session starts ask, as on the screen [SES-02, SES-07]. */}
       {act.options && view.data ? <SessionOptions spec={act.options} config={view.data.config} onStart={act.startWithChoice} onClose={act.closeOptions} /> : null}
-      {act.placing ? <CodeRepoPicker issueRepo={act.placing.target.repo} missing={act.placing.missing} onPick={act.place} onClose={act.cancelPlacing} /> : null}
+      {act.placing ? <CodeRepoPicker placing={act.placing} onPick={act.place} onClose={act.cancelPlacing} /> : null}
     </>
   );
 }
@@ -217,16 +217,16 @@ function ItemPill({ footer, marks, onOpen, children }: { footer: Shown; marks: C
   );
 }
 
-function UndoPill({ onPress }: { onPress: () => void }) {
+function UndoPill({ label = "Undo", onPress }: { label?: string; onPress: () => void }) {
   const { c, action } = useStyles();
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="Undo"
+      accessibilityLabel={label}
       onPress={onPress}
       style={({ pressed }) => [PILL, { flexShrink: 0, borderColor: mix(action, c.border, 0.35), backgroundColor: mix(action, c.surface0, 0.12), opacity: pressed ? 0.8 : 1 }]}
     >
-      <Text style={[PILL_TEXT, { color: action }]}>Undo</Text>
+      <Text style={[PILL_TEXT, { color: action }]}>{label}</Text>
     </Pressable>
   );
 }

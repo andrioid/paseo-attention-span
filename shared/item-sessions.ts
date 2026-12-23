@@ -1,5 +1,6 @@
 import { type AgentSummary, type SessionWorkspace, subAgentBusy } from "./attention";
 import { SessionKind } from "./config";
+import { repoOfRemote } from "./identity";
 import { linkedSessions, PARENT_AGENT_LABEL, type PaseoAgentEntry, type PaseoWorkspaceEntry, subAgentsOf } from "./linked-sessions";
 
 // The sessions on items, as the screen and the sidebar's count see them, from Paseo's lists [SES-03, SES-08, ATT-22].
@@ -29,11 +30,13 @@ export type SessionWorkspaceEntry = PaseoWorkspaceEntry & {
 function sessionWorkspace(workspace: SessionWorkspaceEntry): SessionWorkspace {
   const git = workspace.gitRuntime;
   const directory = workspace.workspaceDirectory ?? workspace.projectRootPath;
+  const repo = repoOfRemote(git?.remoteUrl);
   return {
     kind: workspace.workspaceKind,
     name: workspace.title ?? workspace.name,
     ...(directory ? { directory } : {}),
     ...(git?.currentBranch ? { branch: git.currentBranch } : {}),
+    ...(repo ? { repo } : {}),
     ...(typeof git?.isDirty === "boolean" ? { dirty: git.isDirty } : {}),
     ...(typeof git?.aheadOfOrigin === "number" ? { ahead: git.aheadOfOrigin } : {}),
     ...workspace.preview,

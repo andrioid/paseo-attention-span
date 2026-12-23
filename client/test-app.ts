@@ -40,6 +40,7 @@ export function madeUpPaseo(repos: string[] = []) {
   const workspaces: Workspace[] = [];
   const terminals: { id: string; name: string; workspaceId: string }[] = [];
   let made = 0;
+  const WORKSPACES_PAGE = 3;
   const page = <E>(entries: E[]) => ({ entries, pageInfo: { hasMore: false, nextCursor: null } });
   const workspaceHandle = (workspace: Workspace) => ({
     id: workspace.id,
@@ -48,6 +49,11 @@ export function madeUpPaseo(repos: string[] = []) {
     current: () => workspace,
     refresh: async () => workspace,
   });
+  // A worktree's remote is its project's: the repository its checkout under /src is.
+  const remoteOf = (source: WorkspaceCreateOptions["source"]) => {
+    const repo = source && "cwd" in source && source.cwd ? source.cwd.replace(/^\/src\//, "") : null;
+    return repo ? `https://${repo.split("/")[0].includes(".") ? "" : "github.com/"}${repo}.git` : null;
+  };
   // A stream that never says anything: what changes is listed again, as the tests ask.
   const silent = () => () => {};
   const owned = (subscriptionId: string) => ({ subscriptionId, subscribe: silent, release: async () => {} });
@@ -78,7 +84,18 @@ export function madeUpPaseo(repos: string[] = []) {
       }),
     },
     workspaces: {
-      list: async (options?: { subscribe?: object }) => ({ ...page(workspaces.filter((workspace) => !workspace.archivedAt)), ...(options?.subscribe ? { subscription: owned("workspaces") } : {}) }),
+      // A few at a time, as Paseo may answer however many it's asked for, so only every page has them all.
+      list: async (options?: { subscribe?: object; page?: { cursor?: string } }) => {
+        const open = workspaces.filter((workspace) => !workspace.archivedAt);
+        const from = Number(options?.page?.cursor ?? 0);
+        const to = from + WORKSPACES_PAGE;
+        const more = to < open.length;
+        return {
+          entries: open.slice(from, to),
+          pageInfo: { hasMore: more, nextCursor: more ? String(to) : null },
+          ...(options?.subscribe ? { subscription: owned("workspaces") } : {}),
+        };
+      },
       subscribe: silent,
       create: async (options: WorkspaceCreateOptions) => {
         const branch = options.source?.kind === "worktree" ? ("branchName" in options.source ? options.source.branchName : `pr-${String(made)}`) : null;
@@ -88,7 +105,7 @@ export function madeUpPaseo(repos: string[] = []) {
           name: options.title ?? "worktree",
           title: options.title,
           source: options.source,
-          gitRuntime: { currentBranch: branch, isDirty: false, aheadOfOrigin: 0 },
+          gitRuntime: { currentBranch: branch, isDirty: false, aheadOfOrigin: 0, remoteUrl: remoteOf(options.source) },
         };
         workspaces.push(workspace);
         return workspaceHandle(workspace);

@@ -40,6 +40,17 @@ export function repoPlace(repo: string): RepoPlace {
   return parts.length > 2 || parts[0].includes(".") ? { host: parts[0], path: parts.slice(1).join("/") } : { host: GITHUB_HOST, path: repo };
 }
 
+// A repository by its path, "acme/api", and with its host, "acme/api · gitlab.com", where one of `among` on another host has
+// the same path, so the two can be told apart [ATT-20].
+export function repoText(repo: string, among: string[]): string {
+  const { host, path } = repoPlace(repo);
+  const twin = among.some((other) => {
+    const place = repoPlace(other);
+    return place.path.toLowerCase() === path.toLowerCase() && place.host.toLowerCase() !== host.toLowerCase();
+  });
+  return twin ? `${path} · ${host}` : path;
+}
+
 // The provider a repository's host runs, for what's said without its source: its words in prompts and Paseo's name for it.
 // A host's name doesn't say, as GitLab runs on anyone's, so it's what the view says of the hosts listed; github.com needs none.
 export const PROVIDERS = ["github", "gitlab", "jira", "bitbucket"] as const;

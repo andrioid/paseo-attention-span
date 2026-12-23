@@ -427,6 +427,18 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
       await done();
     },
     "next-up-sheet": sheet("Next up", "Folder import skips hidden files", "next-up-sheet"),
+    // Options on a Jira issue whose code lives in two repositories: the Repository row, with Other… [SES-02, SES-07].
+    "options-repo": async () => {
+      await tab("Next up");
+      await openSheet("Nodes drop off after an update");
+      await page.getByRole("button", { name: "Investigate…" }).last().click();
+      await page.getByText("Repository", { exact: true }).last().waitFor({ timeout: 15000 });
+      await page.getByText("New worktree", { exact: true }).last().waitFor({ timeout: 15000 });
+      await settled();
+      await modalShot("next-up-options-repo");
+      await page.getByRole("button", { name: "Cancel" }).last().click();
+      await settled();
+    },
     // Close asks first, on the card: reason and an optional comment [NXT-11]. Cancelled.
     "next-up-close": async () => {
       await tab("Next up");
@@ -483,45 +495,51 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
       await page.getByRole("button", { name: "Clear" }).click();
       await done();
     },
-    // Settings from the gear: a repo added [SRC-02], Next up's own sources and fields [NXT-04], General [WAI-01].
+    // Settings from the gear: Sources by host [SET-02], a Jira project's page with its code repos [SES-07, SES-13], a host's
+    // defaults and ranking [NXT-04, NXT-16], a repo added [SRC-02], General [WAI-01] and Accounts [SRC-07].
     settings: async () => {
       try {
         await tab("Doing");
         await page.getByRole("button", { name: "Attention Span settings" }).click();
-        // Several hosts are folded rows: open GitHub's.
-        await page.getByRole("button", { name: "Open github.com" }).click();
-        const addRepo = page.getByLabel("Add a repository").first();
-        await addRepo.waitFor({ timeout: 15000 });
-        await addRepo.fill("piedpiper/web");
-        await addRepo.press("Enter");
-        await page.getByText("piedpiper/web", { exact: true }).waitFor({ timeout: 10000 });
+        const sources = page.getByRole("button", { name: "NET · PiperNet", exact: true });
+        await sources.waitFor({ timeout: 15000 });
         await settled();
         await top("settings");
-        // The viewport is tall, so clip a band from the group down rather than scroll to it.
-        const from = (group, height) => async () => ({ ...fold(), y: Math.max(0, (await page.getByText(group, { exact: true }).last().boundingBox()).y - 24), height });
-        const addNextUpRepo = page.getByLabel("Add a repository").last();
-        await addNextUpRepo.fill("richard/tool");
-        await addNextUpRepo.press("Enter");
-        await page.getByText("richard/tool", { exact: true }).waitFor({ timeout: 10000 });
+        await sources.click();
+        await page.getByText("Session code · Saved", { exact: true }).waitFor({ timeout: 10000 });
         await settled();
-        await capture("settings-next-up", from("Next up", 560));
-        // Only orgs I belong to, minus those already added [NXT-04].
-        await page.getByText("Choose…", { exact: true }).first().click();
-        await page.getByText("hooli", { exact: true }).waitFor({ timeout: 10000 });
-        await settled();
-        await capture("settings-org-picker", from("Next up", 560));
-        await page.keyboard.press("Escape");
+        await top("settings-source");
+        await page.getByRole("button", { name: "Back to Sources" }).click();
+        await page.getByRole("button", { name: "Defaults & ranking" }).first().click();
         await page
           .getByText(/Picked by its name/)
           .first()
           .waitFor({ timeout: 10000 });
         await settled();
-        await capture("settings-fields", from("Next up fields", 500));
-        const onlyQuestions = page.getByRole("switch", { name: "Only questions wait" });
+        await top("settings-defaults");
+        await page.getByRole("button", { name: "Back to Sources" }).click();
+        await page.getByRole("button", { name: "Add an organization or a repository" }).first().click();
+        const addRepo = page.getByLabel("Find an organization or a repository").first();
+        await addRepo.waitFor({ timeout: 10000 });
+        await page.getByText("You're a member").first().waitFor({ timeout: 10000 });
+        await settled();
+        await top("settings-add");
+        await addRepo.fill("piedpiper/web");
+        await page.getByText("Checked on github.com first").waitFor({ timeout: 10000 });
+        await addRepo.press("Enter");
+        await page.getByText("Show in Attention Span", { exact: true }).waitFor({ timeout: 10000 });
+        await settled();
+        await top("settings-added");
+        await page.getByRole("button", { name: "General", exact: true }).last().click();
+        const onlyQuestions = page.getByRole("switch", { name: "Only questions count as waiting" });
         await onlyQuestions.click();
-        await page.getByText(/only when they ask a question/).waitFor({ timeout: 10000 });
+        await page.getByText(/A tag alone waits on nobody/).waitFor({ timeout: 10000 });
         await settled();
         await top("settings-general");
+        await page.getByRole("button", { name: "Accounts", exact: true }).last().click();
+        await page.getByText(/Switching off an account/).waitFor({ timeout: 10000 });
+        await settled();
+        await top("settings-accounts");
       } finally {
         // Out of Paseo's settings: phones have only a back arrow, so start over from the app.
         await start();
@@ -533,10 +551,7 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
         await writeFile(signedOutPath, "");
         await tab("Doing");
         await page.getByRole("button", { name: "Attention Span settings" }).click();
-        await page
-          .getByText(/Sign in to GitHub/)
-          .first()
-          .waitFor({ timeout: 15000 });
+        await page.getByText("Needs you", { exact: true }).first().waitFor({ timeout: 15000 });
         await settled();
         await top("settings-signed-out");
       } finally {
@@ -641,7 +656,11 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
     "code-repo": async () => {
       await tab("Next up");
       await page.getByRole("button", { name: "Investigate Folder import skips hidden files" }).click();
-      await page.getByText("Where does the code for piedpiper/issues live?").waitFor({ timeout: 15000 });
+      await page
+        .getByText(/^Where.s the code for/)
+        .first()
+        .waitFor({ timeout: 15000 });
+      await page.getByText(/^No Paseo project has piedpiper\/issues/).waitFor({ timeout: 15000 });
       await settled();
       await modalShot("next-up-code-repo");
       await page.getByRole("button", { name: "Cancel" }).last().click();

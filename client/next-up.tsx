@@ -321,7 +321,7 @@ function IssueSheet({
   // Its sessions in Start's place; until there's one, Start asks first, since the card's button is the one-tap start [SES-01, SES-02, SES-03].
   const entries: SheetEntry[] = [
     ...(sessions.length
-      ? (opensSessions ? sessions : []).map((agent) => sessionEntry(agent, "Continue session", (agentId) => close(() => onOpenAgent(agentId))()))
+      ? (opensSessions ? sessions : []).map((agent) => sessionEntry(agent, "Continue session", (agentId) => close(() => onOpenAgent(agentId))(), sessions))
       : [
           {
             key: "start",

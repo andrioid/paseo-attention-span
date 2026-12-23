@@ -59,22 +59,25 @@ Never connect a browser, SDK client or script to the Paseo daemon that runs you 
    | `<layout>-doing-feedback.png` | Feedback from the bottom of the tab: its three lines [FB-01] |
    | `<layout>-history-filter.png` | History's Filter sheet: Finished always ticked and disabled, Reviewed and Changed by others [HIS-07] |
    | `<layout>-next-up-sheet.png` | The sheet of "Folder import skips hidden files": Investigate…, Open issue, Unclaim and Close issue apart |
+   | `<layout>-next-up-options-repo.png` | Investigate… on Jira's NET-311, whose code lives in two repositories: the Repository row with Other…, then workspace, profile and prompt [SES-02, SES-07] |
    | `<layout>-next-up-close.png` | Close issue: the confirm bar with a comment field, Completed, Not planned, Cancel [NXT-11] |
    | `<layout>-next-up-new-issue.png` | New issue: what it's about, where it goes, profile [ISS-01] |
    | `<layout>-next-up-by-repo.png` | Unclaimed grouped by repository [NXT-14] |
    | `<layout>-next-up-filter.png` | The Filter sheet: Source, Project and Scope, Backend ticked [NXT-03, NXT-09, NXT-12] |
-   | `<layout>-settings.png` | Settings from the gear: General, then Hosts with github.com open after adding `piedpiper/web` [SRC-02] |
-   | `<layout>-settings-next-up.png` | Next up in github.com's row after adding `richard/tool`: My repos on, `piedpiper`, `richard/tool` [NXT-04] |
-   | `<layout>-settings-org-picker.png` | The org picker, offering only `hooli` |
-   | `<layout>-settings-fields.png` | Next up fields: Priority and Scope "Picked by its name", Effort as config.json has it, Projects |
-   | `<layout>-settings-general.png` | General with Only questions wait on, and its hint [WAI-01] |
-   | `<layout>-settings-signed-out.png` | Signed out of GitHub (`fixture-signed-out`): why, with Copy command, the other three hosts signed in below [SRC-07] |
+   | `<layout>-settings.png` | Settings from the gear: the Sources tab, each place by host with what shows, Next up and its code, Defaults & ranking beside a host [SET-02] |
+   | `<layout>-settings-source.png` | Jira's NET: assigned issues, Next up's switch, its two saved code repos and a suggestion from a merged PR [SES-07, SES-13] |
+   | `<layout>-settings-defaults.png` | github.com's Defaults & ranking: where Next up suggests from, My repos, the issue fields and Projects [NXT-04, NXT-16] |
+   | `<layout>-settings-add.png` | Add a source on github.com: `hooli` from my memberships and Paseo projects there to pick, a search over them [SRC-02, NXT-04] |
+   | `<layout>-settings-added.png` | `piedpiper/web` added to github.com: its page, shown via `piedpiper`, its code automatic [SRC-02] |
+   | `<layout>-settings-general.png` | General: Only questions count as waiting on, and the agent and review profiles [WAI-01, SES-01] |
+   | `<layout>-settings-accounts.png` | Accounts: each host's account, its CLI and its switch [SRC-07] |
+   | `<layout>-settings-signed-out.png` | Signed out of GitHub (`fixture-signed-out`): Needs you above the tabs, with Copy command and Check again [SET-03, SRC-07] |
    | `<layout>-setup.png` | The setup checklist, from a `config.json` that doesn't parse [SET-01] |
    | `<layout>-update-partly.png`, `-update-partly-details.png` | "Partly updated" above the lists with Details, and what Details opens: the problems, then the log command |
    | `<layout>-host-waiting.png` | GitLab asking for no more requests: a quiet amber ⚠ before ⟳, no line; on desktops its words on hover [GH-01] |
    | `<layout>-doing-clear.png` | Doing with nothing in it: its horizon, at a real screen's height [ATT-18] |
    | `<layout>-next-up-setup.png` | Next up with nowhere to look: no sources in config.json [NXT-13] |
-   | `<layout>-next-up-code-repo.png` | Start on an issue in `piedpiper/issues`, which has no checkout: the picker asking where its code lives [SES-07] |
+   | `<layout>-next-up-code-repo.png` | Start on an issue in `piedpiper/issues`, which has no checkout: the search asking where its code lives, the likely ones first [SES-07, SES-13] |
 
    Viewports are tall (desktop 1280×3000, phone 390×4200) because the plugin screen scrolls inside its own view; each shot is clipped to where the content ends. Sheets and modals are clipped to a band around the dialog, so their thumbnails stay readable. Faces on cards and in sheets carry an icon tight against the picture saying what they are: ⌛ someone I wait on, ✏️ who opened it, the Changes requested icon for a review bot's comments. Quotes have none [ATT-19]. Their words, and an amber age's, show on hover through `Hint`, floating over the card without moving anything; only the `*-hint`/`*-too-long` shots show them. Look for:
    - text that's unreadable in either theme

@@ -42,6 +42,9 @@ export const item = (name: string, fields: Partial<Item> = {}): Item => ({
 });
 export const mine = (name: string, fields: Partial<Item> = {}) => item(name, { assignee: user(ME, "Kim"), ...fields });
 
+// The names projects show under, where they have one.
+const NAMES: Record<string, string> = { OPS: "Operations", PAY: "Payments" };
+
 // Answers JQL by what the source asks for.
 export function jira(items: Item[]) {
   const site = {
@@ -64,7 +67,11 @@ export function jira(items: Item[]) {
       const project = args[args.indexOf("get") + 1];
       return site.projects.includes(project) ? ok([{ key: project }]) : answer({ ok: false, error: { message: `No project could be found with key '${project}'.`, statusCode: 404 } });
     }
-    if (asked.includes("space query")) return ok({ projects: site.projects.map((of) => ({ key: of })), isLast: true });
+    if (asked.includes("space query")) {
+      const query = args.includes("--query") ? args[args.indexOf("--query") + 1].toLowerCase() : "";
+      const projects = site.projects.map((of) => ({ key: of, name: NAMES[of] ?? of })).filter(({ key, name }) => `${key} ${name}`.toLowerCase().includes(query));
+      return ok({ projects, isLast: true });
+    }
     if (asked.includes("priorities query")) return ok(PRIORITIES);
     if (asked.includes("workitem update")) {
       const [name, to] = [args[args.indexOf("--id") + 1], args[args.indexOf("--assignee") + 1]];

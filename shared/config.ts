@@ -21,6 +21,9 @@ const RankedField = z.object({
 // Which fields rank and filter Next up [NXT-02, NXT-03]: an org's issue fields, or on GitLab the scope of scoped labels, as
 // "priority" of "priority::1". Left out, the one named after the role is used if there is one; null turns it off.
 const nextUpFields = {
+  // Where its unclaimed issues come from [NXT-16]: where my work shows, only the sources listed, or nowhere. Left out, the
+  // sources listed when there are any, else where my work shows, as before there was a choice.
+  mode: z.enum(["coverage", "listed", "off"]).optional(),
   priority: RankedField.nullable().optional(),
   effort: RankedField.nullable().optional(),
   scope: z.object({ field: z.string() }).nullable().optional(),
@@ -38,8 +41,14 @@ export const AttentionConfig = z.object({
   profiles: z.partialRecord(z.union([SessionKind, z.literal("default")]), z.string()).default({}),
   // Replaces a built-in prompt template [SES-04].
   prompts: z.partialRecord(SessionKind, z.string()).default({}),
-  // Where an issue repo's code lives, "owner/name" -> "owner/name", for issues kept apart from the code [SES-07].
-  codeRepos: z.record(z.string(), z.string()).default({}),
+  // Where an issue source's code lives, "owner/name" or a Jira project -> the repositories, in the order they were added; one
+  // repository on its own, as files had it before a source could have several, is read as a list of one [SES-07].
+  codeRepos: z
+    .record(
+      z.string(),
+      z.union([z.string(), z.array(z.string())]).transform((repos) => (Array.isArray(repos) ? repos : [repos])),
+    )
+    .default({}),
   // Merge method per "owner/name" [PRS-04].
   mergeMethods: z.record(z.string(), MergeMethod).default({}),
   waitingTooLongDays: z.number().positive().default(3),
@@ -116,11 +125,15 @@ export interface NextUpSource {
 }
 
 // Every host's, each told from another's once several have some, but a one-host system's, whose names need no host. GitHub's
-// come first, read from the file's top level even when the view lists no github.com.
+// come first, read from the file's top level even when the view lists no hosts, as an older server's doesn't. Only a host suggesting from those listed
+// has them: its lists are kept for later, but none of its issues comes from them now [NXT-16].
 export function nextUpSources(config: Covering, hosts: Hosts = {}): NextUpSource[] {
   const others = Object.entries(hosts).filter(([host]) => host !== GITHUB_HOST);
-  const each = [[GITHUB_HOST, "github"] as const, ...others.map(([host, { provider }]) => [host, provider] as const)].map(([host, provider]) => {
+  // GitHub's unless the view lists hosts without it, as when it's switched off [SRC-07].
+  const github = Object.keys(hosts).length === 0 || Object.hasOwn(hosts, GITHUB_HOST) ? [[GITHUB_HOST, "github"] as const] : [];
+  const each = [...github, ...others.map(([host, { provider }]) => [host, provider] as const)].map(([host, provider]) => {
     const { nextUp } = coverageOf(config, provider);
+    if (nextUpMode({ nextUp }) !== "listed") return [];
     return [
       ...(nextUp.mine ? [{ id: "mine", label: SYSTEMS[provider].covers.mine }] : []),
       ...nextUp.orgs.map((org) => ({ id: `org:${org}`, label: org })),
@@ -149,8 +162,11 @@ export function nextUpField({ nextUp }: Pick<Coverage, "nextUp">, role: FieldRol
   return chosen === undefined ? { field: DEFAULT_FIELD[role] } : (chosen ?? undefined);
 }
 
-// The repository whose checkout a session on an issue from `repo` works in [SES-07].
-export function codeRepoFor(config: Pick<AttentionConfig, "codeRepos">, repo: string): string {
-  const mapped = Object.entries(config.codeRepos).find(([issues]) => sameName(issues, repo));
-  return mapped?.[1] ?? repo;
+// The repositories a session on an issue from `repo` may work in, saved for it [SES-07]; none when its code is where it is.
+export function savedCodeRepos(config: Pick<AttentionConfig, "codeRepos">, repo: string): string[] {
+  return Object.entries(config.codeRepos).find(([issues]) => sameName(issues, repo))?.[1] ?? [];
 }
+
+// Where a host's unclaimed issues come from [NXT-16].
+export type NextUpMode = NonNullable<AttentionConfig["nextUp"]["mode"]>;
+export const nextUpMode = ({ nextUp }: Pick<Coverage, "nextUp">): NextUpMode => nextUp.mode ?? (nextUp.mine || nextUp.orgs.length || nextUp.repos.length ? "listed" : "coverage");

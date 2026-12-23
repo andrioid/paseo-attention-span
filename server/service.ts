@@ -14,7 +14,8 @@ import {
   type Target,
 } from "../shared/attention";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
-import { AttentionConfig, coverageOf, type FieldRole, offHosts } from "../shared/config";
+import { AttentionConfig, coverageOf, type FieldRole, type NextUpMode, offHosts, savedCodeRepos } from "../shared/config";
+import { type CodeRepoSuggestion, suggestCodeRepos } from "../shared/code-repos";
 import { files, newIssueRepos } from "../shared/new-issue";
 import type { CliStatus, HostStatus, HostSwitched, IssueField, SetupStatus, Unchecked } from "../shared/setup";
 import type { ArchiveOutcome, ArchiveTarget, KeptRow, KeptWorktree } from "../shared/archive";
@@ -448,6 +449,16 @@ export class AttentionService {
     return { ...answer, view };
   }
 
+  // A session I just started, and its new worktree, put away to start it in another repository [SES-14]. Though it's
+  // working, work it already left there isn't lost: the worktree then stays, as a kept row in Wrap up [ATT-22].
+  async takeBack(paseo: PluginHandlerContext["paseo"], agentId: string, item: Pick<KeptRow, "itemKey" | "title" | "repo" | "number" | "kind">): Promise<ArchiveOutcome> {
+    const answer = await this.port.paseo.archive(paseo, [agentId], false, [], [], true);
+    if (!answer.ok) return { ...answer, view: this.view() };
+    this.remember(answer.kept, () => item);
+    await this.save();
+    return { ...answer, view: this.view() };
+  }
+
   // A kept worktree tried again on its own, with the same checks; it stays kept, perhaps for a new reason, until it goes.
   async archiveWorktree(paseo: PluginHandlerContext["paseo"], workspaceId: string, confirm: boolean, terminals: string[] = []): Promise<ArchiveOutcome> {
     const row = this.state.kept.find((kept) => kept.workspaceId === workspaceId);
@@ -485,9 +496,14 @@ export class AttentionService {
     }
   }
 
-  // Remember where an issue repo's code lives [SES-07].
-  async setCodeRepo(issueRepo: string, codeRepo: string): Promise<AttentionView> {
-    this.configure(await this.port.store.saveCodeRepo(issueRepo, codeRepo));
+  // Repositories an issue source's code may live in, from the work shown and History, not yet saved for it [SES-13].
+  codeRepoSuggestions(source: string): CodeRepoSuggestion[] {
+    return suggestCodeRepos(source, this.listedItems(), savedCodeRepos(this.config, source));
+  }
+
+  // Add a repository an issue source's code lives in, or take one off [SES-07].
+  async setCodeRepo(issueRepo: string, codeRepo: string, remove = false): Promise<AttentionView> {
+    this.configure(await this.port.store.saveCodeRepo(issueRepo, codeRepo, remove));
     return this.view();
   }
 
@@ -503,6 +519,12 @@ export class AttentionService {
   // Where Next up looks, chosen in settings [NXT-04]. Only the live feed has Next up.
   async setNextUpSources(sources: Pick<AttentionConfig["nextUp"], "mine" | "orgs" | "repos">, host: string): Promise<void> {
     this.configure(await this.port.store.saveNextUpSources(sources, this.providerAt(host)));
+    await this.refreshed(host);
+  }
+
+  // Where a host's unclaimed issues come from, chosen in settings [NXT-16]. Only the live feed has Next up.
+  async setNextUpMode(mode: NextUpMode, host: string): Promise<void> {
+    this.configure(await this.port.store.saveNextUpMode(mode, this.providerAt(host)));
     await this.refreshed(host);
   }
 

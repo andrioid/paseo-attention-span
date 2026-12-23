@@ -17,11 +17,11 @@ import {
   type Viewer,
   type WrapItem,
 } from "../shared/attention";
-import type { AttentionConfig, SessionKind } from "../shared/config";
+import { type AttentionConfig, savedCodeRepos, type SessionKind } from "../shared/config";
 import { summarizeRerun } from "../shared/checks";
 import { ALL_NOTES, ALL_WRAP } from "../shared/got-it";
-import { type ArchiveOutcome, archiveTarget, type KeptRow } from "../shared/archive";
-import { parseKey } from "../shared/identity";
+import { type ArchiveOutcome, archiveTarget, type KeptRow, keptText } from "../shared/archive";
+import { parseKey, repoPlace } from "../shared/identity";
 import { actionUrl } from "../shared/item-view";
 import type { FilterChange } from "../shared/next-up-filter";
 import { ACTION_SESSION, renderPrompt } from "../shared/prompts";
@@ -31,16 +31,19 @@ import * as rpc from "../shared/rpc";
 import { VIEW_QUERY_KEY, writeView } from "./data";
 import { type FetchDetails, fetchTarget, itemDetailsQueries } from "./details";
 import { type Calls, useCalls } from "./calls";
-import { type Checkout, type Created, createdResult, findCheckout, stamp, startSession, writeSessions } from "./sessions";
+import { type Checkout, codeRepoOf, type Created, createdResult, findCheckout, SESSIONS_QUERY_KEY, stamp, startSession, usableCodeRepos, writeSessions } from "./sessions";
 import { type SessionSource, useSessionSource } from "./session-source";
-import type { SessionResult } from "../shared/session-cache";
+import { type SessionEntries, type SessionResult, sessionsOf } from "../shared/session-cache";
+import { closedBranches } from "../shared/linked-sessions";
 
-// A start held back until I say where the issue's code lives [SES-07].
-interface Placing {
+// A start held back until I say where the issue's code lives [SES-07]: none or several saved for its source, or `missing`,
+// one no Paseo project has.
+export interface Placing {
   itemKey: string;
   kind: SessionKind;
   target: Target;
-  missing: string;
+  saved: string[];
+  missing?: string;
   before?: () => Promise<AttentionView>;
 }
 
@@ -69,6 +72,8 @@ export interface Undoable {
   text: string;
   dismissal?: boolean;
   undo: () => Promise<AttentionView>;
+  // What its button says, where it isn't Undo.
+  label?: string;
 }
 
 // What an action's work learned, written as it arrives: the view after it, and what Paseo confirmed it did [FRESH-04].
@@ -137,6 +142,7 @@ const SCREEN_RPCS = {
   rerunFailed: rpc.rerunFailed,
   itemDetails: rpc.itemDetails,
   setCodeRepo: rpc.setCodeRepo,
+  takeBackStart: rpc.takeBackStart,
   sessionContext: rpc.sessionContext,
   defaultBranch: rpc.defaultBranch,
   readyProviders: rpc.readyProviders,
@@ -266,10 +272,17 @@ export function screenActions(first: ScreenEnv) {
   // A session started on an item leaves me here, so I can start several in a row; the item's card offers Open session
   // [SES-10]. Paseo's own entries for the agent and its worktree are written before the spinner stops, so the card offers
   // it at once and Next up's issue is in In progress, without waiting for Paseo's stream [FRESH-04, SES-11].
-  async function startOn(write: Write, itemKey: string, kind: SessionKind, target: Target, config: AttentionConfig, choice: OptionsChoice) {
+  async function startOn(write: Write, itemKey: string, kind: SessionKind, target: Target, config: AttentionConfig, choice: OptionsChoice): Promise<Created> {
     const created = await startSession(envNow().paseo, envNow().sessionSource!, { itemKey, kind, target, config, hosts: hostsNow(), fetchProviders, ...choice });
     write({ sessions: createdResult(created) });
     toast.show(`Session started on ${numberOf(target, hostsNow())}`, { variant: "success" });
+    return created;
+  }
+
+  // The item's open sessions now, for the prompt to name and Options to mark [SES-02, SES-15].
+  function sessionsOn(itemKey: string): AgentSummary[] {
+    const entries = queryClient.getQueryData<SessionEntries>(SESSIONS_QUERY_KEY);
+    return entries ? sessionsOf(entries, closedBranches(viewNow() ?? {})).filter((agent) => agent.itemKey === itemKey) : [];
   }
 
   // One tap: start a session with defaults [SES-01]. An open one is offered first, by the card [SES-03].
@@ -279,15 +292,37 @@ export function screenActions(first: ScreenEnv) {
     await settle(itemKey, "Starting the session", (write) => startNow(write, itemKey, kind, target, view.config, before));
   }
 
-  async function startNow(write: Write, itemKey: string, kind: SessionKind, target: Target, config: AttentionConfig, before?: () => Promise<AttentionView>) {
-    const checkout = await findCheckout(envNow().paseo, config, target, defaultBranch);
+  // Straight to the one repository its code is known to live in, else it asks; `repo` is one just picked [SES-07]. Gone
+  // there on its own, the start can be moved to another one right after [SES-14].
+  async function startNow(write: Write, itemKey: string, kind: SessionKind, target: Target, config: AttentionConfig, before?: () => Promise<AttentionView>, repo?: string) {
+    const saved = target.kind === "issue" ? savedCodeRepos(config, target.repo) : [];
+    // With saved ones but none on a host that's on, it asks.
+    const usable = usableCodeRepos(saved, hostsNow());
+    const goes = repo ?? (saved.length && !usable.length ? null : codeRepoOf(target, usable));
     // Ask where an issue's code lives before claiming it, so a failed start doesn't leave it taken [SES-07].
-    if (!checkout.project && target.kind === "issue") return setPlacing({ itemKey, kind, target, missing: checkout.repo, before });
+    if (!goes) return setPlacing({ itemKey, kind, target, saved, before });
+    const checkout = await findCheckout(envNow().paseo, target, goes, defaultBranch);
+    if (!checkout.project && target.kind === "issue") return setPlacing({ itemKey, kind, target, saved, missing: checkout.repo, before });
+    const tab = undoTab.current;
     if (before) write({ view: await before() });
     const { context } = await fetchContext({ kind, target });
-    await startOn(write, itemKey, kind, target, config, { prompt: renderPrompt(kind, target, context, config, hostsNow()), checkout });
+    const prompt = renderPrompt(kind, target, context, config, hostsNow(), sessionsOn(itemKey), checkout.repo);
+    const created = await startOn(write, itemKey, kind, target, config, { prompt, checkout });
+    if (repo || !saved.length || tab !== undoTab.current) return;
+    const changeRepo = async () => {
+      const item = { itemKey, title: target.title, repo: target.repo, number: target.number, kind: target.kind };
+      const outcome = await calls().takeBackStart({ agentId: created.agent.id, item });
+      write(archived(outcome));
+      if (!outcome.ok) throw new Error(outcome.reason === "working" ? outcome.message : "it couldn't be stopped");
+      // Whatever it wrote keeps its worktree, to look at or archive from Wrap up [ATT-22].
+      for (const kept of outcome.kept) toast.show(`Kept ${kept.name} in Wrap up: ${keptText(kept)}`);
+      setPlacing({ itemKey, kind, target, saved });
+      return outcome.view;
+    };
+    setUndoable((rows) => [...rows, { id: Date.now() + Math.random(), text: `Started in ${repoPlace(checkout.repo).path}`, label: "Change repo", undo: changeRepo }]);
   }
 
+  // A repository picked for an issue's code: saved for its source, then started there [SES-07].
   function place(codeRepo: string) {
     if (!state.placing) return;
     const { itemKey, kind, target, before } = state.placing;
@@ -295,7 +330,7 @@ export function screenActions(first: ScreenEnv) {
     void settle(itemKey, "Starting the session", async (write) => {
       const next = await calls().setCodeRepo({ issueRepo: target.repo, codeRepo });
       write({ view: next });
-      await startNow(write, itemKey, kind, target, next.config, before);
+      await startNow(write, itemKey, kind, target, next.config, before, codeRepo);
     });
   }
 

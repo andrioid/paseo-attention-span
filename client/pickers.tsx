@@ -1,21 +1,24 @@
 import { usePaseo, useRpc } from "@getpaseo/plugin/client";
 import { Markdown, TextInput } from "@getpaseo/plugin/client/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { checkoutPr, type Item, type Reviewer } from "../shared/attention";
-import type { AttentionConfig } from "../shared/config";
+import { type AttentionConfig, savedCodeRepos } from "../shared/config";
+import { lastUsed } from "../shared/code-repos";
 import { ago } from "../shared/format";
-import { isProject, repoPlace } from "../shared/identity";
+import { isProject, repoText } from "../shared/identity";
 import { renderPrompt } from "../shared/prompts";
-import { shownName } from "../shared/names";
-import { asksTeams } from "../shared/words";
+import { sameName, shownName } from "../shared/names";
+import { asksTeams, numberOf } from "../shared/words";
 import { wordsAt } from "../shared/systems";
 import * as rpc from "../shared/rpc";
-import type { OptionsChoice, OptionsSpec } from "./item-actions";
+import type { OptionsChoice, OptionsSpec, Placing } from "./item-actions";
+import { CodeRepoSearch } from "./code-picker";
 import { configuredProfile } from "../shared/providers";
-import { paseoDefaultName, branchWorkspaces, findCheckout, listProfiles, noProjectMessage, projectsFor, useStartRpcs } from "./sessions";
-import { useAttention } from "./data";
+import { paseoDefaultName, branchWorkspaces, codeRepoOf, findCheckout, listProfiles, noProjectMessage, usableCodeRepos, useSessions, useStartRpcs } from "./sessions";
+import { useAttention, writeView } from "./data";
+import { COVERAGE_QUERY_KEY } from "./settings-save";
 import { usePlaces } from "./places";
 import { useSessionSource } from "./session-source";
 import { Dialog } from "./sheet";
@@ -133,6 +136,8 @@ export function ReviewerSheet({ item, afterReady, onRequest, onClose }: { item: 
 
 // Session options in a modal: a bottom sheet on phones [SES-02].
 // Start keeps the sheet open, saying so, until the session is written or the start failed [FRESH-04].
+// An issue whose code lives elsewhere picks its repository too: the saved ones, one the item has a session in marked, a
+// new one found by searching and saved for its source [SES-02, SES-07].
 export function SessionOptions({
   spec,
   config,
@@ -148,54 +153,138 @@ export function SessionOptions({
   const paseo = usePaseo();
   const { data: view } = useAttention();
   const sessionSource = useSessionSource(view);
+  const everySession = useSessions(view).data;
+  const setCodeRepo = useRpc(rpc.setCodeRepo);
   const { fetchContext, defaultBranch, fetchProviders } = useStartRpcs();
   const { itemKey, kind, target } = spec;
+  const configured = target.kind === "issue" ? savedCodeRepos(view?.config ?? config, target.repo) : [];
+  const saved = usableCodeRepos(configured, view?.hosts);
+  // Its code is kept apart, but on hosts that are all off: it asks, rather than start in the issues' own repository.
+  const allOff = configured.length > 0 && saved.length === 0;
+  const sessions = (everySession ?? []).filter((agent) => agent.itemKey === itemKey);
+  const hasSession = (repo: string) => sessions.some((agent) => agent.workspace?.repo && sameName(agent.workspace.repo, repo));
+  // Another session on it starts where it has none yet; else where it went last [SES-02, SES-07].
+  const preset = allOff
+    ? null
+    : codeRepoOf(target, saved) && !(saved.length && sessions.length)
+      ? codeRepoOf(target, saved)
+      : (saved.find((repo) => !hasSession(repo)) ?? lastUsed(everySession ?? [], target.repo, saved) ?? saved[0] ?? null);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const [searching, setSearching] = useState(false);
+  const repo = chosen ?? preset;
   const options = useQuery({
     queryKey: ["attention-span", "options", itemKey, kind],
     queryFn: async () => {
-      const [{ context }, profiles, checkout, paseoDefault] = await Promise.all([
+      const [{ context }, profiles, paseoDefault] = await Promise.all([
         fetchContext({ kind, target }),
         listProfiles(paseo),
-        findCheckout(paseo, config, target, defaultBranch),
         // Without a ready provider, still show the options; starting reports the error.
         paseoDefaultName(sessionSource!, fetchProviders),
       ]);
-      const workspaces = checkout.project ? await branchWorkspaces(paseo, checkout.project.projectId, checkoutPr(kind, target).head) : [];
-      return { prompt: renderPrompt(kind, target, context, config, view?.hosts), profiles, checkout, workspaces, paseoDefault };
+      return { context, profiles, paseoDefault };
     },
     staleTime: 60_000,
     enabled: !!sessionSource,
+  });
+  const place = useQuery({
+    queryKey: ["attention-span", "options-checkout", itemKey, kind, repo],
+    queryFn: async () => {
+      const checkout = await findCheckout(paseo, target, repo!, defaultBranch);
+      const workspaces = checkout.project ? await branchWorkspaces(paseo, checkout.project.projectId, checkoutPr(kind, target).head) : [];
+      return { checkout, workspaces };
+    },
+    staleTime: 60_000,
+    enabled: !!repo,
   });
   const [workspaceId, setWorkspaceId] = useState<string>();
   // Untouched, the profile config.json gives this session type now is picked; null is Paseo's default.
   const [picked, setProfileId] = useState<string | null>();
   const [prompt, setPrompt] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  // A repository being saved as picked: until it is, nothing starts, so a start goes where was last picked [SES-02].
+  const [saving, setSaving] = useState<string | null>(null);
   const data = options.data;
+  const checkout = place.data?.checkout;
+  const shownPrompt = data ? renderPrompt(kind, target, data.context, config, view?.hosts, sessions, repo ?? undefined) : "";
   const profileId = picked === undefined ? ((data && configuredProfile(data.profiles, config.profiles, kind)?.id) ?? null) : picked;
+  // Only where an issue's code is kept apart from it, or where its own repository isn't checked out.
+  const asksRepo = target.kind === "issue" && (configured.length > 0 || isProject(target.repo) || (!!checkout && !checkout.project));
 
+  // A repository's control does nothing while another is being saved, so the save doesn't undo a later pick.
+  const unlessSaving = (change: () => void) => () => {
+    if (!saving) change();
+  };
+  // While another is being found or saved, the one shown as picked isn't started in.
+  const ready = !!checkout?.project && !searching && !saving;
   async function start() {
-    if (!data) return;
+    if (!data || !checkout || !ready) return;
     setStarting(true);
-    const started = await onStart(spec, { prompt: prompt ?? data.prompt, checkout: data.checkout, profileId, workspaceId });
+    const started = await onStart(spec, { prompt: prompt ?? shownPrompt, checkout, profileId, workspaceId });
     setStarting(false);
     if (started) onClose();
+  }
+
+  // Saved before it's picked, so the next start, and Settings, know it [SES-07, FRESH-04].
+  async function pick(next: string) {
+    if (saving) return;
+    setSaveError(null);
+    setSaving(next);
+    try {
+      writeView(queryClient, await setCodeRepo({ issueRepo: target.repo, codeRepo: next }));
+      void queryClient.invalidateQueries({ queryKey: COVERAGE_QUERY_KEY });
+      setChosen(next);
+      setSearching(false);
+      setWorkspaceId(undefined);
+    } catch (failure) {
+      setSaveError(`Saving ${next} failed: ${(failure as Error).message}`);
+    } finally {
+      setSaving(null);
+    }
   }
 
   return (
     <Dialog title={spec.title} onClose={onClose}>
       {options.isLoading ? <Loading text="Loading context…" /> : null}
       {!options.isLoading && !data ? <Text style={styles.danger}>{(options.error as Error)?.message ?? "No options"}</Text> : null}
-      {data && !data.checkout.project ? <Text style={styles.danger}>{noProjectMessage(data.checkout, target, view?.hosts)}</Text> : null}
-      {data?.checkout.project ? (
+      {data ? (
         <View style={{ gap: 10 }}>
-          <Text style={styles.muted}>Workspace</Text>
-          <View style={styles.wrap}>
-            <Toggle label="New worktree" active={!workspaceId} onPress={() => setWorkspaceId(undefined)} />
-            {data.workspaces.map((w) => (
-              <Toggle key={w.id} label={w.name} active={workspaceId === w.id} onPress={() => setWorkspaceId(w.id)} />
-            ))}
-          </View>
+          {asksRepo ? (
+            <>
+              <Text style={styles.muted}>Repository</Text>
+              <View style={styles.wrap}>
+                {saved.map((one) => (
+                  <Toggle
+                    key={one}
+                    label={`${repoText(one, [...saved, repo ?? ""])}${hasSession(one) ? " · has a session" : ""}`}
+                    active={!searching && sameName(one, repo ?? "")}
+                    onPress={unlessSaving(() => (setChosen(one), setSearching(false), setWorkspaceId(undefined)))}
+                  />
+                ))}
+                {repo && !saved.some((one) => sameName(one, repo)) ? <Toggle label={repoText(repo, saved)} active={!searching} onPress={unlessSaving(() => setSearching(false))} /> : null}
+                <Toggle label="Other…" active={searching || !repo} onPress={unlessSaving(() => setSearching(true))} />
+              </View>
+              {saveError ? <Text style={styles.danger}>{saveError}</Text> : null}
+              {searching || !repo ? (
+                <CodeRepoSearch source={target.repo} saved={saved} last={lastUsed(everySession ?? [], target.repo, saved)} sessions={sessions} disabled={!!saving} onPick={(next) => void pick(next)} />
+              ) : null}
+            </>
+          ) : null}
+          {checkout && !checkout.project && !searching ? <Text style={styles.danger}>{noProjectMessage(checkout, target, view?.hosts)}</Text> : null}
+          {place.isLoading ? <Loading text="Finding your checkout…" /> : null}
+          {place.error ? <Text style={styles.danger}>{`Couldn't find your checkout of ${repo ?? "it"}: ${place.error.message}`}</Text> : null}
+          {checkout?.project ? (
+            <>
+              <Text style={styles.muted}>Workspace</Text>
+              <View style={styles.wrap}>
+                <Toggle label="New worktree" active={!workspaceId} onPress={() => setWorkspaceId(undefined)} />
+                {place.data?.workspaces.map((w) => (
+                  <Toggle key={w.id} label={w.name} active={workspaceId === w.id} onPress={() => setWorkspaceId(w.id)} />
+                ))}
+              </View>
+            </>
+          ) : null}
           <Text style={styles.muted}>Agent profile</Text>
           <View style={styles.wrap}>
             <Toggle label={data.paseoDefault} active={!profileId} onPress={() => setProfileId(null)} />
@@ -204,9 +293,9 @@ export function SessionOptions({
             ))}
           </View>
           <Text style={styles.muted}>Prompt</Text>
-          <TextInput style={[styles.input, { minHeight: 180 }]} value={prompt ?? data.prompt} onChangeText={setPrompt} multiline textAlignVertical="top" />
+          <TextInput style={[styles.input, { minHeight: 180 }]} value={prompt ?? shownPrompt} onChangeText={setPrompt} multiline textAlignVertical="top" />
           <View style={styles.wrap}>
-            <Button label={starting ? "Starting…" : "Start session"} icon="agent" variant="solid" disabled={starting} onPress={() => void start()} />
+            <Button label={starting ? "Starting…" : "Start session"} icon="agent" variant="solid" disabled={starting || !ready} onPress={() => void start()} />
             <Button label="Cancel" onPress={onClose} />
           </View>
         </View>
@@ -215,45 +304,20 @@ export function SessionOptions({
   );
 }
 
-// Where an issue repo's code lives, picked from my Paseo projects and saved to config.json [SES-07].
-export function CodeRepoPicker({ issueRepo, missing, onPick, onClose }: { issueRepo: string; missing: string; onPick: (repo: string) => void; onClose: () => void }) {
+// Where an issue's code lives, asked before a start that doesn't know: found among my Paseo projects and saved for its
+// source [SES-07, SES-13].
+export function CodeRepoPicker({ placing, onPick, onClose }: { placing: Placing; onPick: (repo: string) => void; onClose: () => void }) {
   const styles = useStyles();
-  const paseo = usePaseo();
-  const { host } = repoPlace(issueRepo);
   const { hosts } = usePlaces();
-  const { provider } = wordsAt(missing, hosts);
-  const { site } = wordsAt(issueRepo, hosts);
-  // Nothing is missing where only issues are.
-  const anywhere = isProject(missing);
-  const projects = useQuery({ queryKey: ["attention-span", "projects", issueRepo, Object.keys(hosts)], queryFn: () => projectsFor(paseo, issueRepo, hosts) });
+  const { data: view } = useAttention();
+  const every = useSessions(view).data ?? [];
+  const sessions = every.filter((agent) => agent.itemKey === placing.itemKey);
+  const { target, missing, saved } = placing;
   return (
-    <Dialog title={`Where does the code for ${issueRepo} live?`} onClose={onClose}>
+    <Dialog title={`Where's the code for ${numberOf(target, hosts)}?`} onClose={onClose}>
       <View style={{ gap: 10 }}>
-        <Text style={styles.text}>
-          {anywhere ? "" : `No Paseo project has ${missing} as its ${provider} remote. `}Pick the project that holds the code for issues in {issueRepo}.
-        </Text>
-        {projects.isLoading ? <Loading text="Loading projects…" /> : null}
-        {projects.data?.length === 0 ? (
-          <Text style={styles.danger}>
-            No Paseo project has{" "}
-            {anywhere
-              ? `a remote on ${
-                  Object.keys(hosts)
-                    .filter((on) => on !== host)
-                    .join(" or ") || "a host that's on"
-                }`
-              : site
-                ? `a ${site} remote`
-                : `a remote on ${host}`}
-            . Add the code repository as a project first.
-          </Text>
-        ) : null}
-        <View style={styles.wrap}>
-          {projects.data?.map((project) => (
-            <Button key={project.projectId} label={project.repo} icon="play" variant="calm" onPress={() => onPick(project.repo)} />
-          ))}
-        </View>
-        <Text style={styles.muted}>Saved to codeRepos in config.json, so the next start goes straight there.</Text>
+        {missing && !isProject(missing) ? <Text style={styles.danger}>{`No Paseo project has ${missing} as its ${wordsAt(missing, hosts).provider} remote.`}</Text> : null}
+        <CodeRepoSearch source={target.repo} saved={saved} last={lastUsed(every, target.repo, saved)} sessions={sessions} onPick={onPick} />
         <View style={styles.wrap}>
           <Button label="Cancel" onPress={onClose} />
         </View>

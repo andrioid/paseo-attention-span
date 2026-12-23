@@ -5,7 +5,7 @@ import { type AttentionView, checkoutPr, type Hosts, sessionTitle, type Target }
 import { closedBranches } from "../shared/linked-sessions";
 import { ITEM_LABEL, KIND_LABEL, LABEL } from "../shared/item-sessions";
 import { chooseAgent, configuredProfile, namedProfile, paseoDefault, type ReadyProvider } from "../shared/providers";
-import { type AttentionConfig, codeRepoFor, SessionKind } from "../shared/config";
+import { type AttentionConfig, SessionKind } from "../shared/config";
 import { issueName, isProject, itemKey, providerOf, repoOfProject, repoPlace } from "../shared/identity";
 import * as rpc from "../shared/rpc";
 import type { SessionWorkspaceEntry } from "../shared/item-sessions";
@@ -188,10 +188,18 @@ export async function remoteProjects(paseo: Paseo): Promise<RemoteProject[]> {
   });
 }
 
-// The ones an issue's code may live in, to choose from: its host's, or where its host has only issues, any that's on.
+// The ones an issue's code may live in, to choose from: any on a host that's on, its own host's too, wherever its issues are
+// [SES-07].
 export async function projectsFor(paseo: Paseo, issueRepo: string, hosts: Hosts = {}): Promise<RemoteProject[]> {
   const { host } = repoPlace(issueRepo);
-  return (await remoteProjects(paseo)).filter(({ repo }) => (isProject(issueRepo) ? Object.hasOwn(hosts, repoPlace(repo).host) : repoPlace(repo).host === host));
+  return (await remoteProjects(paseo)).filter(({ repo }) => repoPlace(repo).host === host || Object.hasOwn(hosts, repoPlace(repo).host));
+}
+
+// Saved code repositories on a host that's on: one on a host switched off is kept for later, but not gone to [SES-07, SRC-07].
+// A view that lists no hosts, from an older server, has them all.
+export function usableCodeRepos(saved: string[], hosts: Hosts | undefined): string[] {
+  const on = Object.keys(hosts ?? {});
+  return on.length ? saved.filter((repo) => on.some((host) => sameName(host, repoPlace(repo).host))) : saved;
 }
 
 // The local checkout is the registered Paseo project whose remote is the repo, host and path [SES-05].
@@ -206,9 +214,16 @@ export interface Checkout {
   baseBranch?: string;
 }
 
-// The item's own repo, or for an issue the repo its code lives in [SES-05, SES-07].
-export async function findCheckout(paseo: Paseo, config: Pick<AttentionConfig, "codeRepos">, target: Target, defaultBranch: (repo: string) => Promise<string | null>): Promise<Checkout> {
-  const repo = target.kind === "issue" ? codeRepoFor(config, target.repo) : target.repo;
+// Where a session on it goes without asking: a PR's own repo; an issue's one saved code repository, or its own where its code
+// lives with it. Null where it asks: none saved for a source of only issues, or several [SES-05, SES-07].
+export function codeRepoOf(target: Pick<Target, "kind" | "repo">, saved: string[]): string | null {
+  if (target.kind === "pr") return target.repo;
+  if (saved.length) return saved.length === 1 ? saved[0] : null;
+  return isProject(target.repo) ? null : target.repo;
+}
+
+// My checkout of the repository a session on it works in, and where an issue's new branch starts [SES-05, SES-07].
+export async function findCheckout(paseo: Paseo, target: Target, repo: string, defaultBranch: (repo: string) => Promise<string | null>): Promise<Checkout> {
   const project = await findProject(paseo, repo);
   if (sameName(repo, target.repo)) return { repo, project, baseBranch: target.defaultBranch };
   return { repo, project, baseBranch: project ? ((await defaultBranch(repo)) ?? undefined) : undefined };

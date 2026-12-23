@@ -13,7 +13,7 @@ import { type FetchDetails, itemDetailsQueries, useDetails } from "./details";
 import { PlaceMeta } from "./entity";
 import { usePlaces } from "./places";
 import { StackLine } from "./stack";
-import { sessionEntry, startAnotherEntry } from "./session-menu";
+import { sessionEntry, sessionRepo, startAnotherEntry } from "./session-menu";
 import { ActionSheet, DetailLines, Dialog, githubEntry, type SheetEntry, usePrefetchOnRest } from "./sheet";
 import { Button, SectionHeader, useStyles } from "./ui";
 
@@ -128,12 +128,14 @@ export function useWrapSheets(item: WrapItem, props: WrapSheetProps, opensSessio
   const blocked = wrapBusy(busy, item.key);
   const as = asReason(closeReasons(item.repo, viewer?.hosts)[0]);
   const pr = item.children.find((child) => child.url === item.target.url) ?? item.children[0];
+  const steps = wrapSheetPlan(item, agents, opensSessions);
+  const listed = steps.flatMap((step) => (step.kind === "session" ? [step.agent] : []));
   const entry = (step: WrapStep): SheetEntry => {
     switch (step.kind) {
       case "session":
         return {
-          ...sessionEntry(step.agent, "Continue session", (id) => then(() => openAgent(id))()),
-          ...(isIdle(step.agent) ? { detail: sessionDetail(step.agent) } : {}),
+          ...sessionEntry(step.agent, "Continue session", (id) => then(() => openAgent(id))(), listed),
+          ...(isIdle(step.agent) ? { detail: sessionDetail(step.agent, listed) } : {}),
         };
       case "github":
         return githubEntry(item, (url) => then(() => void openExternalUrl(url))(), hosts, pr);
@@ -171,7 +173,7 @@ export function useWrapSheets(item: WrapItem, props: WrapSheetProps, opensSessio
   };
   const overlay =
     sheet?.kind === "item" ? (
-      <WrapItemSheet item={item} fetchDetails={fetchDetails} onClose={close} entries={wrapSheetPlan(item, agents, opensSessions).map(entry)} />
+      <WrapItemSheet item={item} fetchDetails={fetchDetails} onClose={close} entries={steps.map(entry)} />
     ) : sheet?.kind === "dirty" ? (
       <ArchiveSheet
         title={sheet.leaving.length === 1 ? `Archive "${sheet.leaving[0]}"?` : sessions.length > 1 ? `Archive the sessions on ${name}?` : `Archive the session on ${name}?`}
@@ -276,10 +278,11 @@ function WrapItemSheet({ item, fetchDetails, entries, onClose }: { item: WrapIte
   );
 }
 
-// An idle session's line in Wrap up's sheet: its title, its worktree, its sub-agents.
-function sessionDetail(session: AgentSummary): string {
+// An idle session's line in Wrap up's sheet: its repository where the item's sessions are in several, its title, its
+// worktree, its sub-agents [SES-15].
+function sessionDetail(session: AgentSummary, among: AgentSummary[]): string {
   const subAgents = session.subAgents?.count ? `+${session.subAgents.count} sub-agent${session.subAgents.count === 1 ? "" : "s"}` : null;
-  return [session.title, sessionStateText(session), subAgents].filter(Boolean).join(" · ");
+  return [sessionRepo(session, among), session.title, sessionStateText(session), subAgents].filter(Boolean).join(" · ");
 }
 
 // What a session in Wrap up's item sheet says about its worktree [ATT-22].

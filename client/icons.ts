@@ -1,6 +1,3 @@
-import type { Hosts } from "../shared/attention";
-import { providerAt } from "../shared/systems";
-
 // Tabler icons (MIT, tabler.io) from iconify, drawn with the theme color via currentColor.
 export const ICONS = {
   pr: {
@@ -186,6 +183,10 @@ export const ICONS = {
   folder: {
     svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2"/></svg>',
   },
+  // Tabler chevron-left: back from a page of Settings [SET-02].
+  chevronLeft: {
+    svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m15 6l-6 6l6 6"/></svg>',
+  },
   chevronDown: {
     svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m6 9l6 6l6-6"/></svg>',
   },
@@ -196,6 +197,3 @@ export const ICONS = {
 } as const;
 
 export type IconName = keyof typeof ICONS;
-
-// The provider's mark; a plain one where the host isn't listed.
-export const providerIcon = (repo: string, hosts?: Hosts): IconName => providerAt(repo, hosts) ?? "branch";

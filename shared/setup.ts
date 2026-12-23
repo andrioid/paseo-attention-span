@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { AttentionView } from "./attention";
-import type { AttentionConfig, FieldRole } from "./config";
+import type { AttentionConfig, FieldRole, NextUpMode } from "./config";
 import type { OtherProvider, ProviderId } from "./identity";
 
 // What getting started needs, for the setup checklist [SET-01] and the settings screen [SRC-02].
@@ -9,8 +9,9 @@ import type { OtherProvider, ProviderId } from "./identity";
 export interface Chosen {
   orgs: string[];
   repos: string[];
-  // Where Next up looks; none chosen falls back to `orgs` and `repos`, then my Paseo projects [NXT-04, NXT-08].
-  nextUp: { mine: boolean; orgs: string[]; repos: string[] };
+  // Where Next up looks: following where my work shows, `orgs` and `repos`, then my Paseo projects; else only what's listed, or
+  // nowhere [NXT-04, NXT-08, NXT-16].
+  nextUp: { mine: boolean; orgs: string[]; repos: string[]; mode: NextUpMode };
   // The issue field chosen for each role, null when turned off; a role left out uses the field named after it [NXT-04].
   fields: Partial<Record<FieldRole, string | null>>;
 }
@@ -26,6 +27,8 @@ export interface ConfigStatus extends Chosen, Partial<Record<OtherProvider, Chos
   onlyQuestionsWait: boolean;
   // The agent profile sessions use, by id or name as config.json has it [SES-01].
   profiles: AttentionConfig["profiles"];
+  // Where each issue source's code lives [SES-07]. Missing from an older server.
+  codeRepos?: AttentionConfig["codeRepos"];
 }
 
 // A host's CLI.
@@ -84,6 +87,11 @@ export interface HostSwitched {
 
 // An org or repo checked on GitHub before it's saved: its exact name, or why it can't be added.
 export type CoverageCheck = { name: string; error: null } | { name: null; error: string };
+// A project on an issue host, by its key and the name it shows under [SRC-02].
+export interface FoundProject {
+  key: string;
+  name: string;
+}
 export const CoverageKind = z.enum(["org", "repo"]);
 export type CoverageKind = z.infer<typeof CoverageKind>;
 

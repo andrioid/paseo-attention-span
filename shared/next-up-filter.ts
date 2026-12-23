@@ -50,14 +50,19 @@ export interface NextUpFilter {
   toggle: (kind: FilterKind, id: string) => FilterChange;
 }
 
+// The sources ticked that filter now: only with more than one to choose from, and none that's no longer offered, as when its
+// host stopped suggesting from its lists or was switched off [NXT-09, NXT-16].
+export function pickedSources(sources: Pick<NextUpSource, "id">[], selected: string[]): string[] {
+  return sources.length > 1 ? selected.filter((id) => sources.some((source) => source.id === id)) : [];
+}
+
 export const CLEAR_FILTER: FilterChange = { scopes: [], sources: [], projectFilter: [] };
 
 export function nextUpFilter({ unclaimed, selected, sources, selectedSources, projects, selectedProjects }: NextUpFilterInput): NextUpFilter {
   const scopes = [...new Set(unclaimed.map((issue) => issue.scope).filter((scope): scope is string => !!scope))].sort();
   // A picked scope with no issues left is ignored [NXT-03].
   const active = selected.filter((scope) => scopes.includes(scope));
-  // Sources filter only when there's more than one; a picked source no longer in settings is ignored [NXT-09].
-  const activeSources = sources.length > 1 ? selectedSources.filter((id) => sources.some((source) => source.id === id)) : [];
+  const activeSources = pickedSources(sources, selectedSources);
   // A picked status no longer offered is ignored [NXT-03, NXT-12].
   const tree = projectTree(unclaimed, projects);
   const leaves = tree.flatMap((node) => node.children.map((child) => child.id));

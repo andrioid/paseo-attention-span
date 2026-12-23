@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { type Attention, type CloseAsk, type HistoryFilter, type Item, type RememberedGroups, type SectionId, SECTIONS } from "../shared/attention";
-import { AttentionConfig, COVERAGE_KEYS, FIELD_ROLES, type FieldRole } from "../shared/config";
+import { AttentionConfig, COVERAGE_KEYS, FIELD_ROLES, type FieldRole, type NextUpMode } from "../shared/config";
 import type { KeptRow } from "../shared/archive";
 import { GITHUB_HOST, type ProviderId, PROVIDERS } from "../shared/identity";
 import type { OthersChange } from "../shared/changes";
@@ -259,12 +259,15 @@ export function createStore(dir: string, oldDir?: string) {
     return parsed.data;
   }
 
-  // Where an issue repo's code lives, chosen on the screen [SES-07].
-  function saveCodeRepo(issueRepo: string, codeRepo: string): Promise<AttentionConfig> {
+  // Where an issue source's code lives [SES-07]: a repository added to its list, or taken off it; a source left with none goes.
+  function saveCodeRepo(issueRepo: string, codeRepo: string, remove = false): Promise<AttentionConfig> {
     return updateConfig((file) => {
-      const existing = file.codeRepos && typeof file.codeRepos === "object" ? (file.codeRepos as Record<string, unknown>) : {};
-      const codeRepos = Object.fromEntries(Object.entries(existing).filter(([issues]) => !sameName(issues, issueRepo)));
-      return { ...file, codeRepos: { ...codeRepos, [issueRepo]: codeRepo } };
+      const existing = partOf(file, "codeRepos");
+      const [key, before] = Object.entries(existing).find(([issues]) => sameName(issues, issueRepo)) ?? [issueRepo, []];
+      const listed = (Array.isArray(before) ? before : [before]).filter((repo): repo is string => typeof repo === "string");
+      const repos = remove ? listed.filter((repo) => !sameName(repo, codeRepo)) : listed.some((repo) => sameName(repo, codeRepo)) ? listed : [...listed, codeRepo];
+      const others = Object.fromEntries(Object.entries(existing).filter(([issues]) => issues !== key));
+      return { ...file, codeRepos: repos.length ? { ...others, [key]: repos } : others };
     });
   }
 
@@ -284,9 +287,21 @@ export function createStore(dir: string, oldDir?: string) {
     return updateAt(provider, () => named(provider, orgs, repos));
   }
 
-  // Where Next up looks, chosen in settings [NXT-04]. The fields and the rest of nextUp are kept.
+  // Where Next up looks, chosen in settings [NXT-04]. The fields and the rest of nextUp are kept. A file from before modes,
+  // whose lists made it "listed", says so from now on, so taking the last one off doesn't widen it to all I'm shown [NXT-16].
   function saveNextUpSources({ mine, orgs, repos }: Pick<AttentionConfig["nextUp"], "mine" | "orgs" | "repos">, provider: ProviderId = "github"): Promise<AttentionConfig> {
-    return updateAt(provider, (part) => ({ nextUp: { ...partOf(part, "nextUp"), ...(COVERAGE_KEYS[provider].orgs ? { mine } : {}), ...named(provider, orgs, repos) } }));
+    const keys = COVERAGE_KEYS[provider];
+    return updateAt(provider, (part) => {
+      const before = partOf(part, "nextUp");
+      const listed = (key: string | undefined) => (key && Array.isArray(before[key]) ? before[key].length > 0 : false);
+      const wasListed = keys.orgs && before.mode === undefined && (before.mine === true || listed(keys.orgs) || listed(keys.repos));
+      return { nextUp: { ...before, ...(wasListed ? { mode: "listed" } : {}), ...(keys.orgs ? { mine } : {}), ...named(provider, orgs, repos) } };
+    });
+  }
+
+  // Where a host's unclaimed issues come from [NXT-16]. Its sources and fields are kept.
+  function saveNextUpMode(mode: NextUpMode, provider: ProviderId = "github"): Promise<AttentionConfig> {
+    return updateAt(provider, (part) => ({ nextUp: { ...partOf(part, "nextUp"), mode } }));
   }
 
   // Which fields Next up uses, from settings [NXT-04]: null turns one off, a role left out is kept as it is.
@@ -363,6 +378,20 @@ export function createStore(dir: string, oldDir?: string) {
     await writeAtomically(state, JSON.stringify(saved, null, 2));
   }
 
-  return { moveOldFiles, loadConfig, saveCodeRepo, saveCoverage, saveNextUpSources, saveNextUpFields, saveFollowThreads, saveOnlyQuestionsWait, saveProfile, saveHost, loadState, saveState };
+  return {
+    moveOldFiles,
+    loadConfig,
+    saveCodeRepo,
+    saveCoverage,
+    saveNextUpSources,
+    saveNextUpMode,
+    saveNextUpFields,
+    saveFollowThreads,
+    saveOnlyQuestionsWait,
+    saveProfile,
+    saveHost,
+    loadState,
+    saveState,
+  };
 }
 export type Store = ReturnType<typeof createStore>;

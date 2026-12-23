@@ -5,7 +5,7 @@ import { shortValue } from "../shared/format";
 import { CLEAR_FILTER, type FilterKind, nextUpFilter, repoGroups } from "../shared/next-up-filter";
 import { issueModel, paseoAgent, personAt } from "../shared/test-builders";
 import type { Issue } from "../server/model";
-import { mockAdapter, type MockHas } from "../server/mock/source";
+import { mockAdapter, type MockHas, mockHost } from "../server/mock/source";
 import { plugin, settle } from "../server/test-harness";
 import type { ConfigStatus } from "../shared/setup";
 import { COVERAGE_QUERY_KEY, settingsSaving } from "./settings-save";
@@ -99,7 +99,7 @@ describe("what's next", () => {
     await at.field("effort", null);
     const again = await plugin({ dir: a.server.dir, adapters: [mockAdapter("github", Date.now, { hosts: [a.github] })] });
     const saved = await again.ask<ConfigStatus>("config.coverage");
-    expect([saved.nextUp, saved.fields]).toEqual([{ mine: true, orgs: ["acme"], repos: [] }, { effort: null }]);
+    expect([saved.nextUp, saved.fields]).toEqual([{ mine: true, orgs: ["acme"], repos: [], mode: "listed" }, { effort: null }]);
   });
 
   it("NXT-08, NXT-13: with nothing chosen it looks in my Paseo projects' repositories; with none, it points to Settings", async () => {
@@ -163,6 +163,28 @@ describe("filtering and grouping", () => {
     await a.poll();
     expect(shown(a)).toEqual([1, 2]);
     expect(options(await open({ unclaimed: [issue(1, {}, { sources: ["mine"] })] }, { config: { nextUp: { mine: true } } }), "Source")).toBeUndefined();
+  });
+
+  it("NXT-16, NXT-09: a source picked in the filter stops filtering once its host suggests from everything shown, so nothing is hidden by it", async () => {
+    const a = await open({ unclaimed: [issue(1, {}, { repo: "me/tool", sources: ["mine"] }), issue(2, {}, { sources: ["org:acme"] })] }, { config: { nextUp: { mine: true, orgs: ["acme"] } } });
+    await tick(a, ["sources", "org:acme"]);
+    await a.calls.setNextUpMode({ mode: "coverage" });
+    await a.poll();
+    expect([options(a, "Source"), shown(a)]).toEqual([undefined, [1, 2]]);
+  });
+
+  it("NXT-09, SRC-07: a source picked in the filter stops filtering once its host is switched off, so another host's issues still show", async () => {
+    const LAB = "git.example.com";
+    const lab = mockHost("gitlab", LAB, Date.now, { has: { login: "me", live: { unclaimed: [issue(3, {}, { repo: `${LAB}/ops/app` })] } } });
+    const adapters = [mockAdapter("gitlab", Date.now, { hosts: [lab] })];
+    const a = await open(
+      { unclaimed: [issue(1, {}, { repo: "me/tool", sources: ["mine"] }), issue(2, {}, { sources: ["org:acme"] })] },
+      { adapters, config: { nextUp: { mine: true, orgs: ["acme"] } } },
+    );
+    await tick(a, ["sources", "org:acme"]);
+    await a.calls.setHost({ host: "github.com", on: false });
+    await a.poll();
+    expect(shown(a)).toEqual([3]);
   });
 
   it("NXT-14: grouped by repository, the one with the top issue first, each in Next up's order, offered only with several repositories", async () => {

@@ -2,8 +2,9 @@ import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { busyWords, isIdle, subAgentBusy } from "../shared/attention";
-import { type ArchiveResult, type KeptWorktree, type UnsavedSession, unsavedOf } from "../shared/archive";
+import { type ArchiveResult, type KeptWorktree, type UnsavedSession, unsavedOf, unsavedWords } from "../shared/archive";
 import { subAgentsOf } from "../shared/linked-sessions";
+import { everyPage } from "../shared/paging";
 import { listAll } from "./archived";
 
 // Archiving finished work's sessions, safely [ATT-22]. Paseo's SDK has no restore, so an archive has no Undo here; instead
@@ -75,13 +76,16 @@ async function unsavedWork(session: ArchiveSession, workspace: ListedWorkspace |
 
 // Archives the given sessions with their sub-agents, and the worktree behind each when no other session lives in it
 // [ATT-22]. `worktrees` are kept worktrees tried again on their own. `confirm` is the sheet that named unsaved work and open
-// terminals; `seen` are the terminals it named, the only ones archiving may close.
-export async function archiveSessions(paseo: Paseo, agentIds: string[], confirm: boolean, seen: string[] = [], worktrees: string[] = []): Promise<ArchiveResult> {
+// terminals; `seen` are the terminals it named, the only ones archiving may close. `started`: a session I just started,
+// taken back to start it elsewhere, which goes though it's working, asking nothing: it's stopped first, and its worktree is
+// looked at only then, so whatever it wrote till it stopped keeps the worktree, as a kept row [SES-14].
+export async function archiveSessions(paseo: Paseo, agentIds: string[], confirm: boolean, seen: string[] = [], worktrees: string[] = [], started = false): Promise<ArchiveResult> {
   // Every agent, archived ones too, on every page: a sub-agent under an archived one, or a session on a later page, counts.
   const everyAgent = () => listAll(paseo, { filter: { includeArchived: true } });
-  const [agentList, workspaceList] = await Promise.all([everyAgent(), paseo.workspaces.list()]);
+  // Workspaces on every page too, or a worktree on a later one would be left unchecked and unnamed.
+  const [agentList, workspaceList] = await Promise.all([everyAgent(), everyPage((page) => paseo.workspaces.list({ page }))]);
   const agents = new Map(agentList.map((agent) => [agent.id, agent]));
-  const workspaces = new Map<string, ListedWorkspace>(workspaceList.entries.map((workspace) => [workspace.id, workspace]));
+  const workspaces = new Map<string, ListedWorkspace>(workspaceList.map((workspace) => [workspace.id, workspace]));
   const wanted = [...new Set(agentIds)];
   const sessionOf = (workspace: ListedWorkspace, fields: Pick<ArchiveSession, "agentId" | "title"> & { worktreeOnly?: true }): ArchiveSession => {
     const git = workspace.gitRuntime;
@@ -112,7 +116,7 @@ export async function archiveSessions(paseo: Paseo, agentIds: string[], confirm:
   // while it runs or needs me, not once it's finished or failed (subAgentBusy).
   const working = (all: ListedAgent[]) =>
     all.find((agent) => wanted.includes(agent.id) && !agent.archivedAt && !isIdle(agent)) ?? subAgentsOf(all, wanted).find((agent) => !agent.archivedAt && subAgentBusy(agent));
-  const busy = working(agentList);
+  const busy = !started && working(agentList);
   if (busy) return { ok: false, reason: "working", message: busyWords(busy) };
   const unsaved = async () => {
     const dirty = new Map<string, UnsavedSession>();
@@ -122,12 +126,12 @@ export async function archiveSessions(paseo: Paseo, agentIds: string[], confirm:
     }
     return dirty;
   };
-  const dirty = confirm ? new Map<string, UnsavedSession>() : await unsaved();
+  const dirty = confirm || started ? new Map<string, UnsavedSession>() : await unsaved();
 
   // The checks above can take a while: look again right before archiving, so a session that started working, or a session
   // that moved into one of these worktrees meanwhile, is seen [ATT-22].
   const latest = await everyAgent();
-  const resumed = working(latest);
+  const resumed = !started && working(latest);
   if (resumed) return { ok: false, reason: "working", message: busyWords(resumed, true) };
   const subAgents = subAgentsOf(latest, wanted);
   const ours = new Set([...wanted, ...subAgents.map((agent) => agent.id)]);
@@ -158,7 +162,7 @@ export async function archiveSessions(paseo: Paseo, agentIds: string[], confirm:
 
   // Unsaved work, or a terminal the sheet didn't name, asks first; a terminal that opened after the sheet asks again, with
   // whatever else is unsaved by then [ATT-22].
-  const unseen = leaving.some(({ terminals }) => terminals.some((terminal) => !seen.includes(terminal.id)));
+  const unseen = !started && leaving.some(({ terminals }) => terminals.some((terminal) => !seen.includes(terminal.id)));
   if (dirty.size || unseen) {
     const found = confirm ? await unsaved() : dirty;
     for (const { session, terminals } of leaving) {
@@ -198,10 +202,16 @@ export async function archiveSessions(paseo: Paseo, agentIds: string[], confirm:
   const archivedWorkspaces: string[] = [];
   // The sessions are put away either way; a worktree that wouldn't go stays, saying why. Its terminals are listed once more
   // right before it goes: one that opened while the sessions were archived wasn't on the sheet, so the worktree stays.
-  for (const { workspace } of leaving) {
+  for (const { workspace, session } of leaving) {
     const late = (await terminalsOf(workspace.id)).filter((terminal) => !seen.includes(terminal.id));
     if (late.length) {
       keep(workspace, { reason: "terminal", detail: late.map(({ name }) => name).join(", ") });
+      continue;
+    }
+    const left = started ? await unsavedWork(session, workspace) : null;
+    if (left) {
+      const { branch: _branch, ...what } = left;
+      keep(workspace, { reason: "unsaved", detail: unsavedWords(what) });
       continue;
     }
     const failed = await paseo.workspaces

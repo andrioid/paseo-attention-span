@@ -6,7 +6,6 @@ import { type Named, numberOf, rowOf } from "../shared/words";
 import { wordsAt } from "../shared/systems";
 import { stackMark } from "./mark";
 import { githubColor, RowMeta } from "./entity";
-import { providerIcon } from "./icons";
 import { usePlaces } from "./places";
 import { TablerIcon, tint, toneColor, useHover, useStyles } from "./ui";
 
@@ -39,7 +38,7 @@ export function StackLine({ rows, links = false, target }: { rows: SubRow[]; lin
             </View>
             {links ? (
               <View style={{ justifyContent: "center", paddingHorizontal: 4 }}>
-                <TablerIcon name={providerIcon(place.repo, hosts)} size={14} color={styles.c.foregroundMuted} />
+                <TablerIcon name="chevronRight" size={14} color={styles.c.foregroundMuted} />
               </View>
             ) : null}
           </StackRow>
