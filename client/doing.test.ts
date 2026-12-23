@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type AttentionView, type Item, itemSessions } from "../shared/attention";
 import { openLabels, copiesLink, sessionSignal, sheetPlan, waitChips } from "../shared/item-view";
-import { placesOf, placeText, sourceName } from "../shared/places";
+import { placeOf, placesOf, placeText } from "../shared/places";
 import { archiveAllClean, confirmArchive, pressArchive, wrapItems } from "../shared/wrap-up";
 import { doingCopy } from "../shared/doing-report";
 import { copyParams, takeCopyPick } from "./copy-picks";
@@ -9,7 +9,7 @@ import { agent, changeModel, conversationModel, endedModel, issueModel, mergedCh
 import type { Change, Conversation, Message, ReferencedIssue } from "../server/model";
 import { mockAdapter, type MockHas, mockHost } from "../server/mock/source";
 import { at, issuesHost, MINUTE, now, onMock, settle, START } from "../server/test-harness";
-import { type App, app, card, cards } from "./test-app";
+import { type App, app, card, cards, nextUp } from "./test-app";
 
 // Doing: what needs me, why, and the finished work whose sessions Wrap up puts away [ATT-01…ATT-24]. What the server makes of
 // what a host has runs on the mock (`onMock`); what a tap does runs in the app over a made-up GitHub (`app`).
@@ -212,7 +212,13 @@ describe("a card on the screen", () => {
     const adapters = [mockAdapter("jira", Date.now, { hosts: [jira] }), mockAdapter("gitlab", Date.now, { hosts: [lab] })];
     const a = await app({ has: { live: { mine: [changeModel(key(1), me), changeModel("acme/web#2", me)] } }, adapters, config: { jira: { nextUp: { projects: ["NET"] } } } });
     const places = placesOf(a.view());
-    expect([sourceName(`${JIRA}/NET`, places), [...places.twins]]).toEqual(["PiperNet", ["acme/shop"]]);
+    const shown = [`${JIRA}/NET-311`, `${LAB}/acme/shop!3`, key(1), "acme/web#2"].map((itemKey) =>
+      placeOf(
+        [...cards(a.view()), ...nextUp(a.view()).map((issue) => ({ ...issue, kind: "issue" as const }))].find((item) => item.key === itemKey)!,
+        places,
+      ),
+    );
+    expect(shown).toEqual([{ name: "PiperNet" }, { repo: `${LAB}/acme/shop`, host: LAB }, { repo: "acme/shop", host: "github.com" }, { repo: "acme/web", host: null }]);
   });
 
   it("ATT-20: from an older server, which sends my GitHub login alone, my repository is still named without its owner, and by logins where both differ (#103)", async () => {

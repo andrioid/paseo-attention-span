@@ -3,7 +3,7 @@ import { type Item, itemSessions } from "../shared/attention";
 import { sheetPlan } from "../shared/item-view";
 import { changeModel, conversationModel, endedModel, issueModel, mergedChangeModel, messageModel, paseoAgent, paseoWorkspace, personAt, startedAgent } from "../shared/test-builders";
 import type { Change } from "../server/model";
-import { mockAdapter, type MockHas } from "../server/mock/source";
+import { mockAdapter, type MockHas, mockHost } from "../server/mock/source";
 import { plugin } from "../server/test-harness";
 import type { ConfigStatus } from "../shared/setup";
 import { COVERAGE_QUERY_KEY, settingsSaving } from "./settings-save";
@@ -251,12 +251,18 @@ describe("starting a session", () => {
       expect([cwds(a), await saved(a)]).toEqual([["/src/acme/web"], ["acme/shop", "acme/web"]]);
     });
 
-    it("SES-14: Change repo keeps a worktree the new session already changed, saying why, and asks nothing", async () => {
+    it("SES-14, ATT-22: Change repo stops the new session, and a worktree it already changed stays in Wrap up, saying so", async () => {
       const a = await openOn({ "acme/issues": ["acme/shop"] });
       await a.tap(() => startOn(a, 11));
       a.paseo.workspaces.at(-1)!.gitRuntime!.isDirty = true;
       await a.tap(() => a.actions.undo(a.actions.state().undoable[0]));
-      expect([cwds(a), a.actions.state().placing, a.errors()]).toEqual([["/src/acme/shop"], null, [expect.stringMatching(/has changes/)]]);
+      expect([
+        a.paseo.agents.every((agent) => agent.archivedAt),
+        cwds(a),
+        a.view().kept?.map(({ itemKey, reason }) => [itemKey, reason]),
+        a.said().filter((text) => text.startsWith("Kept")).length,
+        a.actions.state().placing?.saved,
+      ]).toEqual([true, ["/src/acme/shop"], [["acme/issues#11", "unsaved"]], 1, ["acme/shop"]]);
     });
 
     it("SES-15: a second session on an issue, in another repository, is told about the first and where it works", async () => {
@@ -271,6 +277,21 @@ describe("starting a session", () => {
       expect(started(a).prompt).toContain(`Other sessions work on this issue too: "${a.paseo.agents[0].title}" in acme/shop.`);
       expect(a.paseo.agents[0].prompt).not.toContain("Other sessions");
     });
+  });
+
+  it("SES-15, ATT-20: repositories with one path on two hosts are told apart by host where a session is named", async () => {
+    const unclaimed = [issueModel("acme/issues#11", { title: "Export fails" })];
+    const twins = ["acme/api", "gitlab.com/acme/api"];
+    const lab = mockHost("gitlab", "gitlab.com", Date.now, { has: {} });
+    const adapters = [mockAdapter("gitlab", Date.now, { hosts: [lab] })];
+    const a = await open({ unclaimed }, { projects: twins, adapters, config: { nextUp: { repos: ["acme/issues"] }, codeRepos: { "acme/issues": twins } } });
+    for (const repo of twins) {
+      a.actions.issueActions.onStart(nextUp(a.view())[0], false);
+      await vi.waitFor(() => expect(a.actions.state().placing).not.toBeNull());
+      await a.tap(() => a.actions.place(repo));
+      await a.listSessions();
+    }
+    expect(started(a).prompt).toContain(`"${a.paseo.agents[0].title}" in acme/api · github.com.`);
   });
 
   it("SES-13: the repositories an issue source's code may live in are suggested from the pull requests made for its issues, saying which", async () => {

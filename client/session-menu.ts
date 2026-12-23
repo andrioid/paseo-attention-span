@@ -1,6 +1,6 @@
 import type { AgentSummary } from "../shared/attention";
 import { ago } from "../shared/format";
-import { repoPlace } from "../shared/identity";
+import { repoText } from "../shared/identity";
 import { sessionBadge } from "../shared/item-view";
 import type { SheetEntry } from "./sheet";
 
@@ -13,11 +13,13 @@ export function sessionEntry(agent: AgentSummary, label: string, onOpen: (agentI
     key: agent.id,
     icon: "agent",
     label,
-    detail: [apart(among) ? agent.workspace?.repo && repoPlace(agent.workspace.repo).path : null, agent.title, when].filter(Boolean).join(" · ") || undefined,
+    detail: [apart(among) ? agent.workspace?.repo && repoText(agent.workspace.repo, reposOf(among)) : null, agent.title, when].filter(Boolean).join(" · ") || undefined,
     badge: sessionBadge(agent),
     onPress: () => onOpen(agent.id),
   };
 }
+
+const reposOf = (sessions: AgentSummary[]) => sessions.flatMap(({ workspace }) => (workspace?.repo ? [workspace.repo] : []));
 
 // Whether an item's sessions work in more than one repository.
 export function apart(sessions: AgentSummary[]): boolean {

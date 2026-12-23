@@ -3,7 +3,7 @@ import type { Target } from "../../shared/attention";
 import { changeModel, personAt } from "../../shared/test-builders";
 import { jiraSite } from "./source";
 import type { Adf } from "./adf";
-import { harness, MINUTE, now, START } from "../test-harness";
+import { harness, MINUTE, now, plugin, START } from "../test-harness";
 import { EMAIL, HOST, type Item, item, jira, key, mine, user } from "./fake";
 
 // What only Jira does, from what twg answers to what's shown, and what reaches Jira from a tap.
@@ -50,9 +50,11 @@ describe("Jira's issues", () => {
 
 describe("adding a project in Settings", () => {
   it("SRC-02: projects are found by key or by name, with the name they show under", async () => {
-    const h = await started([]);
-    const found = await Promise.all(["", "pay", "operations", "nothing"].map((query) => h.service.sourceAt(HOST).findProjects!(query)));
-    expect(found).toEqual([
+    const { run } = jira([]);
+    const server = await plugin({ adapters: [jiraSite(run, () => START)] });
+    await server.ask("setup.status");
+    const find = (query: string) => server.ask<{ projects: unknown[] }>("config.find-projects", { host: HOST, query }).then(({ projects }) => projects);
+    expect(await Promise.all(["", "pay", "operations", "nothing"].map(find))).toEqual([
       [
         { key: "OPS", name: "Operations" },
         { key: "PAY", name: "Payments" },

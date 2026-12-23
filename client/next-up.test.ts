@@ -165,6 +165,14 @@ describe("filtering and grouping", () => {
     expect(options(await open({ unclaimed: [issue(1, {}, { sources: ["mine"] })] }, { config: { nextUp: { mine: true } } }), "Source")).toBeUndefined();
   });
 
+  it("NXT-16, NXT-09: a source picked in the filter stops filtering once its host suggests from everything shown, so nothing is hidden by it", async () => {
+    const a = await open({ unclaimed: [issue(1, {}, { repo: "me/tool", sources: ["mine"] }), issue(2, {}, { sources: ["org:acme"] })] }, { config: { nextUp: { mine: true, orgs: ["acme"] } } });
+    await tick(a, ["sources", "org:acme"]);
+    await a.calls.setNextUpMode({ mode: "coverage" });
+    await a.poll();
+    expect([options(a, "Source"), shown(a)]).toEqual([undefined, [1, 2]]);
+  });
+
   it("NXT-14: grouped by repository, the one with the top issue first, each in Next up's order, offered only with several repositories", async () => {
     const at = (number: number, repo: string, days: number) => issue(number, {}, { repo, createdAt: daysAgo(days) });
     const a = await open({ unclaimed: [at(1, "acme/shop", 9), at(2, "acme/api", 8), at(3, "acme/shop", 7), at(5, "acme/api", 5)] });

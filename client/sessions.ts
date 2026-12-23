@@ -188,10 +188,11 @@ export async function remoteProjects(paseo: Paseo): Promise<RemoteProject[]> {
   });
 }
 
-// The ones an issue's code may live in, to choose from: its host's, or where its host has only issues, any that's on.
+// The ones an issue's code may live in, to choose from: any on a host that's on, its own host's too, wherever its issues are
+// [SES-07].
 export async function projectsFor(paseo: Paseo, issueRepo: string, hosts: Hosts = {}): Promise<RemoteProject[]> {
   const { host } = repoPlace(issueRepo);
-  return (await remoteProjects(paseo)).filter(({ repo }) => (isProject(issueRepo) ? Object.hasOwn(hosts, repoPlace(repo).host) : repoPlace(repo).host === host));
+  return (await remoteProjects(paseo)).filter(({ repo }) => repoPlace(repo).host === host || Object.hasOwn(hosts, repoPlace(repo).host));
 }
 
 // The local checkout is the registered Paseo project whose remote is the repo, host and path [SES-05].

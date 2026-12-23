@@ -33,6 +33,14 @@ export function placesOf(view: Shown | undefined): Places {
 // A source's name as a card says it: a Jira project's own name; null where its number names it already.
 export const sourceName = (repo: string, { names }: Pick<Places, "names">): string | null => (isProject(repo) ? (names[repo.toLowerCase()] ?? null) : null);
 
+// Where a card says an item is, after its number: a Jira issue's project by its name, which its number names already
+// without one; else its repository, with the host where another host shown has one of the same path [ATT-20].
+export function placeOf({ repo, kind }: { repo: string; kind: "issue" | "pr" }, places: Places): { name: string | null } | { repo: string; host: string | null } {
+  if (kind === "issue" && isProject(repo)) return { name: sourceName(repo, places) };
+  const { host, path } = repoPlace(repo);
+  return { repo, host: places.twins.has(path.toLowerCase()) ? host : null };
+}
+
 // An item's repository as a card has it: "app" for my own, "acme/app" for anyone else's.
 export function placeText(repo: string, viewer: Viewer | null): { owner: string; name: string } {
   const label = repoLabel(repo, viewer && loginAt(viewer, repo));

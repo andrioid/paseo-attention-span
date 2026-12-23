@@ -49,7 +49,15 @@ export const archiveSessions = defineRpc({
 });
 // A kept worktree tried again on its own, with the same sheet; or dismissed, leaving the worktree be [ATT-22].
 // A session just started, with its new worktree, put away to start it in another repository [SES-14].
-export const takeBackStart = defineRpc({ name: "attention.take-back-start", input: z.object({ agentId: z.string() }), output: z.custom<ArchiveOutcome>() });
+export const takeBackStart = defineRpc({
+  name: "attention.take-back-start",
+  input: z.object({
+    agentId: z.string(),
+    // The card it was started on, for the row a worktree that stays is kept under.
+    item: z.object({ itemKey: z.string(), title: z.string(), repo: z.string(), number: z.number(), kind: z.enum(["issue", "pr"]) }),
+  }),
+  output: z.custom<ArchiveOutcome>(),
+});
 export const archiveWorktree = defineRpc({
   name: "attention.archive-worktree",
   input: z.object({ workspaceId: z.string(), confirm: z.boolean(), terminals: z.array(z.string()).default([]) }),

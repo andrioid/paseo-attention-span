@@ -287,9 +287,16 @@ export function createStore(dir: string, oldDir?: string) {
     return updateAt(provider, () => named(provider, orgs, repos));
   }
 
-  // Where Next up looks, chosen in settings [NXT-04]. The fields and the rest of nextUp are kept.
+  // Where Next up looks, chosen in settings [NXT-04]. The fields and the rest of nextUp are kept. A file from before modes,
+  // whose lists made it "listed", says so from now on, so taking the last one off doesn't widen it to all I'm shown [NXT-16].
   function saveNextUpSources({ mine, orgs, repos }: Pick<AttentionConfig["nextUp"], "mine" | "orgs" | "repos">, provider: ProviderId = "github"): Promise<AttentionConfig> {
-    return updateAt(provider, (part) => ({ nextUp: { ...partOf(part, "nextUp"), ...(COVERAGE_KEYS[provider].orgs ? { mine } : {}), ...named(provider, orgs, repos) } }));
+    const keys = COVERAGE_KEYS[provider];
+    return updateAt(provider, (part) => {
+      const before = partOf(part, "nextUp");
+      const listed = (key: string | undefined) => (key && Array.isArray(before[key]) ? before[key].length > 0 : false);
+      const wasListed = keys.orgs && before.mode === undefined && (before.mine === true || listed(keys.orgs) || listed(keys.repos));
+      return { nextUp: { ...before, ...(wasListed ? { mode: "listed" } : {}), ...(keys.orgs ? { mine } : {}), ...named(provider, orgs, repos) } };
+    });
   }
 
   // Where a host's unclaimed issues come from [NXT-16]. Its sources and fields are kept.

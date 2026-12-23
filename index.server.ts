@@ -83,7 +83,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(rpc.archiveSessions, ({ targets, confirm, terminals }, { paseo }) =>
     ready(() => attention.archive(paseo, targets, confirm, terminals)).then((outcome) => ({ ...outcome, view: shown(outcome.view) })),
   );
-  server.handle(rpc.takeBackStart, ({ agentId }, { paseo }) => ready(() => attention.takeBack(paseo, agentId)).then((outcome) => ({ ...outcome, view: shown(outcome.view) })));
+  server.handle(rpc.takeBackStart, ({ agentId, item }, { paseo }) => ready(() => attention.takeBack(paseo, agentId, item)).then((outcome) => ({ ...outcome, view: shown(outcome.view) })));
   server.handle(rpc.archiveWorktree, ({ workspaceId, confirm, terminals }, { paseo }) =>
     ready(() => attention.archiveWorktree(paseo, workspaceId, confirm, terminals)).then((outcome) => ({ ...outcome, view: shown(outcome.view) })),
   );

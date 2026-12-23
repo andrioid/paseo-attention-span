@@ -7,7 +7,7 @@ import { checkoutPr, type Item, type Reviewer } from "../shared/attention";
 import { type AttentionConfig, savedCodeRepos } from "../shared/config";
 import { lastUsed } from "../shared/code-repos";
 import { ago } from "../shared/format";
-import { isProject, repoPlace } from "../shared/identity";
+import { isProject, repoText } from "../shared/identity";
 import { renderPrompt } from "../shared/prompts";
 import { sameName, shownName } from "../shared/names";
 import { asksTeams, numberOf } from "../shared/words";
@@ -199,15 +199,19 @@ export function SessionOptions({
   const [picked, setProfileId] = useState<string | null>();
   const [prompt, setPrompt] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  // A repository being saved as picked: until it is, nothing starts, so a start goes where was last picked [SES-02].
+  const [saving, setSaving] = useState<string | null>(null);
   const data = options.data;
   const checkout = place.data?.checkout;
-  const shownPrompt = data ? renderPrompt(kind, target, data.context, config, view?.hosts, sessions) : "";
+  const shownPrompt = data ? renderPrompt(kind, target, data.context, config, view?.hosts, sessions, repo ?? undefined) : "";
   const profileId = picked === undefined ? ((data && configuredProfile(data.profiles, config.profiles, kind)?.id) ?? null) : picked;
   // Only where an issue's code is kept apart from it, or where its own repository isn't checked out.
   const asksRepo = target.kind === "issue" && (saved.length > 0 || isProject(target.repo) || (!!checkout && !checkout.project));
 
+  // While another is being found or saved, the one shown as picked isn't started in.
+  const ready = !!checkout?.project && !searching && !saving;
   async function start() {
-    if (!data || !checkout) return;
+    if (!data || !checkout || !ready) return;
     setStarting(true);
     const started = await onStart(spec, { prompt: prompt ?? shownPrompt, checkout, profileId, workspaceId });
     setStarting(false);
@@ -216,7 +220,9 @@ export function SessionOptions({
 
   // Saved before it's picked, so the next start, and Settings, know it [SES-07, FRESH-04].
   async function pick(next: string) {
+    if (saving) return;
     setSaveError(null);
+    setSaving(next);
     try {
       writeView(queryClient, await setCodeRepo({ issueRepo: target.repo, codeRepo: next }));
       void queryClient.invalidateQueries({ queryKey: COVERAGE_QUERY_KEY });
@@ -225,6 +231,8 @@ export function SessionOptions({
       setWorkspaceId(undefined);
     } catch (failure) {
       setSaveError(`Saving ${next} failed: ${(failure as Error).message}`);
+    } finally {
+      setSaving(null);
     }
   }
 
@@ -241,17 +249,17 @@ export function SessionOptions({
                 {saved.map((one) => (
                   <Toggle
                     key={one}
-                    label={`${repoPlace(one).path}${hasSession(one) ? " · has a session" : ""}`}
+                    label={`${repoText(one, [...saved, repo ?? ""])}${hasSession(one) ? " · has a session" : ""}`}
                     active={!searching && sameName(one, repo ?? "")}
                     onPress={() => (setChosen(one), setSearching(false), setWorkspaceId(undefined))}
                   />
                 ))}
-                {repo && !saved.some((one) => sameName(one, repo)) ? <Toggle label={repoPlace(repo).path} active={!searching} onPress={() => setSearching(false)} /> : null}
+                {repo && !saved.some((one) => sameName(one, repo)) ? <Toggle label={repoText(repo, saved)} active={!searching} onPress={() => setSearching(false)} /> : null}
                 <Toggle label="Other…" active={searching || !repo} onPress={() => setSearching(true)} />
               </View>
               {saveError ? <Text style={styles.danger}>{saveError}</Text> : null}
               {searching || !repo ? (
-                <CodeRepoSearch source={target.repo} saved={saved} last={lastUsed(everySession ?? [], target.repo, saved)} sessions={sessions} onPick={(next) => void pick(next)} />
+                <CodeRepoSearch source={target.repo} saved={saved} last={lastUsed(everySession ?? [], target.repo, saved)} sessions={sessions} disabled={!!saving} onPick={(next) => void pick(next)} />
               ) : null}
             </>
           ) : null}
@@ -278,7 +286,7 @@ export function SessionOptions({
           <Text style={styles.muted}>Prompt</Text>
           <TextInput style={[styles.input, { minHeight: 180 }]} value={prompt ?? shownPrompt} onChangeText={setPrompt} multiline textAlignVertical="top" />
           <View style={styles.wrap}>
-            <Button label={starting ? "Starting…" : "Start session"} icon="agent" variant="solid" disabled={starting || !checkout?.project} onPress={() => void start()} />
+            <Button label={starting ? "Starting…" : "Start session"} icon="agent" variant="solid" disabled={starting || !ready} onPress={() => void start()} />
             <Button label="Cancel" onPress={onClose} />
           </View>
         </View>

@@ -450,9 +450,12 @@ export class AttentionService {
   }
 
   // A session I just started, and its new worktree, put away to start it in another repository [SES-14]. Though it's
-  // working, work it already left there isn't lost: that stops it, as any archive.
-  async takeBack(paseo: PluginHandlerContext["paseo"], agentId: string): Promise<ArchiveOutcome> {
+  // working, work it already left there isn't lost: the worktree then stays, as a kept row in Wrap up [ATT-22].
+  async takeBack(paseo: PluginHandlerContext["paseo"], agentId: string, item: Pick<KeptRow, "itemKey" | "title" | "repo" | "number" | "kind">): Promise<ArchiveOutcome> {
     const answer = await this.port.paseo.archive(paseo, [agentId], false, [], [], true);
+    if (!answer.ok) return { ...answer, view: this.view() };
+    this.remember(answer.kept, () => item);
+    await this.save();
     return { ...answer, view: this.view() };
   }
 

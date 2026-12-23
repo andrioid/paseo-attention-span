@@ -9,7 +9,7 @@ import { sameName } from "../shared/names";
 import { CodeRepoSearch } from "./code-picker";
 import { prefillRepo } from "../shared/new-issue";
 import { configuredProfile, namedProfile, paseoDefault } from "../shared/providers";
-import { repoPlace } from "../shared/identity";
+import { repoPlace, repoText } from "../shared/identity";
 import * as rpc from "../shared/rpc";
 import { wordsAt } from "../shared/systems";
 import type { Settle, StartElsewhere } from "./item-actions";
@@ -184,7 +184,7 @@ export function NewIssueSheet({
             <Text style={styles.muted}>{`Code for ${repoPlace(repo).path}`}</Text>
             <View style={styles.wrap}>
               {saved.map((one) => (
-                <Toggle key={one} label={repoPlace(one).path} active={!searching && sameName(one, codeRepo ?? "")} onPress={() => (setCodePicked({ repo, code: one }), setSearching(false))} />
+                <Toggle key={one} label={repoText(one, saved)} active={!searching && sameName(one, codeRepo ?? "")} onPress={() => (setCodePicked({ repo, code: one }), setSearching(false))} />
               ))}
               <Toggle label="Other…" active={searching || !codeRepo} onPress={() => setSearching(true)} />
             </View>

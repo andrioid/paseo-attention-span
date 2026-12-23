@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { AgentSummary, Hosts } from "../shared/attention";
 import { type CodeRepoChoice, rankCodeRepos } from "../shared/code-repos";
-import { isProject, repoPlace } from "../shared/identity";
+import { isProject, repoPlace, repoText } from "../shared/identity";
 import { sameName } from "../shared/names";
 import { wordsAt } from "../shared/systems";
 import * as rpc from "../shared/rpc";
@@ -57,7 +57,7 @@ export function CodeRepoSearch({
   );
   const shown = choices.slice(0, query ? SHOWN * 2 : SHOWN);
   const { host } = repoPlace(source);
-  const onHosts = isProject(source) ? Object.keys(hosts).filter((on) => on !== host) : [host];
+  const onHosts = [...new Set([...(isProject(source) ? [] : [host]), ...Object.keys(hosts).filter((on) => on !== host)])];
   return (
     <View style={{ gap: 8 }}>
       <TextInput
@@ -76,6 +76,7 @@ export function CodeRepoSearch({
         <RepoRow
           key={choice.repo}
           choice={choice}
+          among={choices.map(({ repo }) => repo)}
           hosts={hosts}
           has={sessions.some((agent) => agent.workspace?.repo && sameName(agent.workspace.repo, choice.repo))}
           disabled={disabled}
@@ -93,7 +94,7 @@ export function CodeRepoSearch({
   );
 }
 
-function RepoRow({ choice, has, hosts, disabled, onPress }: { choice: CodeRepoChoice; has: boolean; hosts: Hosts; disabled: boolean; onPress: () => void }) {
+function RepoRow({ choice, among, has, hosts, disabled, onPress }: { choice: CodeRepoChoice; among: string[]; has: boolean; hosts: Hosts; disabled: boolean; onPress: () => void }) {
   const styles = useStyles();
   const why = reasonOf(choice, hosts);
   const marks = [has ? "has a session" : null, why].filter(Boolean).join(" · ");
@@ -101,7 +102,7 @@ function RepoRow({ choice, has, hosts, disabled, onPress }: { choice: CodeRepoCh
     <Pressable accessibilityRole="button" accessibilityLabel={choice.repo} disabled={disabled} onPress={onPress} style={[styles.row, { paddingVertical: 4, gap: 8, opacity: disabled ? 0.5 : 1 }]}>
       <TablerIcon name={choice.why && "saved" in choice.why ? "check" : "folder"} size={16} color={styles.c.foregroundMuted} />
       <View style={{ flexShrink: 1 }}>
-        <Text style={{ color: styles.c.foreground, fontSize: 13 }}>{repoPlace(choice.repo).path}</Text>
+        <Text style={{ color: styles.c.foreground, fontSize: 13 }}>{repoText(choice.repo, among)}</Text>
         {marks ? <Text style={[styles.muted, { fontSize: 12 }]}>{marks}</Text> : null}
       </View>
     </Pressable>

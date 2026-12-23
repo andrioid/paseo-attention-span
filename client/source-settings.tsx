@@ -5,7 +5,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { Hosts } from "../shared/attention";
 import { DEFAULT_FIELD, FIELD_ROLES, type FieldRole, type NextUpMode } from "../shared/config";
-import { isProject, repoPlace } from "../shared/identity";
+import { isProject, repoPlace, repoText } from "../shared/identity";
 import { sameName } from "../shared/names";
 import * as rpc from "../shared/rpc";
 import type { Chosen, ConfigStatus, CoverageKind, HostStatus, IssueField } from "../shared/setup";
@@ -236,13 +236,19 @@ function SessionCode({ source, hosts, save, saving, does }: { source: Source; ho
     <SettingsSection title={source.code.length ? "Session code · Saved" : "Session code"}>
       <SettingsCard>
         {source.code.map((code) => (
-          <SettingsAction key={code} label={repoPlace(code).path} actionLabel="Remove" disabled={saving} onPress={() => void does(() => save.codeRepo(source.repo, code, true))} />
+          <SettingsAction
+            key={code}
+            label={repoText(code, [...source.code, ...offered.map(({ repo }) => repo)])}
+            actionLabel="Remove"
+            disabled={saving}
+            onPress={() => void does(() => save.codeRepo(source.repo, code, true))}
+          />
         ))}
         {!source.code.length ? isProject(source.repo) ? <SettingsRow label="Ask when I start my first session" /> : <SettingsRow label={source.name} hint="Automatic" /> : null}
         {offered.map(({ repo, change, issue }) => (
           <SettingsAction
             key={repo}
-            label={repoPlace(repo).path}
+            label={repoText(repo, [...source.code, ...offered.map((one) => one.repo)])}
             hint={`Suggested: ${wordsAt(repo, hosts).sigil.pr}${change.number} was for ${issue}`}
             actionLabel="Add"
             disabled={saving}
@@ -385,7 +391,9 @@ export function AddPage({
   const shown = offered.slice(0, typed ? OFFERED * 2 : OFFERED);
   // A name typed in full: a project key on Jira, a path on the others, where on GitLab it may be a group's.
   const kinds: CoverageKind[] = assignedOnly ? ["repo"] : !typed.includes("/") ? ["org"] : system.nested ? ["repo", "org"] : ["repo"];
-  const asTyped = typed && !offered.some(({ name }) => sameName(name, typed));
+  // Enter adds what's typed, as offered where it's one of those, never another that only contains it.
+  const exact = typed ? offered.find(({ name }) => sameName(name, typed)) : undefined;
+  const asTyped = typed && !exact;
   const loading = (assignedOnly ? found.isLoading : orgs.isLoading || projects.isLoading) && canAdd;
 
   async function add(kinds: CoverageKind[], text: string) {
@@ -428,7 +436,7 @@ export function AddPage({
           setQuery(value);
           setFailed(null);
         }}
-        onSubmitEditing={() => void (shown[0] ? add([shown[0].kind], shown[0].name) : asTyped ? add(kinds, typed) : undefined)}
+        onSubmitEditing={() => void (exact ? add([exact.kind], exact.name) : asTyped ? add(kinds, typed) : undefined)}
         editable={canAdd}
         autoCapitalize="none"
         autoCorrect={false}

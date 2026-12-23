@@ -2,8 +2,7 @@ import { Text, View } from "react-native";
 import { type GithubColor, type IssueProject, type NextUpIssue, type Viewer } from "../shared/attention";
 import type { FieldRole } from "../shared/config";
 import { shortValue } from "../shared/format";
-import { isProject, repoPlace } from "../shared/identity";
-import { placeText, sourceName } from "../shared/places";
+import { placeOf, placeText } from "../shared/places";
 import { type Named, numberOf } from "../shared/words";
 import type { IconName } from "./icons";
 import { usePlaces } from "./places";
@@ -34,27 +33,23 @@ export function RowMeta({ of, marked, ...rest }: { of: Named; marked: boolean } 
 // "#160 · acme/shop", to lead a Meta line: the number on its own first, then its source with the name standing out from its
 // owner, so cards from several sources scan; a Jira project by its own name, and the host only where two share a name.
 function PlaceText({ place }: { place: Place }) {
-  const places = usePlaces();
-  const { host, path } = repoPlace(place.repo);
-  const named = sourceName(place.repo, places);
-  const twin = places.twins.has(path.toLowerCase());
+  const shown = placeOf(place, usePlaces());
   const strong = useStrongText();
   return (
     <>
       <NumberText of={place} />
-      {/* "OPS-87" names its project already, unless the project has a name of its own. */}
-      {place.kind === "issue" && isProject(place.repo) ? (
-        named ? (
+      {"name" in shown ? (
+        shown.name ? (
           <>
             {" · "}
-            <Text style={strong}>{named}</Text>
+            <Text style={strong}>{shown.name}</Text>
           </>
         ) : null
       ) : (
         <>
           {" · "}
           <RepoText repo={place.repo} viewer={place.viewer} />
-          {twin ? ` · ${host}` : null}
+          {shown.host ? ` · ${shown.host}` : null}
         </>
       )}
     </>

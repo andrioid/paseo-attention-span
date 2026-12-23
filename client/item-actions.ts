@@ -20,7 +20,7 @@ import {
 import { type AttentionConfig, savedCodeRepos, type SessionKind } from "../shared/config";
 import { summarizeRerun } from "../shared/checks";
 import { ALL_NOTES, ALL_WRAP } from "../shared/got-it";
-import { type ArchiveOutcome, archiveTarget, type KeptRow } from "../shared/archive";
+import { type ArchiveOutcome, archiveTarget, type KeptRow, keptText } from "../shared/archive";
 import { parseKey, repoPlace } from "../shared/identity";
 import { actionUrl } from "../shared/item-view";
 import type { FilterChange } from "../shared/next-up-filter";
@@ -304,13 +304,16 @@ export function screenActions(first: ScreenEnv) {
     const tab = undoTab.current;
     if (before) write({ view: await before() });
     const { context } = await fetchContext({ kind, target });
-    const prompt = renderPrompt(kind, target, context, config, hostsNow(), sessionsOn(itemKey));
+    const prompt = renderPrompt(kind, target, context, config, hostsNow(), sessionsOn(itemKey), checkout.repo);
     const created = await startOn(write, itemKey, kind, target, config, { prompt, checkout });
     if (repo || !saved.length || tab !== undoTab.current) return;
     const changeRepo = async () => {
-      const outcome = await calls().takeBackStart({ agentId: created.agent.id });
+      const item = { itemKey, title: target.title, repo: target.repo, number: target.number, kind: target.kind };
+      const outcome = await calls().takeBackStart({ agentId: created.agent.id, item });
       write(archived(outcome));
-      if (!outcome.ok) throw new Error(outcome.reason === "unsaved" ? "its worktree has changes or open terminals. Archive it from Paseo first" : outcome.message);
+      if (!outcome.ok) throw new Error(outcome.reason === "working" ? outcome.message : "it couldn't be stopped");
+      // Whatever it wrote keeps its worktree, to look at or archive from Wrap up [ATT-22].
+      for (const kept of outcome.kept) toast.show(`Kept ${kept.name} in Wrap up: ${keptText(kept)}`);
       setPlacing({ itemKey, kind, target, saved });
       return outcome.view;
     };

@@ -73,6 +73,23 @@ it("SET-02: each source shows once, saying what shows from it, whether Next up s
   expect((await sources(a))[1]).toEqual(["solo/app", "Involving me · Next up"]);
 });
 
+it("NXT-16: taking the last listed source off, in a file from before Next up had a mode, leaves it suggesting none, after a restart too", async () => {
+  const lab = at(HOST, "gitlab");
+  const a = await beside(lab, { orgs: ["acme"], nextUp: { repos: ["acme/api"] } });
+  await a.queryClient.fetchQuery({ queryKey: COVERAGE_QUERY_KEY, queryFn: () => a.calls.getCoverage({}) });
+  await settingsSaving(a.queryClient, () => a.calls)
+    .at({ host: "github.com", provider: "github" })
+    .removeNextUpRepo("acme/api");
+  const github = (setup: SetupStatus, coverage: ConfigStatus) =>
+    modeAt(
+      setup.hosts.find(({ host }) => host === "github.com")!,
+      coverage,
+    );
+  const restarted = await again(a, lab);
+  const after = github(await restarted.ask<SetupStatus>("setup.status"), await restarted.ask<ConfigStatus>("config.coverage"));
+  expect([github(await status(a), await a.calls.getCoverage({})), after]).toEqual(["listed", "listed"]);
+});
+
 it("SET-03: a broken connection that's on is what needs me, with how to fix it; nothing does while every one works, or once it's switched off", async () => {
   const a = await beside(at(HOST, "gitlab"));
   const needs = async () => hostRows((await status(a)).hosts, await a.calls.getCoverage({}), new Set()).flatMap(({ host, on, help }) => (on && help ? [[host, help.label]] : []));
