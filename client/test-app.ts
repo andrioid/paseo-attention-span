@@ -1,3 +1,5 @@
+import { checkWorkspaces, finishArchive } from "./workspace-archive";
+import { workspaceRow, recentWorkspaces, sidebarRows, matchesFilters, projectGroups, emptyFilters, type Filters } from "../shared/sidebar";
 import { copyRequests, outstanding } from "../shared/follow-up";
 import type { PluginRpcContract } from "@getpaseo/plugin";
 import type { PluginScreenParams } from "@getpaseo/plugin/client";
@@ -29,7 +31,7 @@ import { paseoSource, type WorkspaceCreateOptions, type AgentCreateOptions } fro
 // reads is what the screen shows from them.
 
 type Agent = PaseoAgentEntry & { prompt?: string; config?: AgentCreateOptions["config"] };
-type Workspace = SessionWorkspaceEntry & { source?: WorkspaceCreateOptions["source"]; archivedAt?: string };
+type Workspace = SessionWorkspaceEntry & { labels?: string[]; project?: string; source?: WorkspaceCreateOptions["source"]; archivedAt?: string };
 
 // Paseo, as far as the app and the plugin's server reach it: projects with a remote where each repository is (GitHub's
 // where it names no host), its agents and workspaces, which starts make and archiving takes away, the terminals a test opens, its
@@ -58,7 +60,9 @@ export function madeUpPaseo(repos: string[] = []) {
   // A stream that never says anything: what changes is listed again, as the tests ask.
   const silent = () => () => {};
   const owned = (subscriptionId: string) => ({ subscriptionId, subscribe: silent, release: async () => {} });
+  const events: { afterArchive?: (id: string) => void } = {};
   const api = {
+    hosts: { list: async () => ({ self: { serverId: "local" } }) },
     projects: {
       list: async () => ({
         projects: repos.map((repo) => ({ projectId: `project-${repo}`, projectKey: `remote:${repo.split("/")[0].includes(".") ? "" : "github.com/"}${repo}`, projectRootPath: `/src/${repo}` })),
@@ -92,7 +96,7 @@ export function madeUpPaseo(repos: string[] = []) {
         const to = from + WORKSPACES_PAGE;
         const more = to < open.length;
         return {
-          entries: open.slice(from, to),
+          entries: open.slice(from, to).map((w) => ({ ...w, projectId: w.project })),
           pageInfo: { hasMore: more, nextCursor: more ? String(to) : null },
           ...(options?.subscribe ? { subscription: owned("workspaces") } : {}),
         };
@@ -136,6 +140,8 @@ export function madeUpPaseo(repos: string[] = []) {
       }),
       archive: async (id: string) => {
         workspaces.find((workspace) => workspace.id === id)!.archivedAt = new Date().toISOString();
+        for (const agent of agents) if (agent.workspaceId === id) agent.archivedAt = new Date().toISOString();
+        events.afterArchive?.(id);
         return { archivedAt: "now", error: null, workspaceId: id, requestId: "r" };
       },
     },
@@ -143,14 +149,15 @@ export function madeUpPaseo(repos: string[] = []) {
   };
   return {
     api,
+    events,
     agents,
     workspaces,
     terminals,
     providers,
     profiles,
     // A session on `itemKey` that has finished its turn, in a worktree of its own, with unsaved work there when `dirty`.
-    finished(itemKey: string, { dirty = false } = {}) {
-      const workspace: Workspace = { id: `w${++made}`, workspaceKind: "worktree", name: `wt-${made}`, gitRuntime: { currentBranch: `b${made}`, isDirty: dirty, aheadOfOrigin: 0 } };
+    finished(itemKey: string, { dirty = false, project = "shop" } = {}) {
+      const workspace: Workspace = { project, id: `w${++made}`, workspaceKind: "worktree", name: `wt-${made}`, gitRuntime: { currentBranch: `b${made}`, isDirty: dirty, aheadOfOrigin: 0 } };
       const agent: Agent = { id: `a${++made}`, labels: { "attention-span": "1", "attention-span-item": itemKey }, status: "idle", title: `On ${itemKey}`, workspaceId: workspace.id };
       workspaces.push(workspace);
       agents.push(agent);
@@ -211,7 +218,7 @@ export async function app({ config = {}, projects = ["acme/shop"], gitHubAdapter
     navigation: { openAgent: ({ agentId }: { agentId: string }) => void opened.push(agentId) } as never,
   };
   const actions = screenActions(env);
-  const chatActions = screenActions({ ...env, navigation: undefined });
+  const sidebarActions = screenActions({ ...env, navigation: undefined });
   // What the screen polls, as data.ts asks for it.
   const poll = () => queryClient.fetchQuery({ ...viewQuery(() => calls.getAttention({})), staleTime: 0 });
   // Once GitHub has answered both feeds.
@@ -229,6 +236,19 @@ export async function app({ config = {}, projects = ["acme/shop"], gitHubAdapter
     const entries = queryClient.getQueryData<SessionEntries>(["attention-span", "sessions"]);
     return entries ? sessionsOf(entries, closedBranches(view())) : [];
   };
+  function navigation() {
+    const entries = queryClient.getQueryData<SessionEntries>(["attention-span", "sessions"]);
+    const tabs = sidebarRows(view(), sessions(), entries);
+    return paseo.workspaces
+      .filter((w) => !w.archivedAt && !w.archivingAt)
+      .map((w) => ({
+        ...workspaceRow(
+          { ...w, branch: w.gitRuntime?.currentBranch, pr: w.githubRuntime?.pullRequest?.url },
+          tabs.filter((t) => entries?.agents.get(t.id)?.entry?.workspaceId === w.id),
+        ),
+        project: w.project ?? "",
+      }));
+  }
   return {
     server,
     // The made-up GitHub, with what `has` said it has.
@@ -267,20 +287,56 @@ export async function app({ config = {}, projects = ["acme/shop"], gitHubAdapter
       return { wrap, started: shown.started, notes, counts: tabCounts(shown, wrap), calm, upTo };
     },
     // The actions of a session's chat footer, beside the screen's, in the same app [SES-12].
-    // The footer owns its options, undo rows and repository picker independently of Attention [SES-14].
-    chatActions,
-    async startAnotherFromChat(id: string, repo: string, prompt: string, profileId: string) {
-      const started = chatFooter(view(), sessions(), id)?.started;
+    footerActions: () => screenActions({ ...env, navigation: undefined }),
+    // The sidebar owns its options, undo rows and repository picker independently of Attention [SES-14].
+    sidebarActions,
+    async startAnotherFromSidebar(id: string, repo: string, prompt: string, profileId: string) {
+      const row = sidebarRows(view(), sessions(), queryClient.getQueryData<SessionEntries>(["attention-span", "sessions"])).find((row) => row.id === id);
+      const started = row?.footer?.started;
       if (!started?.issue) throw new Error("No issue on this session");
       const offers = issueOffers(started.issue, !started.assigned, view());
-      chatActions.issueActions.onOptions(started.issue, offers.claims, offers.start);
-      const spec = chatActions.state().options!;
+      sidebarActions.issueActions.onOptions(started.issue, offers.claims, offers.start);
+      const spec = sidebarActions.state().options!;
       const checkout = await findCheckout(env.paseo, spec.target, repo, async (repo) => (await calls.defaultBranch({ repo })).name);
-      if (await chatActions.startWithChoice(spec, { checkout, prompt, profileId })) chatActions.closeOptions();
+      if (await sidebarActions.startWithChoice(spec, { checkout, prompt, profileId })) sidebarActions.closeOptions();
     },
     closeFromSession(id: string) {
       const item = chatFooter(view(), sessions(), id)?.item;
       if (item?.actions.includes("close")) actions.itemActions(view(), sessions()).confirm(item, "close");
+    },
+    async archiveMerged(project?: string) {
+      const rows = navigation().filter((r) => r.bucket === "merged" && (!project || r.project === project));
+      const review = await checkWorkspaces(
+        calls.archiveWorkspaces,
+        rows.map((r) => ({ ...r, projectRef: { key: r.project, hostId: "local", id: r.project } })),
+        true,
+      );
+      return finishArchive(calls.archiveWorkspaces, review, true);
+    },
+    projectList(hidden: string[] = [], options: Partial<Filters> = {}) {
+      const rows = navigation();
+      const names = new Map(
+        Array.from(new Set(rows.map((r) => r.project)))
+          .sort()
+          .map((key) => [key, key]),
+      );
+      const refs = [...names.keys()].map((key) => ({ key, hostId: "local" }));
+      const filters = { ...emptyFilters, ...options };
+      const filtered = rows.filter((row) => matchesFilters(row, filters, row.project, row.project, "local"));
+      const { rest } = projectGroups(refs, names, rows, filtered, filters, { pins: [], hidden: Object.fromEntries(hidden.map((key) => [key, 1])) });
+      return rest.map((ref) => ref.key);
+    },
+    sidebar(search = "", recent = false, options: Partial<Filters> = {}) {
+      const rows = navigation().filter((row) => matchesFilters(row, { ...emptyFilters, text: search, ...options }, row.project, row.project, "local"));
+      return (recent ? recentWorkspaces(rows) : rows).map(({ title, bucket, check, state, footer, labels, tabs }) => ({
+        title,
+        bucket,
+        check,
+        state,
+        labels,
+        tabs: tabs.map((t) => ({ title: t.title, state: t.state, refs: t.footer?.refs.map((r) => r.label) })),
+        refs: footer?.refs.map((r) => r.label),
+      }));
     },
     copyWaiting(agentId: string, login: string, omit?: string) {
       const person = chatFooter(view(), sessions(), agentId)?.item?.waitingOn?.find((w) => w.login === login);

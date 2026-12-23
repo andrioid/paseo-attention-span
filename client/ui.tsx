@@ -330,10 +330,17 @@ export function Meta({ mark, lead, facts, chips }: { mark?: ReactNode; lead?: Re
   );
 }
 
-export function Avatar({ url, bot, team, size = 18 }: { url?: string; bot?: boolean; team?: boolean; size?: number }) {
+export function Avatar({ url, bot, team, size = 18, fallback }: { fallback?: string; url?: string; bot?: boolean; team?: boolean; size?: number }) {
   const styles = useStyles();
-  if (bot || !url) return <TablerIcon name={bot ? "bot" : team ? "team" : "issue"} size={size} />;
-  return <Image source={{ uri: url }} style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: styles.c.surface2 }} />;
+  const [failed, setFailed] = useState<string>();
+  if (!bot && !team && fallback && (!url || url === failed))
+    return (
+      <Text style={{ width: size, height: size, lineHeight: size, textAlign: "center", fontSize: size * 0.68, borderRadius: size / 2, backgroundColor: styles.c.surface2, color: styles.c.foreground }}>
+        {fallback[0]?.toUpperCase()}
+      </Text>
+    );
+  if (bot || !url || failed === url) return <TablerIcon name={bot ? "bot" : team ? "team" : "issue"} size={size} />;
+  return <Image onError={() => setFailed(url)} source={{ uri: url }} style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: styles.c.surface2 }} />;
 }
 
 // ghost: no background until hovered or pressed, for secondary icons on every row.

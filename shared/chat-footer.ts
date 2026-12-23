@@ -1,4 +1,4 @@
-import { type AgentSummary, type WrapItem, type AttentionView, type Item, memberKeys, SECTIONS } from "./attention";
+import { type AgentSummary, type AttentionView, type Item, memberKeys, SECTIONS } from "./attention";
 import { issueName, issueUrl, itemKey } from "./identity";
 import { type StartedIssue, startedIssues } from "./in-progress";
 import { providerAt } from "./systems";
@@ -38,14 +38,8 @@ const refOf = ({ kind, repo, number, url }: { kind: "issue" | "pr"; repo: string
 
 type FooterView = WrapView & Pick<AttentionView, "count" | "assigned" | "unclaimed" | "config">;
 
-export function mergedItem(footer?: ChatFooter): WrapItem | undefined {
-  const item = footer?.item;
-  if (!item?.wrap || item.wrap.ask || item.closedUnmerged || item.section !== "wrap") return;
-  if (item.change ? item.change.kind !== "merged" : item.kind !== "pr" && !item.children.some((child) => child.mergedAt || child.state === "MERGED")) return;
-  return item as WrapItem;
-}
-
-function sessionItems(view: FooterView, agents: AgentSummary[]) {
+// One pass for the sidebar, with the same precedence as the footer [NAV-03, SES-12].
+export function sessionItems(view: FooterView, agents: AgentSummary[]) {
   const wrap = wrapItems(view, agents);
   const open = new Map<string, Item>();
   for (const group of [...view.doing, ...view.waiting])

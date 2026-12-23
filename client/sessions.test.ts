@@ -253,22 +253,22 @@ describe("starting a session", () => {
       expect([cwds(a), await saved(a)]).toEqual([["/src/acme/web"], ["acme/shop", "acme/web"]]);
     });
 
-    it("SES-14: Change repo on a chat start moves only the new session and keeps my prompt and profile", async () => {
+    it("SES-14, NAV-10: Change repo on a sidebar start moves only the new session and keeps my prompt and profile", async () => {
       const a = await open({ assigned: [unclaimed[0]] }, { projects, config: { codeRepos: { "acme/issues": ["acme/shop"] } } });
       a.paseo.workspaces.push({ id: "original-space", workspaceKind: "directory", name: "Investigate export" });
       a.paseo.agents.push({ ...startedAgent("original", "acme/issues#11", "start", { title: "Investigate export" }), workspaceId: "original-space" });
       a.paseo.profiles.push({ id: "deep", name: "Deep", provider: "claude", model: "sonnet" });
       await a.listSessions();
-      await a.startAnotherFromChat("original", "acme/shop", "Focus on the CSV parser.", "deep");
+      await a.startAnotherFromSidebar("original", "acme/shop", "Focus on the CSV parser.", "deep");
       expect(cwds(a)).toEqual(["/src/acme/shop"]);
-      const chat = a.chatActions;
-      const change = chat.state().undoable.find((row) => row.label === "Change repo");
+      const sidebar = a.sidebarActions;
+      const change = sidebar.state().undoable.find((row) => row.label === "Change repo");
       expect(change?.text).toBe("Started in acme/shop");
-      await a.tap(() => chat.undo(change!), chat);
-      expect(chat.state().placing?.saved).toEqual(["acme/shop"]);
-      await a.tap(() => chat.place("acme/web"), chat);
+      await a.tap(() => sidebar.undo(change!), sidebar);
+      expect(sidebar.state().placing?.saved).toEqual(["acme/shop"]);
+      await a.tap(() => sidebar.place("acme/web"), sidebar);
       expect(cwds(a)).toEqual(["/src/acme/web"]);
-      expect(a.footer("original")?.refs).toContain("issue 11");
+      expect(a.sidebar().map((row) => row.title)).toContain("Investigate export");
       expect(started(a)).toMatchObject({ prompt: "Focus on the CSV parser.", config: { provider: "claude/sonnet" } });
     });
 

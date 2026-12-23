@@ -4,11 +4,11 @@ import { type AttentionView, type Item, type WaitingOn, waitingKey } from "../sh
 import { ago } from "../shared/format";
 import { copyRequests, outstanding, requestLabel } from "../shared/follow-up";
 import { waitingName } from "../shared/places";
-import { Button, CheckRow, TablerIcon, useCopy, useStyles, useHover, tint } from "./ui";
+import { Avatar, Button, CheckRow, TablerIcon, useCopy, useStyles, useHover, tint } from "./ui";
 import { Dialog } from "./sheet";
 
-// Reviewer follow-up from chat [WAI-05, WAI-06].
-export function PersonWait({ item, view, open }: { item: Item; view: AttentionView; open: () => void }) {
+// Same destination from chat and from a workspace row [WAI-05, WAI-06].
+export function PersonWait({ item, view, open, compact }: { item: Item; view: AttentionView; open: () => void; compact: boolean }) {
   const styles = useStyles();
   const { hover, hovered } = useHover();
   const [focused, focus] = useState(false);
@@ -43,21 +43,33 @@ export function PersonWait({ item, view, open }: { item: Item; view: AttentionVi
           styles.row,
           {
             cursor: "pointer",
-            alignSelf: "flex-start",
+            alignSelf: compact ? "center" : "flex-start",
             gap: 4,
             maxWidth: "100%",
             borderWidth: 1,
-            borderColor: focused ? c.foregroundMuted : hovered ? tint(c.foreground, 0.38) : c.border,
+            borderColor: focused ? c.foregroundMuted : hovered ? tint(c.foreground, 0.38) : compact ? tint(c.foreground, 0.19) : c.border,
             backgroundColor: pressed ? tint(c.foreground, 0.15) : emphasis ? tint(c.foreground, 0.08) : "transparent",
           },
-          { paddingHorizontal: 10, minHeight: 28, borderRadius: 16 },
+          compact ? { paddingHorizontal: 6, minHeight: styles.compact ? 30 : 23, borderRadius: 6 } : { paddingHorizontal: 10, minHeight: 28, borderRadius: 16 },
         ]}
       >
-        <Text style={[styles.muted, { flexShrink: 1 }]} numberOfLines={1}>
-          {label} ·
-        </Text>
-        {item.wait.tooLong ? <TablerIcon name="hourglass" size={12} color={color} /> : null}
-        <Text style={[styles.muted, { color }]}>{duration}</Text>
+        {compact ? (
+          <>
+            <TablerIcon name="hourglass" size={14} color={color} />
+            {people.slice(0, 3).map((w) => (
+              <Avatar key={waitingKey(w)} url={w.avatarUrl} team={w.team} size={16} fallback={waitingName(w, view.waiting)} />
+            ))}
+            {people.length > 3 ? <Text style={styles.muted}>+{people.length - 3}</Text> : null}
+          </>
+        ) : (
+          <>
+            <Text style={[styles.muted, { flexShrink: 1 }]} numberOfLines={1}>
+              {label} ·
+            </Text>
+            {item.wait.tooLong ? <TablerIcon name="hourglass" size={12} color={color} /> : null}
+          </>
+        )}
+        <Text style={[styles.muted, compact && { lineHeight: 15 }, { color }]}>{duration}</Text>
       </Pressable>
       {selected === "choose" ? (
         <Dialog title="Waiting on" onClose={() => select(null)}>
