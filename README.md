@@ -4,7 +4,7 @@
 
 My work is spread across a pile of repositories, a queue of reviews and a handful of agents doing who-knows-what in their worktrees. Every time I went to GitHub to check what needed me, I came back twenty minutes later having read three unrelated threads and forgotten what I was doing. So I built this instead.
 
-It's a [Paseo](https://paseo.sh) plugin that boils GitHub, GitLab, Bitbucket and Jira down to one short list of what actually needs you, says why, and starts an agent session when you want help with it.
+It's a [Paseo](https://paseo.sh) plugin that boils GitHub, GitLab, Bitbucket, Tangled and Jira down to one short list of what actually needs you, says why, and starts an agent session when you want help with it.
 
 ![Doing](docs/screenshots/desktop-dark-doing.png)
 
@@ -24,6 +24,8 @@ paseo plugin add andrioid/attention-span
 ```
 
 Then open Attention in the sidebar. If something's missing, like `gh` not being signed in, it'll tell you what and how to fix it. GitLab joins in when `glab` is signed in on that machine, Jira's issues when `twg` is, and Bitbucket's pull requests when `bkt` is.
+
+For Tangled, install the [official CLI](https://cli.tangled.org/install.html) on the Paseo host and run `tangled auth login <handle>`. Attention Span searches across repositories for your PRs, assignments and mentions. You can narrow the search in Settings. Choosing repositories also adds unclaimed issues to Next up where you can assign them.
 
 ## Develop
 

@@ -77,7 +77,8 @@ const author = (who: Person | null, since: string): ShownPerson | undefined => {
 // Stacks, followed through base/head branch names, among my PRs and those asking for my review, whoever opened them; each
 // from its bottom PR up [ATT-04]. A fork's branch isn't the repo's, so a PR from a fork is never a parent.
 function buildStacks(prs: Change[]) {
-  const byHead = new Map(prs.filter((pr) => !pr.fromFork).map((pr) => [`${pr.repo}\0${pr.head}`, pr]));
+  // Submitted rounds have fixed heads. A branch name alone cannot establish their ancestry.
+  const byHead = new Map(prs.filter((pr) => !pr.fromFork && !pr.round).map((pr) => [`${pr.repo}\0${pr.head}`, pr]));
   const parentOf = (pr: Change) => {
     const parent = byHead.get(`${pr.repo}\0${pr.base}`);
     return parent === pr ? undefined : parent;
@@ -296,11 +297,11 @@ export function classify({ data, config, now, untold }: ClassifyInput): Attentio
       replied,
     };
     // Every PR of mine has a section; the tests check that a rule always holds.
-    const section = pick(PR_RULES, flags) ?? "wait_review";
+    const section = bottom.inProgressOnly && !waiting && !answer ? "drafts" : (pick(PR_RULES, flags) ?? "wait_review");
     // What's being rebased isn't rebased again meanwhile.
     const allowed = (action: ActionId) => !bottom.cannot?.some((not) => not === ACTION_NEEDS[action]) && !(bottom.rebasing && (action === "update" || action === "rebase"));
     if ((section === "ready" || section === "needs_reviewer") && s.unknown && !bottom.unread && !bottom.checking && !bottom.rebasing) untold?.(bottom.key);
-    const actions = (PR_RULES[section]?.actions?.(flags) ?? []).filter(allowed);
+    const actions = bottom.inProgressOnly && section === "drafts" ? [] : (PR_RULES[section]?.actions?.(flags) ?? []).filter(allowed);
     const tooLong = daysSince(waitingSince, now) >= config.waitingTooLongDays;
     const rulesBlocked = rulesBlock(flags);
     // Who it waits on, only from what's recorded: who I asked, and while it waits for the reviewer after my reply, who
@@ -348,7 +349,7 @@ export function classify({ data, config, now, untold }: ClassifyInput): Attentio
     const waiting = stack.map((pr) => mentions.get(pr.key)).find(Boolean);
     const pushedAt = latest(...stack.map((pr) => state(pr).pushedAt));
     return {
-      section: waiting ? "reply" : "review",
+      section: waiting ? "reply" : stack[0].assignedForReview ? "assigned_pr" : "review",
       actions: waiting ? [...replyActions(waiting), "review"] : ["review"],
       chips: [...(stack.some((pr) => pr.askedAgain) ? [chip("review again")] : []), ...(stack.some((pr) => state(pr).ciFailing) ? [chip("CI failing", "bad")] : [])],
       person: waiting ?? author(stack[0].author, pushedAt),
@@ -421,6 +422,7 @@ export function classify({ data, config, now, untold }: ClassifyInput): Attentio
     headRefName: pr.head,
     baseRefName: pr.base,
     headRefOid: pr.headCommit,
+    ...(pr.round ? { round: pr.round } : {}),
     defaultBranch: pr.defaultBranch,
     ...(pr.manualJob ? { pipelineUrl: pr.manualJob.url } : state(pr).missing ? { pipelineUrl: state(pr).missing!.url, pipelineMissing: true as const } : {}),
     mergeMethod: mergeMethodFor(pr, config),

@@ -3,6 +3,7 @@ import { parseKey, type ProviderId, providerOf, repoPlace } from "../identity";
 import { bitbucket } from "./bitbucket";
 import { github } from "./github";
 import { gitlab } from "./gitlab";
+import { tangled } from "./tangled";
 import { jira } from "./jira";
 
 // What differs between the systems Attention Span reads, each said once in its own file, for the client and shared/ to read
@@ -33,8 +34,8 @@ export interface SystemInfo extends Words {
   // only host on, text needn't say where.
   site?: string;
   // What the lists show from it: everything that involves me, narrowed to the orgs and repositories chosen; or only issues
-  // assigned to me, from every project, where settings choose only the projects Next up suggests from.
-  shows: "involved" | "assigned";
+  // assigned to me from every project, or work narrowed to repositories alone.
+  shows: "involved" | "assigned" | "repositories";
   // Whether it has issues for Next up to suggest, from places chosen in settings.
   issues: boolean;
   // Whether it holds code, so a Paseo project's git remote can be there.
@@ -51,11 +52,12 @@ export interface SystemInfo extends Words {
   teams: boolean;
   // How a session checks out one of its changes: as a change request Paseo fetches, or by its branch.
   checkout: "change" | "branch";
+  mergeWarning?: string;
   // What settings' fields show before anything's typed: an org, a repository, and one for Next up where that differs.
   example: { org: string; repo: string; source?: string };
 }
 
-export const SYSTEMS: Record<ProviderId, SystemInfo> = { github, gitlab, jira, bitbucket };
+export const SYSTEMS: Record<ProviderId, SystemInfo> = { github, gitlab, jira, bitbucket, tangled };
 
 // A host that isn't listed, like an old session's, may run anything.
 const unlisted = (host: string): SystemInfo => ({

@@ -20,7 +20,7 @@ export interface RerunSummary {
   reruns: number;
   // Each PR with failing checks, grouped; more than one only for a stack of mine [ATT-04].
   prs: { pr: number; groups: CheckGroup[] }[];
-  runIds: number[];
+  runIds: (number | string)[];
 }
 
 const matrixName = (name: string) => name.replace(/\s*\(.*\)\s*$/, "") || name;
@@ -46,7 +46,7 @@ export function summarizeRerun(failing: FailingChecks[]): RerunSummary {
     rerunnable: checks.filter((check) => check.rerunnable).length,
     reruns: Math.max(0, ...runs.map((run) => run.attempt - 1)),
     prs: failing.filter((f) => f.checks.length > 0).map((f) => ({ pr: f.pr, groups: groupChecks(f.checks) })),
-    runIds: runs.map((run) => run.id),
+    runIds: [...runs.map((run) => run.id), ...failing.flatMap((f) => (f.pipelineId ? [f.pipelineId] : []))],
   };
 }
 

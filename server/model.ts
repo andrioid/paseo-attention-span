@@ -70,6 +70,9 @@ export interface Review {
 export interface Change extends ItemRef {
   // The provider's own id.
   id: string;
+  // The source lists my open work without assessing it for merge.
+  inProgressOnly?: boolean;
+  assignedForReview?: boolean;
   draft: boolean;
   createdAt: string;
   updatedAt: string;
@@ -77,6 +80,7 @@ export interface Change extends ItemRef {
   assignees: Person[];
   head: string;
   headCommit: string;
+  round?: string;
   base: string;
   // Its head is a branch of another repository, so nothing here builds on it.
   fromFork: boolean;

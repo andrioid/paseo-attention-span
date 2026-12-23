@@ -35,6 +35,7 @@ import { Avatar, Button, BUTTON_HINT_DELAY_MS, Hint, Loading, SectionHeader, Spi
 const SECTION_ICONS: Record<SectionId, IconName> = {
   reply: "reply",
   answered: "replyArrow",
+  assigned_pr: "review",
   review: "review",
   ci: "ci",
   changes: "changes",

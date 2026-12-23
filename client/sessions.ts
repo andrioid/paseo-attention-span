@@ -308,7 +308,8 @@ function slug(text: string): string {
 function byBranch(target: Target, { kind, hosts }: Pick<StartSession, "kind" | "hosts">) {
   const pr = checkoutPr(kind, target);
   const forge = providerOf(target.repo, hosts);
-  if (SYSTEMS[forge].checkout === "branch" && pr.head) {
+  if (SYSTEMS[forge].checkout === "branch") {
+    if (!pr.head) throw new Error("The source branch is unknown. Choose an existing workspace to start this session.");
     if (pr.head.includes(":")) throw new Error(`A session can't check out ${pr.head} yet: it's a branch of a fork.`);
     return { refName: pr.head };
   }
@@ -322,6 +323,7 @@ export interface StartSession {
   prompt: string;
   config: AttentionConfig;
   hosts?: Hosts;
+  checkoutRound: (input: { target: Target; projectId: string }) => Promise<string>;
   fetchProviders: FetchProviders;
   checkout: Checkout;
   // Null for Paseo's default; left out, config.json's.
@@ -357,7 +359,9 @@ export async function startSession(paseo: Paseo, source: SessionSource, input: S
                 cwd: project.rootPath,
                 projectId: project.projectId,
                 action: "checkout",
-                ...byBranch(target, input),
+                ...(target.round && (input.kind === "review" || target.headRefName?.includes(":") || !target.headRefName)
+                  ? { refName: await input.checkoutRound({ target, projectId: project.projectId }) }
+                  : byBranch(target, input)),
               }
             : {
                 kind: "worktree",

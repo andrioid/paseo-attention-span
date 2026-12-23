@@ -158,6 +158,7 @@ export const reviewerChoices = defineRpc({ name: "pr.reviewer-choices", input: z
 export const defaultBranch = defineRpc({ name: "repo.default-branch", input: z.object({ repo: z.string() }), output: z.object({ name: z.string().nullable() }) });
 
 // Context for a session prompt: failing logs, unresolved threads, descriptions [SES-04].
+export const checkoutRound = defineRpc({ name: "session.checkout-round", input: z.object({ target, projectId: z.string() }), output: z.string() });
 export const sessionContext = defineRpc({
   name: "session.context",
   input: z.object({ kind: SessionKind, target }),

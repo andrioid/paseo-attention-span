@@ -1,4 +1,5 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
+import { checkoutRound } from "./server/tangled/checkout";
 import { ArchivedInPaseo } from "./server/archived";
 import { feedbackInfo } from "./server/feedback";
 import { fixtureDismissKept, fixturePort, fixtureView } from "./server/mock/preview";
@@ -188,6 +189,14 @@ export default function contribute(server: PluginServerContext) {
     const ready = readyProviders(entries);
     return { profiles: (config.agentProfiles ?? []).map(({ id, name }) => ({ id, name })), paseoDefault: paseoDefault(ready), paseoAgent: paseoAgent(ready) };
   });
+  server.handle(rpc.checkoutRound, ({ target, projectId }, { paseo }) =>
+    ready(async () => {
+      const source = attention.source(target.repo);
+      if (!source.revision || FIXTURE) throw new Error("This source can't prepare a revision.");
+      const head = await source.revision(target);
+      return checkoutRound(paseo, projectId, target.repo, target.number, head);
+    }),
+  );
   server.handle(rpc.sessionContext, ({ kind, target }) => ready(async () => ({ context: contextText(await attention.source(target.repo).sessionContext(kind, target)) })));
 
   return () => attention.stop();

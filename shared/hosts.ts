@@ -121,12 +121,15 @@ export function coverageTitle({ hosts: all, config }: SetupStatus): string {
   const assignedOnly = ({ provider }: HostStatus) => SYSTEMS[provider].shows === "assigned";
   const issuesOnly = all.filter((of) => !of.off && assignedOnly(of)).map(({ host }) => host);
   const hosts = all.filter((of) => !assignedOnly(of));
-  const on = hosts.filter(({ off }) => !off).map((of) => ({ name: hostName(of.host, of.provider), site: !!SYSTEMS[of.provider].site, ...chosenAt(of, config) }));
-  const whole = on.filter(({ orgs, repos }) => !orgs.length && !repos.length).map(({ name }) => name);
+  const on = hosts
+    .filter(({ off }) => !off)
+    .map((of) => ({ repositoriesOnly: SYSTEMS[of.provider].shows === "repositories", name: hostName(of.host, of.provider), site: !!SYSTEMS[of.provider].site, ...chosenAt(of, config) }));
+  const whole = on.filter(({ repositoriesOnly, orgs, repos }) => !repositoriesOnly && !orgs.length && !repos.length).map(({ name }) => name);
   const chosen = on.flatMap(({ name, site, orgs, repos }) => [...orgs, ...repos].map((of) => (site ? of : `${of} on ${name}`))).join(", ");
+  const tickets = on.filter(({ repositoriesOnly, repos }) => repositoriesOnly && !repos.length).map(({ name }) => name);
   const rest = whole.length ? `everything on ${listed(whole)} that involves you` : "";
   const assigned = issuesOnly.length ? `issues assigned to you on ${listed(issuesOnly)}` : "";
-  return `Covering ${[chosen, rest, assigned].filter(Boolean).join(", and ")}`;
+  return `Covering ${[chosen, rest, assigned, tickets.length ? `your pull requests and assigned issues on ${listed(tickets)}` : ""].filter(Boolean).join(", and ")}`;
 }
 
 // The checklist's way to settings: what's chosen there, in the words of the system that's on where there's one.
@@ -189,6 +192,7 @@ const some = (count: number, one: string, many: string) => (count ? [`${count} $
 function coverage(of: HostStatus, config: Config): string {
   const { orgs, repos, nextUp } = chosenAt(of, config);
   if (SYSTEMS[of.provider].shows === "assigned") return ["issues assigned to you", ...some(nextUp?.repos.length ?? 0, "project", "projects")].join(", ");
+  if (SYSTEMS[of.provider].shows === "repositories" && !repos.length) return "your pull requests and assigned issues";
   const { org, orgs: many, repo, repos: several } = SYSTEMS[of.provider].covers;
   return [...some(orgs.length, org, many), ...some(repos.length, repo, several)].join(", ") || "everything that involves you";
 }
