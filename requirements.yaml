@@ -104,7 +104,24 @@ functional:
       SES-13: find the repository an issue's code lives in among many Paseo projects by searching, with the likely ones first and why, such as one a merged pull request for that source's issues was made in, and told how to add one that's missing; so that picking a repository stays quick however many projects I have.
       SES-14: change the repository a session I just started on an issue works in, right after it starts; so that a wrong guess costs a tap, not a session to clean up.
       SES-15: tell an item's sessions apart by the repository each works in once they're in different ones, with each session told about the item's others; so that work on one item across several repositories stays coordinated.
-      SES-16: turn off the chat footer in General on this device; so that I can choose how much to show in chat.
+  sidebar:
+    As a developer, I can:
+      NAV-01: choose the Attention sidebar in Paseo and independently switch off the chat footer in General; so that I can use either with my preferred layout.
+      NAV-02: switch between my projects and recent work with the same open workspace in view, even before I have acted in it; so that I can change how I find work without losing my place.
+      NAV-03: resume each unarchived workspace once by its title or branch, including workspaces without sessions, with Paseo restoring its tab; so that I can move between projects without changing conversations.
+      NAV-04: start work in any known project, even an empty one, with my choice of project carried through; so that I only choose where to work once.
+      NAV-05: pin projects in my own order and return to my last view with my groups restored and the open workspace revealed; so that I can resume where I left off.
+      NAV-06: find unpinned projects in live order of my own work, recognize long-unused projects and see new workspaces first without older workspaces jumping as status changes; so that my current projects stay within reach.
+      NAV-07: return to workspaces in order of my own messages and actions that advance or stop work, including waiting and merged work until archived; so that browsing and background activity leave my working order intact.
+      NAV-08: filter Projects and Recent by attention, agent state, checks, workspace labels, project, host or text including linked issue and pull request details, keeping the open workspace visible and my usual shortcuts; so that I can narrow my list without losing my place.
+      NAV-09: see the most urgent agent state and actionable CI checks per workspace and collapsed project, and inspect individual tab states; so that I know what needs me.
+      NAV-10: inspect a workspace’s primary issue and pull request together and see other items linked to its tabs; so that I can check related work without switching tabs.
+      NAV-11: keep active work, unread results and work needing my action visible apart from waiting and merged workspaces, keeping the open workspace in place until I switch away; so that work stays easy to follow as its state changes.
+      NAV-12: reveal waiting and merged workspaces separately within each project and spot overdue waits without expanding them; so that I can check on quiet work when needed.
+      NAV-13: safely archive eligible merged workspaces for one project or across projects, learning about unsaved work during cleanup and keeping it out of bulk archive; so that I can clear finished work without losing changes.
+      NAV-14: hide a project on this device without losing its workspaces, find it in Recent and explicit project filters, see alerts while hidden and restore it manually or by starting new work; so that I can put projects aside without removing them.
+      NAV-15: rename a workspace, manage its Paseo labels and use the visible labels to filter workspaces; so that I can organize and find related work across projects.
+      NAV-16: archive a workspace with its tabs through Paseo or review and archive the safe workspaces in a project, confirming before stopping work; so that cleanup protects unfinished work.
   next_up:
     As a developer, I can:
       NXT-01: see open issues nobody is assigned to, apart from the work that needs me; so that I can get an idea of what to do next.
@@ -129,7 +146,7 @@ functional:
       WAI-02: "see who my waiting work waits on: reviewers I asked, reviewers who asked for changes and people I tagged in my unanswered words but not bots, and nobody where none of those apply; so that I know whom to nudge without guessing."
       WAI-03: "copy the list of my work waiting on one person or team, oldest first, each line a Markdown link led by why and for how long, like \"Review 2h: [title](link)\", a review linking the pull request even where its issue leads the card; so that nudging them is one paste they can skim."
       WAI-04: see a calm scene in Waiting when nothing waits on anyone, only once a refresh has confirmed it; so that being blocked by nobody feels like rest rather than a blank page.
-      WAI-05: see the same reason, duration and people I am waiting on in chat, distinguish each reviewer’s wait from the longest wait and reach the pull request for a team review; so that I know who can act next.
+      WAI-05: see the same reason, duration and people I am waiting on in chat and workspace navigation, distinguish each reviewer’s wait from the longest wait and reach the pull request for a team review; so that I know who can act next.
       WAI-06: choose from all distinct actionable requests waiting on one person across projects, including work without sessions, and copy just the selected links with their context, oldest first; so that I can write my own message without repeating a request.
       WAI-07: keep a request off that person’s follow-up list while I owe a response, until I reply, acknowledge or dismiss it; so that I follow up only when the next move is theirs.
   history:
@@ -172,23 +189,6 @@ non_functional:
     FRESH-04: shows what an action changed, everywhere it shows, as soon as the action finishes, never undone by anything fetched before, and what changed in Paseo outside Attention Span within seconds; so that I never refresh to see where things stand.
 
 deferred:
-  sidebar:
-    "[deferred] NAV-01": choose the Attention sidebar in Paseo independently of the chat footer; so that I can use either with my preferred layout.
-    "[deferred] NAV-02": switch between my projects and recent work with the same open workspace in view, even before I have acted in it; so that I can change how I find work without losing my place.
-    "[deferred] NAV-03": resume each unarchived workspace once by its title or branch, including workspaces without sessions, with Paseo restoring its tab; so that I can move between projects without changing conversations.
-    "[deferred] NAV-04": start work in any known project, even an empty one, with my choice of project carried through; so that I only choose where to work once.
-    "[deferred] NAV-05": pin projects in my own order and return to my last view with my groups restored and the open workspace revealed; so that I can resume where I left off.
-    "[deferred] NAV-06": find unpinned projects in live order of my own work, recognize long-unused projects and see new workspaces first without older workspaces jumping as status changes; so that my current projects stay within reach.
-    "[deferred] NAV-07": return to workspaces in order of my own messages and actions that advance or stop work, including waiting and merged work until archived; so that browsing and background activity leave my working order intact.
-    "[deferred] NAV-08": filter Projects and Recent by attention, agent state, checks, workspace labels, project, host or text including linked issue and pull request details, keeping the open workspace visible and my usual shortcuts; so that I can narrow my list without losing my place.
-    "[deferred] NAV-09": see the most urgent agent state and actionable CI checks per workspace and collapsed project, and inspect individual tab states; so that I know what needs me.
-    "[deferred] NAV-10": inspect a workspace’s primary issue and pull request together and see other items linked to its tabs; so that I can check related work without switching tabs.
-    "[deferred] NAV-11": keep active work, unread results and work needing my action visible apart from waiting and merged workspaces, keeping the open workspace in place until I switch away; so that work stays easy to follow as its state changes.
-    "[deferred] NAV-12": reveal waiting and merged workspaces separately within each project and spot overdue waits without expanding them; so that I can check on quiet work when needed.
-    "[deferred] NAV-13": safely archive eligible merged workspaces for one project or across projects, learning about unsaved work during cleanup and keeping it out of bulk archive; so that I can clear finished work without losing changes.
-    "[deferred] NAV-14": hide a project on this device without losing its workspaces, find it in Recent and explicit project filters, see alerts while hidden and restore it manually or by starting new work; so that I can put projects aside without removing them.
-    "[deferred] NAV-15": rename a workspace, manage its Paseo labels and use the visible labels to filter workspaces; so that I can organize and find related work across projects.
-    "[deferred] NAV-16": archive a workspace with its tabs through Paseo or review and archive the safe workspaces in a project, confirming before stopping work; so that cleanup protects unfinished work.
   sources:
     "[deferred] SRC-03": cover my Gitea repositories; so that their work is in the same lists.
     "[deferred] SRC-05": cover GitHub Enterprise hosts; so that work there is in the same lists.

@@ -294,7 +294,7 @@ export interface Item {
   url: string;
   chips: Chip[];
   person?: Person;
-  // When separate PRs share an issue, retain the card for each independent action target [SES-12, WAI-06].
+  // When separate PRs share an issue, retain the card for each independent action target [NAV-10, WAI-06].
   prCards?: Item[];
   ciFailing?: boolean;
   // Whom it waits on: in Waiting, and on my PRs in Doing whom I asked that hasn't reviewed yet [WAI-02, PRS-15].
@@ -527,6 +527,8 @@ export interface Section {
 
 // A Paseo session started from an item [ATT-07].
 export interface AgentSummary {
+  // Another tab is the only evidence for this link. Keep it for navigation, never for bulk merged cleanup.
+  inheritedItem?: boolean;
   id: string;
   // The item it was started on: an issue or a PR.
   itemKey: string;

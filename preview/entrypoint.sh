@@ -24,12 +24,19 @@ done
 paseo daemon status --json | grep -q '"localDaemon": "running"' || { cat /tmp/daemon.log; exit 1; }
 paseo plugin install /plugin >/dev/null
 
-# A local repo with the fixture's GitHub remote, so sessions find a project, and a workspace on PR 102's branch.
+# A local repo with the fixture's GitHub remote, so sessions find a project, with one editable workspace per sidebar session.
 git init -q -b main /tmp/middle-out
 git -C /tmp/middle-out -c user.name=preview -c user.email=preview@example.com commit -q --allow-empty -m init
 git -C /tmp/middle-out remote add origin https://github.com/piedpiper/middle-out.git
-git -C /tmp/middle-out branch branch-102
 paseo project create /tmp/middle-out >/dev/null
-paseo workspace create --path /tmp/middle-out --isolation worktree --mode checkout-branch --branch branch-102 --title "Retry uploads" >/dev/null || echo "workspace setup failed"
+node --input-type=module -e '
+  import { SESSIONS, previewBranch } from "/plugin/shared/fixture-data.ts";
+  for (const session of SESSIONS.toReversed()) {
+    if (!session.fullWrapUp) console.log(previewBranch(session.id), session.workspaceTitle ?? session.title ?? session.itemKey);
+  }
+' >/tmp/sidebar-workspaces
+while read -r branch title; do
+  paseo workspace create --path /tmp/middle-out --isolation worktree --mode branch-off --new-branch "$branch" --title "$title" >/dev/null
+done </tmp/sidebar-workspaces
 paseo plugin ls
 node /preview/shoot.mjs "$@" || { tail -40 /tmp/daemon.log; exit 1; }

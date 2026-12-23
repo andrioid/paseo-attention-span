@@ -310,6 +310,53 @@ describe("Wrap up", () => {
     expect([archived(a), a.paseo.workspaces.filter((one) => one.archivedAt).length, a.wrap(), a.screen().notes, a.said()]).toEqual([["a2"], 1, [], [], ["Archived the session on #7"]]);
   });
 
+  it("NAV-13, HIS-07: cleanup acknowledges a merge by someone else even for a session linked through its branch", async () => {
+    const a = await after((a) => {
+      a.paseo.finished(key(7));
+      const space = a.paseo.workspaces[0];
+      a.paseo.agents[0].labels = {};
+      space.gitRuntime!.currentBranch = "shop-seven";
+      space.gitRuntime!.remoteUrl = "https://github.com/acme/shop.git";
+      a.github.has.live.mine = [changeModel(key(7), me, { head: "shop-seven" })];
+      ended(a, 7, "dave");
+    });
+    expect(a.sidebar()[0].bucket).toBe("merged");
+    await a.archiveMerged();
+    await a.listSessions();
+    await a.poll();
+    expect(a.sidebar()).toEqual([]);
+    expect(a.screen().notes).toEqual([]);
+  });
+
+  it("NAV-13: a scratch tab keeps a merged PR workspace active", async () => {
+    const a = await after((a) => {
+      ended(a, 7);
+      a.paseo.finished(key(7));
+      a.paseo.agents.push(paseoAgent("scratch", { workspaceId: a.paseo.workspaces[0].id }));
+    });
+    expect(a.sidebar()[0].bucket).toBe("active");
+    await a.archiveMerged();
+    expect(archived(a)).toEqual([]);
+  });
+
+  it("NAV-13, NAV-16: partial cleanup reports only workspaces kept when a prompt and a new tab arrive during archive", async () => {
+    const a = await after((a) => {
+      for (const n of [1, 2, 3]) {
+        ended(a, n);
+        a.paseo.finished(key(n));
+      }
+    });
+    a.paseo.events.afterArchive = () => {
+      a.paseo.agents[1] = { ...a.paseo.agents[1], status: "running" };
+      a.paseo.agents.push(paseoAgent("scratch", { workspaceId: a.paseo.workspaces[2].id }));
+    };
+    const result = await a.archiveMerged();
+    expect(result.summary).toBe("1 archived · 2 kept");
+    expect(result.kept.map((r) => r.reason)).toEqual([expect.stringMatching(/Working/), expect.stringMatching(/tabs changed/)]);
+    await a.listSessions();
+    expect(a.sidebar().map((r) => r.title)).toEqual(["b3", "b5"]);
+  });
+
   it("ATT-22: unsaved work and open terminals are named first, and nothing's archived until I confirm", async () => {
     const a = await after((a) => (ended(a, 7), a.paseo.finished(key(7), { dirty: true })));
     a.paseo.terminals.push({ id: "t1", name: "zsh", workspaceId: a.paseo.workspaces[0].id });
