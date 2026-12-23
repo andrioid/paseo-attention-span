@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { busyWords, isIdle, subAgentBusy } from "../shared/attention";
 import { type ArchiveResult, type KeptWorktree, type UnsavedSession, unsavedOf, unsavedWords } from "../shared/archive";
-import { subAgentsOf } from "../shared/linked-sessions";
+import { PARENT_AGENT_LABEL, subAgentsOf } from "../shared/linked-sessions";
 import { everyPage } from "../shared/paging";
 import { listAll } from "./archived";
 
@@ -226,26 +226,21 @@ export async function archiveSessions(paseo: Paseo, agentIds: string[], confirm:
 
 // [NAV-13, NAV-16] Review and submit use the same host-scoped checks. Only the
 // workspace owner can inspect its directory. Paseo archives its tabs as a unit.
-export async function archiveWorkspaces(paseo: Paseo, request: { host: string; project: string; ids: string[]; archive: boolean; stop?: string[] }) {
+export async function archiveWorkspaces(
+  paseo: Paseo,
+  request: { host: string; project: string; ids: string[]; archive: boolean; stop?: string[]; merged?: { id: string; tabs: string[]; keys: string[] }[] },
+  acknowledge: (keys: string[], at: string) => Promise<unknown>,
+) {
   const local = (await paseo.hosts.list()).self.serverId === request.host;
   const host = local ? paseo : await paseo.hosts.client(request.host);
-  const [agents, spaces] = await Promise.all([listAll(host, { filter: { includeArchived: true } }), everyPage((page) => host.workspaces.list({ page }))]);
+  const listAgents = () => listAll(host, { filter: { includeArchived: true } });
+  const [snapshot, spaces] = await Promise.all([request.archive ? undefined : listAgents(), everyPage((page) => host.workspaces.list({ page }))]);
   const workspaces = new Map(spaces.filter((w) => w.projectId === request.project && !w.archivingAt && !w.background).map((w) => [w.id, w]));
   const results = [];
   for (const id of new Set(request.ids)) {
     const w = workspaces.get(id);
-    const resident = agents.filter((a) => a.workspaceId === id && !a.archivedAt);
-    const busy = Array.from(
-      new Set(
-        [
-          ...resident.filter((a) => !isIdle(a)),
-          ...subAgentsOf(
-            agents,
-            resident.map((a) => a.id),
-          ).filter(subAgentBusy),
-        ].map((a) => a.id),
-      ),
-    );
+    let busy: string[] = [];
+    const merged = request.merged?.find((row) => row.id === id);
     let reason: string | undefined;
     let canStop = false;
     try {
@@ -260,13 +255,37 @@ export async function archiveWorkspaces(paseo: Paseo, request: { host: string; p
           const terminals = await host.terminals.list({ workspaceId: id });
           if (terminals.entries.length) reason = "Open terminals · " + terminals.entries.map((t) => t.name).join(", ");
         }
+        // A prompt or a new scratch tab can arrive during an earlier archive or this worktree's checks.
+        if (!reason) {
+          const agents = snapshot ?? (await listAgents());
+          const resident = agents.filter((a) => a.workspaceId === id && !a.archivedAt);
+          busy = Array.from(
+            new Set(
+              [
+                ...resident.filter((a) => !isIdle(a)),
+                ...subAgentsOf(
+                  agents,
+                  resident.map((a) => a.id),
+                ).filter(subAgentBusy),
+              ].map((a) => a.id),
+            ),
+          );
+
+          if (request.merged) {
+            const tabs = resident.filter((a) => !a.labels?.[PARENT_AGENT_LABEL]);
+            if (!merged || !tabs.length || tabs.length !== merged.tabs.length || tabs.some((a) => !merged.tabs.includes(a.id))) reason = "Workspace tabs changed. Review again.";
+          }
+        }
         if (!reason && busy.length && !(request.ids.length === 1 && busy.every((a) => request.stop?.includes(a)))) {
           reason = "Working or needs attention";
           canStop = true;
         }
         if (!reason && request.archive) {
+          const at = new Date().toISOString();
           const result = await host.workspaces.archive(id);
           if (result.error || !result.archivedAt) reason = result.error || "Paseo did not archive this workspace";
+          // The agent archive hook only knows sessions we started. Include branch-linked work too [HIS-07].
+          else if (local && merged) await acknowledge(merged.keys, at).catch((error) => console.error("Couldn’t acknowledge archived work", error));
         }
       }
     } catch (error) {

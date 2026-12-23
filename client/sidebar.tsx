@@ -137,7 +137,7 @@ function Navigation({ active, navigation, initial, save }: PluginSidebarViewProp
   const narrowed = filtersActive(filters);
   const [hiddenOpen, reveal] = useState(false);
   const [workspaceMenu, manage] = useState<{ row: Row; anchor: Anchor }>();
-  const [archive, review] = useState<{ title: string; rows: Row[]; single?: boolean }>();
+  const [archive, review] = useState<{ title: string; rows: Row[]; single?: boolean; mergedOnly?: boolean }>();
   const [hovered, hover] = useState<string>();
   const [focused, focus] = useState<string>();
   const [opened, setMenu] = useState<{ project: ProjectRef; anchor: Anchor } | null>(null);
@@ -475,7 +475,7 @@ function Navigation({ active, navigation, initial, save }: PluginSidebarViewProp
   const concealed = filtered.filter((r) => buried.some((p) => p.key === r.project));
 
   const archiveMerged = (project?: ProjectRef) =>
-    review({ title: project ? "Merged in " + names.get(project.key) : "Merged across projects", rows: merged.filter((r) => !project || r.project === project.key) });
+    review({ mergedOnly: true, title: project ? "Merged in " + names.get(project.key) : "Merged across projects", rows: merged.filter((r) => !project || r.project === project.key) });
   const recentRows = recentWorkspaces(filtered);
   const hostName = (id: string) => hosts.find((h) => h.serverId === id)?.label ?? id;
   const openNow = current && (!filtered.includes(current) || (recent && !current.actionAt) || (!recent && !hiddenOpen && concealed.includes(current)));

@@ -1,3 +1,4 @@
+import { checkWorkspaces, finishArchive } from "./workspace-archive";
 import { workspaceRow, recentWorkspaces, sidebarRows, matchesFilters, projectGroups, emptyFilters, type Filters } from "../shared/sidebar";
 import { copyRequests, outstanding } from "../shared/follow-up";
 import type { PluginRpcContract } from "@getpaseo/plugin";
@@ -59,6 +60,7 @@ export function madeUpPaseo(repos: string[] = []) {
   // A stream that never says anything: what changes is listed again, as the tests ask.
   const silent = () => () => {};
   const owned = (subscriptionId: string) => ({ subscriptionId, subscribe: silent, release: async () => {} });
+  const events: { afterArchive?: (id: string) => void } = {};
   const api = {
     hosts: { list: async () => ({ self: { serverId: "local" } }) },
     projects: {
@@ -139,6 +141,7 @@ export function madeUpPaseo(repos: string[] = []) {
       archive: async (id: string) => {
         workspaces.find((workspace) => workspace.id === id)!.archivedAt = new Date().toISOString();
         for (const agent of agents) if (agent.workspaceId === id) agent.archivedAt = new Date().toISOString();
+        events.afterArchive?.(id);
         return { archivedAt: "now", error: null, workspaceId: id, requestId: "r" };
       },
     },
@@ -146,6 +149,7 @@ export function madeUpPaseo(repos: string[] = []) {
   };
   return {
     api,
+    events,
     agents,
     workspaces,
     terminals,
@@ -302,11 +306,12 @@ export async function app({ config = {}, projects = ["acme/shop"], gitHubAdapter
     },
     async archiveMerged(project?: string) {
       const rows = navigation().filter((r) => r.bucket === "merged" && (!project || r.project === project));
-      for (const key of new Set(rows.map((r) => r.project))) {
-        const args = { host: "local", project: key, ids: rows.filter((r) => r.project === key).map((r) => r.id) };
-        const review = await calls.archiveWorkspaces({ ...args, archive: false });
-        await calls.archiveWorkspaces({ ...args, archive: true, ids: review.filter((r) => !r.reason).map((r) => r.id) });
-      }
+      const review = await checkWorkspaces(
+        calls.archiveWorkspaces,
+        rows.map((r) => ({ ...r, projectRef: { key: r.project, hostId: "local", id: r.project } })),
+        true,
+      );
+      return finishArchive(calls.archiveWorkspaces, review, true);
     },
     projectList(hidden: string[] = [], options: Partial<Filters> = {}) {
       const rows = navigation();

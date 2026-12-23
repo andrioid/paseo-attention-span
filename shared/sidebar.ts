@@ -53,12 +53,13 @@ export function workspaceRow(
   const state = (["input", "failed", "running", "unread"] as const).find((s) => tabs.some((t) => t.state === s)) ?? "idle";
   const check = tabs.find((t) => t.check === "checks")?.check ?? tabs.find((t) => t.check)?.check;
   const actionAt = tabs.reduce<string | null>((at, t) => (t.actionAt && (!at || t.actionAt > at) ? t.actionAt : at), space.lastPromptAt ?? null);
-  const bucket = state !== "idle" || check || !linked.length || linked.some((t) => t.bucket === "active") ? "active" : linked.some((t) => t.bucket === "waiting") ? "waiting" : "merged";
+  const bucket = state !== "idle" || check || !tabs.length || tabs.some((t) => t.bucket === "active") ? "active" : linked.some((t) => t.bucket === "waiting") ? "waiting" : "merged";
   return { id: space.id, title: space.title?.trim() || space.branch || space.name, labels: space.labels ?? [], tabs, primary, state, check, actionAt, bucket, footer: primary?.footer };
 }
 
 // Tab data enriches the workspace and the chat footer without adding navigation rows.
 export function sidebarRows(view: AttentionView | undefined, sessions: AgentSummary[], entries?: SessionEntries): SessionRow[] {
+  const inherited = new Set(sessions.filter((s) => s.inheritedItem).map((s) => s.id));
   const items = view ? sessionItems(view, sessions) : new Map<string, ChatFooter>();
   const agents = [...(entries?.agents.values() ?? [])].flatMap(({ entry }) => (entry && !entry.archivedAt && !entry.labels?.[PARENT_AGENT_LABEL] ? [entry] : []));
   return agents.map((agent) => {
@@ -67,7 +68,7 @@ export function sidebarRows(view: AttentionView | undefined, sessions: AgentSumm
     const state = agentState(agent);
     const check = footer?.check;
     const busy = state !== "idle" || check;
-    const bucket = busy ? "active" : mergedItem(footer) ? "merged" : item && !footer?.mine && SECTIONS[item.section].tab === "waiting" ? "waiting" : "active";
+    const bucket = busy ? "active" : mergedItem(footer) && !inherited.has(agent.id) ? "merged" : item && !footer?.mine && SECTIONS[item.section].tab === "waiting" ? "waiting" : "active";
     const title = agent.title?.trim() || footer?.title || "Untitled session";
     const actionAt = actionTime(agent);
     return { id: agent.id, title, actionAt, state, check, footer, bucket };

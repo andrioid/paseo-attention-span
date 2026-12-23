@@ -527,6 +527,8 @@ export interface Section {
 
 // A Paseo session started from an item [ATT-07].
 export interface AgentSummary {
+  // Another tab is the only evidence for this link. Keep it for navigation, never for bulk merged cleanup.
+  inheritedItem?: boolean;
   id: string;
   // The item it was started on: an issue or a PR.
   itemKey: string;

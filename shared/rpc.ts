@@ -182,6 +182,13 @@ export const setNewIssueChoice = defineRpc({ name: "new-issue.choice", input: z.
 // Host and project scope every workspace ID. Bulk confirmation never authorizes stopping work.
 export const archiveWorkspaces = defineRpc({
   name: "sidebar.archive-workspaces",
-  input: z.object({ host: z.string(), project: z.string(), ids: z.array(z.string()), archive: z.boolean(), stop: z.array(z.string()).optional() }),
+  input: z.object({
+    host: z.string(),
+    project: z.string(),
+    ids: z.array(z.string()),
+    merged: z.array(z.object({ id: z.string(), tabs: z.array(z.string()), keys: z.array(z.string()) })).optional(),
+    archive: z.boolean(),
+    stop: z.array(z.string()).optional(),
+  }),
   output: z.array(z.object({ id: z.string(), reason: z.string().optional(), busy: z.array(z.string()), canStop: z.boolean(), archived: z.boolean() })),
 });

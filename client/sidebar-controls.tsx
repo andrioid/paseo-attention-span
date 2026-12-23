@@ -1,3 +1,4 @@
+import { checkWorkspaces, finishArchive } from "./workspace-archive";
 import { type Anchor, SidebarMenu, MenuItem, MenuField, MenuDetail } from "./sidebar-menu";
 import { type WorkspaceRef, type ProjectRef, useWorkspace, usePaseo, useRpc } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
@@ -295,39 +296,29 @@ export function WorkspaceMenu({
 }
 
 type ArchiveRow = WorkspaceRow & { projectRef: ProjectRef; key: string; name: string };
-export function WorkspaceArchive({ title, rows, single, close }: { title: string; rows: ArchiveRow[]; single?: boolean; close: () => void }) {
+export function WorkspaceArchive({ title, rows, single, mergedOnly, close }: { mergedOnly?: boolean; title: string; rows: ArchiveRow[]; single?: boolean; close: () => void }) {
   const styles = useStyles(),
     toast = useToast(),
     submit = useRpc(archiveWorkspaces);
   const [busy, working] = useState(false);
   const groups = Array.from(new Map(rows.map((r) => [r.projectRef.key, r.projectRef])).values());
-  async function run(selected: ArchiveRow[], archive: boolean, stop?: string[]) {
-    const results = [];
-    for (const group of groups) {
-      const members = selected.filter((r) => r.projectRef.key === group.key);
-      if (!members.length) continue;
-      const checked = await submit({ host: group.hostId, project: group.id, ids: members.map((r) => r.id), archive, stop });
-      for (const row of members) {
-        const result = checked.find((r) => r.id === row.id);
-        if (result) results.push({ ...result, row });
-      }
-    }
-    return results;
-  }
-  const review = useQuery({ queryKey: ["attention-span", "workspace-archive", rows.map((r) => r.key)], queryFn: () => run(rows, false), gcTime: 0, retry: false });
+  const [outcome, report] = useState<Awaited<ReturnType<typeof finishArchive<ArchiveRow>>>>();
+  const review = useQuery({
+    queryKey: ["attention-span", "workspace-archive", mergedOnly, rows.map((r) => r.key)],
+    queryFn: () => checkWorkspaces(submit, rows, mergedOnly),
+    enabled: !outcome,
+    gcTime: 0,
+    retry: false,
+  });
   const stop = single && review.data?.[0]?.canStop ? review.data[0].busy : undefined;
   const ready = review.data?.filter((r) => !r.reason || stop).map((r) => r.row) ?? [];
   async function archive() {
     working(true);
     try {
-      const result = await run(ready, true, stop);
-      const count = result.filter((r) => r.archived).length;
-      const failure = result.find((r) => !r.archived);
-      if (failure) {
-        toast.error(failure.reason ?? "Archive failed");
-        await review.refetch();
-      } else {
-        toast.show(count + " archived · " + (rows.length - count) + " kept");
+      const result = await finishArchive(submit, review.data ?? [], mergedOnly, stop);
+      if (result.partial) report(result);
+      else {
+        toast.show(result.summary);
         close();
       }
     } catch (e) {
@@ -339,22 +330,34 @@ export function WorkspaceArchive({ title, rows, single, close }: { title: string
   return (
     <Dialog title={title} onClose={close}>
       <Text style={styles.text}>
-        {review.error ? "Couldn’t check workspaces" : review.isFetching ? "Checking workspaces…" : "Paseo archives all tabs in each workspace and removes its managed worktree."}
+        {outcome
+          ? outcome.summary
+          : review.error
+            ? "Couldn’t check workspaces"
+            : review.isFetching
+              ? "Checking workspaces…"
+              : "Paseo archives all tabs in each workspace and removes its managed worktree."}
       </Text>
-      {review.data?.map(({ row, reason }) => (
+      {(outcome?.kept ?? review.data)?.map(({ row, reason }) => (
         <Text key={row.key} style={reason ? { color: styles.c.statusWarning } : styles.text}>
           {groups.length > 1 ? row.name + " · " : ""}
           {row.title} · {reason ?? "Ready"}
         </Text>
       ))}
-      {stop ? <Text style={styles.text}>This stops work in the workspace.</Text> : null}
-      <Button
-        label={stop ? "Stop and archive" : single ? "Archive workspace" : "Archive " + ready.length + " safe " + (ready.length === 1 ? "workspace" : "workspaces")}
-        variant={single ? "danger" : "solid"}
-        busy={busy}
-        disabled={!ready.length || review.isFetching || !!review.error}
-        onPress={() => void archive()}
-      />
+      {outcome ? (
+        <Button label="Done" onPress={close} />
+      ) : (
+        <>
+          {stop ? <Text style={styles.text}>This stops work in the workspace.</Text> : null}
+          <Button
+            label={stop ? "Stop and archive" : single ? "Archive workspace" : "Archive " + ready.length + " safe " + (ready.length === 1 ? "workspace" : "workspaces")}
+            variant={single ? "danger" : "solid"}
+            busy={busy}
+            disabled={!ready.length || review.isFetching || !!review.error}
+            onPress={() => void archive()}
+          />
+        </>
+      )}
     </Dialog>
   );
 }
