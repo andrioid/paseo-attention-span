@@ -107,7 +107,10 @@ const FRAGMENTS: Record<string, string> = {
   assignees(first: 10) { nodes { login } }
   closingIssuesReferences(first: 5) { nodes { number title url repository { nameWithOwner } } }
   commits(last: 1) { nodes { commit { committedDate statusCheckRollup { state } } } }
-  reviewRequests(first: 5) { nodes { requestedReviewer { ... on User { ...author } ... on Bot { ...author } ... on Team { __typename combinedSlug avatarUrl } } } }
+  reviewEvents: timelineItems(itemTypes: [REVIEW_REQUESTED_EVENT], last: 10) {
+    nodes { ... on ReviewRequestedEvent { createdAt requestedReviewer { ... on User { login } ... on Team { combinedSlug } } } }
+  }
+  reviewRequests(first: 10) { nodes { requestedReviewer { ... on User { ...author } ... on Bot { ...author } ... on Team { __typename combinedSlug avatarUrl } } } }
   latestReviews(first: 10) { nodes { author { ...author } state submittedAt commit { oid } } }
   reviewThreads(last: 30) {
     nodes {

@@ -27,6 +27,7 @@ import { type Work, workChip, workOf } from "../shared/work";
 import { excerpt, plainText } from "./markdown";
 import { type Change, type Conversation, type HistoryData, type Issue, type ItemRef, type LiveData, type Message, type Person, samePerson } from "./model";
 import { issueFor } from "./references";
+import { requestsFor } from "../shared/follow-up";
 import { ISSUE_RULES, type IssueState, nudgeable, pick, PR_RULES, type PrState, replyActions, rulesBlock } from "./rules";
 import { sameName, shownName } from "../shared/names";
 import { wordsOfKey } from "../shared/systems";
@@ -302,7 +303,6 @@ export function classify({ data, config, now, untold }: ClassifyInput): Attentio
     const allowed = (action: ActionId) => !bottom.cannot?.some((not) => not === ACTION_NEEDS[action]) && !(bottom.rebasing && (action === "update" || action === "rebase"));
     if ((section === "ready" || section === "needs_reviewer") && s.unknown && !bottom.unread && !bottom.checking && !bottom.rebasing) untold?.(bottom.key);
     const actions = bottom.inProgressOnly && section === "drafts" ? [] : (PR_RULES[section]?.actions?.(flags) ?? []).filter(allowed);
-    const tooLong = daysSince(waitingSince, now) >= config.waitingTooLongDays;
     const rulesBlocked = rulesBlock(flags);
     // Who it waits on, only from what's recorded: who I asked, and while it waits for the reviewer after my reply, who
     // asked for changes; while CI runs, only who I asked. Someone who reviewed and wasn't asked again owes nothing. A rule,
@@ -314,6 +314,8 @@ export function classify({ data, config, now, untold }: ClassifyInput): Attentio
     // repo's rules block waits on nobody [PRS-15, PRS-13].
     const outstanding = SECTIONS[section].tab === "doing" && !rulesBlocked ? reviewers(bottom.requested.filter(isOther), waitingSince).filter((who) => !who.bot) : [];
     const waitingOn = waits ? reviewers([...changers, ...bottom.requested].filter(isOther), waitingSince) : outstanding;
+    const oldest = waitingOn.map((w) => w.since).sort()[0] ?? waitingSince;
+    const tooLong = daysSince(oldest, now) >= config.waitingTooLongDays;
     // Why it waits, where the chips don't already say: approved ones say so, so do the rules that block them, and so does CI
     // running when nobody's on it [WAI-01].
     const reason = waitingOn.length > 0 ? (replied ? "re-review" : "review") : rulesBlocked || s.approved || s.ciPending ? undefined : "review";
@@ -325,7 +327,15 @@ export function classify({ data, config, now, untold }: ClassifyInput): Attentio
       actions,
       chips,
       // In Waiting, and from Doing while it waits on whom I asked; too long once nudging them is fair [WAI-01, PRS-15, ATT-11].
-      wait: SECTIONS[section].tab === "waiting" || outstanding.length > 0 ? { reason, since: waitingSince, ...(tooLong && nudgeable(flags) && !rulesBlocked ? { tooLong } : {}) } : undefined,
+      wait:
+        SECTIONS[section].tab === "waiting" || outstanding.length > 0
+          ? {
+              reason,
+              since: oldest,
+              ...(!nudgeable({ ...flags, waiting: undefined, answer: undefined }) || rulesBlocked ? { blocked: true } : {}),
+              ...(tooLong && nudgeable(flags) && !rulesBlocked ? { tooLong } : {}),
+            }
+          : undefined,
       person:
         waiting ??
         (section === "answered" ? answer : undefined) ??
@@ -460,6 +470,7 @@ export function classify({ data, config, now, untold }: ClassifyInput): Attentio
       ...led(bottom, "pr", unit.section, bottom.draft),
       ...(work ? { work } : {}),
       chips: unit.chips,
+      ciFailing: stack.some((pr) => state(pr).ciFailing),
       person: unit.person,
       waitingOn: unit.waitingOn,
       wait: unit.wait,
@@ -574,6 +585,8 @@ export function underIssue(
     chips: [...(work.kind === "pr" ? [chip(`${wordsOfKey(work.key).pr} ${wordsOfKey(work.key).sigil.pr}${work.number}`)] : []), ...work.chips, ...(own?.chips ?? [])],
     person: own?.person ?? work.person,
     waitingOn: work.waitingOn,
+    ciFailing: cards.some(({ card }) => card.ciFailing),
+    requests: cards.flatMap(({ card }) => card.requests ?? requestsFor(card)),
     // A reply on the issue is mine first, but its PRs still wait on whom I asked, in Waiting too; not too long while I owe
     // that reply [PRS-15, ATT-11].
     wait: own && work.wait ? { reason: work.wait.reason, since: work.wait.since } : work.wait,
@@ -748,10 +761,10 @@ function taggedSince(run: Message[], viewer: Person): WaitingOn[] {
 }
 
 // Reviewers once each, in order: people and teams by their own picture.
-function reviewers(people: (Person | null)[], since: string): WaitingOn[] {
-  const list: Person[] = [];
+function reviewers(people: Change["requested"], since: string): WaitingOn[] {
+  const list: (Person & { requestedAt?: string })[] = [];
   for (const who of people) if (who && !list.some((other) => samePerson(other, who))) list.push(who);
-  return list.map((who) => ({ ...account(who), avatarUrl: who.avatarUrl, team: who.kind === "team", ...(who.kind === "bot" ? { bot: true } : {}), since }));
+  return list.map((who) => ({ ...account(who), avatarUrl: who.avatarUrl, team: who.kind === "team", ...(who.kind === "bot" ? { bot: true } : {}), since: latest(since, who.requestedAt) }));
 }
 
 // Who reviewed or was asked on my PRs, per repo, latest review first, for the reviewer picker [PRS-12]. Bots aren't offered.

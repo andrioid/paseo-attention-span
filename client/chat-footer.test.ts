@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Change } from "../server/model";
 import type { MockHas } from "../server/mock/source";
-import { changeModel, endedModel, issueModel, mergedChangeModel, personAt, startedAgent } from "../shared/test-builders";
+import { messageModel, conversationModel, changeModel, endedModel, issueModel, mergedChangeModel, personAt, startedAgent } from "../shared/test-builders";
 import { setReady } from "../shared/rpc";
 import { app, card, nextUp } from "./test-app";
 
@@ -50,13 +50,13 @@ describe("a session's chat footer", () => {
     stop.forEach((unsubscribe) => unsubscribe());
   });
 
-  it("SES-12: while the session works there's no footer, and it's back once the turn ends", async () => {
+  it("SES-12: the PR stays accessible throughout an agent turn", async () => {
     const a = await app({ has: { live: { mine: [pr(7, { decision: "approved" })] } } });
     const agentId = a.paseo.finished(key(7));
     const session = a.paseo.agents.find((agent) => agent.id === agentId)!;
     session.status = "running";
     await a.listSessions();
-    expect(a.footer(agentId)).toBeNull();
+    expect(a.footer(agentId)).toMatchObject({ refs: ["pr 7"] });
     session.status = "idle";
     await a.listSessions();
     expect(a.footer(agentId)).toMatchObject({ refs: ["pr 7"] });
@@ -96,5 +96,67 @@ describe("a session's chat footer", () => {
 
   it("SES-12: a session on nothing in Doing or Waiting has no footer", async () => {
     expect(await footerOn({ mine: [pr(7, { decision: "approved" })] }, key(99))).toBeNull();
+  });
+});
+
+describe("session navigation", () => {
+  it("WAI-07: a review stays off the list while I owe a reply and returns after dismissal", async () => {
+    const request = conversationModel(key(2), me, [messageModel(bob, "@me which one?", new Date(Date.now() - 60000).toISOString())], { kind: "pr" });
+    const a = await app({ has: { live: { mine: [pr(1, { requested: [bob] }), pr(2, { requested: [bob] })], mentions: [request] } } });
+    const id = a.paseo.finished(key(1));
+    await a.listSessions();
+    expect(a.copyWaiting(id, "bob")).not.toContain("[PR 2]");
+    await a.tap(() => a.actions.itemActions(a.view(), a.sessions()).dismiss(card(a.view(), 2)!));
+    expect(a.copyWaiting(id, "bob")).toContain("[PR 2]");
+  });
+  it("NAV-03, NAV-08: a shared PR has two searchable conversations alongside my unlinked chat", async () => {
+    const a = await app({ has: { live: { mine: [pr(1, { linkedIssues: [issue50] })], assigned: [issueModel(key(50))] } } });
+    a.paseo.finished(key(1));
+    const agent = a.paseo.agents[0];
+    agent.title = "Implement";
+    a.paseo.agents.push({ ...agent, id: "review", title: "Review" }, { id: "notes", title: "Notes", status: "idle" });
+    await a.listSessions();
+    expect(a.sidebar("Issue 50").map((s) => s.title)).toEqual(["Implement", "Review"]);
+    expect(a.sidebar("#1").map((s) => s.refs)).toEqual([
+      ["50", "1"],
+      ["50", "1"],
+    ]);
+    expect(a.sidebar().map((s) => s.title)).toContain("Notes");
+  });
+  it("NAV-09, NAV-11: a finished result stays active until read while failing checks stay visible", async () => {
+    const a = await app({ has: { live: { mine: [pr(1, { requested: [bob] }), pr(2, { checks: "failing" })] } } });
+    a.paseo.finished(key(1));
+    a.paseo.finished(key(2));
+    const agent = a.paseo.agents[0];
+    agent.requiresAttention = true;
+    agent.attentionReason = "finished";
+    await a.listSessions();
+    expect(a.sidebar()).toMatchObject([
+      { bucket: "active", unread: true },
+      { bucket: "active", ci: true },
+    ]);
+    agent.requiresAttention = false;
+    await a.listSessions();
+    expect(a.sidebar()[0].bucket).toBe("waiting");
+  });
+  it("NAV-07, NAV-13: Recent keeps a merged session with local edits and ignores background activity", async () => {
+    const a = await app({ has: { live: { ended: [endedModel(key(7), me, { title: "PR 7", head: "b7", mergedAt: now, closedAt: now })] }, history: { merged: [merged(7)] } } });
+    a.paseo.finished(key(7), { dirty: true });
+    a.paseo.agents[0].lastUserMessageAt = now;
+    a.paseo.agents.push(
+      { id: "old", title: "Older", status: "running", updatedAt: now, lastUserMessageAt: "2025-01-01T00:00:00Z" },
+      { id: "read", title: "Just read", status: "idle", updatedAt: now },
+    );
+    await a.listSessions();
+    expect(a.sidebar("", true)).toMatchObject([{ bucket: "merged" }, { title: "Older" }]);
+  });
+  it("WAI-06: copy distinct requests under the same issue, including a PR without a session, leaving out blocked work", async () => {
+    const mine = [1, 2, 3].map((n) => pr(n, { requested: [bob], url: "https://github.com/acme/shop/pull/" + n, linkedIssues: n === 3 ? [] : [issue50], checks: n === 3 ? "failing" : "passing" }));
+    const a = await app({ has: { live: { mine, assigned: [issueModel(key(50))] } } });
+    const id = a.paseo.finished(key(1));
+    a.paseo.finished(key(1));
+    await a.listSessions();
+    expect(a.copyWaiting(id, "bob")?.split("\n")).toEqual(expect.arrayContaining([expect.stringContaining("[PR 1]"), expect.stringContaining("[PR 2]")]));
+    expect(a.copyWaiting(id, "bob", "PR 2")?.split("\n")).toEqual([expect.stringContaining("[PR 1]")]);
   });
 });

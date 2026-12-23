@@ -1,3 +1,4 @@
+import { Sidebar } from "./client/sidebar";
 import { type PluginClientContext, type PluginScreenProps, type PluginSidebarItemProps, useHosts } from "@getpaseo/plugin/client";
 import { SidebarRow } from "@getpaseo/plugin/client/ui";
 import { Text, View } from "react-native";
@@ -59,6 +60,7 @@ export default function contribute(client: PluginClientContext) {
   const Screen = (props: PluginScreenProps) => <AttentionScreen {...props} openSettings={() => client.openSettings("coverage")} />;
   client.addScreen({ id: "attention", title: "Attention Span", Component: Screen });
   client.addSidebarHeaderItem({ id: "attention", title: "Attention Span", Component: SidebarItem });
+  if (typeof client.addSidebarView === "function") client.addSidebarView({ id: "sessions", title: "Attention Span", Component: Sidebar });
   // The item a session works on, at the bottom of its chat [SES-12]. Apps before Paseo 0.20.3 have no chat footer.
   if (typeof client.addChatFooterItem === "function") client.addChatFooterItem({ id: "item", Component: ChatFooter });
   // A new issue from ⌘K anywhere [ISS-01]. ⌘K can't show a sheet, so it opens the screen with the sheet on it. Paseo lists

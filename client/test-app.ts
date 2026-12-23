@@ -1,3 +1,5 @@
+import { recentSessions, sidebarRows, matchesSession } from "../shared/sidebar";
+import { copyRequests, outstanding } from "../shared/follow-up";
 import type { PluginRpcContract } from "@getpaseo/plugin";
 import type { PluginScreenParams } from "@getpaseo/plugin/client";
 import { QueryClient } from "@tanstack/react-query";
@@ -266,6 +268,22 @@ export async function app({ config = {}, projects = ["acme/shop"], gitHubAdapter
     },
     // The actions of a session's chat footer, beside the screen's, in the same app [SES-12].
     footerActions: () => screenActions({ ...env, navigation: undefined }),
+    sidebar(search = "", recent = false) {
+      const rows = sidebarRows(view(), sessions(), queryClient.getQueryData<SessionEntries>(["attention-span", "sessions"]));
+      return (recent ? recentSessions(rows) : rows.filter((row) => matchesSession(row, search.toLowerCase()))).map(({ title, bucket, ci, unread, input, footer }) => ({
+        title,
+        bucket,
+        ci,
+        unread,
+        input,
+        refs: footer?.refs.map((r) => r.label),
+      }));
+    },
+    copyWaiting(agentId: string, login: string, omit?: string) {
+      const person = chatFooter(view(), sessions(), agentId)?.item?.waitingOn?.find((w) => w.login === login);
+      if (!person || person.team) return;
+      return copyRequests(outstanding(view(), person).filter((r) => r.title !== omit));
+    },
     // What the bottom of a session's chat shows: its item's numbers and title, and why it's there [SES-12].
     footer(agentId: string) {
       const shown = chatFooter(view(), sessions(), agentId);

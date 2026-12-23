@@ -16,6 +16,7 @@ import type { AttentionView, Chip, SourceAction, Target } from "./shared/attenti
 import { GITHUB_HOST, itemKey } from "./shared/identity";
 import { paseoAgent, paseoDefault, readyProviders } from "./shared/providers";
 import * as rpc from "./shared/rpc";
+import { ACTION_AT } from "./shared/sidebar";
 import { watchAttention } from "./shared/watch";
 
 export default function contribute(server: PluginServerContext) {
@@ -77,9 +78,22 @@ export default function contribute(server: PluginServerContext) {
     void ready(() => archived.notice(paseo, event));
   });
   // A turn in one of my items' sessions may have changed it on GitHub: the live feed follows [FRESH-04].
-  server.addHook("agent.turn.after", async ({ agent }, { paseo }) => {
+  server.addHook("agent.turn.after", async ({ agent, outcome }, { paseo }) => {
+    if (!agent.parentAgentId && outcome.kind === "canceled" && /interrupt|user/i.test(outcome.reason))
+      void paseo.agents
+        .ref(agent.id)
+        .setMetadata({ [ACTION_AT]: new Date().toISOString() })
+        .catch(() => {});
     if (archived.waiting) void ready(() => archived.notice(paseo));
     void ready(() => attention.turnEnded(paseo, agent));
+  });
+  // Messages already carry their own timestamp. A permission decision also advances or stops work [NAV-07].
+  server.addHook("agent.permission.after", async ({ agent }, { paseo }) => {
+    if (!agent.parentAgentId)
+      await paseo.agents
+        .ref(agent.id)
+        .setMetadata({ [ACTION_AT]: new Date().toISOString() })
+        .catch(() => {});
   });
   server.handle(rpc.archiveSessions, ({ targets, confirm, terminals }, { paseo }) =>
     ready(() => attention.archive(paseo, targets, confirm, terminals)).then((outcome) => ({ ...outcome, view: shown(outcome.view) })),

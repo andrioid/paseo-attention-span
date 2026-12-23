@@ -41,6 +41,7 @@ export const SCENARIOS = [
   { name: "host-waiting", shots: ["host-waiting"] },
   { name: "clear", shots: ["doing-clear", "next-up-setup"], last: true },
   { name: "code-repo", shots: ["next-up-code-repo"], last: true },
+  { name: "sidebar", shots: ["sidebar", "sidebar-reviewers", "sidebar-links"], desktop: true, last: true },
 ];
 
 const SHOTS = SCENARIOS.flatMap((scenario) => scenario.shots);

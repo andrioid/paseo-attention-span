@@ -127,7 +127,7 @@ export interface Change extends ItemRef {
   // Its provider says a review is required before it merges, or that none is; unknown where it can't be told [PRS-12].
   reviewRequired?: boolean;
   // Pending review requests; null for a reviewer I can't see.
-  requested: (Person | null)[];
+  requested: ((Person & { requestedAt?: string }) | null)[];
   // My review is asked for again, and since when where that's known [REV-02].
   askedAgain?: { since?: string };
   // Each reviewer's latest.

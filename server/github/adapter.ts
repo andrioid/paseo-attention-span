@@ -155,7 +155,13 @@ function change(pr: PullRequestNode, details: Details, me: string): Change {
     decision: pr.reviewDecision === "APPROVED" ? "approved" : pr.reviewDecision === "CHANGES_REQUESTED" ? "changes_requested" : pr.unread && !pr.reviewDecision ? undefined : "undecided",
     // GitHub has a review decision only where a branch rule requires a review: none where nothing does [PRS-12].
     reviewRequired: pr.unread && !pr.reviewDecision ? undefined : !!pr.reviewDecision,
-    requested: pr.reviewRequests.nodes.map((request) => requested(request.requestedReviewer)),
+    requested: pr.reviewRequests.nodes.map((request) => {
+      const who = requested(request.requestedReviewer);
+      if (!who) return null;
+      // Only time requests still outstanding, using the most recent request for that account [WAI-05].
+      const event = pr.reviewEvents?.nodes?.findLast((e) => e?.requestedReviewer && sameName(e.requestedReviewer.login ?? e.requestedReviewer.combinedSlug ?? "", who.login));
+      return event ? { ...who, requestedAt: event.createdAt } : who;
+    }),
     reviews: pr.latestReviews.nodes.map(review),
     threads: pr.reviewThreads.nodes.map((node) => thread(node, me, pr.url)),
     comments: pr.comments.nodes.map((comment) => message(comment, me, pr.url)),

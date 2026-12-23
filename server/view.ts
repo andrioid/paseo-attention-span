@@ -1,3 +1,4 @@
+import { requestsFor } from "../shared/follow-up";
 import {
   type Attention,
   type AttentionView,
@@ -281,6 +282,8 @@ export function buildView(attention: Attention | null, fetched: Item[], dismisse
     count: doing.reduce((sum, section) => sum + section.items.length, 0),
     doing,
     waiting: waitingGroups(visible.filter(inWaiting)),
+    // Dismissing a reply clears my part, leaving the review request on the person's list [WAI-07].
+    dismissedRequests: items.filter((item) => (item.section === "reply" || item.section === "answered") && isDismissed(item, dismissed)).flatMap((item) => item.requests ?? requestsFor(item)),
     history: shown.filter((item) => SECTIONS[item.section].tab === "history"),
     // Dismissed or not, these are still open; Wrap up must not call their sessions finished [ATT-22].
     ownClosed: attention?.ownClosed ?? [],
