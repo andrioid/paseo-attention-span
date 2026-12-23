@@ -221,7 +221,7 @@ export function SessionOptions({
   async function start() {
     if (!data || !checkout || !ready) return;
     setStarting(true);
-    const started = await onStart(spec, { prompt: prompt ?? shownPrompt, checkout, profileId, workspaceId });
+    const started = await onStart(spec, { prompt: prompt ?? shownPrompt, generatedPrompt: prompt === null, checkout, profileId, workspaceId });
     setStarting(false);
     if (started) onClose();
   }

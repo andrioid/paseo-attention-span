@@ -13,7 +13,7 @@ import { archiveAllClean, unreadChanges, wrapItems, wrapSheetPlan } from "../sha
 import { withInProgress } from "../shared/in-progress";
 import { doingCopy } from "../shared/doing-report";
 import { takeCopyPick } from "./copy-picks";
-import { sheetPlan, tabCounts } from "../shared/item-view";
+import { issueOffers, sheetPlan, tabCounts } from "../shared/item-view";
 import { chatFooter } from "../shared/chat-footer";
 import { historyClear, isClear, nextUpClear, waitingClear } from "../shared/still";
 import type { Adapter } from "../server/source";
@@ -22,7 +22,7 @@ import { deferred, plugin } from "../server/test-harness";
 import type { Calls } from "./calls";
 import { VIEW_QUERY_KEY, viewQuery, writeView } from "./view-query";
 import { screenActions } from "./item-actions";
-import { sessionsQuery } from "./sessions";
+import { findCheckout, sessionsQuery } from "./sessions";
 import { paseoSource, type WorkspaceCreateOptions, type AgentCreateOptions } from "./session-source";
 
 // The app as Paseo runs it, without drawing it: its query client, its requests to the plugin's server, which runs in the
@@ -212,6 +212,7 @@ export async function app({ config = {}, projects = ["acme/shop"], gitHubAdapter
     navigation: { openAgent: ({ agentId }: { agentId: string }) => void opened.push(agentId) } as never,
   };
   const actions = screenActions(env);
+  const sidebarActions = screenActions({ ...env, navigation: undefined });
   // What the screen polls, as data.ts asks for it.
   const poll = () => queryClient.fetchQuery({ ...viewQuery(() => calls.getAttention({})), staleTime: 0 });
   // Once GitHub has answered both feeds.
@@ -268,6 +269,18 @@ export async function app({ config = {}, projects = ["acme/shop"], gitHubAdapter
     },
     // The actions of a session's chat footer, beside the screen's, in the same app [SES-12].
     footerActions: () => screenActions({ ...env, navigation: undefined }),
+    // The sidebar owns its options, undo rows and repository picker independently of Attention [SES-14].
+    sidebarActions,
+    async startAnotherFromSidebar(id: string, repo: string, prompt: string, profileId: string) {
+      const row = sidebarRows(view(), sessions(), queryClient.getQueryData<SessionEntries>(["attention-span", "sessions"])).find((row) => row.id === id);
+      const started = row?.footer?.started;
+      if (!started?.issue) throw new Error("No issue on this session");
+      const offers = issueOffers(started.issue, !started.assigned, view());
+      sidebarActions.issueActions.onOptions(started.issue, offers.claims, offers.start);
+      const spec = sidebarActions.state().options!;
+      const checkout = await findCheckout(env.paseo, spec.target, repo, async (repo) => (await calls.defaultBranch({ repo })).name);
+      if (await sidebarActions.startWithChoice(spec, { checkout, prompt, profileId })) sidebarActions.closeOptions();
+    },
     closeFromSession(id: string) {
       const item = chatFooter(view(), sessions(), id)?.item;
       if (item?.actions.includes("close")) actions.itemActions(view(), sessions()).confirm(item, "close");
@@ -325,11 +338,11 @@ export async function app({ config = {}, projects = ["acme/shop"], gitHubAdapter
     // The screen's undo rows, by what they say.
     undoRows: () => actions.state().undoable.map((row) => row.text),
     // A tap that shows a spinner: done when the spinner stops.
-    async tap(tap: () => void) {
+    async tap(tap: () => void, surface = actions) {
       tap();
       await new Promise<void>((resolve) => {
-        const check = () => actions.state().busy.size === 0 && (stop(), resolve());
-        const stop = actions.subscribe(check);
+        const check = () => surface.state().busy.size === 0 && (stop(), resolve());
+        const stop = surface.subscribe(check);
         check();
       });
     },
