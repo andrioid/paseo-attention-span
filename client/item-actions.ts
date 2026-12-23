@@ -44,6 +44,7 @@ export interface Placing {
   target: Target;
   saved: string[];
   missing?: string;
+  restart?: { prompt?: string; profileId?: string | null };
   before?: () => Promise<AttentionView>;
 }
 
@@ -60,6 +61,8 @@ export interface OptionsSpec {
 // What the options sheet starts with [SES-02].
 export interface OptionsChoice {
   prompt: string;
+  // Regenerate the default prompt for a different checkout. Keep a prompt the user wrote.
+  generatedPrompt?: boolean;
   checkout: Checkout;
   // Null for Paseo's default; left out, config.json's.
   profileId?: string | null;
@@ -78,6 +81,7 @@ export interface Undoable {
 
 // What an action's work learned, written as it arrives: the view after it, and what Paseo confirmed it did [FRESH-04].
 export interface Answer {
+  cleanup?: boolean;
   view?: AttentionView;
   sessions?: SessionResult;
 }
@@ -152,6 +156,7 @@ const SCREEN_RPCS = {
 // What the screen's actions reach: the plugin's server, the app's query client the screen and the sidebar read, Paseo and
 // its sessions, the toasts and the navigation. Read anew for each action, as the screen renders with the latest.
 export interface ScreenEnv {
+  onChange?: () => void;
   calls: Calls<typeof SCREEN_RPCS>;
   queryClient: QueryClient;
   paseo: ReturnType<typeof usePaseo>;
@@ -170,15 +175,8 @@ export interface ScreenActionsState {
 
 // Everything the screen does on GitHub and in Paseo: each card's change runs on its own, with Undo where it can be taken
 // back; sessions start here, and Wrap up archives here.
-export function useItemActions(attention: { data?: AttentionView }, navigation?: PluginScreenProps["navigation"]) {
-  const env: ScreenEnv = {
-    calls: useCalls(SCREEN_RPCS),
-    queryClient: useQueryClient(),
-    paseo: usePaseo(),
-    sessionSource: useSessionSource(attention.data),
-    toast: useToast(),
-    navigation,
-  };
+export function useItemActions(attention: { data?: AttentionView }, navigation?: PluginScreenProps["navigation"], onChange?: () => void) {
+  const env: ScreenEnv = { onChange, calls: useCalls(SCREEN_RPCS), queryClient: useQueryClient(), paseo: usePaseo(), sessionSource: useSessionSource(attention.data), toast: useToast(), navigation };
   // One per screen, reading what the screen rendered last.
   const [actions] = useState(() => screenActions(env));
   useEffect(() => actions.rendered(env));
@@ -242,7 +240,14 @@ export function screenActions(first: ScreenEnv) {
     if (key) setBusy((keys) => new Set(keys).add(key));
     try {
       await queryClient.cancelQueries({ queryKey: VIEW_QUERY_KEY });
-      return await work(write);
+      const changed = envNow().onChange;
+      let advanced = false;
+      const result = await work((update) => {
+        write(update);
+        if (!update.cleanup) advanced = true;
+      });
+      if (key && advanced) changed?.();
+      return result;
     } catch (error) {
       toast.error(`${label} failed: ${(error as Error).message}`);
       return undefined;
@@ -304,7 +309,16 @@ export function screenActions(first: ScreenEnv) {
 
   // Straight to the one repository its code is known to live in, else it asks; `repo` is one just picked [SES-07]. Gone
   // there on its own, the start can be moved to another one right after [SES-14].
-  async function startNow(write: Write, itemKey: string, kind: SessionKind, target: Target, config: AttentionConfig, before?: () => Promise<AttentionView>, repo?: string) {
+  async function startNow(
+    write: Write,
+    itemKey: string,
+    kind: SessionKind,
+    target: Target,
+    config: AttentionConfig,
+    before?: () => Promise<AttentionView>,
+    repo?: string,
+    restart?: Placing["restart"],
+  ) {
     const saved = target.kind === "issue" ? savedCodeRepos(config, target.repo) : [];
     // With saved ones but none on a host that's on, it asks.
     const usable = usableCodeRepos(saved, hostsNow());
@@ -312,13 +326,17 @@ export function screenActions(first: ScreenEnv) {
     // Ask where an issue's code lives before claiming it, so a failed start doesn't leave it taken [SES-07].
     if (!goes) return setPlacing({ itemKey, kind, target, saved, before });
     const checkout = await findCheckout(envNow().paseo, target, goes, defaultBranch);
-    if (!checkout.project && target.kind === "issue") return setPlacing({ itemKey, kind, target, saved, missing: checkout.repo, before });
+    if (!checkout.project && target.kind === "issue") return setPlacing({ itemKey, kind, target, saved, missing: checkout.repo, before, restart });
     const tab = undoTab.current;
     if (before) write({ view: await before() });
-    const { context } = await fetchContext({ kind, target });
-    const prompt = renderPrompt(kind, target, context, config, hostsNow(), sessionsOn(itemKey), checkout.repo);
-    const created = await startOn(write, itemKey, kind, target, config, { prompt, checkout });
-    if (repo || !saved.length || tab !== undoTab.current) return;
+    const prompt = restart?.prompt ?? renderPrompt(kind, target, (await fetchContext({ kind, target })).context, config, hostsNow(), sessionsOn(itemKey), checkout.repo);
+    const created = await startOn(write, itemKey, kind, target, config, { prompt, checkout, profileId: restart?.profileId });
+    if (!repo && saved.length && tab === undoTab.current) offerChangeRepo(created, checkout.repo, { itemKey, kind, target, saved });
+  }
+
+  // The same correction for a one-tap start and Start another session in a new worktree [SES-14].
+  function offerChangeRepo(created: Created, repo: string, placing: Placing) {
+    const { itemKey, target } = placing;
     const changeRepo = async () => {
       const item = { itemKey, title: target.title, repo: target.repo, number: target.number, kind: target.kind };
       const outcome = await calls().takeBackStart({ agentId: created.agent.id, item });
@@ -326,21 +344,21 @@ export function screenActions(first: ScreenEnv) {
       if (!outcome.ok) throw new Error(outcome.reason === "working" ? outcome.message : "it couldn't be stopped");
       // Whatever it wrote keeps its worktree, to look at or archive from Wrap up [ATT-22].
       for (const kept of outcome.kept) toast.show(`Kept ${kept.name} in Wrap up: ${keptText(kept)}`);
-      setPlacing({ itemKey, kind, target, saved });
+      setPlacing(placing);
       return outcome.view;
     };
-    setUndoable((rows) => [...rows, { id: Date.now() + Math.random(), text: `Started in ${repoPlace(checkout.repo).path}`, label: "Change repo", undo: changeRepo }]);
+    setUndoable((rows) => [...rows, { id: Date.now() + Math.random(), text: `Started in ${repoPlace(repo).path}`, label: "Change repo", undo: changeRepo }]);
   }
 
   // A repository picked for an issue's code: saved for its source, then started there [SES-07].
   function place(codeRepo: string) {
     if (!state.placing) return;
-    const { itemKey, kind, target, before } = state.placing;
+    const { itemKey, kind, target, before, restart } = state.placing;
     setPlacing(null);
     void settle(itemKey, "Starting the session", async (write) => {
       const next = await calls().setCodeRepo({ issueRepo: target.repo, codeRepo });
       write({ view: next });
-      await startNow(write, itemKey, kind, target, next.config, before, codeRepo);
+      await startNow(write, itemKey, kind, target, next.config, before, codeRepo, restart);
     });
   }
 
@@ -362,9 +380,15 @@ export function screenActions(first: ScreenEnv) {
     const view = viewNow();
     if (!view) return false;
     const { itemKey, kind, target, before } = spec;
+    const tab = undoTab.current;
     const started = await settle(itemKey, "Starting the session", async (write) => {
       if (before) write({ view: await before() });
-      await startOn(write, itemKey, kind, target, view.config, choice);
+      const created = await startOn(write, itemKey, kind, target, view.config, choice);
+      if (target.kind === "issue" && !choice.workspaceId && tab === undoTab.current) {
+        const saved = savedCodeRepos(view.config, target.repo);
+        if (saved.length)
+          offerChangeRepo(created, choice.checkout.repo, { itemKey, kind, target, saved, restart: { prompt: choice.generatedPrompt ? undefined : choice.prompt, profileId: choice.profileId } });
+      }
       return true;
     });
     return !!started;
@@ -373,6 +397,7 @@ export function screenActions(first: ScreenEnv) {
   // What an archive archived, written as gone with the view after it, so its Wrap up row is gone when the spinner stops
   // [ATT-22, FRESH-04].
   const archived = (outcome: ArchiveOutcome): Answer => ({
+    cleanup: true,
     view: outcome.view,
     ...(outcome.ok ? { sessions: { archivedAgents: outcome.archivedAgents, archivedWorkspaces: outcome.archivedWorkspaces } } : {}),
   });

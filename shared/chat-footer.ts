@@ -1,8 +1,8 @@
-import { type AgentSummary, type AttentionView, type Item, isWorking, itemSessions, SECTIONS } from "./attention";
+import { type AgentSummary, type AttentionView, type Item, memberKeys, SECTIONS } from "./attention";
 import { issueName, issueUrl, itemKey } from "./identity";
-import { type StartedIssue, withInProgress } from "./in-progress";
+import { type StartedIssue, startedIssues } from "./in-progress";
 import { providerAt } from "./systems";
-import { type WrapView, wrapItems } from "./wrap-up";
+import { type WrapView, wrapItems, finishedItems } from "./wrap-up";
 
 // One of what the footer names: an issue or a pull request, by its icon and number, opening where it lives [SES-12].
 export interface FooterRef {
@@ -37,20 +37,43 @@ const refOf = ({ kind, repo, number, url }: { kind: "issue" | "pr"; repo: string
 
 type FooterView = WrapView & Pick<AttentionView, "count" | "assigned" | "unclaimed" | "config">;
 
-// The card in Doing or Waiting this session works on, as the card finds its sessions [SES-03, SES-08], or null; none while
-// the session is working, so it doesn't distract from the turn under way. Finished work it's on is in Wrap up, by its row's
-// sessions; an issue it started with no card yet is in In progress, as the screen lists it [SES-11].
-export function chatFooter(view: FooterView, agents: AgentSummary[], agentId: string): ChatFooter | null {
-  const session = agents.find((agent) => agent.id === agentId);
-  if (session && isWorking(session)) return null;
-  const items = [...view.doing, ...view.waiting].flatMap(({ items }) => items);
-  const ours = (sessions: AgentSummary[]) => sessions.some((agent) => agent.id === agentId);
+// One pass for the sidebar, with the same precedence as the footer [NAV-03, SES-12].
+export function sessionItems(view: FooterView, agents: AgentSummary[]) {
   const wrap = wrapItems(view, agents);
-  const item = items.find((one) => ours(itemSessions(agents, one))) ?? wrap.find((one) => ours(one.wrap.sessions));
-  if (!item) {
-    const started = withInProgress(view, agents, wrap).started.find((one) => ours(one.sessions));
-    return started ? startedFooter(started, view) : null;
+  const open = new Map<string, Item>();
+  for (const group of [...view.doing, ...view.waiting])
+    for (const item of group.items) {
+      if (item.closedAt) continue;
+      for (const key of memberKeys(item)) {
+        const id = key.toLowerCase();
+        if (open.has(id)) continue;
+        // An issue session follows the leading action. A PR session follows its own stack.
+        const card = item.prCards?.find((pr) => pr.children.some((child) => child.key.toLowerCase() === id));
+        open.set(id, card ?? item);
+      }
+    }
+  // Finished work still identifies a busy conversation. Only wrapItems grants archive actions.
+  const finished = new Map<string, Item>();
+  for (const item of finishedItems(view)) for (const key of memberKeys(item)) if (!finished.has(key.toLowerCase())) finished.set(key.toLowerCase(), item);
+  const found = new Map<string, ChatFooter>();
+  for (const started of startedIssues(view, agents, wrap)) for (const agent of started.sessions) found.set(agent.id, startedFooter(started, view));
+  for (const item of wrap) for (const agent of item.wrap.sessions) found.set(agent.id, itemFooter(item, agent));
+  for (const agent of agents) {
+    const item = open.get(agent.itemKey.toLowerCase());
+    if (item) found.set(agent.id, itemFooter(item, agent));
+    else if (!found.has(agent.id)) {
+      const closed = finished.get(agent.itemKey.toLowerCase());
+      if (closed) found.set(agent.id, itemFooter({ ...closed, actions: [] }, agent));
+    }
   }
+  return found;
+}
+
+export function chatFooter(view: FooterView, agents: AgentSummary[], agentId: string): ChatFooter | null {
+  return sessionItems(view, agents).get(agentId) ?? null;
+}
+
+function itemFooter(item: Item, session: AgentSummary): ChatFooter {
   const { target } = item;
   const elsewhere = target.number !== item.number || target.kind !== item.kind;
   // An issue I started that waits on my question is In progress first, as the screen lists it [SES-11, NXT-06].

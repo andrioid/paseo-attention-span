@@ -253,6 +253,24 @@ describe("starting a session", () => {
       expect([cwds(a), await saved(a)]).toEqual([["/src/acme/web"], ["acme/shop", "acme/web"]]);
     });
 
+    it("SES-14, NAV-10: Change repo on a sidebar start moves only the new session and keeps my prompt and profile", async () => {
+      const a = await open({ assigned: [unclaimed[0]] }, { projects, config: { codeRepos: { "acme/issues": ["acme/shop"] } } });
+      a.paseo.agents.push(startedAgent("original", "acme/issues#11", "start", { title: "Investigate export" }));
+      a.paseo.profiles.push({ id: "deep", name: "Deep", provider: "claude", model: "sonnet" });
+      await a.listSessions();
+      await a.startAnotherFromSidebar("original", "acme/shop", "Focus on the CSV parser.", "deep");
+      expect(cwds(a)).toEqual(["/src/acme/shop"]);
+      const sidebar = a.sidebarActions;
+      const change = sidebar.state().undoable.find((row) => row.label === "Change repo");
+      expect(change?.text).toBe("Started in acme/shop");
+      await a.tap(() => sidebar.undo(change!), sidebar);
+      expect(sidebar.state().placing?.saved).toEqual(["acme/shop"]);
+      await a.tap(() => sidebar.place("acme/web"), sidebar);
+      expect(cwds(a)).toEqual(["/src/acme/web"]);
+      expect(a.sidebar().map((row) => row.title)).toContain("Investigate export");
+      expect(started(a)).toMatchObject({ prompt: "Focus on the CSV parser.", config: { provider: "claude/sonnet" } });
+    });
+
     it("SES-14, ATT-22: Change repo stops the new session, and a worktree it already changed stays in Wrap up, saying so", async () => {
       const a = await openOn({ "acme/issues": ["acme/shop"] });
       await a.tap(() => startOn(a, 11));

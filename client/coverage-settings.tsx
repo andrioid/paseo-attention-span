@@ -1,4 +1,5 @@
-import { type PluginSurfaceProps, useRpc } from "@getpaseo/plugin/client";
+import { display } from "./preferences";
+import { useSettings, type PluginSurfaceProps, useRpc } from "@getpaseo/plugin/client";
 import { SettingsCard, SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -31,9 +32,30 @@ export function CoverageSettings({ theme, layout }: PluginSurfaceProps) {
   return (
     <StylesProvider theme={theme} compact={layout.compact}>
       <ViewPlaces>
+        <NavigationSettings />
         <Coverage />
       </ViewPlaces>
     </StylesProvider>
+  );
+}
+
+function NavigationSettings() {
+  const prefs = useSettings(display);
+  return (
+    <SettingsSection title="Navigation">
+      <SettingsCard>
+        <SettingsRow label="Attention sidebar" hint="Choose Attention Span or Default in Settings → Sidebar → Sidebar view." />
+        {prefs.status === "ready" ? (
+          <SettingsSwitch
+            label="Show Attention chat footer"
+            value={prefs.values.footer}
+            disabled={prefs.saving}
+            onValueChange={(footer) => void prefs.save({ ...prefs.values, footer }, prefs.revision)}
+          />
+        ) : null}
+        {prefs.saveError || prefs.status === "error" || prefs.status === "invalid" ? <SettingsRow label="Couldn’t load or save display settings" /> : null}
+      </SettingsCard>
+    </SettingsSection>
   );
 }
 

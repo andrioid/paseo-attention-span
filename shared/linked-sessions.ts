@@ -13,6 +13,8 @@ export interface PaseoAgentEntry {
   title?: string | null;
   workspaceId?: string | null;
   updatedAt?: string | null;
+  metadata?: Record<string, unknown>;
+  lastUserMessageAt?: string | null;
 }
 
 // The parts of a Paseo workspace entry this needs.

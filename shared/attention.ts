@@ -124,6 +124,7 @@ export interface WaitingOn {
 // What my work waits for: on items in Waiting, and on my PRs in Doing that wait on reviewers too, which Waiting lists as
 // well [WAI-01, PRS-15].
 export interface Wait {
+  blocked?: boolean;
   // In a word or two: "review", "re-review", "question", "tagged". None where the chips already say, like blocked by repo rules.
   reason?: string;
   // Since I asked, tagged, pushed or replied.
@@ -271,6 +272,16 @@ export interface SubRow {
   mergedAt?: string;
 }
 
+export interface FollowUp {
+  who: WaitingOn;
+  reason: string;
+  since: string;
+  title: string;
+  url: string;
+  repo: string;
+  number: number;
+}
+
 export interface Item {
   key: string;
   section: SectionId;
@@ -282,6 +293,9 @@ export interface Item {
   url: string;
   chips: Chip[];
   person?: Person;
+  // When separate PRs share an issue, retain the card for each independent action target [NAV-10, WAI-06].
+  prCards?: Item[];
+  ciFailing?: boolean;
   // Whom it waits on: in Waiting, and on my PRs in Doing whom I asked that hasn't reviewed yet [WAI-02, PRS-15].
   waitingOn?: WaitingOn[];
   wait?: Wait;
@@ -688,6 +702,7 @@ export interface AttentionView {
   count: number;
   doing: Section[];
   waiting: WaitingGroup[];
+  dismissedRequests?: FollowUp[];
   history: Item[];
   // Every item key on Doing, Waiting or Next up before dismissals, so Wrap up knows what still isn't done [ATT-22].
   activeKeys?: string[];

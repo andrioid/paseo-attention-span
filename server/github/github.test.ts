@@ -3,7 +3,7 @@ import type { AttentionView, Item } from "../../shared/attention";
 import { app, card } from "../../client/test-app";
 import { closeQuestion, mainAction } from "../../shared/item-view";
 import * as rpc from "../../shared/rpc";
-import { harness, MINUTE, now, plugin, settle } from "../test-harness";
+import { at, harness, MINUTE, now, plugin, settle } from "../test-harness";
 import { gitHub, pr, SECONDARY, SHOP } from "./fake";
 import { gitHubOnGh } from "./source";
 
@@ -242,4 +242,26 @@ it("REV-02: Review again starts from the commit I last reviewed, my last words, 
   const h = await shown();
   const { target } = cards(h.view)[0];
   expect(await h.source.sessionContext("review", target)).toMatchObject({ again: [{ reviewed: "old", head: "new", reviews: [{ state: "changes_requested", body: "Rename it" }] }] });
+});
+
+it("WAI-05: each reviewer’s wait starts with their own request", async () => {
+  const nodes = ["alice", "bob"].map((login) => ({ requestedReviewer: { __typename: "User", login } }));
+  gh.site.search = {
+    mine: [
+      pr(1, {
+        reviewRequests: { nodes },
+        reviewEvents: {
+          nodes: [
+            { ...nodes[0], createdAt: at(-60 * MINUTE) },
+            { ...nodes[1], createdAt: at(-5 * MINUTE) },
+          ],
+        },
+      }),
+    ],
+  };
+  const { view } = await shown();
+  expect(cards(view)[0].waitingOn).toMatchObject([
+    { login: "alice", since: at(-60 * MINUTE) },
+    { login: "bob", since: at(-5 * MINUTE) },
+  ]);
 });

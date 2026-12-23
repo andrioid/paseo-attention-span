@@ -495,6 +495,28 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
       await page.getByRole("button", { name: "Clear" }).click();
       await done();
     },
+    sidebar: async () => {
+      await page.evaluate(() => localStorage.setItem("sidebar.view", "attention-span/sessions"));
+      await page.reload();
+      await page.getByPlaceholder("Find project, session or PR").waitFor();
+      await settled();
+      await page.getByText("Upgrade the video codec", { exact: true }).first().click();
+      await page.getByRole("tab", { name: "Recent", exact: true }).click();
+      await page.getByText("Open now", { exact: true }).waitFor();
+      await page.getByRole("tab", { name: "Projects", exact: true }).click();
+      await settled();
+      await capture("sidebar", { ...fold(), width: 320, height: 1050 });
+      await page.getByRole("button", { name: /^2 reviewers ·/ }).click();
+      await settled();
+      await modalShot("sidebar-reviewers");
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: /dinesh/i })
+        .click();
+      await page.getByText(/^Copy list/).waitFor();
+      await settled();
+      await modalShot("sidebar-links");
+    },
     // Settings from the gear: Sources by host [SET-02], a Jira project's page with its code repos [SES-07, SES-13], a host's
     // defaults and ranking [NXT-04, NXT-16], a repo added [SRC-02], General [WAI-01] and Accounts [SRC-07].
     settings: async () => {

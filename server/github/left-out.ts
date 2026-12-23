@@ -31,6 +31,7 @@ const EXTRAS = new Set<string | number>([
   "author",
   "opener",
   "requestedReviewer",
+  "reviewEvents",
   "labels",
   "issueType",
   "issueFieldValues",

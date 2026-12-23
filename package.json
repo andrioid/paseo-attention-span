@@ -43,7 +43,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "requirements": "node .claude/skills/requirements-yaml/scripts/check.mjs",
+    "requirements": "node .claude/skills/requirements-yaml/scripts/check.mts check",
     "lint": "oxlint --type-aware --deny-warnings",
     "lint:fix": "npm run lint -- --fix",
     "format": "oxfmt",

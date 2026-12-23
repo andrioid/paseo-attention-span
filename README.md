@@ -27,6 +27,8 @@ Then open Attention in the sidebar. If something's missing, like `gh` not being 
 
 For Tangled, install the [official CLI](https://cli.tangled.org/install.html) on the Paseo host and run `tangled auth login <handle>`. Attention Span searches across repositories for your PRs, assignments and mentions. You can narrow the search in Settings. Choosing repositories also adds unclaimed issues to Next up where you can assign them.
 
+Choose **Attention Span** in **Settings → Sidebar → Sidebar view** for Projects and Recent. Choose **Default** there to switch back. The chat footer works with either sidebar and can be turned off in Attention Span’s settings.
+
 ## Develop
 
 See [CONTRIBUTING.md](CONTRIBUTING.md), [requirements.yaml](requirements.yaml) and [docs/architecture.md](docs/architecture.md).
