@@ -67,6 +67,7 @@ Never connect a browser, SDK client or script to the Paseo daemon that runs you 
    | `<layout>-settings.png` | Settings from the gear: the Sources tab, each place by host with what shows, Next up and its code, Defaults & ranking beside a host [SET-02] |
    | `<layout>-settings-source.png` | Jira's NET: assigned issues, Next up's switch, its two saved code repos and a suggestion from a merged PR [SES-07, SES-13] |
    | `<layout>-settings-defaults.png` | github.com's Defaults & ranking: where Next up suggests from, My repos, the issue fields and Projects [NXT-04, NXT-16] |
+   | `<layout>-settings-add.png` | Add a source on github.com: `hooli` from my memberships and Paseo projects there to pick, a search over them [SRC-02, NXT-04] |
    | `<layout>-settings-added.png` | `piedpiper/web` added to github.com: its page, shown via `piedpiper`, its code automatic [SRC-02] |
    | `<layout>-settings-general.png` | General: Only questions count as waiting on, and the agent and review profiles [WAI-01, SES-01] |
    | `<layout>-settings-accounts.png` | Accounts: each host's account, its CLI and its switch [SRC-07] |

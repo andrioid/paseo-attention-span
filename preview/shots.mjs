@@ -33,7 +33,7 @@ export const SCENARIOS = [
   { name: "next-up-new-issue", shots: ["next-up-new-issue"] },
   { name: "next-up-by-repo", shots: ["next-up-by-repo"] },
   { name: "next-up-filter", shots: ["next-up-filter"] },
-  { name: "settings", shots: ["settings", "settings-source", "settings-defaults", "settings-added", "settings-general", "settings-accounts"] },
+  { name: "settings", shots: ["settings", "settings-source", "settings-defaults", "settings-add", "settings-added", "settings-general", "settings-accounts"] },
   { name: "signed-out", shots: ["settings-signed-out"] },
   { name: "setup", shots: ["setup"] },
   { name: "update-line", shots: ["update-partly", "update-partly-details"] },

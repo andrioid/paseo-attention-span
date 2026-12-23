@@ -18,6 +18,8 @@ import { asking, type AskTwg, NoTwg, notFound, type RunTwg, signedOut, type TwgA
 const TIMEOUT_MS = 30_000;
 // What a tap, Settings and the checklist wait for.
 const TAPPED_MS = 10_000;
+// Projects found at a time, to pick from as one is added.
+const FOUND = 20;
 const WRITE_MS = 30_000;
 const DAY_MS = 86_400_000;
 const PRIORITIES_MS = 3_600_000;
@@ -259,6 +261,16 @@ function jiraSource(ask: AskTwg, host: string): Source {
       if (kind !== "repo" || !PROJECT_KEY.test(key)) return { name: null, error: "Use the project's key, like OPS" };
       const found = await exists(as(await login()).command, key.toUpperCase());
       return found ? { name: found, error: null } : { name: null, error: `${key.toUpperCase()} wasn't found on ${host}, or twg's account can't see it` };
+    },
+
+    // Only those I can browse, as those are the ones whose issues show.
+    async findProjects(query) {
+      const words = query.trim() ? ["--query", query.trim()] : [];
+      const { data } = await as(await login()).command<{ projects?: { key: string; name?: string }[] }>(
+        ["jira", "space", "query", ...words, "--action", "browse", "--limit", String(FOUND)],
+        TAPPED_MS,
+      );
+      return (data.projects ?? []).map(({ key, name }) => ({ key, name: name ?? key }));
     },
 
     async cliStatus(): Promise<CliStatus> {

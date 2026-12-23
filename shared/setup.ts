@@ -87,6 +87,11 @@ export interface HostSwitched {
 
 // An org or repo checked on GitHub before it's saved: its exact name, or why it can't be added.
 export type CoverageCheck = { name: string; error: null } | { name: null; error: string };
+// A project on an issue host, by its key and the name it shows under [SRC-02].
+export interface FoundProject {
+  key: string;
+  name: string;
+}
 export const CoverageKind = z.enum(["org", "repo"]);
 export type CoverageKind = z.infer<typeof CoverageKind>;
 

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { type AttentionView, type FailingChecks, FeedId, HistoryFilter, IssueCloseReason, type ItemDetails, type ProjectsAccess, type ReviewerChoices, type Target } from "./attention";
 import { type ArchiveOutcome, ArchiveTarget } from "./archive";
 import { SessionKind } from "./config";
-import { type ConfigStatus, type CoverageCheck, CoverageKind, type HostSwitched, type IssueField, type SetupStatus } from "./setup";
+import { type ConfigStatus, type CoverageCheck, CoverageKind, type FoundProject, type HostSwitched, type IssueField, type SetupStatus } from "./setup";
 import type { FeedbackInfo } from "./feedback";
 import { type AgentChoices, PROFILE_ROLES, type ReadyProvider } from "./providers";
 import type { UpdateNotice } from "./update";
@@ -89,7 +89,13 @@ export const setOnlyQuestionsWait = defineRpc({ name: "config.set-only-questions
 export const agentChoices = defineRpc({ name: "providers.agent-choices", input: z.object({}), output: z.custom<AgentChoices>() });
 // The agent profile sessions use, by its Paseo id, for reviews or every other session; null for Paseo's default [SES-01].
 export const setProfile = defineRpc({ name: "config.set-profile", input: z.object({ role: z.enum(PROFILE_ROLES), profileId: z.string().nullable() }), output: done });
+// Where I'm a member, and projects found by key or name, to pick a source from [SRC-02, NXT-04].
 export const myOrgs = defineRpc({ name: "config.my-orgs", input: z.object(at), output: z.object({ orgs: z.array(z.string()) }) });
+export const findProjects = defineRpc({
+  name: "config.find-projects",
+  input: z.object({ ...at, query: z.string() }),
+  output: z.object({ projects: z.array(z.custom<FoundProject>()) }),
+});
 // Remember the scopes and sources ticked in Next up's filter [NXT-03, NXT-09].
 export const setScopes = defineRpc({ name: "next-up.scopes", input: z.object({ scopes: z.array(z.string()) }), output: view });
 export const setSources = defineRpc({ name: "next-up.sources", input: z.object({ sources: z.array(z.string()) }), output: view });

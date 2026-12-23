@@ -501,7 +501,7 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
       try {
         await tab("Doing");
         await page.getByRole("button", { name: "Attention Span settings" }).click();
-        const sources = page.getByRole("button", { name: "NET", exact: true });
+        const sources = page.getByRole("button", { name: "NET · PiperNet", exact: true });
         await sources.waitFor({ timeout: 15000 });
         await settled();
         await top("settings");
@@ -519,9 +519,13 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
         await top("settings-defaults");
         await page.getByRole("button", { name: "Back to Sources" }).click();
         await page.getByRole("button", { name: "Add an organization or a repository" }).first().click();
-        const addRepo = page.getByLabel("Add a repository").first();
+        const addRepo = page.getByLabel("Find an organization or a repository").first();
         await addRepo.waitFor({ timeout: 10000 });
+        await page.getByText("You're a member").first().waitFor({ timeout: 10000 });
+        await settled();
+        await top("settings-add");
         await addRepo.fill("piedpiper/web");
+        await page.getByText("Checked on github.com first").waitFor({ timeout: 10000 });
         await addRepo.press("Enter");
         await page.getByText("Show in Attention Span", { exact: true }).waitFor({ timeout: 10000 });
         await settled();

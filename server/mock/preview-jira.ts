@@ -63,6 +63,12 @@ export const jira: Dressing = {
       failing: [],
       description: "Night alerts go to **Gilfoyle**, who fixes them and then tells everyone how avoidable they were.\n\n- Page whoever owns the service\n- Keep the old rota as a fallback",
     }),
+    findProjects: async (query) => {
+      const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+      return Object.entries(PROJECTS)
+        .map(([key, name]) => ({ key, name }))
+        .filter(({ key, name }) => words.every((word) => `${key} ${name}`.toLowerCase().includes(word)));
+    },
     checkCoverage: coverage(
       { org: Object.keys(PROJECTS), repo: Object.keys(PROJECTS) },
       (_kind, key) => `${key} wasn't found on ${host}, or twg's account can't see it`,

@@ -308,6 +308,7 @@ export function mockHost(provider: ProviderId, host: string, now: () => number, 
       return login ? { found: true, login, error: null } : { found: true, login: null, error: `${like.cli.name} isn't signed in to ${host}${account ? ` (it was as ${account})` : ""}.` };
     },
     ...(like.myOrgs ? { myOrgs: patient(async () => []) } : {}),
+    ...(like.findProjects ? { findProjects: patient(async () => []) } : {}),
     ...(like.checkCoverage ? { checkCoverage: patient(async (_kind, input) => ({ name: input.trim(), error: null })) } : {}),
     ...(like.projectsAccess ? { projectsAccess: async () => ({ state: "on" as const, token: "gh" as const }) } : {}),
     ...(like.issueFields ? { issueFields: patient(async () => mock.has.fields) } : {}),

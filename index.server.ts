@@ -109,6 +109,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(rpc.setFollowThreads, ({ on }) => ready(() => attention.setFollowThreads(on)).then(() => ({ ok: true as const })));
   server.handle(rpc.setOnlyQuestionsWait, ({ on }) => ready(() => attention.setOnlyQuestionsWait(on)).then(() => ({ ok: true as const })));
   server.handle(rpc.setProfile, ({ role, profileId }) => ready(() => attention.setProfile(role, profileId)).then(() => ({ ok: true as const })));
+  server.handle(rpc.findProjects, ({ host, query }) => ready(async () => ({ projects: (await attention.sourceAt(orGitHub(host)).findProjects?.(query)) ?? [] })));
   server.handle(rpc.myOrgs, ({ host }) => ready(async () => ({ orgs: (await attention.sourceAt(orGitHub(host)).myOrgs?.()) ?? [] })));
   server.handle(rpc.setScopes, ({ scopes }) => ready(() => attention.setScopes(scopes)).then(shown));
   server.handle(rpc.setSources, ({ sources }) => ready(() => attention.setSources(sources)).then(shown));

@@ -1,7 +1,7 @@
-import { useRpc } from "@getpaseo/plugin/client";
+import { usePaseo, useRpc } from "@getpaseo/plugin/client";
 import { SettingsAction, SettingsCard, SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch, TextInput } from "@getpaseo/plugin/client/ui";
-import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { type ReactNode, useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { Hosts } from "../shared/attention";
 import { DEFAULT_FIELD, FIELD_ROLES, type FieldRole, type NextUpMode } from "../shared/config";
@@ -13,6 +13,9 @@ import { chosenAt, type HostRow } from "../shared/hosts";
 import { modeAt, type Source, sourcesAt, sourceSummary, suggests } from "../shared/sources";
 import { SYSTEMS, wordsAt } from "../shared/systems";
 import { CODE_SUGGESTIONS_KEY, CodeRepoSearch } from "./code-picker";
+import { usePlaces } from "./places";
+import { remoteProjects } from "./sessions";
+import { sourceName } from "../shared/places";
 import { type At, checkedName, fieldsKey, type settingsSaving } from "./settings-save";
 import { Button, TablerIcon, useCopy, useStyles } from "./ui";
 
@@ -44,6 +47,9 @@ export function SourceList({ hosts, config, onOpen }: { hosts: HostStatus[]; con
   const [query, setQuery] = useState("");
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = hosts.filter(({ off, covers }) => !off && covers);
+  const places = usePlaces();
+  // A Jira project by its key and the name it shows under, where a card has shown it.
+  const labelOf = ({ name, repo }: Source) => [name, sourceName(repo, places)].filter(Boolean).join(" · ");
   return (
     <View style={{ gap: 24 }}>
       <TextInput
@@ -79,7 +85,7 @@ export function SourceList({ hosts, config, onOpen }: { hosts: HostStatus[]; con
               {sources.map((source) => (
                 <NavRow
                   key={`${source.kind}:${source.name}`}
-                  label={source.name}
+                  label={labelOf(source)}
                   hint={sourceSummary(source, of, mode)}
                   onPress={() => onOpen({ kind: "source", host: of.host, name: source.name, type: source.kind })}
                 />
@@ -311,7 +317,9 @@ export function HostPage({
   );
 }
 
-// A new source on a host, checked there before it's saved: shown from then on, or for Jira suggested from [SET-02].
+// A new source on a host, picked from where I'm a member, my Paseo projects there or, for Jira, its projects found by key or
+// name; or typed in full. Each is checked there before it's saved: shown from then on, or for Jira suggested from
+// [SRC-02, NXT-04, SET-02].
 export function AddPage({
   of,
   row,
@@ -334,27 +342,150 @@ export function AddPage({
   onBack: () => void;
 }) {
   const styles = useStyles();
-  const system = SYSTEMS[of.provider];
+  const paseo = usePaseo();
+  const { host, provider } = of;
+  const system = SYSTEMS[provider];
   const assignedOnly = system.shows === "assigned";
-  const at = save.at({ host: of.host, provider: of.provider });
+  const canAdd = !!row?.canAdd;
+  const at = save.at({ host, provider });
+  const fetchOrgs = useRpc(rpc.myOrgs);
+  const findProjects = useRpc(rpc.findProjects);
+  const checkCoverage = useRpc(rpc.checkCoverage);
+  const [query, setQuery] = useState("");
+  const [checking, setChecking] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const typed = query.trim();
+  const searched = useSettled(typed);
+  const orgs = useQuery({ queryKey: myOrgsKey(host), queryFn: () => fetchOrgs({ host }), enabled: canAdd && !assignedOnly, staleTime: 5 * 60_000 });
+  const projects = useQuery({ queryKey: ["attention-span", "remote-projects"], queryFn: () => remoteProjects(paseo), enabled: !assignedOnly });
+  const found = useQuery({
+    queryKey: ["attention-span", "find-projects", host, searched],
+    queryFn: () => findProjects({ host, query: searched }),
+    enabled: canAdd && assignedOnly,
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
+  });
   const existing = sourcesAt(of, config);
   const names = (kind: Source["kind"]) => existing.filter((one) => one.kind === kind && (one.shows || (assignedOnly && one.nextUp))).map(({ name }) => name);
-  const added = (kind: Source["kind"], name: string) =>
-    does(of.host, async () => {
-      await (assignedOnly ? at.addNextUpRepo(name) : kind === "org" ? at.addOrg(name) : at.addRepo(name));
-      onAdded({ kind: "source", host: of.host, name, type: kind });
-    });
+  const taken = (kind: CoverageKind, name: string) => names(kind).some((one) => sameName(one, name));
+  const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
+  const offered: Offer[] = (
+    assignedOnly
+      ? (found.data?.projects ?? []).map(({ key, name }) => ({ kind: "repo" as const, name: key, why: name }))
+      : [
+          ...(orgs.data?.orgs ?? []).map((name) => ({ kind: "org" as const, name, why: `You're a member` })),
+          ...(projects.data ?? []).filter(({ repo }) => repoPlace(repo).host === host).map(({ repo }) => ({ kind: "repo" as const, name: repoPlace(repo).path, why: "A Paseo project" })),
+        ]
+  ).filter(
+    (offer, index, all) =>
+      !taken(offer.kind, offer.name) &&
+      all.findIndex((other) => other.kind === offer.kind && sameName(other.name, offer.name)) === index &&
+      words.every((word) => `${offer.name} ${offer.why}`.toLowerCase().includes(word)),
+  );
+  const shown = offered.slice(0, typed ? OFFERED * 2 : OFFERED);
+  // A name typed in full: a project key on Jira, a path on the others, where on GitLab it may be a group's.
+  const kinds: CoverageKind[] = assignedOnly ? ["repo"] : !typed.includes("/") ? ["org"] : system.nested ? ["repo", "org"] : ["repo"];
+  const asTyped = typed && !offered.some(({ name }) => sameName(name, typed));
+  const loading = (assignedOnly ? found.isLoading : orgs.isLoading || projects.isLoading) && canAdd;
+
+  async function add(kinds: CoverageKind[], text: string) {
+    setChecking(text);
+    setFailed(null);
+    try {
+      let last: string | null = null;
+      for (const kind of kinds) {
+        const result = await checkedName({ checkCoverage }, { host, provider }, kind, text, names(kind));
+        if ("error" in result) {
+          last ??= result.error;
+          continue;
+        }
+        await does(host, async () => {
+          await (assignedOnly ? at.addNextUpRepo(result.name) : kind === "org" ? at.addOrg(result.name) : at.addRepo(result.name));
+          onAdded({ kind: "source", host, name: result.name, type: kind });
+        });
+        return;
+      }
+      setFailed(last);
+    } catch (failure) {
+      setFailed((failure as Error).message);
+    } finally {
+      setChecking(null);
+    }
+  }
+
+  const what = system.covers.anOrg === system.covers.aRepo ? system.covers.aRepo : `${system.covers.anOrg} or ${system.covers.aRepo}`;
+  const busy = saving || !!checking || !canAdd;
   return (
     <View style={{ gap: 24 }}>
-      <PageHead title="Add a source" detail={of.host} back="Sources" onBack={onBack} />
-      <SettingsCard>
-        {assignedOnly ? null : <AddRow at={{ host: of.host, provider: of.provider }} kind="org" existing={names("org")} disabled={saving || !row?.canAdd} onAdd={(name) => added("org", name)} />}
-        <AddRow at={{ host: of.host, provider: of.provider }} kind="repo" existing={names("repo")} disabled={saving || !row?.canAdd} onAdd={(name) => added("repo", name)} />
-      </SettingsCard>
-      {!row?.canAdd ? <Text style={styles.muted}>{`Sign in to ${of.host} in Accounts to add one.`}</Text> : null}
+      <PageHead title="Add a source" detail={host} back="Sources" onBack={onBack} />
+      <TextInput
+        accessibilityLabel={`Find ${what}`}
+        style={styles.input}
+        placeholder={`Find ${what}`}
+        placeholderTextColor={styles.c.foregroundMuted}
+        value={query}
+        onChangeText={(value) => {
+          setQuery(value);
+          setFailed(null);
+        }}
+        onSubmitEditing={() => void (shown[0] ? add([shown[0].kind], shown[0].name) : asTyped ? add(kinds, typed) : undefined)}
+        editable={canAdd}
+        autoCapitalize="none"
+        autoCorrect={false}
+      />
+      {canAdd ? (
+        <SettingsCard>
+          {shown.map((offer) => (
+            <SettingsAction
+              key={`${offer.kind}:${offer.name}`}
+              label={offer.name}
+              hint={offer.why}
+              actionLabel={checking === offer.name ? "Checking…" : "Add"}
+              disabled={busy}
+              onPress={() => void add([offer.kind], offer.name)}
+            />
+          ))}
+          {offered.length > shown.length ? <SettingsRow label={`${offered.length - shown.length} more`} hint="Search to find one" /> : null}
+          {asTyped ? (
+            <SettingsAction label={`Add “${typed}”`} hint={`Checked on ${host} first`} actionLabel={checking === typed ? "Checking…" : "Add"} disabled={busy} onPress={() => void add(kinds, typed)} />
+          ) : null}
+          {!shown.length && !asTyped ? (
+            <SettingsRow
+              label={loading ? "Loading…" : assignedOnly ? "No projects to add" : `Nothing to suggest on ${host}`}
+              hint={loading ? undefined : `Type ${assignedOnly ? "a project's key" : `the full name of ${what}`} to add it`}
+            />
+          ) : null}
+        </SettingsCard>
+      ) : (
+        <Text style={styles.muted}>{`Sign in to ${host} in Accounts to add one.`}</Text>
+      )}
+      {orgs.error || found.error ? <Text style={styles.danger}>{(orgs.error ?? found.error)?.message}</Text> : null}
+      {failed ? <Text style={styles.danger}>{failed}</Text> : null}
       {error ? <Text style={styles.danger}>{error}</Text> : null}
     </View>
   );
+}
+
+// What the Add page offers, and why.
+interface Offer {
+  kind: CoverageKind;
+  name: string;
+  why: string;
+}
+
+// More than this many and the rest wait for a search.
+const OFFERED = 8;
+
+const myOrgsKey = (host: string) => ["attention-span", "my-orgs", host] as const;
+
+// What's typed, once typing pauses, so a search isn't asked for each key.
+function useSettled(text: string, ms = 300): string {
+  const [settled, setSettled] = useState(text);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(text), ms);
+    return () => clearTimeout(timer);
+  }, [text, ms]);
+  return settled;
 }
 
 const ROLE_LABEL: Record<FieldRole, string> = { priority: "Priority", effort: "Effort", scope: "Scope" };
@@ -464,71 +595,6 @@ function ProjectsRow({ host }: { host: string }) {
   return (
     <SettingsRow label="Projects" hint={hint} error={access.error ? access.error.message : null}>
       <Text style={[styles.text, { color: on ? styles.action : styles.c.foregroundMuted }]}>{on ? "On" : access.isLoading ? "Checking…" : "Off"}</Text>
-    </SettingsRow>
-  );
-}
-
-// Each name is checked on its host before it's saved; the exact name it has there is what's kept.
-export function AddRow({
-  at: { host, provider },
-  kind,
-  placeholder,
-  existing,
-  disabled,
-  onAdd,
-}: {
-  at: At;
-  kind: CoverageKind;
-  placeholder?: string;
-  existing: string[];
-  disabled: boolean;
-  onAdd: (name: string) => Promise<void>;
-}) {
-  const styles = useStyles();
-  const checkCoverage = useRpc(rpc.checkCoverage);
-  const [text, setText] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [checking, setChecking] = useState(false);
-  const { covers, example } = SYSTEMS[provider];
-  const { anOrg, aRepo } = covers;
-  const label = `Add ${kind === "org" ? anOrg : aRepo}`;
-
-  async function add() {
-    if (!text.trim()) return;
-    setChecking(true);
-    setError(null);
-    try {
-      const result = await checkedName({ checkCoverage }, { host, provider }, kind, text, existing);
-      if ("error" in result) return setError(result.error);
-      await onAdd(result.name);
-      setText("");
-    } catch (failure) {
-      setError((failure as Error).message);
-    } finally {
-      setChecking(false);
-    }
-  }
-
-  return (
-    <SettingsRow label={label} error={error}>
-      <View style={[styles.row, { flexShrink: 1 }]}>
-        <TextInput
-          accessibilityLabel={label}
-          value={text}
-          onChangeText={(value) => {
-            setText(value);
-            setError(null);
-          }}
-          placeholder={placeholder ?? example[kind]}
-          placeholderTextColor={styles.c.foregroundMuted}
-          autoCapitalize="none"
-          autoCorrect={false}
-          editable={!disabled && !checking}
-          onSubmitEditing={() => void add()}
-          style={[styles.input, { minWidth: 160, flexShrink: 1 }]}
-        />
-        <Button label={checking ? "Checking…" : "Add"} variant="calm" disabled={disabled || checking || !text.trim()} onPress={() => void add()} />
-      </View>
     </SettingsRow>
   );
 }

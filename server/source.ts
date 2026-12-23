@@ -12,7 +12,7 @@ import {
 } from "../shared/attention";
 import type { AttentionConfig, SessionKind } from "../shared/config";
 import type { ProviderId } from "../shared/identity";
-import type { CliStatus, CoverageCheck, CoverageKind, HostCli, IssueField } from "../shared/setup";
+import type { CliStatus, CoverageCheck, CoverageKind, FoundProject, HostCli, IssueField } from "../shared/setup";
 import type { Hands, HistoryData, LiveData, ReferencedIssue, Reopening } from "./model";
 import type { IssueRef } from "./references";
 import type { SessionContext } from "./session-context";
@@ -146,6 +146,8 @@ export interface Asks {
 export interface Coverage {
   myOrgs(): Promise<string[]>;
   checkCoverage(kind: CoverageKind, input: string): Promise<CoverageCheck>;
+  // Projects I can see whose key or name has the words, or the first few without any, to add [SRC-02].
+  findProjects?(query: string): Promise<FoundProject[]>;
 }
 
 export interface Source extends Partial<Changes>, Partial<Coverage>, Asks {

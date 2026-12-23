@@ -10,6 +10,7 @@ import { type HostRow, hostRows, uncheckedLines } from "../shared/hosts";
 import { useHostSwitch, useSetup } from "./data";
 import { useCalls } from "./calls";
 import { COVERAGE_QUERY_KEY, SAVING_RPCS, settingsSaving } from "./settings-save";
+import { ViewPlaces } from "./places";
 import { AddPage, type Does, HostPage, hostsOn, SourceList, SourcePage, type SourcesPage } from "./source-settings";
 import { Button, StylesProvider, Switch, TablerIcon, Toggle, useHelp, useStyles } from "./ui";
 
@@ -29,7 +30,9 @@ const TABS: { tab: Tab; label: string }[] = [
 export function CoverageSettings({ theme, layout }: PluginSurfaceProps) {
   return (
     <StylesProvider theme={theme} compact={layout.compact}>
-      <Coverage />
+      <ViewPlaces>
+        <Coverage />
+      </ViewPlaces>
     </StylesProvider>
   );
 }

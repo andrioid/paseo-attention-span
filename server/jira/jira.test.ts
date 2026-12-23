@@ -48,6 +48,22 @@ describe("Jira's issues", () => {
   });
 });
 
+describe("adding a project in Settings", () => {
+  it("SRC-02: projects are found by key or by name, with the name they show under", async () => {
+    const h = await started([]);
+    const found = await Promise.all(["", "pay", "operations", "nothing"].map((query) => h.service.sourceAt(HOST).findProjects!(query)));
+    expect(found).toEqual([
+      [
+        { key: "OPS", name: "Operations" },
+        { key: "PAY", name: "Payments" },
+      ],
+      [{ key: "PAY", name: "Payments" }],
+      [{ key: "OPS", name: "Operations" }],
+      [],
+    ]);
+  });
+});
+
 describe("what a tap sends Jira", () => {
   it("NXT-05, NXT-07: Claim assigns it to me and Unclaim to nobody, and the list follows", async () => {
     const h = await started([item("OPS-3")], OPS);
