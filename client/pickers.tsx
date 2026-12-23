@@ -157,12 +157,16 @@ export function SessionOptions({
   const setCodeRepo = useRpc(rpc.setCodeRepo);
   const { fetchContext, defaultBranch, fetchProviders } = useStartRpcs();
   const { itemKey, kind, target } = spec;
-  const saved = usableCodeRepos(target.kind === "issue" ? savedCodeRepos(view?.config ?? config, target.repo) : [], view?.hosts);
+  const configured = target.kind === "issue" ? savedCodeRepos(view?.config ?? config, target.repo) : [];
+  const saved = usableCodeRepos(configured, view?.hosts);
+  // Its code is kept apart, but on hosts that are all off: it asks, rather than start in the issues' own repository.
+  const allOff = configured.length > 0 && saved.length === 0;
   const sessions = (everySession ?? []).filter((agent) => agent.itemKey === itemKey);
   const hasSession = (repo: string) => sessions.some((agent) => agent.workspace?.repo && sameName(agent.workspace.repo, repo));
   // Another session on it starts where it has none yet; else where it went last [SES-02, SES-07].
-  const preset =
-    codeRepoOf(target, saved) && !(saved.length && sessions.length)
+  const preset = allOff
+    ? null
+    : codeRepoOf(target, saved) && !(saved.length && sessions.length)
       ? codeRepoOf(target, saved)
       : (saved.find((repo) => !hasSession(repo)) ?? lastUsed(everySession ?? [], target.repo, saved) ?? saved[0] ?? null);
   const [chosen, setChosen] = useState<string | null>(null);
@@ -206,7 +210,7 @@ export function SessionOptions({
   const shownPrompt = data ? renderPrompt(kind, target, data.context, config, view?.hosts, sessions, repo ?? undefined) : "";
   const profileId = picked === undefined ? ((data && configuredProfile(data.profiles, config.profiles, kind)?.id) ?? null) : picked;
   // Only where an issue's code is kept apart from it, or where its own repository isn't checked out.
-  const asksRepo = target.kind === "issue" && (saved.length > 0 || isProject(target.repo) || (!!checkout && !checkout.project));
+  const asksRepo = target.kind === "issue" && (configured.length > 0 || isProject(target.repo) || (!!checkout && !checkout.project));
 
   // A repository's control does nothing while another is being saved, so the save doesn't undo a later pick.
   const unlessSaving = (change: () => void) => () => {

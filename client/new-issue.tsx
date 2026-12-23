@@ -14,7 +14,7 @@ import * as rpc from "../shared/rpc";
 import { wordsAt } from "../shared/systems";
 import type { Settle, StartElsewhere } from "./item-actions";
 import { Dialog } from "./sheet";
-import { codeRepoOf, listProfiles, remoteProjects } from "./sessions";
+import { codeRepoOf, listProfiles, remoteProjects, usableCodeRepos } from "./sessions";
 import { useCalls } from "./calls";
 import { newIssueStart, sourceWorkspace } from "./starts";
 import { Button, Loading, TablerIcon, Toggle, useStyles } from "./ui";
@@ -87,10 +87,13 @@ export function NewIssueSheet({
   const profile = profileId === undefined ? knownProfile : profileId;
   // Where its code lives, if it's kept apart, and my checkout of that [SES-05, SES-07].
   // Of several, the one I came from if it's one of them, else the one I picked [SES-07].
-  const saved = repo ? savedCodeRepos(view.config, repo) : [];
+  // Those on a host that's switched off are kept, but not offered; with only those, it asks [SRC-07].
+  const configured = repo ? savedCodeRepos(view.config, repo) : [];
+  const saved = usableCodeRepos(configured, view.hosts);
+  const allOff = configured.length > 0 && saved.length === 0;
   const [codePicked, setCodePicked] = useState<{ repo: string; code: string } | null>(null);
   const [searching, setSearching] = useState(false);
-  const preset = repo ? (saved.find((one) => sameName(one, workspaceRepo ?? "")) ?? codeRepoOf({ kind: "issue", repo }, saved) ?? null) : null;
+  const preset = repo && !allOff ? (saved.find((one) => sameName(one, workspaceRepo ?? "")) ?? codeRepoOf({ kind: "issue", repo }, saved) ?? null) : null;
   const codeRepo = (codePicked && repo && sameName(codePicked.repo, repo) ? codePicked.code : null) ?? preset;
   const checkout = codeRepo ? (projects.data?.find((project) => sameName(project.repo, codeRepo)) ?? null) : null;
   const loading = projects.isLoading || from.isLoading;
@@ -99,7 +102,7 @@ export function NewIssueSheet({
   // Nor while another repository for its code is being found or saved, which the one shown as picked isn't [SES-07].
   const ready = !loading && !profiles.isLoading && !searching && !placing;
   const noCheckout = !!repo && !loading && !checkout;
-  const asksCode = !!repo && !loading && (saved.length > 1 || !checkout);
+  const asksCode = !!repo && !loading && (saved.length > 1 || allOff || !checkout);
   const fromSession = !!request.agentId;
   // Whose it goes to before a repository is picked: one system's, or, of several, "its host".
   const systems = new Set(repos.map((choice) => wordsAt(choice, view.hosts).provider));
@@ -155,7 +158,7 @@ export function NewIssueSheet({
             <Text style={styles.muted}>Repository</Text>
             <View style={styles.wrap}>
               {repos.map((choice) => (
-                <Toggle key={choice} label={choice} active={choice === repo} onPress={() => setPicked(choice)} />
+                <Toggle key={choice} label={choice} active={choice === repo} onPress={() => (placing ? undefined : (setPicked(choice), setSearching(false)))} />
               ))}
             </View>
             {options && fromSession ? (
