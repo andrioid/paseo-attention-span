@@ -498,15 +498,15 @@ for (const prefix of wanted.layouts.filter((name) => !only || name === only)) {
     sidebar: async () => {
       await page.evaluate(() => localStorage.setItem("sidebar.view", "attention-span/sessions"));
       await page.reload();
-      await page.getByPlaceholder("Find project, session or PR").waitFor();
+      await page.getByRole("button", { name: "Filter workspaces", exact: true }).waitFor();
       await settled();
-      await page.getByText("Upgrade the video codec", { exact: true }).first().click();
+      await page.getByText("Video codec", { exact: true }).first().click();
       await page.getByRole("tab", { name: "Recent", exact: true }).click();
       await page.getByText("Open now", { exact: true }).waitFor();
       await page.getByRole("tab", { name: "Projects", exact: true }).click();
       await settled();
       await capture("sidebar", { ...fold(), width: 320, height: 1050 });
-      await page.getByRole("button", { name: /^2 reviewers ·/ }).click();
+      await page.getByRole("button", { name: /^Waiting on 2 reviewers ·/ }).click();
       await settled();
       await modalShot("sidebar-reviewers");
       await page

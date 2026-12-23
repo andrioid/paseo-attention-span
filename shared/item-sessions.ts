@@ -58,6 +58,8 @@ export function sessionsFrom(all: PaseoAgentEntry[], workspaces: SessionWorkspac
       kind: SessionKind.safeParse(agent.labels?.[KIND_LABEL]).data,
       status: agent.status,
       requiresAttention: !!agent.requiresAttention,
+      attentionReason: agent.attentionReason,
+      backgroundWork: agent.backgroundWork ?? undefined,
       title: agent.title ?? null,
       workspaceId: agent.workspaceId ?? null,
       lastActivityAt: agent.updatedAt ?? null,

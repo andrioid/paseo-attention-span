@@ -9,6 +9,7 @@ export interface PaseoAgentEntry {
   archivedAt?: string | null;
   status: string;
   requiresAttention?: boolean;
+  backgroundWork?: { count: number; runningCount?: number } | null;
   attentionReason?: string | null;
   title?: string | null;
   workspaceId?: string | null;
@@ -105,6 +106,8 @@ export function linkedSessions(labelled: AgentSummary[], agents: PaseoAgentEntry
         itemKey,
         status: agent.status,
         requiresAttention: !!agent.requiresAttention,
+        attentionReason: agent.attentionReason,
+        backgroundWork: agent.backgroundWork ?? undefined,
         title: agent.title ?? null,
         workspaceId: agent.workspaceId ?? null,
         lastActivityAt: agent.updatedAt ?? null,

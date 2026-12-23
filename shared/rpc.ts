@@ -178,3 +178,10 @@ export const skipUpdate = defineRpc({ name: "update.skip", input: z.object({ lat
 
 // What the New issue sheet starts with next time: the repository and agent profile it just started with [ISS-01].
 export const setNewIssueChoice = defineRpc({ name: "new-issue.choice", input: z.object({ repo: z.string(), profileId: z.string().nullable() }), output: view });
+
+// Host and project scope every workspace ID. Bulk confirmation never authorizes stopping work.
+export const archiveWorkspaces = defineRpc({
+  name: "sidebar.archive-workspaces",
+  input: z.object({ host: z.string(), project: z.string(), ids: z.array(z.string()), archive: z.boolean(), stop: z.array(z.string()).optional() }),
+  output: z.array(z.object({ id: z.string(), reason: z.string().optional(), busy: z.array(z.string()), canStop: z.boolean(), archived: z.boolean() })),
+});

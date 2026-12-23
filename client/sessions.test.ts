@@ -220,7 +220,7 @@ describe("starting a session", () => {
         nextUp(a.view()).find((one) => one.number === n)!,
         false,
       );
-    const cwds = (a: App) => a.paseo.workspaces.filter((one) => !one.archivedAt).map(({ source }) => source?.kind === "worktree" && source.cwd);
+    const cwds = (a: App) => a.paseo.workspaces.flatMap(({ archivedAt, source }) => (!archivedAt && source?.kind === "worktree" ? [source.cwd] : []));
     const saved = async (a: App) => (await a.calls.getCoverage({})).codeRepos?.["acme/issues"];
 
     it("SES-07: with one known it goes straight there; with several it asks, starts where I pick, and keeps them all in the order added", async () => {
@@ -255,7 +255,8 @@ describe("starting a session", () => {
 
     it("SES-14, NAV-10: Change repo on a sidebar start moves only the new session and keeps my prompt and profile", async () => {
       const a = await open({ assigned: [unclaimed[0]] }, { projects, config: { codeRepos: { "acme/issues": ["acme/shop"] } } });
-      a.paseo.agents.push(startedAgent("original", "acme/issues#11", "start", { title: "Investigate export" }));
+      a.paseo.workspaces.push({ id: "original-space", workspaceKind: "directory", name: "Investigate export" });
+      a.paseo.agents.push({ ...startedAgent("original", "acme/issues#11", "start", { title: "Investigate export" }), workspaceId: "original-space" });
       a.paseo.profiles.push({ id: "deep", name: "Deep", provider: "claude", model: "sonnet" });
       await a.listSessions();
       await a.startAnotherFromSidebar("original", "acme/shop", "Focus on the CSV parser.", "deep");

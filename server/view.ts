@@ -248,7 +248,11 @@ export function buildView(attention: Attention | null, fetched: Item[], dismisse
   const shown = [...visible, ...liveFinished, ...changes.notes, ...changes.history];
   const sections = (tab: TabId): Section[] =>
     SECTION_ORDER.filter((id) => SECTIONS[id].tab === tab)
-      .map((id) => ({ id, title: SECTIONS[id].title, items: shown.filter((item) => item.section === id) }))
+      .map((id) => ({
+        id,
+        title: id === "ci" && shown.some((item) => item.section === "ci" && !item.ciFailing) ? "CI needs attention" : SECTIONS[id].title,
+        items: shown.filter((item) => item.section === id),
+      }))
       .filter((section) => section.items.length > 0);
   const doing = sections("doing");
   const activeKeys = (attention?.items ?? []).flatMap((item) => [item.key, ...item.children.map((child) => child.key)]);

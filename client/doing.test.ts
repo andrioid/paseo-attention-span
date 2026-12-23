@@ -57,7 +57,7 @@ describe("what needs me", () => {
       [2, "ci"],
       [4, "ci"],
     ]);
-    expect(card(view, 2)?.chips).toContainEqual({ text: "CI failing", tone: "bad" });
+    expect(card(view, 2)?.chips).toContainEqual(expect.objectContaining({ text: "CI failing", tone: "bad" }));
   });
 
   it("ATT-03: an issue and the PRs that close it are one card led by the issue, acting on the most urgent PR, and Next up leaves it out", async () => {

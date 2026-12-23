@@ -82,6 +82,7 @@ export interface Chip {
   text: string;
   tone: "good" | "bad" | "warn" | "neutral";
   // In place of the dot, where a picture says it better.
+  indicator?: Indicator;
   icon?: "thumbUp" | "hourglass";
   // What it means in words, on hover and to screen readers [ATT-11, ATT-19].
   hint?: string;
@@ -533,6 +534,8 @@ export interface AgentSummary {
   kind?: SessionKind;
   status: string;
   requiresAttention: boolean;
+  attentionReason?: string | null;
+  backgroundWork?: { count: number; runningCount?: number };
   title: string | null;
   workspaceId: string | null;
   lastActivityAt: string | null;
@@ -568,7 +571,24 @@ export function itemSessions(agents: AgentSummary[], item: Pick<Item, "key" | "c
 }
 
 // A session working on its turn, or starting up [ATT-07].
-export const isWorking = (agent: { status: string }): boolean => agent.status === "running" || agent.status === "initializing";
+export const isWorking = (agent: { status: string; backgroundWork?: { count: number; runningCount?: number } | null }): boolean =>
+  agent.status === "running" || agent.status === "initializing" || (agent.backgroundWork?.runningCount ?? agent.backgroundWork?.count ?? 0) > 0;
+export type AgentState = "input" | "failed" | "running" | "unread" | "idle";
+export type Indicator = Exclude<AgentState, "idle"> | "checks" | "manual";
+export const indicatorLabels: Record<Indicator, string> = {
+  input: "Needs input",
+  failed: "Agent failed",
+  running: "Running",
+  unread: "Unread result",
+  checks: "Required checks failed",
+  manual: "Start pipeline",
+};
+export function agentState(agent: Parameters<typeof isWorking>[0] & { requiresAttention?: boolean; attentionReason?: string | null }): AgentState {
+  if (agent.attentionReason === "permission" || (agent.requiresAttention && !agent.attentionReason)) return "input";
+  if (agent.requiresAttention && agent.attentionReason === "error") return "failed";
+  if (isWorking(agent)) return "running";
+  return agent.requiresAttention ? "unread" : "idle";
+}
 
 // A sub-agent holds its session back while it runs or needs me, as for a permission. Finished or failed, it stays flagged
 // for attention nobody gives it, as reporting back is its parent's job, so those two don't count; any other flag, or one

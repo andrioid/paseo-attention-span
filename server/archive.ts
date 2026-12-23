@@ -223,3 +223,56 @@ export async function archiveSessions(paseo: Paseo, agentIds: string[], confirm:
   }
   return { ok: true, kept, archivedAgents, archivedWorkspaces };
 }
+
+// [NAV-13, NAV-16] Review and submit use the same host-scoped checks. Only the
+// workspace owner can inspect its directory. Paseo archives its tabs as a unit.
+export async function archiveWorkspaces(paseo: Paseo, request: { host: string; project: string; ids: string[]; archive: boolean; stop?: string[] }) {
+  const local = (await paseo.hosts.list()).self.serverId === request.host;
+  const host = local ? paseo : await paseo.hosts.client(request.host);
+  const [agents, spaces] = await Promise.all([listAll(host, { filter: { includeArchived: true } }), everyPage((page) => host.workspaces.list({ page }))]);
+  const workspaces = new Map(spaces.filter((w) => w.projectId === request.project && !w.archivingAt && !w.background).map((w) => [w.id, w]));
+  const results = [];
+  for (const id of new Set(request.ids)) {
+    const w = workspaces.get(id);
+    const resident = agents.filter((a) => a.workspaceId === id && !a.archivedAt);
+    const busy = Array.from(
+      new Set(
+        [
+          ...resident.filter((a) => !isIdle(a)),
+          ...subAgentsOf(
+            agents,
+            resident.map((a) => a.id),
+          ).filter(subAgentBusy),
+        ].map((a) => a.id),
+      ),
+    );
+    let reason: string | undefined;
+    let canStop = false;
+    try {
+      if (!w) reason = "Workspace unavailable";
+      else {
+        if (w.workspaceKind === "worktree") {
+          const reading = { agentId: id, workspaceId: id, title: nameOf(w), dirty: w.gitRuntime?.isDirty ?? null, ahead: w.gitRuntime?.aheadOfOrigin ?? null };
+          const risk = local ? await unsavedWork(reading, w) : unsavedOf(reading, reading);
+          if (risk) reason = risk.unknown ? "Couldn’t verify changes or unpushed commits" : unsavedWords(risk);
+        }
+        if (!reason) {
+          const terminals = await host.terminals.list({ workspaceId: id });
+          if (terminals.entries.length) reason = "Open terminals · " + terminals.entries.map((t) => t.name).join(", ");
+        }
+        if (!reason && busy.length && !(request.ids.length === 1 && busy.every((a) => request.stop?.includes(a)))) {
+          reason = "Working or needs attention";
+          canStop = true;
+        }
+        if (!reason && request.archive) {
+          const result = await host.workspaces.archive(id);
+          if (result.error || !result.archivedAt) reason = result.error || "Paseo did not archive this workspace";
+        }
+      }
+    } catch (error) {
+      reason = error instanceof Error ? error.message : "Couldn’t check or archive workspace";
+    }
+    results.push({ id, reason, busy, canStop, archived: request.archive && !reason });
+  }
+  return results;
+}
