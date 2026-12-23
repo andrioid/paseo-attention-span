@@ -125,11 +125,13 @@ export interface NextUpSource {
 }
 
 // Every host's, each told from another's once several have some, but a one-host system's, whose names need no host. GitHub's
-// come first, read from the file's top level even when the view lists no github.com. Only a host suggesting from those listed
+// come first, read from the file's top level even when the view lists no hosts, as an older server's doesn't. Only a host suggesting from those listed
 // has them: its lists are kept for later, but none of its issues comes from them now [NXT-16].
 export function nextUpSources(config: Covering, hosts: Hosts = {}): NextUpSource[] {
   const others = Object.entries(hosts).filter(([host]) => host !== GITHUB_HOST);
-  const each = [[GITHUB_HOST, "github"] as const, ...others.map(([host, { provider }]) => [host, provider] as const)].map(([host, provider]) => {
+  // GitHub's unless the view lists hosts without it, as when it's switched off [SRC-07].
+  const github = Object.keys(hosts).length === 0 || Object.hasOwn(hosts, GITHUB_HOST) ? [[GITHUB_HOST, "github"] as const] : [];
+  const each = [...github, ...others.map(([host, { provider }]) => [host, provider] as const)].map(([host, provider]) => {
     const { nextUp } = coverageOf(config, provider);
     if (nextUpMode({ nextUp }) !== "listed") return [];
     return [

@@ -4,6 +4,7 @@ import { promisify } from "node:util";
 import { busyWords, isIdle, subAgentBusy } from "../shared/attention";
 import { type ArchiveResult, type KeptWorktree, type UnsavedSession, unsavedOf, unsavedWords } from "../shared/archive";
 import { subAgentsOf } from "../shared/linked-sessions";
+import { everyPage } from "../shared/paging";
 import { listAll } from "./archived";
 
 // Archiving finished work's sessions, safely [ATT-22]. Paseo's SDK has no restore, so an archive has no Undo here; instead
@@ -81,9 +82,10 @@ async function unsavedWork(session: ArchiveSession, workspace: ListedWorkspace |
 export async function archiveSessions(paseo: Paseo, agentIds: string[], confirm: boolean, seen: string[] = [], worktrees: string[] = [], started = false): Promise<ArchiveResult> {
   // Every agent, archived ones too, on every page: a sub-agent under an archived one, or a session on a later page, counts.
   const everyAgent = () => listAll(paseo, { filter: { includeArchived: true } });
-  const [agentList, workspaceList] = await Promise.all([everyAgent(), paseo.workspaces.list()]);
+  // Workspaces on every page too, or a worktree on a later one would be left unchecked and unnamed.
+  const [agentList, workspaceList] = await Promise.all([everyAgent(), everyPage((page) => paseo.workspaces.list({ page }))]);
   const agents = new Map(agentList.map((agent) => [agent.id, agent]));
-  const workspaces = new Map<string, ListedWorkspace>(workspaceList.entries.map((workspace) => [workspace.id, workspace]));
+  const workspaces = new Map<string, ListedWorkspace>(workspaceList.map((workspace) => [workspace.id, workspace]));
   const wanted = [...new Set(agentIds)];
   const sessionOf = (workspace: ListedWorkspace, fields: Pick<ArchiveSession, "agentId" | "title"> & { worktreeOnly?: true }): ArchiveSession => {
     const git = workspace.gitRuntime;

@@ -254,15 +254,18 @@ describe("starting a session", () => {
     it("SES-14, ATT-22: Change repo stops the new session, and a worktree it already changed stays in Wrap up, saying so", async () => {
       const a = await openOn({ "acme/issues": ["acme/shop"] });
       await a.tap(() => startOn(a, 11));
-      a.paseo.workspaces.at(-1)!.gitRuntime!.isDirty = true;
+      const made = a.paseo.workspaces.at(-1)!;
+      made.gitRuntime!.isDirty = true;
+      // Others listed before it, so it's on a later page of Paseo's list.
+      a.paseo.workspaces.unshift(...[1, 2, 3].map((n) => ({ ...made, id: `other-${n}`, gitRuntime: { ...made.gitRuntime! } })));
       await a.tap(() => a.actions.undo(a.actions.state().undoable[0]));
       expect([
         a.paseo.agents.every((agent) => agent.archivedAt),
-        cwds(a),
+        !made.archivedAt,
         a.view().kept?.map(({ itemKey, reason }) => [itemKey, reason]),
         a.said().filter((text) => text.startsWith("Kept")).length,
         a.actions.state().placing?.saved,
-      ]).toEqual([true, ["/src/acme/shop"], [["acme/issues#11", "unsaved"]], 1, ["acme/shop"]]);
+      ]).toEqual([true, true, [["acme/issues#11", "unsaved"]], 1, ["acme/shop"]]);
     });
 
     it("SES-15: a second session on an issue, in another repository, is told about the first and where it works", async () => {
@@ -277,6 +280,18 @@ describe("starting a session", () => {
       expect(started(a).prompt).toContain(`Other sessions work on this issue too: "${a.paseo.agents[0].title}" in acme/shop.`);
       expect(a.paseo.agents[0].prompt).not.toContain("Other sessions");
     });
+  });
+
+  it("SES-07, SRC-07: an issue's one saved code repository on a host that's switched off isn't gone to: it asks, and keeps it saved", async () => {
+    const unclaimed = [issueModel("acme/issues#11", { title: "Export fails" })];
+    const lab = mockHost("gitlab", "gitlab.com", Date.now, { has: {} });
+    const adapters = [mockAdapter("gitlab", Date.now, { hosts: [lab] })];
+    const config = { nextUp: { repos: ["acme/issues"] }, codeRepos: { "acme/issues": ["gitlab.com/acme/api"] } };
+    const a = await open({ unclaimed }, { projects: ["gitlab.com/acme/api", "acme/shop"], adapters, config });
+    await a.calls.setHost({ host: "gitlab.com", on: false });
+    await a.refresh();
+    await a.tap(() => a.actions.issueActions.onStart(nextUp(a.view())[0], false));
+    expect([a.errors(), a.paseo.agents.length, a.actions.state().placing?.saved]).toEqual([[], 0, ["gitlab.com/acme/api"]]);
   });
 
   it("SES-15, ATT-20: repositories with one path on two hosts are told apart by host where a session is named", async () => {

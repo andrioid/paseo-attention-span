@@ -13,13 +13,18 @@ export function sessionEntry(agent: AgentSummary, label: string, onOpen: (agentI
     key: agent.id,
     icon: "agent",
     label,
-    detail: [apart(among) ? agent.workspace?.repo && repoText(agent.workspace.repo, reposOf(among)) : null, agent.title, when].filter(Boolean).join(" · ") || undefined,
+    detail: [sessionRepo(agent, among), agent.title, when].filter(Boolean).join(" · ") || undefined,
     badge: sessionBadge(agent),
     onPress: () => onOpen(agent.id),
   };
 }
 
 const reposOf = (sessions: AgentSummary[]) => sessions.flatMap(({ workspace }) => (workspace?.repo ? [workspace.repo] : []));
+
+// The repository a session works in, where the item's sessions work in more than one; with its host where two share a path.
+export function sessionRepo(agent: AgentSummary, among: AgentSummary[]): string | null {
+  return apart(among) && agent.workspace?.repo ? repoText(agent.workspace.repo, reposOf(among)) : null;
+}
 
 // Whether an item's sessions work in more than one repository.
 export function apart(sessions: AgentSummary[]): boolean {

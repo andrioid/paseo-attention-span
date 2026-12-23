@@ -208,6 +208,10 @@ export function SessionOptions({
   // Only where an issue's code is kept apart from it, or where its own repository isn't checked out.
   const asksRepo = target.kind === "issue" && (saved.length > 0 || isProject(target.repo) || (!!checkout && !checkout.project));
 
+  // A repository's control does nothing while another is being saved, so the save doesn't undo a later pick.
+  const unlessSaving = (change: () => void) => () => {
+    if (!saving) change();
+  };
   // While another is being found or saved, the one shown as picked isn't started in.
   const ready = !!checkout?.project && !searching && !saving;
   async function start() {
@@ -251,11 +255,11 @@ export function SessionOptions({
                     key={one}
                     label={`${repoText(one, [...saved, repo ?? ""])}${hasSession(one) ? " · has a session" : ""}`}
                     active={!searching && sameName(one, repo ?? "")}
-                    onPress={() => (setChosen(one), setSearching(false), setWorkspaceId(undefined))}
+                    onPress={unlessSaving(() => (setChosen(one), setSearching(false), setWorkspaceId(undefined)))}
                   />
                 ))}
-                {repo && !saved.some((one) => sameName(one, repo)) ? <Toggle label={repoText(repo, saved)} active={!searching} onPress={() => setSearching(false)} /> : null}
-                <Toggle label="Other…" active={searching || !repo} onPress={() => setSearching(true)} />
+                {repo && !saved.some((one) => sameName(one, repo)) ? <Toggle label={repoText(repo, saved)} active={!searching} onPress={unlessSaving(() => setSearching(false))} /> : null}
+                <Toggle label="Other…" active={searching || !repo} onPress={unlessSaving(() => setSearching(true))} />
               </View>
               {saveError ? <Text style={styles.danger}>{saveError}</Text> : null}
               {searching || !repo ? (
