@@ -7,5 +7,6 @@
   },
   "gitlab": { "groups": ["piedpiper", "infra"], "nextUp": { "groups": ["piedpiper"] } },
   "bitbucket": { "repositories": ["aviato/pipercoin"] },
-  "jira": { "nextUp": { "projects": ["OPS"] } }
+  "jira": { "nextUp": { "projects": ["OPS"] } },
+  "codeRepos": { "piedpiper.atlassian.net/NET": ["piedpiper/middle-out", "gitlab.com/piedpiper/web"] }
 }

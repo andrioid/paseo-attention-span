@@ -83,6 +83,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(rpc.archiveSessions, ({ targets, confirm, terminals }, { paseo }) =>
     ready(() => attention.archive(paseo, targets, confirm, terminals)).then((outcome) => ({ ...outcome, view: shown(outcome.view) })),
   );
+  server.handle(rpc.takeBackStart, ({ agentId }, { paseo }) => ready(() => attention.takeBack(paseo, agentId)).then((outcome) => ({ ...outcome, view: shown(outcome.view) })));
   server.handle(rpc.archiveWorktree, ({ workspaceId, confirm, terminals }, { paseo }) =>
     ready(() => attention.archiveWorktree(paseo, workspaceId, confirm, terminals)).then((outcome) => ({ ...outcome, view: shown(outcome.view) })),
   );
@@ -92,7 +93,8 @@ export default function contribute(server: PluginServerContext) {
   });
   server.addHook("workspace.archive.after", async ({ workspace }) => void ready(() => attention.forgetKept(workspace.id)));
   server.handle(rpc.restoreDismissed, ({ tab }) => ready(() => attention.restoreDismissed(tab)).then(shown));
-  server.handle(rpc.setCodeRepo, ({ issueRepo, codeRepo }) => ready(() => attention.setCodeRepo(issueRepo, codeRepo)).then(shown));
+  server.handle(rpc.setCodeRepo, ({ issueRepo, codeRepo, remove }) => ready(() => attention.setCodeRepo(issueRepo, codeRepo, remove)).then(shown));
+  server.handle(rpc.codeRepoSuggestions, ({ source }) => ready(async () => ({ suggestions: attention.codeRepoSuggestions(source) })));
   server.handle(rpc.setupStatus, () => ready(() => setupStatus(store, () => attention.setup())));
   server.handle(rpc.setHost, ({ host, on }) => ready(() => attention.setHost(host, on)).then((switched) => ({ ...switched, view: shown(switched.view) })));
   server.handle(rpc.getCoverage, () => configStatus(store)); // the hosts are asked for apart
@@ -102,6 +104,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(rpc.setCoverage, ({ host, orgs, repos }) => ready(() => attention.setCoverage(orgs, repos, orGitHub(host))).then(() => ({ ok: true as const })));
   server.handle(rpc.setNextUpSources, ({ host, ...sources }) => ready(() => attention.setNextUpSources(sources, orGitHub(host))).then(() => ({ ok: true as const })));
   server.handle(rpc.issueFields, ({ host }) => ready(async () => ({ fields: await attention.issueFields(orGitHub(host)) })));
+  server.handle(rpc.setNextUpMode, ({ host, mode }) => ready(() => attention.setNextUpMode(mode, orGitHub(host))).then(() => ({ ok: true as const })));
   server.handle(rpc.setNextUpFields, ({ host, ...fields }) => ready(() => attention.setNextUpFields(fields, orGitHub(host))).then(() => ({ ok: true as const })));
   server.handle(rpc.setFollowThreads, ({ on }) => ready(() => attention.setFollowThreads(on)).then(() => ({ ok: true as const })));
   server.handle(rpc.setOnlyQuestionsWait, ({ on }) => ready(() => attention.setOnlyQuestionsWait(on)).then(() => ({ ok: true as const })));

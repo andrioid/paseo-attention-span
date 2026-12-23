@@ -164,7 +164,12 @@ export function openLabels(item: Pick<Item, "kind" | "repo" | "number">, pr?: Be
   const words = wordsAt(item.repo, hosts);
   const of = (name: string) => ({ label: `Copy link to ${name}`, done: `Copied link to ${name}` });
   if (!pr || item.kind !== "issue")
-    return { label: `Open ${item.kind === "issue" ? "issue" : words.pr} on ${words.provider}`, detail: isProject(item.repo) ? name : `${item.repo}${name}`, copy: of(name) };
+    return {
+      label: `Open ${item.kind === "issue" ? "issue" : words.pr}`,
+      detail: isProject(item.repo) ? name : `${item.repo}${name}`,
+      accessibilityLabel: `Open ${item.kind === "issue" ? "issue" : words.pr} ${name} on ${words.provider}`,
+      copy: of(name),
+    };
   const { number, repo = pr.key ? rowOf({ key: pr.key, number: pr.number }).repo : item.repo } = pr;
   const [prName, prWords] = [numberOf({ kind: "pr", repo, number }, hosts), wordsAt(repo, hosts)];
   // The repo is on the sheet's top line already, so each half says only its number; one in a stack, where it sits.

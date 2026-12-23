@@ -209,6 +209,78 @@ describe("starting a session", () => {
     ]);
   });
 
+  describe("an issue whose code lives in several repositories", () => {
+    const unclaimed = [issueModel("acme/issues#11", { title: "Export fails" }), issueModel("acme/issues#12", { title: "Rates" })];
+    const projects = ["acme/shop", "acme/web", "acme/api"];
+    const openOn = (codeRepos: Record<string, string | string[]>) => open({ unclaimed }, { projects, config: { nextUp: { repos: ["acme/issues"] }, codeRepos } });
+    const startOn = (a: App, n: number) =>
+      a.actions.issueActions.onStart(
+        nextUp(a.view()).find((one) => one.number === n)!,
+        false,
+      );
+    const cwds = (a: App) => a.paseo.workspaces.filter((one) => !one.archivedAt).map(({ source }) => source?.kind === "worktree" && source.cwd);
+    const saved = async (a: App) => (await a.calls.getCoverage({})).codeRepos?.["acme/issues"];
+
+    it("SES-07: with one known it goes straight there; with several it asks, starts where I pick, and keeps them all in the order added", async () => {
+      const one = await openOn({ "acme/issues": "acme/shop" });
+      await one.tap(() => startOn(one, 11));
+      expect([one.actions.state().placing, cwds(one)]).toEqual([null, ["/src/acme/shop"]]);
+
+      const a = await openOn({ "acme/issues": ["acme/shop", "acme/web"] });
+      startOn(a, 11);
+      await vi.waitFor(() => expect(a.actions.state().placing?.saved).toEqual(["acme/shop", "acme/web"]));
+      expect(cwds(a)).toEqual([]);
+      await a.tap(() => a.actions.place("acme/web"));
+      startOn(a, 12);
+      await vi.waitFor(() => expect(a.actions.state().placing).not.toBeNull());
+      await a.tap(() => a.actions.place("acme/api"));
+      expect([cwds(a), await saved(a)]).toEqual([
+        ["/src/acme/web", "/src/acme/api"],
+        ["acme/shop", "acme/web", "acme/api"],
+      ]);
+    });
+
+    it("SES-14: a start that went to the one known repository can move: Change repo puts the new session and worktree away and asks where", async () => {
+      const a = await openOn({ "acme/issues": ["acme/shop"] });
+      await a.tap(() => startOn(a, 11));
+      const row = a.actions.state().undoable[0];
+      expect([row.text, row.label]).toEqual(["Started in acme/shop", "Change repo"]);
+      await a.tap(() => a.actions.undo(row));
+      expect([a.paseo.agents.every((agent) => agent.archivedAt), cwds(a), a.actions.state().placing?.saved]).toEqual([true, [], ["acme/shop"]]);
+      await a.tap(() => a.actions.place("acme/web"));
+      expect([cwds(a), await saved(a)]).toEqual([["/src/acme/web"], ["acme/shop", "acme/web"]]);
+    });
+
+    it("SES-14: Change repo keeps a worktree the new session already changed, saying why, and asks nothing", async () => {
+      const a = await openOn({ "acme/issues": ["acme/shop"] });
+      await a.tap(() => startOn(a, 11));
+      a.paseo.workspaces.at(-1)!.gitRuntime!.isDirty = true;
+      await a.tap(() => a.actions.undo(a.actions.state().undoable[0]));
+      expect([cwds(a), a.actions.state().placing, a.errors()]).toEqual([["/src/acme/shop"], null, [expect.stringMatching(/has changes/)]]);
+    });
+
+    it("SES-15: a second session on an issue, in another repository, is told about the first and where it works", async () => {
+      const a = await openOn({ "acme/issues": ["acme/shop", "acme/web"] });
+      startOn(a, 11);
+      await vi.waitFor(() => expect(a.actions.state().placing).not.toBeNull());
+      await a.tap(() => a.actions.place("acme/shop"));
+      await a.listSessions();
+      startOn(a, 11);
+      await vi.waitFor(() => expect(a.actions.state().placing).not.toBeNull());
+      await a.tap(() => a.actions.place("acme/web"));
+      expect(started(a).prompt).toContain(`Other sessions work on this issue too: "${a.paseo.agents[0].title}" in acme/shop.`);
+      expect(a.paseo.agents[0].prompt).not.toContain("Other sessions");
+    });
+  });
+
+  it("SES-13: the repositories an issue source's code may live in are suggested from the pull requests made for its issues, saying which", async () => {
+    const issue = { key: "acme/issues#7", repo: "acme/issues", number: 7, title: "Export", url: "u7" };
+    const a = await open({ mine: [changeModel("acme/web#3", me, { title: "Fix export", head: "b3", linkedIssues: [issue] })] }, { config: { codeRepos: { "acme/issues": "acme/shop" } } });
+    const { suggestions } = await a.calls.codeRepoSuggestions({ source: "acme/issues" });
+    expect(suggestions.map(({ repo, change, issue }) => [repo, change.number, issue])).toEqual([["acme/web", 3, "#7"]]);
+    expect((await a.calls.codeRepoSuggestions({ source: "acme/web" })).suggestions).toEqual([]);
+  });
+
   it("SES-09: a review's session is named for the PR it reviews; my own work by its item alone, within 120 characters", async () => {
     const a = await open({ mine: [pr(5, { title: "x".repeat(200), checks: "failing" })], reviews: [review(9)] });
     await act(a, 9, "review");

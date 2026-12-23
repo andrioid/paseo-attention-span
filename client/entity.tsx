@@ -2,11 +2,10 @@ import { Text, View } from "react-native";
 import { type GithubColor, type IssueProject, type NextUpIssue, type Viewer } from "../shared/attention";
 import type { FieldRole } from "../shared/config";
 import { shortValue } from "../shared/format";
-import { isProject } from "../shared/identity";
-import { placeText } from "../shared/places";
+import { isProject, repoPlace } from "../shared/identity";
+import { placeText, sourceName } from "../shared/places";
 import { type Named, numberOf } from "../shared/words";
-import { wordsAt } from "../shared/systems";
-import { type IconName, providerIcon } from "./icons";
+import type { IconName } from "./icons";
 import { usePlaces } from "./places";
 import { LINE_HEIGHT, Meta, Pill, type Styles, TablerIcon, useStrongText, useStyles } from "./ui";
 
@@ -27,23 +26,35 @@ function NumberText({ of }: { of: Named }) {
   return <Text style={useStrongText()}>{numberOf(of, hosts)}</Text>;
 }
 
-// A row under a card: its number, with its provider's mark as the card's. `marked` rows show that mark elsewhere.
+// A row under a card: its number, led by whether it's an issue or a PR. `marked` rows show that elsewhere.
 export function RowMeta({ of, marked, ...rest }: { of: Named; marked: boolean } & Omit<Parameters<typeof Meta>[0], "lead" | "mark">) {
-  const { several } = usePlaces();
-  return <Meta mark={several && !marked ? <ProviderMark repo={of.repo} /> : null} lead={<NumberText of={of} />} {...rest} />;
+  return <Meta mark={marked ? null : <KindMark kind={of.kind} />} lead={<NumberText of={of} />} {...rest} />;
 }
 
-// "#160 · acme/shop", to lead a Meta line: the number on its own first, then the repo with its name standing out from its
-// owner, so cards from several repos scan.
+// "#160 · acme/shop", to lead a Meta line: the number on its own first, then its source with the name standing out from its
+// owner, so cards from several sources scan; a Jira project by its own name, and the host only where two share a name.
 function PlaceText({ place }: { place: Place }) {
+  const places = usePlaces();
+  const { host, path } = repoPlace(place.repo);
+  const named = sourceName(place.repo, places);
+  const twin = places.twins.has(path.toLowerCase());
+  const strong = useStrongText();
   return (
     <>
       <NumberText of={place} />
-      {/* "OPS-87" names its project already. */}
-      {place.kind === "issue" && isProject(place.repo) ? null : (
+      {/* "OPS-87" names its project already, unless the project has a name of its own. */}
+      {place.kind === "issue" && isProject(place.repo) ? (
+        named ? (
+          <>
+            {" · "}
+            <Text style={strong}>{named}</Text>
+          </>
+        ) : null
+      ) : (
         <>
           {" · "}
           <RepoText repo={place.repo} viewer={place.viewer} />
+          {twin ? ` · ${host}` : null}
         </>
       )}
     </>
@@ -65,20 +76,18 @@ export function RepoText({ repo, viewer, bold }: { repo: string; viewer: Viewer 
   );
 }
 
-// Its provider's mark, to lead its number, once several providers are on.
-function ProviderMark({ repo }: { repo: string }) {
-  const { hosts } = usePlaces();
+// Whether it's an issue or a pull request, to lead its number; never the tool it lives in [ATT-20].
+function KindMark({ kind }: { kind: Named["kind"] }) {
   return (
-    <View accessibilityRole="image" accessibilityLabel={wordsAt(repo, hosts).provider} style={{ height: LINE_HEIGHT, justifyContent: "center" }}>
-      <TablerIcon name={providerIcon(repo, hosts)} size={13} />
+    <View accessibilityRole="image" accessibilityLabel={kind === "issue" ? "Issue" : "Pull request"} style={{ height: LINE_HEIGHT, justifyContent: "center" }}>
+      <TablerIcon name={kind === "issue" ? "issue" : "pr"} size={13} />
     </View>
   );
 }
 
 // An item's Meta line: its place, then the rest.
 export function PlaceMeta({ place, ...rest }: { place: Place } & Omit<Parameters<typeof Meta>[0], "lead" | "mark">) {
-  const { several } = usePlaces();
-  return <Meta mark={several ? <ProviderMark repo={place.repo} /> : null} lead={<PlaceText place={place} />} {...rest} />;
+  return <Meta mark={<KindMark kind={place.kind} />} lead={<PlaceText place={place} />} {...rest} />;
 }
 
 // ---- GitHub's option colors [NXT-10] ----

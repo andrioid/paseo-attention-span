@@ -99,7 +99,7 @@ describe("what's next", () => {
     await at.field("effort", null);
     const again = await plugin({ dir: a.server.dir, adapters: [mockAdapter("github", Date.now, { hosts: [a.github] })] });
     const saved = await again.ask<ConfigStatus>("config.coverage");
-    expect([saved.nextUp, saved.fields]).toEqual([{ mine: true, orgs: ["acme"], repos: [] }, { effort: null }]);
+    expect([saved.nextUp, saved.fields]).toEqual([{ mine: true, orgs: ["acme"], repos: [], mode: "listed" }, { effort: null }]);
   });
 
   it("NXT-08, NXT-13: with nothing chosen it looks in my Paseo projects' repositories; with none, it points to Settings", async () => {

@@ -530,6 +530,8 @@ export interface SessionWorkspace {
   name: string;
   directory?: string;
   branch?: string;
+  // The repository its checkout's remote is, to tell an item's sessions in several apart [SES-15].
+  repo?: string;
   // Paseo's own reading: true when there are uncommitted changes; missing when it couldn't tell.
   dirty?: boolean;
   // Commits not on the upstream branch, from Paseo; missing when it couldn't tell.

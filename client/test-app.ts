@@ -48,6 +48,11 @@ export function madeUpPaseo(repos: string[] = []) {
     current: () => workspace,
     refresh: async () => workspace,
   });
+  // A worktree's remote is its project's: the repository its checkout under /src is.
+  const remoteOf = (source: WorkspaceCreateOptions["source"]) => {
+    const repo = source && "cwd" in source && source.cwd ? source.cwd.replace(/^\/src\//, "") : null;
+    return repo ? `https://${repo.split("/")[0].includes(".") ? "" : "github.com/"}${repo}.git` : null;
+  };
   // A stream that never says anything: what changes is listed again, as the tests ask.
   const silent = () => () => {};
   const owned = (subscriptionId: string) => ({ subscriptionId, subscribe: silent, release: async () => {} });
@@ -88,7 +93,7 @@ export function madeUpPaseo(repos: string[] = []) {
           name: options.title ?? "worktree",
           title: options.title,
           source: options.source,
-          gitRuntime: { currentBranch: branch, isDirty: false, aheadOfOrigin: 0 },
+          gitRuntime: { currentBranch: branch, isDirty: false, aheadOfOrigin: 0, remoteUrl: remoteOf(options.source) },
         };
         workspaces.push(workspace);
         return workspaceHandle(workspace);

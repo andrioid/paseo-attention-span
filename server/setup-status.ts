@@ -1,4 +1,4 @@
-import { AttentionConfig, type Coverage, coverageOf, FIELD_ROLES } from "../shared/config";
+import { AttentionConfig, type Coverage, coverageOf, FIELD_ROLES, nextUpMode } from "../shared/config";
 import { PROVIDERS } from "../shared/identity";
 import type { Chosen, ConfigStatus, SetupStatus } from "../shared/setup";
 import type { Store } from "./store";
@@ -12,7 +12,7 @@ export async function setupStatus(store: Pick<Store, "loadConfig">, hosts: () =>
 const chosen = ({ orgs, repos, nextUp }: Coverage): Chosen => ({
   orgs,
   repos,
-  nextUp: { mine: nextUp.mine, orgs: nextUp.orgs, repos: nextUp.repos },
+  nextUp: { mine: nextUp.mine, orgs: nextUp.orgs, repos: nextUp.repos, mode: nextUpMode({ nextUp }) },
   fields: Object.fromEntries(FIELD_ROLES.flatMap((role) => (nextUp[role] === undefined ? [] : [[role, nextUp[role]?.field ?? null]]))),
 });
 
@@ -24,6 +24,7 @@ export async function configStatus(store: Pick<Store, "loadConfig">): Promise<Co
     followThreads: config.followThreads,
     onlyQuestionsWait: config.onlyQuestionsWait,
     profiles: config.profiles,
+    codeRepos: config.codeRepos,
   });
   return store.loadConfig().then(status, (error: Error) => status(AttentionConfig.parse({}), error.message));
 }

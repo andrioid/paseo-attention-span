@@ -1,5 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { atTop, type FieldRole } from "../shared/config";
+import { atTop, type FieldRole, type NextUpMode } from "../shared/config";
 import type { HostRow } from "../shared/hosts";
 import { chosenAt } from "../shared/hosts";
 import { sameName } from "../shared/names";
@@ -24,6 +24,8 @@ export const SAVING_RPCS = {
   setFollowThreads: rpc.setFollowThreads,
   setOnlyQuestionsWait: rpc.setOnlyQuestionsWait,
   setProfile: rpc.setProfile,
+  setNextUpMode: rpc.setNextUpMode,
+  setCodeRepo: rpc.setCodeRepo,
 };
 
 // A host and what it runs.
@@ -68,6 +70,8 @@ export function settingsSaving(queryClient: QueryClient, calls: () => Calls<type
       removeNextUpOrg: (name: string) => nextUp((now) => ({ ...now, orgs: without(now.orgs, name) })),
       addNextUpRepo: (name: string) => nextUp((now) => ({ ...now, repos: [...now.repos, name] })),
       removeNextUpRepo: (name: string) => nextUp((now) => ({ ...now, repos: without(now.repos, name) })),
+      // Where Next up suggests unclaimed issues from there [NXT-16].
+      mode: (mode: NextUpMode) => keep({ nextUp: { ...chosen().nextUp, mode } }, () => calls().setNextUpMode({ host, mode })),
       // The issue field a role uses there; null turns it off [NXT-04].
       field: (role: FieldRole, field: string | null) => keep({ fields: { ...chosen().fields, [role]: field } }, () => calls().setNextUpFields({ host, [role]: field })),
     };
@@ -76,6 +80,16 @@ export function settingsSaving(queryClient: QueryClient, calls: () => Calls<type
   return {
     followThreads: (on: boolean) => write({ followThreads: on }, () => calls().setFollowThreads({ on })),
     onlyQuestionsWait: (on: boolean) => write({ onlyQuestionsWait: on }, () => calls().setOnlyQuestionsWait({ on })),
+    // A repository an issue source's code lives in, added after the others, or taken off [SES-07].
+    codeRepo: (issueRepo: string, codeRepo: string, remove = false) => {
+      const codeRepos = { ...held().codeRepos };
+      const key = Object.keys(codeRepos).find((one) => sameName(one, issueRepo)) ?? issueRepo;
+      const now = codeRepos[key] ?? [];
+      const next = remove ? now.filter((one) => !sameName(one, codeRepo)) : now.some((one) => sameName(one, codeRepo)) ? now : [...now, codeRepo];
+      if (next.length) codeRepos[key] = next;
+      else delete codeRepos[key];
+      return write({ codeRepos }, () => calls().setCodeRepo({ issueRepo, codeRepo, remove }));
+    },
     // The agent profile for reviews or every other session; null for Paseo's default [SES-01].
     profile: (role: ProfileRole, profileId: string | null) => {
       const others = Object.fromEntries(Object.entries(held().profiles).filter(([key]) => key !== role));

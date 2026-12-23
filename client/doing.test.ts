@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type AttentionView, type Item, itemSessions } from "../shared/attention";
 import { openLabels, copiesLink, sessionSignal, sheetPlan, waitChips } from "../shared/item-view";
-import { placeText } from "../shared/places";
+import { placesOf, placeText, sourceName } from "../shared/places";
 import { archiveAllClean, confirmArchive, pressArchive, wrapItems } from "../shared/wrap-up";
 import { doingCopy } from "../shared/doing-report";
 import { copyParams, takeCopyPick } from "./copy-picks";
@@ -199,6 +199,20 @@ describe("a card on the screen", () => {
     const a = await app({ has: { live: { mine: [changeModel("me/shop#1", me), changeModel(key(2), me)] } }, adapters: [mockAdapter("gitlab", Date.now, { hosts: [gitlab] })] });
     const place = (number: number) => Object.values(placeText(card(a.view(), number)!.repo, a.view())).join("");
     expect([1, 2, 3, 4, 5].map(place)).toEqual(["shop", "acme/shop", "app", "me/sub/app", "acme/app"]);
+  });
+
+  it("ATT-20: a Jira project is named by its own name, and a repository says its host only where another host shown has one of the same name", async () => {
+    const JIRA = "piedpiper.atlassian.net";
+    const board = { id: "NET", title: "PiperNet" };
+    const jira = mockHost("jira", JIRA, Date.now, { has: { login: "me", live: { assigned: [issueModel(`${JIRA}/NET-311`, { boards: [board] })] } } });
+    const LAB = "git.example.com";
+    const lab = mockHost("gitlab", LAB, Date.now, {
+      has: { login: "me", live: { mine: [changeModel(`${LAB}/acme/shop!3`, personAt("me", LAB), { url: `https://${LAB}/acme/shop/-/merge_requests/3` })] } },
+    });
+    const adapters = [mockAdapter("jira", Date.now, { hosts: [jira] }), mockAdapter("gitlab", Date.now, { hosts: [lab] })];
+    const a = await app({ has: { live: { mine: [changeModel(key(1), me), changeModel("acme/web#2", me)] } }, adapters, config: { jira: { nextUp: { projects: ["NET"] } } } });
+    const places = placesOf(a.view());
+    expect([sourceName(`${JIRA}/NET`, places), [...places.twins]]).toEqual(["PiperNet", ["acme/shop"]]);
   });
 
   it("ATT-20: from an older server, which sends my GitHub login alone, my repository is still named without its owner, and by logins where both differ (#103)", async () => {

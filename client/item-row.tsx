@@ -174,7 +174,7 @@ export function ItemRow({ item, first, actions, group }: { item: Item; first: bo
   const copy = useCopy();
   // One action shows instead of ›; the card still opens the sheet, quiet lines and all [ATT-06].
   const sole = soleStep(sheetPlan(item, sessions, actions.viewer));
-  const only = sole && sheetEntry(sole, item, actions, sheets.handlers);
+  const only = sole && sheetEntry(sole, item, actions, sheets.handlers, undefined, sessions);
 
   return (
     <CardRow
@@ -332,7 +332,7 @@ function ItemSheet({
       // Everything an item's sheet offers, each saying what it will do [ATT-06]. Rerun's line says more once the checks are in.
       entries={sheetPlan(item, sessions, actions.viewer)
         .filter((step) => opensSessions || step.kind !== "session")
-        .map((step) => sheetEntry(step, item, actions, handlers, { ...details.target, arrived }))}
+        .map((step) => sheetEntry(step, item, actions, handlers, { ...details.target, arrived }, sessions))}
       // The PR its actions apply to has a size line, named where it isn't the item; an issue's PRs are in its stack line
       // already, so few more come [ATT-06].
       bottom={<DetailLines details={extra} loading={details.isLoading} error={details.error} of={item} expected={item.target.kind === "pr" ? 1 : 0} sizeOf={elsewhere ? item.target : undefined} />}
@@ -340,13 +340,13 @@ function ItemSheet({
   );
 }
 
-function sheetEntry(step: SheetStep, item: Item, actions: Actions, { onPerform, onClose }: SheetHandlers, details?: SheetDetails): SheetEntry {
+function sheetEntry(step: SheetStep, item: Item, actions: Actions, { onPerform, onClose }: SheetHandlers, details: SheetDetails | undefined, sessions: AgentSummary[]): SheetEntry {
   const close = (then: () => void) => () => (onClose(), then());
   const open = (agentId: string) => close(() => actions.openAgent(agentId))();
   const withOptions = (label: string, kind: SessionKind) => close(() => actions.startWithOptions({ itemKey: item.key, title: `${label}: ${item.title}`, kind, target: item.target }));
   switch (step.kind) {
     case "session":
-      return sessionEntry(step.agent, step.label, open);
+      return sessionEntry(step.agent, step.label, open, sessions);
     case "ask":
       return { key: step.action, icon: "agent", label: `${step.label}…`, detail: step.detail, onPress: withOptions(step.label, step.session) };
     case "rerun":

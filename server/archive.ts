@@ -75,8 +75,9 @@ async function unsavedWork(session: ArchiveSession, workspace: ListedWorkspace |
 
 // Archives the given sessions with their sub-agents, and the worktree behind each when no other session lives in it
 // [ATT-22]. `worktrees` are kept worktrees tried again on their own. `confirm` is the sheet that named unsaved work and open
-// terminals; `seen` are the terminals it named, the only ones archiving may close.
-export async function archiveSessions(paseo: Paseo, agentIds: string[], confirm: boolean, seen: string[] = [], worktrees: string[] = []): Promise<ArchiveResult> {
+// terminals; `seen` are the terminals it named, the only ones archiving may close. `started`: a session I just started,
+// taken back to start it elsewhere, which goes though it's working [SES-14].
+export async function archiveSessions(paseo: Paseo, agentIds: string[], confirm: boolean, seen: string[] = [], worktrees: string[] = [], started = false): Promise<ArchiveResult> {
   // Every agent, archived ones too, on every page: a sub-agent under an archived one, or a session on a later page, counts.
   const everyAgent = () => listAll(paseo, { filter: { includeArchived: true } });
   const [agentList, workspaceList] = await Promise.all([everyAgent(), paseo.workspaces.list()]);
@@ -112,7 +113,7 @@ export async function archiveSessions(paseo: Paseo, agentIds: string[], confirm:
   // while it runs or needs me, not once it's finished or failed (subAgentBusy).
   const working = (all: ListedAgent[]) =>
     all.find((agent) => wanted.includes(agent.id) && !agent.archivedAt && !isIdle(agent)) ?? subAgentsOf(all, wanted).find((agent) => !agent.archivedAt && subAgentBusy(agent));
-  const busy = working(agentList);
+  const busy = !started && working(agentList);
   if (busy) return { ok: false, reason: "working", message: busyWords(busy) };
   const unsaved = async () => {
     const dirty = new Map<string, UnsavedSession>();
@@ -127,7 +128,7 @@ export async function archiveSessions(paseo: Paseo, agentIds: string[], confirm:
   // The checks above can take a while: look again right before archiving, so a session that started working, or a session
   // that moved into one of these worktrees meanwhile, is seen [ATT-22].
   const latest = await everyAgent();
-  const resumed = working(latest);
+  const resumed = !started && working(latest);
   if (resumed) return { ok: false, reason: "working", message: busyWords(resumed, true) };
   const subAgents = subAgentsOf(latest, wanted);
   const ours = new Set([...wanted, ...subAgents.map((agent) => agent.id)]);

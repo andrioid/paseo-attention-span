@@ -139,6 +139,15 @@ it("PRS-03, PRS-12: unasked, it needs a reviewer where GitHub says a review is r
   ]);
 });
 
+it("NXT-16: Next up's unclaimed issues come from where my work shows, only the sources listed, or nowhere, as chosen; none listed suggests none", async () => {
+  gh.site.search = { unclaimed: [{ ...issue(7), createdAt: "2026-11-01T00:00:00Z", issueType: null, issueFieldValues: { nodes: [] }, projectItems: { nodes: [] } }] };
+  const unclaimed = async (nextUp: object) => (await shown({ repos: [SHOP], nextUp })).view.unclaimed.map((one) => one.number);
+  expect(await unclaimed({ mode: "coverage" })).toEqual([7]);
+  expect(await unclaimed({ mode: "listed" })).toEqual([]);
+  expect(await unclaimed({ mode: "listed", repos: [SHOP] })).toEqual([7]);
+  expect(await unclaimed({ mode: "off", repos: [SHOP] })).toEqual([]);
+});
+
 it("NXT-12: without read:project Next up still lists, and Settings is told it's missing; once allowed, each issue says where it is on its boards", async () => {
   const board = { nodes: [{ project: { id: "P1", title: "Roadmap", closed: false }, status: { name: "In progress", color: "BLUE" } }] };
   gh.site.search = { unclaimed: [{ ...issue(7), createdAt: "2026-11-01T00:00:00Z", issueType: null, issueFieldValues: { nodes: [] }, projectItems: board }] };

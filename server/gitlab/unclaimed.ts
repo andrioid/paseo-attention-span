@@ -1,5 +1,5 @@
 import type { UnclaimedSource } from "../../shared/attention";
-import type { Coverage } from "../../shared/config";
+import { type Coverage, nextUpMode } from "../../shared/config";
 import { repoPlace, within } from "../../shared/identity";
 import { named, sameName } from "../../shared/names";
 import { type AssignedIssue, assigned, listed, type Nodes } from "./adapter";
@@ -26,8 +26,12 @@ export interface Place {
   path: string;
 }
 
-// The chosen sources, else the groups and projects covered, else my Paseo projects: never all of GitLab.
+// The chosen sources, or following where my work shows the groups and projects covered, else my Paseo projects: never all
+// of GitLab [NXT-16].
 export function unclaimedPlaces({ orgs, repos, nextUp }: Coverage, projectRepos: string[]): { from: UnclaimedSource; places: Place[] } {
+  // Off, or only the sources listed with none left, looks nowhere [NXT-16].
+  const mode = nextUpMode({ nextUp });
+  if (mode === "off") return { from: "none", places: [] };
   const group = (path: string, source: string | null): Place => ({ source, kind: "group", path });
   const project = (path: string, source: string | null): Place => ({ source, kind: "project", path });
   const chosen: Place[] = [
@@ -35,7 +39,7 @@ export function unclaimedPlaces({ orgs, repos, nextUp }: Coverage, projectRepos:
     ...nextUp.orgs.map((path) => group(path, `org:${path}`)),
     ...nextUp.repos.map((path) => project(path, `repo:${path}`)),
   ];
-  if (chosen.length) return { from: "config", places: chosen };
+  if (mode === "listed") return { from: chosen.length ? "config" : "none", places: chosen };
   const covered = [...orgs.map((path) => group(path, null)), ...repos.map((path) => project(path, null))];
   if (covered.length) return { from: "config", places: covered };
   const places = projectRepos.map((repo) => project(repoPlace(repo).path, null));

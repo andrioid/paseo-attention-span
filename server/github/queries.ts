@@ -1,6 +1,6 @@
 import type { GithubColor, UnclaimedSource } from "../../shared/attention";
 import { itemKey } from "../../shared/identity";
-import type { AttentionConfig } from "../../shared/config";
+import { type AttentionConfig, nextUpMode } from "../../shared/config";
 import type { PickableNode, PullRequestNode, RequiredChecks } from "./types";
 import type { IssueRef } from "../references";
 import { historySince } from "../time-zone";
@@ -148,15 +148,18 @@ function where(orgs: string[], repos: string[]): string {
 const isoDate = (date: Date) => date.toISOString().slice(0, 10);
 
 // Where Next up looks for unclaimed issues [NXT-04, NXT-08]: one search per chosen source, so each issue says which
-// sources found it and no query outgrows GitHub's limit [NXT-09]. Without sources, the configured orgs and repos,
-// else my Paseo projects' repos. Never all of GitHub: unlike the other searches, this one isn't about me.
+// sources found it and no query outgrows GitHub's limit [NXT-09]. Following where my work shows, the configured orgs and
+// repos, else my Paseo projects' repos. Never all of GitHub: unlike the other searches, this one isn't about me.
 export function unclaimedSearches(config: AttentionConfig, projectRepos: string[], login: string | null): { from: UnclaimedSource; searches: UnclaimedSearch[] } {
   const search = (source: string | null, scope: string) => ({ source, query: `is:issue is:open no:assignee ${scope}` });
   const { mine, orgs, repos } = config.nextUp;
-  if (mine || orgs.length || repos.length) {
+  // Off, or only the sources listed with none left, looks nowhere [NXT-16].
+  const mode = nextUpMode(config);
+  if (mode === "off") return { from: "none", searches: [] };
+  if (mode === "listed") {
     if (mine && !login) throw new Error("Couldn't tell which GitHub account is yours, for My repos");
     return {
-      from: "config",
+      from: mine || orgs.length || repos.length ? "config" : "none",
       searches: [
         ...(mine ? [search("mine", `user:${login} archived:false`)] : []),
         ...orgs.map((org) => search(`org:${org}`, where([org], []))),

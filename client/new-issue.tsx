@@ -4,7 +4,9 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { AttentionView } from "../shared/attention";
-import { codeRepoFor } from "../shared/config";
+import { savedCodeRepos } from "../shared/config";
+import { sameName } from "../shared/names";
+import { CodeRepoSearch } from "./code-picker";
 import { prefillRepo } from "../shared/new-issue";
 import { configuredProfile, namedProfile, paseoDefault } from "../shared/providers";
 import { repoPlace } from "../shared/identity";
@@ -12,7 +14,7 @@ import * as rpc from "../shared/rpc";
 import { wordsAt } from "../shared/systems";
 import type { Settle, StartElsewhere } from "./item-actions";
 import { Dialog } from "./sheet";
-import { listProfiles, remoteProjects } from "./sessions";
+import { codeRepoOf, listProfiles, remoteProjects } from "./sessions";
 import { useCalls } from "./calls";
 import { newIssueStart, sourceWorkspace } from "./starts";
 import { Button, Loading, TablerIcon, Toggle, useStyles } from "./ui";
@@ -84,21 +86,29 @@ export function NewIssueSheet({
   const knownProfile = (remembered ?? (profiles.data && configuredProfile(profiles.data, view.config.profiles, "start")))?.id ?? null;
   const profile = profileId === undefined ? knownProfile : profileId;
   // Where its code lives, if it's kept apart, and my checkout of that [SES-05, SES-07].
-  const codeRepo = repo ? codeRepoFor(view.config, repo) : null;
-  const checkout = codeRepo ? (projects.data?.find((project) => project.repo.toLowerCase() === codeRepo.toLowerCase()) ?? null) : null;
+  // Of several, the one I came from if it's one of them, else the one I picked [SES-07].
+  const saved = repo ? savedCodeRepos(view.config, repo) : [];
+  const [codePicked, setCodePicked] = useState<{ repo: string; code: string } | null>(null);
+  const [searching, setSearching] = useState(false);
+  const preset = repo ? (saved.find((one) => sameName(one, workspaceRepo ?? "")) ?? codeRepoOf({ kind: "issue", repo }, saved) ?? null) : null;
+  const codeRepo = (codePicked && repo && sameName(codePicked.repo, repo) ? codePicked.code : null) ?? preset;
+  const checkout = codeRepo ? (projects.data?.find((project) => sameName(project.repo, codeRepo)) ?? null) : null;
   const loading = projects.isLoading || from.isLoading;
   // Start waits for where I came from and my profiles, so a quick tap doesn't fall back to the project's checkout or the
   // default profile.
   const ready = !loading && !profiles.isLoading;
   const noCheckout = !!repo && !loading && !checkout;
+  const asksCode = !!repo && !loading && (saved.length > 1 || !checkout);
   const fromSession = !!request.agentId;
   // Whose it goes to before a repository is picked: one system's, or, of several, "its host".
   const systems = new Set(repos.map((choice) => wordsAt(choice, view.hosts).provider));
 
-  // [SES-07, FRESH-04]
+  // Saved for the repository's issues, so the next one goes straight there, and picked for this one [SES-07, FRESH-04].
   async function place(code: string) {
     if (!repo) return;
     setPlacing(true);
+    setCodePicked({ repo, code });
+    setSearching(false);
     await settle(null, "Saving where the code lives", async (write) => write({ view: await setCodeRepo({ issueRepo: repo, codeRepo: code }) }));
     setPlacing(false);
   }
@@ -169,19 +179,17 @@ export function NewIssueSheet({
           </View>
         ) : null}
         {loading && repo ? <Loading text="Finding your checkout…" /> : null}
-        {noCheckout ? (
-          // Like SES-07: picked once, saved to codeRepos, so the next one goes straight there.
+        {asksCode ? (
           <View style={{ gap: 8 }}>
-            <Text style={styles.text}>
-              No Paseo project has {codeRepo} as its {wordsAt(codeRepo ?? repo, view.hosts).provider} remote. Pick the project that holds the code for {repo}, or add it as a project in Paseo.
-            </Text>
+            <Text style={styles.muted}>{`Code for ${repoPlace(repo).path}`}</Text>
             <View style={styles.wrap}>
-              {projects.data
-                ?.filter((project) => repoPlace(project.repo).host === repoPlace(repo).host)
-                .map((project) => (
-                  <Button key={project.projectId} label={project.repo} icon="play" variant="calm" disabled={placing} onPress={() => void place(project.repo)} />
-                ))}
+              {saved.map((one) => (
+                <Toggle key={one} label={repoPlace(one).path} active={!searching && sameName(one, codeRepo ?? "")} onPress={() => (setCodePicked({ repo, code: one }), setSearching(false))} />
+              ))}
+              <Toggle label="Other…" active={searching || !codeRepo} onPress={() => setSearching(true)} />
             </View>
+            {noCheckout && codeRepo && !searching ? <Text style={styles.danger}>{`No Paseo project has ${codeRepo} as its ${wordsAt(codeRepo, view.hosts).provider} remote.`}</Text> : null}
+            {searching || !codeRepo ? <CodeRepoSearch source={repo} saved={saved} disabled={placing} onPick={(code) => void place(code)} /> : null}
           </View>
         ) : null}
         <Text style={styles.muted}>

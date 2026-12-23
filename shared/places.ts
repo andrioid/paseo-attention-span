@@ -1,19 +1,37 @@
 import { type AttentionView, type Hosts, loginAt, type Viewer, type WaitingGroup, type WaitingOn } from "./attention";
 import { repoLabel } from "./format";
-import { GITHUB_HOST } from "./identity";
+import { GITHUB_HOST, isProject, repoPlace } from "./identity";
 import { sameName, shownName } from "./names";
 
-// How an item's place is told from others, once there are several providers to take it for [ATT-05].
+// How an item's place is told from others: by its source's name, never the tool it lives in, unless two sources share a
+// name [ATT-05, ATT-20].
 export interface Places {
   hosts: Hosts;
-  // Several providers are on, so each item says which is its own.
-  several: boolean;
+  // A Jira project's name, by its repository: "PiperNet" for NET.
+  names: Record<string, string>;
+  // Paths, lowercased, that are a repository on more than one host shown, so each says its host.
+  twins: ReadonlySet<string>;
 }
 
-export function placesOf(view: Pick<AttentionView, "hosts"> | undefined): Places {
+type Shown = Pick<AttentionView, "hosts"> & Partial<Pick<AttentionView, "projects" | "doing" | "waiting" | "assigned" | "unclaimed" | "history">>;
+
+export function placesOf(view: Shown | undefined): Places {
   const hosts = view?.hosts ?? {};
-  return { hosts, several: new Set(Object.values(hosts).map(({ provider }) => provider)).size > 1 };
+  const names = Object.fromEntries((view?.projects ?? []).flatMap(({ id, title }) => (isProject(id) && title !== repoPlace(id).path ? [[id.toLowerCase(), title]] : [])));
+  const repos = [
+    ...[...(view?.doing ?? []), ...(view?.waiting ?? [])].flatMap(({ items }) => items.map(({ repo }) => repo)),
+    ...[...(view?.assigned ?? []), ...(view?.unclaimed ?? []), ...(view?.history ?? [])].map(({ repo }) => repo),
+  ];
+  const hostsOf = new Map<string, Set<string>>();
+  for (const repo of repos) {
+    const { host, path } = repoPlace(repo);
+    hostsOf.set(path.toLowerCase(), (hostsOf.get(path.toLowerCase()) ?? new Set()).add(host.toLowerCase()));
+  }
+  return { hosts, names, twins: new Set([...hostsOf].flatMap(([path, on]) => (on.size > 1 ? [path] : []))) };
 }
+
+// A source's name as a card says it: a Jira project's own name; null where its number names it already.
+export const sourceName = (repo: string, { names }: Pick<Places, "names">): string | null => (isProject(repo) ? (names[repo.toLowerCase()] ?? null) : null);
 
 // An item's repository as a card has it: "app" for my own, "acme/app" for anyone else's.
 export function placeText(repo: string, viewer: Viewer | null): { owner: string; name: string } {

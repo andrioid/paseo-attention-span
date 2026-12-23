@@ -2,6 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { blocks, checklistIntro, coverageTitle, hostLines, hostNotice, hostRows, projectsLine } from "../shared/hosts";
+import { modeAt, sourcesAt, sourceSummary } from "../shared/sources";
 import { issueOffers } from "../shared/item-view";
 import { changeModel, closedIssueModel, issueModel, mergedChangeModel, personAt } from "../shared/test-builders";
 import { COVERAGE_QUERY_KEY, checkedName, settingsSaving } from "../client/settings-save";
@@ -49,6 +50,37 @@ it("SRC-07: each host's row says who's signed in and what's covered, in its syst
   expect(await rows(a)).toEqual(["Signed in as me with gh · 1 organization", "Signed in as me with glab · 1 group, 2 projects"]);
   a.github.has.login = null;
   expect((await rows(a))[0]).toMatch(/gh auth login/);
+});
+
+it("SET-02: each source shows once, saying what shows from it, whether Next up suggests from it and where its code lives, whichever lists name it", async () => {
+  const config = { orgs: ["acme"], repos: ["solo/app"], nextUp: { repos: ["acme/issues"] }, codeRepos: { "acme/issues": ["acme/shop", "acme/web"] } };
+  const a = await beside(at(HOST, "gitlab"), config);
+  const sources = async (from: App) => {
+    const [{ hosts }, coverage] = [await status(from), await from.calls.getCoverage({})];
+    const github = hosts.find(({ host }) => host === "github.com")!;
+    return sourcesAt(github, coverage).map((source) => [source.name, sourceSummary(source, github, modeAt(github, coverage))]);
+  };
+  expect(await sources(a)).toEqual([
+    ["acme", "Involving me"],
+    ["solo/app", "Involving me"],
+    ["acme/issues", "Via acme · Next up · 2 code repos"],
+  ]);
+  await a.queryClient.fetchQuery({ queryKey: COVERAGE_QUERY_KEY, queryFn: () => a.calls.getCoverage({}) });
+  const save = settingsSaving(a.queryClient, () => a.calls);
+  await save.codeRepo("acme/issues", "acme/web", true);
+  await save.at({ host: "github.com", provider: "github" }).mode("coverage");
+  expect((await sources(a)).at(-1)).toEqual(["acme/issues", "Via acme · Next up · Code in acme/shop"]);
+  expect((await sources(a))[1]).toEqual(["solo/app", "Involving me · Next up"]);
+});
+
+it("SET-03: a broken connection that's on is what needs me, with how to fix it; nothing does while every one works, or once it's switched off", async () => {
+  const a = await beside(at(HOST, "gitlab"));
+  const needs = async () => hostRows((await status(a)).hosts, await a.calls.getCoverage({}), new Set()).flatMap(({ host, on, help }) => (on && help ? [[host, help.label]] : []));
+  expect(await needs()).toEqual([]);
+  a.github.has.login = null;
+  expect(await needs()).toEqual([["github.com", "Copy command"]]);
+  await a.calls.setHost({ host: "github.com", on: false });
+  expect(await needs()).toEqual([]);
 });
 
 it("SRC-07: switched off, nothing from a host is shown or fetched and what's chosen there is kept; on again, it's back", async () => {

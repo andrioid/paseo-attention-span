@@ -1,4 +1,5 @@
 import { defineRpc } from "@getpaseo/plugin";
+import type { CodeRepoSuggestion } from "./code-repos";
 import { z } from "zod";
 import { type AttentionView, type FailingChecks, FeedId, HistoryFilter, IssueCloseReason, type ItemDetails, type ProjectsAccess, type ReviewerChoices, type Target } from "./attention";
 import { type ArchiveOutcome, ArchiveTarget } from "./archive";
@@ -47,6 +48,8 @@ export const archiveSessions = defineRpc({
   output: z.custom<ArchiveOutcome>(),
 });
 // A kept worktree tried again on its own, with the same sheet; or dismissed, leaving the worktree be [ATT-22].
+// A session just started, with its new worktree, put away to start it in another repository [SES-14].
+export const takeBackStart = defineRpc({ name: "attention.take-back-start", input: z.object({ agentId: z.string() }), output: z.custom<ArchiveOutcome>() });
 export const archiveWorktree = defineRpc({
   name: "attention.archive-worktree",
   input: z.object({ workspaceId: z.string(), confirm: z.boolean(), terminals: z.array(z.string()).default([]) }),
@@ -55,8 +58,10 @@ export const archiveWorktree = defineRpc({
 export const dismissKept = defineRpc({ name: "attention.dismiss-kept", input: z.object({ workspaceId: z.string() }), output: view });
 // One tab's dismissed items back, or every tab's [ATT-08].
 export const restoreDismissed = defineRpc({ name: "attention.restore-dismissed", input: z.object({ tab: z.enum(["doing", "waiting"]).optional() }), output: view });
-// Adds one entry to codeRepos in config.json [SES-07].
-export const setCodeRepo = defineRpc({ name: "config.set-code-repo", input: z.object({ issueRepo: z.string(), codeRepo: z.string() }), output: view });
+// Adds a repository to an issue source's codeRepos in config.json, or with `remove` takes it off [SES-07].
+export const setCodeRepo = defineRpc({ name: "config.set-code-repo", input: z.object({ issueRepo: z.string(), codeRepo: z.string(), remove: z.boolean().default(false) }), output: view });
+// Repositories an issue source's code may live in, as merged work says, for the picker and Settings [SES-13].
+export const codeRepoSuggestions = defineRpc({ name: "config.code-repo-suggestions", input: z.object({ source: z.string() }), output: z.object({ suggestions: z.custom<CodeRepoSuggestion[]>() }) });
 // What the setup checklist shows when nothing loads [SET-01], and settings' hosts.
 export const setupStatus = defineRpc({ name: "setup.status", input: z.object({}), output: z.custom<SetupStatus>() });
 // A host on or off, from settings or the checklist [SRC-07].
@@ -73,6 +78,8 @@ export const setNextUpSources = defineRpc({ name: "config.set-next-up", input: z
 export const issueFields = defineRpc({ name: "config.issue-fields", input: z.object(at), output: z.custom<{ fields: IssueField[] }>() });
 // Only the roles given change; one left out keeps what config.json says, including finding its field by name.
 const fieldChoice = z.string().nullable().optional();
+// Where a host's unclaimed issues come from [NXT-16].
+export const setNextUpMode = defineRpc({ name: "config.set-next-up-mode", input: z.object({ ...at, mode: z.enum(["coverage", "listed", "off"]) }), output: done });
 export const setNextUpFields = defineRpc({ name: "config.set-next-up-fields", input: z.object({ ...at, priority: fieldChoice, effort: fieldChoice, scope: fieldChoice }), output: done });
 // Replies on others' threads without a tag, from settings [ATT-17].
 export const setFollowThreads = defineRpc({ name: "config.set-follow-threads", input: z.object({ on: z.boolean() }), output: done });

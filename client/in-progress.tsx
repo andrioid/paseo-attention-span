@@ -78,7 +78,7 @@ function PlainIssueSheet({
   const place = { kind: "issue" as const, repo: started.repo, number: started.number };
   const url = issueUrl(place, providerAt(place.repo, hosts));
   const entries: SheetEntry[] = [
-    ...(opensSessions ? started.sessions : []).map((agent) => sessionEntry(agent, "Continue session", (agentId) => close(() => onOpenAgent(agentId))())),
+    ...(opensSessions ? started.sessions : []).map((agent) => sessionEntry(agent, "Continue session", (agentId) => close(() => onOpenAgent(agentId))(), started.sessions)),
     ...(url ? [githubEntry({ ...place, url }, (link) => close(() => void openExternalUrl(link))(), hosts)] : []),
   ];
   return (
