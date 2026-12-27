@@ -2,6 +2,7 @@
 
 import { openExternalUrl } from "@getpaseo/plugin/client";
 import { type ReactNode, useState } from "react";
+import { useHold } from "./held";
 import { Text, View } from "react-native";
 import { type ActionId, type AgentSummary, type Chip, type FailingChecks, type Item, itemSessions, type PersonRole, type WaitingGroup, type WaitingOn } from "../shared/attention";
 import type { SessionKind } from "../shared/config";
@@ -233,6 +234,7 @@ export function useItemSheets(item: Item, actions: Actions, waits: Chip[], opens
   if (asked && !shown) setAsked(null);
   const sheet = shown?.sheet ?? null;
   const confirm = shown?.confirm ?? null;
+  useHold(!!sheet || !!confirm);
   const setSheet = (next: Sheet) => setAsked({ sheet: next, confirm: null, of });
   const setConfirm = (next: Confirmation | null) => setAsked({ sheet: null, confirm: next, of, head: revision });
   const { hosts } = usePlaces();

@@ -3,9 +3,10 @@ import { PersonWait } from "./person-wait";
 
 import { useSettings, type PluginChatFooterItemProps } from "@getpaseo/plugin/client";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
-import { createContext, useContext, type ReactNode, useEffect, useId, useState, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, type ReactNode, useEffect, useId, useState, useSyncExternalStore } from "react";
+import { HoldContext } from "./held";
 import { Animated, Easing, Pressable, Text, View } from "react-native";
-import { type AttentionView, type Item, type NextUpIssue, type WrapItem } from "../shared/attention";
+import { type AttentionView, type Item, isWorking, type NextUpIssue, type WrapItem } from "../shared/attention";
 import { mergedItem, type ChatFooter as Shown, chatFooter } from "../shared/chat-footer";
 import type { StartedIssue } from "../shared/in-progress";
 import { waitChips } from "../shared/item-view";
@@ -51,17 +52,35 @@ function Footer({ agentId }: { agentId: string }) {
   const view = useView();
   const sessions = useSessions(view.data);
   const act = useItemActions(view);
-  const footer = view.data && sessions.data ? chatFooter(view.data, sessions.data, agentId) : null;
+  // What I have open from it keeps it through a turn until I close it.
+  const [holds, setHolds] = useState<ReadonlySet<string>>(new Set());
+  const hold = useCallback(
+    (id: string, open: boolean) =>
+      setHolds((was) => {
+        if (was.has(id) === open) return was;
+        const next = new Set(was);
+        if (open) next.add(id);
+        else next.delete(id);
+        return next;
+      }),
+    [],
+  );
+  const footer = view.data && sessions.data ? chatFooter(view.data, sessions.data, agentId, holds.size > 0) : null;
   const actions = view.data && sessions.data ? act.itemActions(view.data, sessions.data) : null;
+  // Undo goes too while the session works; Reveal fades and slides it all out and back.
+  const working = !!sessions.data?.some((agent) => agent.id === agentId && isWorking(agent));
+  const undo = !working && act.undoable.length > 0;
   return (
     <>
       <SessionFeed />
-      <Reveal shown={!!(footer && actions) || act.undoable.length > 0}>
-        <View style={FRAME}>
-          {footer && actions && view.data ? <SessionPill footer={footer} view={view.data} actions={actions} act={act} /> : null}
-          <SessionUndo act={act} />
-        </View>
-      </Reveal>
+      <HoldContext.Provider value={hold}>
+        <Reveal shown={!!(footer && actions) || undo}>
+          <View style={FRAME}>
+            {footer && actions && view.data ? <SessionPill footer={footer} view={view.data} actions={actions} act={act} /> : null}
+            {undo ? <SessionUndo act={act} /> : null}
+          </View>
+        </Reveal>
+      </HoldContext.Provider>
       {act.options && view.data ? <SessionOptions spec={act.options} config={view.data.config} onStart={act.startWithChoice} onClose={act.closeOptions} /> : null}
       {act.placing ? <CodeRepoPicker placing={act.placing} onPick={act.place} onClose={act.cancelPlacing} /> : null}
     </>

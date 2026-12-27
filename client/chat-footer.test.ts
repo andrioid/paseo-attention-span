@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Change } from "../server/model";
 import type { MockHas } from "../server/mock/source";
-import { messageModel, conversationModel, changeModel, endedModel, issueModel, mergedChangeModel, personAt, startedAgent } from "../shared/test-builders";
+import { messageModel, conversationModel, changeModel, endedModel, issueModel, mergedChangeModel, paseoAgent, personAt, startedAgent } from "../shared/test-builders";
 import { setReady } from "../shared/rpc";
 import { app, card, nextUp } from "./test-app";
 
@@ -51,22 +51,35 @@ describe("a session's chat footer", () => {
     stop.forEach((unsubscribe) => unsubscribe());
   });
 
-  it("SES-12: the PR stays accessible throughout an agent turn", async () => {
+  it("SES-12: out of the way while the agent works, back when its turn ends", async () => {
     const a = await app({ has: { live: { mine: [pr(7, { decision: "approved" })] } } });
     const agentId = a.paseo.finished(key(7));
     const session = a.paseo.agents.find((agent) => agent.id === agentId)!;
     session.status = "running";
     await a.listSessions();
-    expect(a.footer(agentId)).toMatchObject({ refs: ["pr 7"] });
+    expect(a.footer(agentId)).toBeNull();
     session.status = "idle";
     await a.listSessions();
-    expect(a.footer(agentId)).toMatchObject({ refs: ["pr 7"] });
+    expect(a.footer(agentId)).toMatchObject({ refs: ["pr 7"], status: "Ready to merge" });
   });
 
-  it("SES-12: a merged PR remains identifiable without cleanup while an agent still works", async () => {
+  it("SES-12: a sheet I have open from it stays through a turn, and the footer goes once I close it", async () => {
+    const a = await app({ has: { live: { mine: [pr(7, { decision: "approved" })] } } });
+    const agentId = a.paseo.finished(key(7));
+    const session = a.paseo.agents.find((agent) => agent.id === agentId)!;
+    await a.listSessions();
+    a.openFooterSheet(agentId);
+    session.status = "running";
+    await a.listSessions();
+    expect(a.footer(agentId)).toMatchObject({ refs: ["pr 7"], status: "Ready to merge" });
+    a.closeFooterSheet(agentId);
+    expect(a.footer(agentId)).toBeNull();
+  });
+
+  it("SES-12: a merged PR stays identifiable while a sub-agent still works, without archiving it", async () => {
     const a = await app({ has: { live: { ended: [endedModel(key(7), me, { title: "PR 7", head: "b7", mergedAt: now, closedAt: now })] }, history: { merged: [merged(7)] } } });
     const id = a.paseo.finished(key(7));
-    a.paseo.agents[0].status = "running";
+    a.paseo.agents.push(paseoAgent("sub", { labels: { "paseo.parent-agent-id": id }, status: "running" }));
     await a.listSessions();
     expect(a.footer(id)?.refs).toEqual(["pr 7"]);
     expect(a.footerSheet(id)).not.toContain("archive");

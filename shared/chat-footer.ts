@@ -1,4 +1,4 @@
-import { type AgentSummary, type WrapItem, type AttentionView, type Item, memberKeys, SECTIONS } from "./attention";
+import { type AgentSummary, type WrapItem, type AttentionView, type Item, isWorking, memberKeys, SECTIONS } from "./attention";
 import { issueName, issueUrl, itemKey } from "./identity";
 import { type StartedIssue, startedIssues } from "./in-progress";
 import { providerAt } from "./systems";
@@ -76,7 +76,10 @@ function sessionItems(view: FooterView, agents: AgentSummary[]) {
   return found;
 }
 
-export function chatFooter(view: FooterView, agents: AgentSummary[], agentId: string): ChatFooter | null {
+// Nothing while the session works on its turn or starts up, so it doesn't distract; it's back when the turn ends. What I
+// have open from it keeps it until I close it.
+export function chatFooter(view: FooterView, agents: AgentSummary[], agentId: string, held = false): ChatFooter | null {
+  if (!held && agents.some((agent) => agent.id === agentId && isWorking(agent))) return null;
   return sessionItems(view, agents).get(agentId) ?? null;
 }
 

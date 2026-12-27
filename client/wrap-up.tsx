@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useHold } from "./held";
 import { openExternalUrl } from "@getpaseo/plugin/client";
 import { Text, View } from "react-native";
 import { type AgentSummary, isIdle, matchSessions, type Viewer, type WrapItem } from "../shared/attention";
@@ -116,6 +117,7 @@ export function useWrapSheets(item: WrapItem, props: WrapSheetProps, opensSessio
   const { sessions } = item.wrap;
   const name = numberOf(item, viewer?.hosts);
   const [sheet, setSheet] = useState<WrapSheet>(null);
+  useHold(!!sheet);
   const close = () => setSheet(null);
   const then = (run: () => void) => () => (close(), run());
   // What's shown next, unless it's left as it is.
