@@ -1,5 +1,6 @@
 import { openExternalUrl } from "@getpaseo/plugin/client";
 import { useState } from "react";
+import { useHold } from "./held";
 import { type InProgressEntry, type StartedIssue } from "../shared/in-progress";
 import { sessionSignal } from "../shared/item-view";
 import { issueUrl } from "../shared/identity";
@@ -59,6 +60,7 @@ function PlainIssueRow({ started, first, viewer, fetchDetails, onOpenAgent }: { 
 // The plain card's sheet; a session's chat footer opens it too, without the sessions, as a chat can't switch to them [SES-12].
 export function usePlainIssueSheet(started: StartedIssue, title: string, props: Pick<IssueRowProps, "fetchDetails" | "onOpenAgent">, opensSessions = true) {
   const [sheet, setSheet] = useState(false);
+  useHold(sheet);
   const overlay = sheet ? <PlainIssueSheet started={started} title={title} opensSessions={opensSessions} {...props} onClose={() => setSheet(false)} /> : null;
   return { open: () => setSheet(true), overlay };
 }

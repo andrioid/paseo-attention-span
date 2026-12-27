@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useHold } from "./held";
 import { View, Text, Pressable } from "react-native";
 import { type AttentionView, type Item, type WaitingOn, waitingKey } from "../shared/attention";
 import { ago } from "../shared/format";
@@ -13,6 +14,7 @@ export function PersonWait({ item, view, open }: { item: Item; view: AttentionVi
   const { hover, hovered } = useHover();
   const [focused, focus] = useState(false);
   const [selected, select] = useState<WaitingOn | "choose" | null>(null);
+  useHold(!!selected);
   const people = (item.waitingOn ?? []).filter((w) => !w.bot).sort((a, b) => a.since.localeCompare(b.since));
   if (!item.wait || !people.length) return null;
   const first = people[0];

@@ -1,5 +1,6 @@
 import { openExternalUrl } from "@getpaseo/plugin/client";
 import { useMemo, useState } from "react";
+import { useHold } from "./held";
 import { Text, View } from "react-native";
 import { ago } from "../shared/format";
 import { type AgentSummary, type Chip, type Hosts, type IssueCloseReason, matchSessions, type NextUpIssue, type ProjectInfo, type UnclaimedSource, type Viewer } from "../shared/attention";
@@ -259,6 +260,7 @@ export function useIssueSheets(issue: NextUpIssue, claim: boolean, rowProps: Row
   // The sheet opens at once; what it fetches fills in [ATT-06].
   const [sheet, setSheet] = useState(false);
   const [closing, setClosing] = useState(false);
+  useHold(sheet || closing);
   // An open session leads; without one, Start does [SES-03].
   const sessions = matchSessions(agents, [issue.key]);
   const offers = issueOffers(issue, claim, viewer);

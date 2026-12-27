@@ -212,6 +212,8 @@ export async function app({ config = {}, projects = ["acme/shop"], gitHubAdapter
   };
   const actions = screenActions(env);
   const chatActions = screenActions({ ...env, navigation: undefined });
+  // The chats whose footer has a sheet open over it.
+  const footerOpen = new Set<string>();
   // What the screen polls, as data.ts asks for it.
   const poll = () => queryClient.fetchQuery({ ...viewQuery(() => calls.getAttention({})), staleTime: 0 });
   // Once GitHub has answered both feeds.
@@ -289,15 +291,18 @@ export async function app({ config = {}, projects = ["acme/shop"], gitHubAdapter
     },
     // What the bottom of a session's chat shows: its item's numbers and title, and why it's there [SES-12].
     footer(agentId: string) {
-      const shown = chatFooter(view(), sessions(), agentId);
+      const shown = chatFooter(view(), sessions(), agentId, footerOpen.has(agentId));
       if (!shown) return null;
       const { refs, title, status, mine } = shown;
       return { refs: refs.map(({ kind, label }) => `${kind} ${label}`), title, status, muted: !mine };
     },
+    // Opening the footer's sheet, or a confirmation or chooser from it, and closing it again.
+    openFooterSheet: (agentId: string) => void footerOpen.add(agentId),
+    closeFooterSheet: (agentId: string) => void footerOpen.delete(agentId),
     // What a card's footer sheet offers, by kind: Wrap up's for finished work, the card's otherwise; no session, as a chat
     // can't switch to one [SES-12].
     footerSheet(agentId: string) {
-      const item = chatFooter(view(), sessions(), agentId)?.item;
+      const item = chatFooter(view(), sessions(), agentId, footerOpen.has(agentId))?.item;
       if (!item) return null;
       const steps = item.wrap ? wrapSheetPlan(item as WrapItem, sessions(), false) : sheetPlan(item, itemSessions(sessions(), item), view()).filter((step) => step.kind !== "session");
       return steps.map((step) => step.kind);
